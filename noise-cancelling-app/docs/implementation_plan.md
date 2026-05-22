@@ -131,5 +131,8 @@ Commit gate:
 
 ## Current Status
 
-- Step 1: complete in the existing simulator loop, but it still needs generalization across more noise families.
-- Step 2 onward: pending.
+- Step 1: complete.
+- Step 2: complete.
+- Step 3: complete.
+- Step 4: complete.
+- Step 5: complete.

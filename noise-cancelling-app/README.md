@@ -110,7 +110,23 @@ Run parameter search loop (automatable for agent iterations):
 python tests/optimize_sim.py
 ```
 
-This writes `runs/sim_optimization.json` with top-performing parameter sets by estimated dB reduction. An agent can repeatedly:
+This writes `runs/sim_optimization.json` with top-performing parameter sets by robust score across a fixed train/validation scenario matrix. The current benchmark covers:
+
+- white noise
+- pink noise
+- brown noise
+- bursty/transient noise
+
+The optimizer now ranks controllers by mean, median, worst-case, and stability across those scenarios, then only narrows the search after a healthy broad run.
+
+Validated benchmark snapshot from the latest run:
+
+- best controller: `filter_len=64`, `step_size=0.03`, `leak=1e-5`, `output_limit=1.0`
+- train robust score: `14.20`
+- validation robust score: `14.65`
+- validation worst case: `9.82 dB`
+
+An agent can repeatedly:
 1. modify adaptation logic,
 2. run `pytest`,
 3. run `python tests/optimize_sim.py`,
