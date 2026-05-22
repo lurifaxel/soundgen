@@ -133,6 +133,93 @@ def estimate_anti_phase_from_latency(
     return float((180.0 - phase_deg) % 360.0)
 
 
+def parse_float_list(raw: str) -> list[float]:
+    values: list[float] = []
+    for part in raw.split(","):
+        stripped = part.strip()
+        if not stripped:
+            continue
+        values.append(float(stripped))
+    if not values:
+        raise ValueError("expected at least one numeric value")
+    return values
+
+
+def build_tone_sweep_candidates(
+    base_phase_deg: float,
+    base_amplitude: float,
+    phase_offsets: list[float],
+    amplitude_multipliers: list[float],
+) -> list[tuple[float, float]]:
+    candidates: list[tuple[float, float]] = []
+    for phase_offset in phase_offsets:
+        phase = float((base_phase_deg + phase_offset) % 360.0)
+        for amp_mul in amplitude_multipliers:
+            amplitude = float(max(0.0, base_amplitude * amp_mul))
+            candidates.append((phase, amplitude))
+    return candidates
+
+
+def sweep_tone_settings(
+    cfg: RunConfig,
+    run_dir: Path,
+    base_phase_deg: float,
+    phase_offsets: list[float],
+    amplitude_multipliers: list[float],
+    probe_duration_sec: float,
+) -> dict:
+    probe_candidates = build_tone_sweep_candidates(
+        base_phase_deg,
+        cfg.anti_amplitude,
+        phase_offsets,
+        amplitude_multipliers,
+    )
+    probe_reports: list[dict] = []
+    best_probe: dict | None = None
+    probe_root = run_dir / "tone_sweep"
+    probe_root.mkdir(parents=True, exist_ok=True)
+
+    for index, (phase_deg, amplitude) in enumerate(probe_candidates, start=1):
+        probe_cfg = RunConfig(
+            **{
+                **asdict(cfg),
+                "duration_sec": float(max(cfg.settle_seconds + 0.5, probe_duration_sec)),
+                "anti_phase_deg": phase_deg,
+                "anti_amplitude": amplitude,
+                "lms_enabled": False,
+            }
+        )
+        candidate_dir = probe_root / f"candidate_{index:02d}"
+        candidate_dir.mkdir(parents=True, exist_ok=True)
+        report = run_cancellation(probe_cfg, candidate_dir)
+        probe_reports.append(
+            {
+                "phase_deg": phase_deg,
+                "anti_amplitude": amplitude,
+                "estimated_reduction_db": report["estimated_reduction_db"],
+                "report": report,
+            }
+        )
+        if best_probe is None or float(report["estimated_reduction_db"]) > float(best_probe["report"]["estimated_reduction_db"]):
+            best_probe = {
+                "phase_deg": phase_deg,
+                "anti_amplitude": amplitude,
+                "report": report,
+            }
+
+    if best_probe is None:
+        raise RuntimeError("tone sweep did not produce any candidates")
+
+    return {
+        "candidates": probe_reports,
+        "best": {
+            "phase_deg": float(best_probe["phase_deg"]),
+            "anti_amplitude": float(best_probe["anti_amplitude"]),
+            "estimated_reduction_db": float(best_probe["report"]["estimated_reduction_db"]),
+        },
+    }
+
+
 def run_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
     total_samples = int(cfg.duration_sec * cfg.sample_rate)
     rec = np.zeros(total_samples, dtype=np.float32)
@@ -399,6 +486,27 @@ def parse_args() -> argparse.Namespace:
         default=0.5,
         help="fraction of measured latency to use when estimating the starting anti-phase",
     )
+    p.add_argument(
+        "--tone-sweep",
+        action="store_true",
+        help="probe a small phase/amplitude grid before the final tone run",
+    )
+    p.add_argument(
+        "--tone-sweep-probe-sec",
+        type=float,
+        default=2.5,
+        help="duration for each tone sweep probe run",
+    )
+    p.add_argument(
+        "--tone-sweep-phase-offsets",
+        default="-45,-15,0,15,45",
+        help="comma-separated phase offsets applied around the calibrated/base phase",
+    )
+    p.add_argument(
+        "--tone-sweep-amp-multipliers",
+        default="0.5,0.75,1.0,1.25",
+        help="comma-separated amplitude multipliers applied around the requested anti amplitude",
+    )
     return p.parse_args()
 
 
@@ -441,6 +549,20 @@ def main() -> None:
             cfg.frequency_hz,
             args.tone_phase_latency_scale,
         )
+    sweep_report = None
+    if args.mode == "tone" and args.tone_sweep:
+        base_phase = calibrated_phase if calibrated_phase is not None else cfg.anti_phase_deg
+        sweep_report = sweep_tone_settings(
+            cfg,
+            run_dir,
+            base_phase,
+            parse_float_list(args.tone_sweep_phase_offsets),
+            parse_float_list(args.tone_sweep_amp_multipliers),
+            args.tone_sweep_probe_sec,
+        )
+        cfg.anti_phase_deg = float(sweep_report["best"]["phase_deg"])
+        cfg.anti_amplitude = float(sweep_report["best"]["anti_amplitude"])
+    elif calibrated_phase is not None:
         cfg.anti_phase_deg = calibrated_phase
     result = run_cancellation(cfg, run_dir) if args.mode == "tone" else run_realtime_cancellation(cfg, run_dir)
     report = {
@@ -450,6 +572,7 @@ def main() -> None:
             "tone_phase_from_latency": calibrated_phase,
             "tone_phase_latency_scale": args.tone_phase_latency_scale if args.calibrate_tone_phase else None,
         },
+        "tone_sweep": sweep_report,
         "report": result,
         "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }

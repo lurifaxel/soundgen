@@ -9,7 +9,12 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
 sys.path.insert(0, str(SRC))
 
-from noise_canceller import estimate_anti_phase_from_latency, estimate_delay  # noqa: E402
+from noise_canceller import (  # noqa: E402
+    build_tone_sweep_candidates,
+    estimate_anti_phase_from_latency,
+    estimate_delay,
+    parse_float_list,
+)
 
 
 def test_estimate_delay_detects_simple_lag() -> None:
@@ -25,3 +30,14 @@ def test_estimate_anti_phase_from_latency_changes_with_delay() -> None:
     phase_b = estimate_anti_phase_from_latency(3000, 44100, 120.0)
     assert phase_a == 180.0
     assert phase_b != phase_a
+
+
+def test_tone_sweep_candidates_cover_phase_and_amplitude_grid() -> None:
+    candidates = build_tone_sweep_candidates(180.0, 0.1, [-15.0, 0.0, 15.0], [0.5, 1.0])
+    assert candidates[0] == (165.0, 0.05)
+    assert candidates[-1] == (195.0, 0.1)
+    assert len(candidates) == 6
+
+
+def test_parse_float_list_handles_commas_and_spaces() -> None:
+    assert parse_float_list(" -15, 0, 15 ") == [-15.0, 0.0, 15.0]
