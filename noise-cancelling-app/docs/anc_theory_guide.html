@@ -752,7 +752,94 @@
     </section>
 
     <section>
-      <h2>9) Practical expectations</h2>
+      <h2>9) Experiments and lessons</h2>
+      <p class="section-intro">
+        This is the running log of the main tracks we have tried in the repo, what happened, and what looks worth trying next.
+        The point is not just to list commits, but to separate <em>useful calibration tools</em> from <em>candidate product paths</em>.
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Track</th><th>How it has gone</th><th>What to try next</th><th>Still viable?</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Fixed anti-phase tone</strong></td>
+              <td>Useful as a minimal baseline, but on the MacBook built-in geometry it often amplified the tone instead of cancelling it.</td>
+              <td>Keep it as a smoke test and compare against better geometries; do not treat it as the product answer.</td>
+              <td>Yes, as a baseline.</td>
+            </tr>
+            <tr>
+              <td><strong>Latency-seeded tone tuning</strong></td>
+              <td>Helped the controller start closer to a sensible phase when latency was measurable, but the probe often failed on the built-in path.</td>
+              <td>Use it as a bootstrap only; improve the probe or move to a cleaner loopback/external mic setup.</td>
+              <td>Yes, as a bootstrap.</td>
+            </tr>
+            <tr>
+              <td><strong>Continuous online tone tuning</strong></td>
+              <td>The live tuner ran end-to-end and produced traces, but it often settled into a stable bad solution and reinforced the tone.</td>
+              <td>Make the update rule delay-aware or filtered-X style, and keep freezing the chosen setting before final scoring.</td>
+              <td>Yes, but only with a better update rule.</td>
+            </tr>
+            <tr>
+              <td><strong>Tone hill-climb search</strong></td>
+              <td>Better than blind tuning for search and easier to interpret, but short probes could still overrate a candidate that failed in full verification.</td>
+              <td>Use longer shared scoring windows, or treat this as a calibration aid rather than the final product loop.</td>
+              <td>Yes, as a search/calibration tool.</td>
+            </tr>
+            <tr>
+              <td><strong>Multi-window probe scoring</strong></td>
+              <td>Improved the honesty of probe scoring by reducing lucky single-window wins, but did not yet solve the underlying cancellation mismatch.</td>
+              <td>Try even more robust scoring, or move to an update rule that models the acoustic delay directly.</td>
+              <td>Yes, as a scoring improvement.</td>
+            </tr>
+            <tr>
+              <td><strong>Realtime broadband NLMS</strong></td>
+              <td>Provides a broader cancellation experiment and a stronger benchmark loop, but it is still a Python prototype and not yet a polished human-facing demo.</td>
+              <td>Test on more realistic noise sources and tighter hardware control, then port the proven logic to native mobile audio.</td>
+              <td>Yes, for the Mac prototype and benchmark.</td>
+            </tr>
+            <tr>
+              <td><strong>Offline simulator + optimizer</strong></td>
+              <td>This has been the most reliable improvement loop so far: repeatable, fast, and good for regression checks across multiple noise families.</td>
+              <td>Expand the scenario registry, add more realism, and keep it tied to the human-review bundle.</td>
+              <td>Very much yes.</td>
+            </tr>
+            <tr>
+              <td><strong>SVG summaries and visual review</strong></td>
+              <td>Useful for making failed and successful runs intuitively readable to humans.</td>
+              <td>Add waveform, phase, and before/after comparison views for top candidates.</td>
+              <td>Yes, as a human-evaluation aid.</td>
+            </tr>
+            <tr>
+              <td><strong>Human evaluation bundle</strong></td>
+              <td>Now explicitly part of the evaluation contract, but still early in implementation.</td>
+              <td>Export short audio bundles, comparison notes, and reviewer rubrics that pair with each candidate.</td>
+              <td>Yes, and necessary.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="section-intro">
+        A few plausible tracks we have not really tried yet, but which still look technically viable:
+      </p>
+      <ul>
+        <li><strong>Cleaner MacBook bench geometry</strong>: external USB mic + wired speaker in fixed placement, to separate algorithmic failure from built-in device quirks.</li>
+        <li><strong>Software loopback calibration</strong>: use a loopback path such as BlackHole to validate the math when the acoustic path is too noisy to trust.</li>
+        <li><strong>Delay-aware or filtered-X updates</strong>: adapt against a model of the secondary path rather than the raw current block.</li>
+        <li><strong>Two-stage tone control</strong>: phase search first, then freeze phase and fine-tune amplitude only.</li>
+        <li><strong>More realistic tone scoring</strong>: longer, matched windows and stricter verification before declaring a win.</li>
+        <li><strong>React Native product shell</strong>: once the Mac prototype is stable, move the UX and calibration flow into a mobile app while keeping the DSP native.</li>
+      </ul>
+      <p class="note">
+        The big lesson so far is that <strong>searchability</strong> and <strong>truthfulness</strong> are not the same thing.
+        A short probe can be enough to guide search, but it is not enough to prove a useful cancellation result.
+        The best future tracks are the ones that improve both: they must be easy to tune, and they must also survive a longer, human-readable verification.
+      </p>
+    </section>
+
+    <section>
+      <h2>10) Practical expectations</h2>
       <p class="section-intro">These are the constraints that keep the results realistic.</p>
       <ul>
         <li>Best reduction appears at a local point and stable geometry.</li>
