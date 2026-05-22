@@ -111,6 +111,7 @@ python src/noise_canceller.py \
 Artifacts are saved under `runs/<timestamp>/`:
 
 - `report.json`
+- `tone_summary.svg` for tone runs with online tuning
 - `mic_recording.wav`
 - `speaker_output.wav`
 - `realtime_mic.wav` (realtime mode)

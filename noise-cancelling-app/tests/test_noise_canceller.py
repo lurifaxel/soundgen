@@ -15,6 +15,7 @@ from noise_canceller import (  # noqa: E402
     estimate_anti_phase_from_latency,
     estimate_delay,
     parse_float_list,
+    render_tone_summary_svg,
     snapshot_ring_buffer,
     update_tone_controller,
 )
@@ -58,3 +59,21 @@ def test_ring_buffer_snapshot_preserves_order_across_wrap() -> None:
     write_pos, filled = append_ring_buffer(buffer, write_pos, filled, np.array([4, 5, 6], dtype=np.float32))
     assert (write_pos, filled) == (1, 5)
     assert snapshot_ring_buffer(buffer, write_pos, filled).tolist() == [2.0, 3.0, 4.0, 5.0, 6.0]
+
+
+def test_render_tone_summary_svg_writes_artifact(tmp_path: Path) -> None:
+    report = {
+        "report": {
+            "before": {"tone_mag_db": 40.0},
+            "after": {"tone_mag_db": 35.0},
+            "estimated_reduction_db": 5.0,
+            "tone_online_trace": [
+                {"time_sec": 0.5, "residual_mag": 0.02, "w_sin": 0.1, "w_cos": 0.0},
+                {"time_sec": 1.0, "residual_mag": 0.01, "w_sin": 0.08, "w_cos": 0.01},
+            ],
+        }
+    }
+    path = render_tone_summary_svg(report, tmp_path)
+    assert path is not None
+    assert path.exists()
+    assert path.suffix == ".svg"

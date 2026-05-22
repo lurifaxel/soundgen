@@ -7,6 +7,7 @@ import math
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from xml.sax.saxutils import escape
 
 import numpy as np
 import sounddevice as sd
@@ -292,6 +293,139 @@ def analyze_tone_coefficients(
         "coeff_cos": coeff_cos,
         "residual_mag": residual_mag,
     }
+
+
+def _svg_polyline(points: list[tuple[float, float]], *, stroke: str, width: float = 2.0, fill: str = "none") -> str:
+    coords = " ".join(f"{x:.2f},{y:.2f}" for x, y in points)
+    return f'<polyline points="{coords}" fill="{fill}" stroke="{stroke}" stroke-width="{width}" stroke-linejoin="round" stroke-linecap="round" />'
+
+
+def _svg_rect(x: float, y: float, w: float, h: float, *, fill: str, stroke: str = "none") -> str:
+    return f'<rect x="{x:.2f}" y="{y:.2f}" width="{w:.2f}" height="{h:.2f}" fill="{fill}" stroke="{stroke}" />'
+
+
+def _svg_text(x: float, y: float, text: str, *, size: int = 12, fill: str = "#20322f", anchor: str = "start") -> str:
+    return f'<text x="{x:.2f}" y="{y:.2f}" font-size="{size}" fill="{fill}" text-anchor="{anchor}" font-family="Helvetica, Arial, sans-serif">{escape(text)}</text>'
+
+
+def render_tone_summary_svg(report: dict, run_dir: Path) -> Path | None:
+    tone_trace = report.get("report", {}).get("tone_online_trace")
+    if not tone_trace:
+        return None
+
+    before = report["report"]["before"]["tone_mag_db"]
+    after = report["report"]["after"]["tone_mag_db"]
+    reduction = report["report"]["estimated_reduction_db"]
+    trace_points = [
+        (
+            float(item["time_sec"]),
+            float(item["residual_mag"]),
+            float(item["w_sin"]),
+            float(item["w_cos"]),
+        )
+        for item in tone_trace
+    ]
+    if not trace_points:
+        return None
+
+    xs = [p[0] for p in trace_points]
+    residuals = [p[1] for p in trace_points]
+    w_sin_vals = [p[2] for p in trace_points]
+    w_cos_vals = [p[3] for p in trace_points]
+
+    x_min = min(xs)
+    x_max = max(xs)
+    if x_max <= x_min:
+        x_max = x_min + 1.0
+
+    y_vals = residuals + w_sin_vals + w_cos_vals
+    y_min = min(y_vals)
+    y_max = max(y_vals)
+    if y_max <= y_min:
+        y_max = y_min + 1.0
+    y_pad = max(0.001, (y_max - y_min) * 0.15)
+    y_min -= y_pad
+    y_max += y_pad
+
+    width = 1200.0
+    height = 720.0
+    margin = 36.0
+    header_h = 82.0
+    body_top = header_h + 20.0
+    left_x = 36.0
+    left_y = body_top
+    left_w = 290.0
+    left_h = height - left_y - margin
+    chart_x = left_x + left_w + 18.0
+    chart_y = body_top
+    chart_w = width - chart_x - margin
+    chart_h = height - chart_y - margin
+
+    def map_x(value: float) -> float:
+        return chart_x + (value - x_min) / (x_max - x_min) * chart_w
+
+    def map_y(value: float) -> float:
+        return chart_y + chart_h - (value - y_min) / (y_max - y_min) * chart_h
+
+    residual_pts = [(map_x(x), map_y(v)) for x, v in zip(xs, residuals)]
+    w_sin_pts = [(map_x(x), map_y(v)) for x, v in zip(xs, w_sin_vals)]
+    w_cos_pts = [(map_x(x), map_y(v)) for x, v in zip(xs, w_cos_vals)]
+
+    bar_top = left_y + 170.0
+    bar_base = left_y + 320.0
+    bar_max = 180.0
+    bar_scale = 7.0
+    before_h = min(bar_max, max(10.0, abs(before) * bar_scale))
+    after_h = min(bar_max, max(10.0, abs(after) * bar_scale))
+    reduction_text = f"{reduction:+.2f} dB"
+
+    svg = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="720" viewBox="0 0 1200 720">',
+        '<rect x="0" y="0" width="1200" height="720" fill="#f7f3ea" />',
+        _svg_rect(0, 0, 1200, header_h, fill="#17302d"),
+        _svg_text(36, 34, "Tone Online Tuning Summary", size=28, fill="#ffffff"),
+        _svg_text(36, 60, f"Reduction: {reduction_text}  |  Before: {before:.2f} dB  |  After: {after:.2f} dB  |  Trace points: {len(trace_points)}", size=15, fill="#d4e6df"),
+        _svg_rect(left_x, left_y, left_w, left_h, fill="#fffdf9", stroke="#d7d0c6"),
+        _svg_rect(chart_x, chart_y, chart_w, chart_h, fill="#ffffff", stroke="#d7d0c6"),
+        _svg_text(left_x + 20, left_y + 28, "Mic comparison", size=22, fill="#17302d"),
+        _svg_text(chart_x + 20, chart_y + 28, "Rolling window trace", size=22, fill="#17302d"),
+        _svg_text(left_x + 20, left_y + 54, "The bars compare the tone level before and after tuning.", size=12),
+        _svg_text(chart_x + 20, chart_y + 54, "Residual magnitude and controller weights over time.", size=12),
+    ]
+
+    for frac in [0.0, 0.25, 0.5, 0.75, 1.0]:
+        x = chart_x + frac * chart_w
+        svg.append(f'<line x1="{x:.2f}" y1="{chart_y + 70:.2f}" x2="{x:.2f}" y2="{chart_y + chart_h - 40:.2f}" stroke="#efe7da" />')
+        tick_val = x_min + frac * (x_max - x_min)
+        svg.append(_svg_text(x, chart_y + chart_h - 12, f"{tick_val:.1f}s", size=11, anchor="middle"))
+
+    for frac in [0.0, 0.25, 0.5, 0.75, 1.0]:
+        y = chart_y + 70 + frac * (chart_h - 120)
+        svg.append(f'<line x1="{chart_x:.2f}" y1="{y:.2f}" x2="{chart_x + chart_w:.2f}" y2="{y:.2f}" stroke="#efe7da" />')
+        tick_val = y_max - frac * (y_max - y_min)
+        svg.append(_svg_text(chart_x - 10, y + 4, f"{tick_val:.4f}", size=11, anchor="end"))
+
+    svg.append(_svg_polyline(residual_pts, stroke="#a23b72", width=2.5))
+    svg.append(_svg_polyline(w_sin_pts, stroke="#33658a", width=2.0))
+    svg.append(_svg_polyline(w_cos_pts, stroke="#f6ae2d", width=2.0))
+    svg.append(_svg_text(chart_x + 20, chart_y + 88, "residual_mag", size=12, fill="#a23b72"))
+    svg.append(_svg_text(chart_x + 20, chart_y + 106, "w_sin", size=12, fill="#33658a"))
+    svg.append(_svg_text(chart_x + 20, chart_y + 124, "w_cos", size=12, fill="#f6ae2d"))
+
+    svg.append(_svg_rect(left_x + 18, bar_top - before_h, 76, before_h, fill="#b56576"))
+    svg.append(_svg_rect(left_x + 118, bar_top - after_h, 76, after_h, fill="#6a994e"))
+    svg.append(_svg_text(left_x + 56, bar_base + 20, "Before", size=13, anchor="middle"))
+    svg.append(_svg_text(left_x + 156, bar_base + 20, "After", size=13, anchor="middle"))
+    svg.append(_svg_text(left_x + 56, bar_top - before_h - 10, f"{before:.1f}", size=12, anchor="middle", fill="#b56576"))
+    svg.append(_svg_text(left_x + 156, bar_top - after_h - 10, f"{after:.1f}", size=12, anchor="middle", fill="#6a994e"))
+    svg.append(_svg_text(left_x + 20, left_y + 360, "Interpretation", size=16, fill="#17302d"))
+    svg.append(_svg_text(left_x + 20, left_y + 388, "Higher After means the tone was amplified.", size=12))
+    svg.append(_svg_text(left_x + 20, left_y + 410, "A good run would push After below Before.", size=12))
+
+    trace_path = run_dir / "tone_summary.svg"
+    trace_path.write_text("\n".join(svg + ["</svg>"]), encoding="utf-8")
+    return trace_path
 
 
 def analyze_rolling_tone_window(
@@ -752,6 +886,10 @@ def main() -> None:
         "report": result,
         "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
+
+    svg_path = render_tone_summary_svg(report, run_dir) if args.mode == "tone" else None
+    if svg_path is not None:
+        report["summary_svg"] = svg_path.name
 
     with open(run_dir / "report.json", "w", encoding="utf-8") as f:
         json.dump(report, f, indent=2)
