@@ -371,12 +371,16 @@ def render_tone_summary_svg(report: dict, run_dir: Path) -> Path | None:
     w_sin_pts = [(map_x(x), map_y(v)) for x, v in zip(xs, w_sin_vals)]
     w_cos_pts = [(map_x(x), map_y(v)) for x, v in zip(xs, w_cos_vals)]
 
-    bar_top = left_y + 170.0
-    bar_base = left_y + 320.0
-    bar_max = 180.0
-    bar_scale = 7.0
-    before_h = min(bar_max, max(10.0, abs(before) * bar_scale))
-    after_h = min(bar_max, max(10.0, abs(after) * bar_scale))
+    bar_x = left_x + 18.0
+    bar_label_x = left_x + 18.0
+    bar_value_x = left_x + 208.0
+    bar_before_y = left_y + 278.0
+    bar_after_y = left_y + 348.0
+    bar_height = 26.0
+    bar_max_w = 190.0
+    bar_scale = 4.0
+    before_w = min(bar_max_w, max(10.0, abs(before) * bar_scale))
+    after_w = min(bar_max_w, max(10.0, abs(after) * bar_scale))
     reduction_text = f"{reduction:+.2f} dB"
 
     svg = [
@@ -392,6 +396,9 @@ def render_tone_summary_svg(report: dict, run_dir: Path) -> Path | None:
         _svg_text(chart_x + 20, chart_y + 28, "Rolling window trace", size=22, fill="#17302d"),
         _svg_text(left_x + 20, left_y + 54, "The bars compare the tone level before and after tuning.", size=12),
         _svg_text(chart_x + 20, chart_y + 54, "Residual magnitude and controller weights over time.", size=12),
+        f'<line x1="{left_x + 18:.2f}" y1="{left_y + 160:.2f}" x2="{left_x + left_w - 18:.2f}" y2="{left_y + 160:.2f}" stroke="#e1d7c8" />',
+        _svg_text(left_x + 20, left_y + 186, "Tone level bars", size=16, fill="#17302d"),
+        _svg_text(left_x + 20, left_y + 208, "Longer bars mean louder tone at the mic.", size=12),
     ]
 
     for frac in [0.0, 0.25, 0.5, 0.75, 1.0]:
@@ -413,15 +420,15 @@ def render_tone_summary_svg(report: dict, run_dir: Path) -> Path | None:
     svg.append(_svg_text(chart_x + 20, chart_y + 106, "w_sin", size=12, fill="#33658a"))
     svg.append(_svg_text(chart_x + 20, chart_y + 124, "w_cos", size=12, fill="#f6ae2d"))
 
-    svg.append(_svg_rect(left_x + 18, bar_top - before_h, 76, before_h, fill="#b56576"))
-    svg.append(_svg_rect(left_x + 118, bar_top - after_h, 76, after_h, fill="#6a994e"))
-    svg.append(_svg_text(left_x + 56, bar_base + 20, "Before", size=13, anchor="middle"))
-    svg.append(_svg_text(left_x + 156, bar_base + 20, "After", size=13, anchor="middle"))
-    svg.append(_svg_text(left_x + 56, bar_top - before_h - 10, f"{before:.1f}", size=12, anchor="middle", fill="#b56576"))
-    svg.append(_svg_text(left_x + 156, bar_top - after_h - 10, f"{after:.1f}", size=12, anchor="middle", fill="#6a994e"))
-    svg.append(_svg_text(left_x + 20, left_y + 360, "Interpretation", size=16, fill="#17302d"))
-    svg.append(_svg_text(left_x + 20, left_y + 388, "Higher After means the tone was amplified.", size=12))
-    svg.append(_svg_text(left_x + 20, left_y + 410, "A good run would push After below Before.", size=12))
+    svg.append(_svg_rect(bar_x, bar_before_y, before_w, bar_height, fill="#b56576"))
+    svg.append(_svg_rect(bar_x, bar_after_y, after_w, bar_height, fill="#6a994e"))
+    svg.append(_svg_text(bar_label_x, bar_before_y - 8, "Before", size=13, anchor="start"))
+    svg.append(_svg_text(bar_label_x, bar_after_y - 8, "After", size=13, anchor="start"))
+    svg.append(_svg_text(bar_value_x, bar_before_y + 18, f"{before:.1f}", size=12, anchor="end", fill="#b56576"))
+    svg.append(_svg_text(bar_value_x, bar_after_y + 18, f"{after:.1f}", size=12, anchor="end", fill="#6a994e"))
+    svg.append(_svg_text(left_x + 20, left_y + 510, "Interpretation", size=16, fill="#17302d"))
+    svg.append(_svg_text(left_x + 20, left_y + 538, "Higher After means the tone was amplified.", size=12))
+    svg.append(_svg_text(left_x + 20, left_y + 560, "A good run would push After below Before.", size=12))
 
     trace_path = run_dir / "tone_summary.svg"
     trace_path.write_text("\n".join(svg + ["</svg>"]), encoding="utf-8")
