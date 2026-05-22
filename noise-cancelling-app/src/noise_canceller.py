@@ -209,7 +209,7 @@ def run_realtime_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
 
         for k in range(n):
             x_vec = x_full[k : k + filter_len][::-1]
-            yk = -float(np.dot(weights, x_vec))
+            yk = float(np.dot(weights, x_vec))
             yk = float(np.clip(yk, -out_limit, out_limit))
             ek = x[k] + yk
             norm = float(np.dot(x_vec, x_vec) + eps)

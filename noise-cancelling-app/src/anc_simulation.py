@@ -21,6 +21,7 @@ class SimConfig:
     noise_mode: str = "blend"
     blend: float = 0.65
     pink_pole: float = 0.985
+    primary_path_delay_samples: int = 24
     secondary_path_taps: int = 24
     secondary_decay: float = 0.88
 
@@ -66,36 +67,46 @@ def simulate_nlms_anc(cfg: SimConfig) -> dict:
     rng = np.random.default_rng(cfg.seed)
     n = int(cfg.duration_sec * cfg.sample_rate)
     ref = build_noise(cfg, rng, n)
-    primary = ref.copy()
+    primary = np.zeros_like(ref)
+    if cfg.primary_path_delay_samples <= 0:
+        primary[:] = ref
+    else:
+        delay = min(int(cfg.primary_path_delay_samples), n - 1)
+        primary[delay:] = ref[: n - delay]
 
     h_sec = make_secondary_path(cfg)
+    sec_len = len(h_sec)
     anti_at_mic = np.zeros(n, dtype=np.float32)
     speaker_out = np.zeros(n, dtype=np.float32)
     error = np.zeros(n, dtype=np.float32)
 
     w = np.zeros(cfg.filter_len, dtype=np.float32)
-    x_hist = np.zeros(cfg.filter_len - 1, dtype=np.float32)
+    ref_hist = np.zeros(cfg.filter_len, dtype=np.float32)
+    filtered_hist = np.zeros(cfg.filter_len, dtype=np.float32)
+    speaker_hist = np.zeros(sec_len, dtype=np.float32)
 
     for i in range(n):
-        x_hist = np.append(x_hist, ref[i])[-(cfg.filter_len - 1) :]
-        x_vec = np.concatenate(([ref[i]], x_hist[::-1]))[: cfg.filter_len].astype(np.float32)
+        ref_hist[1:] = ref_hist[:-1]
+        ref_hist[0] = ref[i]
+        x_vec = ref_hist.copy()
 
-        y = -float(np.dot(w, x_vec))
+        filtered_hist[1:] = filtered_hist[:-1]
+        filtered_hist[0] = float(np.dot(h_sec, ref_hist[:sec_len]))
+
+        y = float(np.dot(w, x_vec))
         y = float(np.clip(y, -cfg.output_limit, cfg.output_limit))
         speaker_out[i] = y
 
-        # secondary path from speaker to mic
-        sec_start = max(0, i - len(h_sec) + 1)
-        sec_seg = speaker_out[sec_start : i + 1][::-1]
-        h_seg = h_sec[: len(sec_seg)]
-        anti = float(np.dot(sec_seg, h_seg))
+        speaker_hist[1:] = speaker_hist[:-1]
+        speaker_hist[0] = y
+        anti = float(np.dot(h_sec, speaker_hist))
         anti_at_mic[i] = anti
 
         e = primary[i] + anti
         error[i] = e
 
-        norm = float(np.dot(x_vec, x_vec) + 1e-9)
-        w = (1.0 - cfg.leak) * w - (cfg.step_size / norm) * e * x_vec
+        norm = float(np.dot(filtered_hist, filtered_hist) + 1e-9)
+        w = (1.0 - cfg.leak) * w - (cfg.step_size / norm) * e * filtered_hist
 
     first = max(cfg.sample_rate // 2, n // 6)
     baseline = primary[:first]
