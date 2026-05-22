@@ -1,6 +1,12 @@
-# Noise Cancelling POC (CLI)
+# Noise Cancelling POC
 
-Minimal Python CLI for validating narrowband active noise cancellation in one local point.
+Ideal outcome: Mac and Smartphone apps that activate noise cancelling and meaningfully reduces noise levels for the user.
+
+Important workflow point: work on improving the noise cancelling mechanism must be quantifiable and repeatable so that agents can work on improving it on their own. Inspiration from [OpenAI Codex Iterate on Difficult Problems-article](https://developers.openai.com/codex/use-cases/iterate-on-difficult-problems).
+
+Milestones in prio order:
+- Meaningful noise cancellation in prototype running on Macbook
+- Port of prototype to React Native
 
 ## What it does
 
