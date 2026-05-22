@@ -115,3 +115,9 @@ This writes `runs/sim_optimization.json` with top-performing parameter sets by e
 2. run `pytest`,
 3. run `python tests/optimize_sim.py`,
 4. compare best reduction metrics over time.
+
+## Theory artifact (beginner-friendly)
+
+If you want a readable explanation of the concepts/abbreviations and where they apply in this repo, open:
+
+- `docs/anc_theory_guide.html`
