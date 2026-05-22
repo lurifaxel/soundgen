@@ -487,6 +487,8 @@ def hillclimb_tone_settings(
         phase_deg=current["phase_deg"],
         amplitude=current["anti_amplitude"],
         duration_sec=cfg.duration_sec,
+        window_sec=probe_window_sec,
+        window_count=probe_window_count,
     )
 
     return {
