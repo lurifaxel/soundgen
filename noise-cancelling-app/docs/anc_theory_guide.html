@@ -29,10 +29,55 @@
   </p>
   <div class="note">
     In real life, full-band "cancel all soundwaves" is very hard because room acoustics, delay, and movement change constantly.
-    This repo starts with practical POC steps: single-tone cancellation and simplified adaptive methods.
+    This repo starts with practical POC steps: single-tone cancellation, simulated feedforward ANC, regime detection, and robust
+    evaluation across several noise families.
   </div>
 
-  <h2>2) Abbreviations and plain-English definitions</h2>
+  <h2>2) Key Concepts</h2>
+  <table>
+    <thead>
+      <tr><th>Concept</th><th>Plain-English meaning</th><th>Why it matters here</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Noise regime detection</strong></td>
+        <td>Measure the input signal and decide whether it looks narrowband, broadband, transient, or mixed.</td>
+        <td>Used to pick a controller profile that matches the signal instead of using one fixed setting for everything.</td>
+      </tr>
+      <tr>
+        <td><strong>Spectral flatness</strong></td>
+        <td>A rough measure of whether a signal is tonally concentrated or spread out like noise.</td>
+        <td>Implemented in <code>src/anc_profiles.py</code>; helps separate tonal and broadband cases.</td>
+      </tr>
+      <tr>
+        <td><strong>Crest factor</strong></td>
+        <td>How peaky a signal is compared to its average energy.</td>
+        <td>Useful for spotting bursty or transient noise.</td>
+      </tr>
+      <tr>
+        <td><strong>Train / validation split</strong></td>
+        <td>Evaluate candidate controllers on one group of scenarios, then confirm on a held-out group.</td>
+        <td>Prevents the optimizer from overfitting to one synthetic noise shape.</td>
+      </tr>
+      <tr>
+        <td><strong>Robust score</strong></td>
+        <td>A combined score using mean, median, worst-case, and stability, rather than just the best single result.</td>
+        <td>Used by <code>tests/optimize_sim.py</code> to rank controllers for general-purpose behavior.</td>
+      </tr>
+      <tr>
+        <td><strong>Hybrid reference</strong></td>
+        <td>Mixing a clean reference channel with the error mic when available.</td>
+        <td>Gives the realtime controller a better signal to adapt from when hardware supports it.</td>
+      </tr>
+      <tr>
+        <td><strong>Delay estimation</strong></td>
+        <td>Estimating how many samples separate the control signal from the mic response.</td>
+        <td>Used in realtime hardening so the controller can track the effective path better.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>3) Abbreviations and plain-English definitions</h2>
   <table>
     <thead>
       <tr><th>Term</th><th>Meaning</th><th>Where used in repo</th></tr>
@@ -74,6 +119,11 @@
         <td><code>run_realtime_cancellation(...)</code> and <code>simulate_nlms_anc(...)</code></td>
       </tr>
       <tr>
+        <td><strong>FxLMS</strong></td>
+        <td>Filtered-x LMS: adapt using a reference that has been passed through the secondary path.</td>
+        <td>Approximated in <code>anc_simulation.py</code> via the filtered-reference update.</td>
+      </tr>
+      <tr>
         <td><strong>FIR</strong></td>
         <td>Finite Impulse Response filter. A weighted sum of recent samples; adaptive ANC controller uses this.</td>
         <td><code>weights</code>/<code>filter_len</code> logic in realtime + simulation code</td>
@@ -83,40 +133,93 @@
         <td>Speaker → air/room → microphone dynamics. Must be handled for realistic ANC behavior.</td>
         <td>Synthetic version in <code>make_secondary_path(...)</code> in <code>anc_simulation.py</code></td>
       </tr>
+    </tbody>
+  </table>
+
+  <h2>4) How the repository parts connect</h2>
+  <ul>
+    <li><code>src/noise_generator.py</code>: creates controllable test noise (white/pink/blend, optional repetition and modulation) for manual hardware testing.</li>
+    <li><code>src/noise_canceller.py</code>: hardware-facing CLI with device listing, latency measurement, tone ANC mode, and realtime adaptive mode.</li>
+    <li><code>src/anc_simulation.py</code>: offline deterministic ANC simulation for fast evaluation without audio hardware.</li>
+    <li><code>src/anc_profiles.py</code>: feature extraction and controller-profile selection for regime detection.</li>
+    <li><code>tests/test_anc_simulation.py</code>: regression checks for repeatability and the synthetic ANC model.</li>
+    <li><code>tests/test_anc_profiles.py</code>: checks that the regime classifier maps obvious signals to the expected profiles.</li>
+    <li><code>tests/test_noise_canceller.py</code>: low-level unit check for realtime helper logic such as delay estimation.</li>
+    <li><code>tests/test_optimize_sim.py</code>: unit checks for robust scoring and the optimizer's state machine.</li>
+    <li><code>tests/optimize_sim.py</code>: automated parameter search over a fixed train/validation scenario matrix.</li>
+    <li><code>runs/sim_optimization.json</code>: the latest benchmark output, including the best candidate and scenario results.</li>
+    <li><code>docs/implementation_plan.md</code>: the step-by-step implementation checklist used to make changes safely.</li>
+  </ul>
+
+  <h2>5) Scripts and workflows</h2>
+  <table>
+    <thead>
+      <tr><th>Command or file</th><th>What it does</th><th>When to use it</th></tr>
+    </thead>
+    <tbody>
       <tr>
-        <td><strong>FxLMS</strong></td>
-        <td>Filtered-x LMS, common ANC method that models secondary path in adaptation loop.</td>
-        <td>Mentioned as next step in <code>noise-cancelling-app/spec.md</code>; partially approximated by simulation model.</td>
+        <td><code>python src/noise_canceller.py --list-devices</code></td>
+        <td>Prints available audio devices from PortAudio/sounddevice.</td>
+        <td>Use first when selecting input/output hardware.</td>
+      </tr>
+      <tr>
+        <td><code>python src/noise_canceller.py --mode tone ...</code></td>
+        <td>Runs a single-tone ANC test, measures latency, and saves WAV artifacts plus a JSON report.</td>
+        <td>Use for the simplest hardware sanity check.</td>
+      </tr>
+      <tr>
+        <td><code>python src/noise_canceller.py --mode realtime ...</code></td>
+        <td>Runs realtime broadband ANC with regime detection, optional hybrid reference input, and adaptive delay/stability controls.</td>
+        <td>Use for the more general hardware-facing POC path.</td>
+      </tr>
+      <tr>
+        <td><code>python src/noise_generator.py ...</code></td>
+        <td>Generates repeatable synthetic noise for hardware experiments.</td>
+        <td>Use when you want a known input instead of ambient sound.</td>
+      </tr>
+      <tr>
+        <td><code>python src/anc_simulation.py --seed 123</code></td>
+        <td>Runs one deterministic offline simulation and prints its metrics.</td>
+        <td>Use for fast local iteration without hardware.</td>
+      </tr>
+      <tr>
+        <td><code>pytest tests/test_anc_simulation.py</code></td>
+        <td>Runs the core regression tests for the simulator.</td>
+        <td>Use after changing simulation logic or core DSP behavior.</td>
+      </tr>
+      <tr>
+        <td><code>pytest tests</code></td>
+        <td>Runs the full test suite, including regime detection and optimizer tests.</td>
+        <td>Use before committing a step.</td>
+      </tr>
+      <tr>
+        <td><code>python tests/optimize_sim.py</code></td>
+        <td>Runs the robust train/validation search and writes <code>runs/sim_optimization.json</code>.</td>
+        <td>Use when comparing controller settings or after changing adaptation logic.</td>
       </tr>
     </tbody>
   </table>
 
-  <h2>3) How the repository parts connect</h2>
-  <ul>
-    <li><code>src/noise_generator.py</code>: creates controllable test noise (white/pink/blend, optional repetition and modulation).</li>
-    <li><code>src/noise_canceller.py</code>: hardware-facing CLI with device listing, latency measurement, tone ANC mode, and realtime adaptive mode.</li>
-    <li><code>src/anc_simulation.py</code>: offline deterministic ANC simulation for fast evaluation without audio hardware.</li>
-    <li><code>tests/test_anc_simulation.py</code>: regression checks to detect logic regressions and verify repeatability.</li>
-    <li><code>tests/optimize_sim.py</code>: automated parameter search to compare adaptation settings and identify better candidates.</li>
-  </ul>
-
-  <h2>4) Why this staged approach is used</h2>
+  <h2>6) Why this staged approach is used</h2>
   <ol>
     <li><strong>Start simple</strong>: tone-based cancellation validates timing and control loop basics.</li>
-    <li><strong>Add realtime adaptive loop</strong>: tests wider/noisier conditions with FIR + NLMS.</li>
-    <li><strong>Use simulation for iteration speed</strong>: enables repeated train/evaluate/improve runs in automation.</li>
+    <li><strong>Generalize in simulation first</strong>: tests wider/noisier conditions with robust train/validation scoring.</li>
+    <li><strong>Then harden realtime control</strong>: adds regime detection, optional hybrid reference input, and delay tracking.</li>
+    <li><strong>Use automation for iteration speed</strong>: enables repeated train/evaluate/improve runs without needing hardware every time.</li>
   </ol>
 
-  <h2>5) Practical expectations</h2>
+  <h2>7) Practical expectations</h2>
   <ul>
     <li>Best reduction appears at a local point and stable geometry.</li>
     <li>Lower frequencies are usually easier to reduce than broad high-frequency noise.</li>
+    <li>No single fixed controller is ideal for all noise; the code now chooses profiles based on observed signal features.</li>
     <li>Performance strongly depends on latency, mic/speaker placement, and room reflections.</li>
   </ul>
 
   <p>
-    Suggested next learning step: read <code>noise-cancelling-app/spec.md</code> and then follow the commands in
-    <code>noise-cancelling-app/README.md</code> while cross-referencing the source files above.
+    Suggested next learning step: read <code>noise-cancelling-app/spec.md</code>, then follow the workflow commands in
+    <code>noise-cancelling-app/README.md</code>, and use <code>docs/implementation_plan.md</code> as the step-by-step
+    execution checklist when changing the DSP or benchmark logic.
   </p>
 </body>
 </html>
