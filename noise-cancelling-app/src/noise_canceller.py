@@ -374,8 +374,8 @@ def render_tone_summary_svg(report: dict, run_dir: Path) -> Path | None:
     bar_x = left_x + 18.0
     bar_label_x = left_x + 18.0
     bar_value_x = left_x + 208.0
-    bar_before_y = left_y + 278.0
-    bar_after_y = left_y + 348.0
+    bar_before_y = left_y + 258.0
+    bar_after_y = left_y + 328.0
     bar_height = 26.0
     bar_max_w = 190.0
     bar_scale = 4.0
@@ -426,9 +426,9 @@ def render_tone_summary_svg(report: dict, run_dir: Path) -> Path | None:
     svg.append(_svg_text(bar_label_x, bar_after_y - 8, "After", size=13, anchor="start"))
     svg.append(_svg_text(bar_value_x, bar_before_y + 18, f"{before:.1f}", size=12, anchor="end", fill="#b56576"))
     svg.append(_svg_text(bar_value_x, bar_after_y + 18, f"{after:.1f}", size=12, anchor="end", fill="#6a994e"))
-    svg.append(_svg_text(left_x + 20, left_y + 510, "Interpretation", size=16, fill="#17302d"))
-    svg.append(_svg_text(left_x + 20, left_y + 538, "Higher After means the tone was amplified.", size=12))
-    svg.append(_svg_text(left_x + 20, left_y + 560, "A good run would push After below Before.", size=12))
+    svg.append(_svg_text(left_x + 20, left_y + 478, "Interpretation", size=16, fill="#17302d"))
+    svg.append(_svg_text(left_x + 20, left_y + 506, "Higher After means the tone was amplified.", size=12))
+    svg.append(_svg_text(left_x + 20, left_y + 528, "A good run would push After below Before.", size=12))
 
     trace_path = run_dir / "tone_summary.svg"
     trace_path.write_text("\n".join(svg + ["</svg>"]), encoding="utf-8")
