@@ -192,6 +192,19 @@
       color: var(--muted);
       font-size: 0.95rem;
     }
+    .diagram {
+      margin: 1rem 0 0.4rem;
+      padding: 1rem;
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.86), rgba(255, 250, 243, 0.92));
+      overflow: hidden;
+    }
+    .diagram-caption {
+      margin: 0.7rem 0 0;
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
     .inline-label {
       font-size: 0.74rem;
       font-weight: 700;
@@ -243,8 +256,8 @@
           <strong>profile detection + adaptive control</strong>
         </div>
         <div class="chip">
-          <span class="label">Safety net</span>
-          <strong>tests before each commit</strong>
+          <span class="label">Claim model</span>
+          <strong>ear-position validation + frozen baselines</strong>
         </div>
       </div>
     </header>
@@ -252,15 +265,80 @@
     <section>
       <h2>1) Big-picture concept</h2>
       <p class="section-intro">
-        Active Noise Cancellation (ANC) tries to reduce sound at a specific location (for example near a microphone)
-        by generating an "anti-noise" signal from a speaker. If anti-noise arrives with nearly opposite phase and similar
+        Active Noise Cancellation (ANC) tries to reduce sound at a specific location, such as the listener's ear, by
+        generating an "anti-noise" signal from a speaker. If anti-noise arrives with nearly opposite phase and similar
         amplitude to the unwanted sound, the two signals partly cancel.
       </p>
       <div class="note">
         In real life, full-band "cancel all soundwaves" is very hard because room acoustics, delay, and movement change constantly.
+        This repo is therefore aiming for a small, measurable quiet zone near the user, not a whole-room silence machine.
         This repo starts with practical POC steps: single-tone cancellation, simulated feedforward ANC, regime detection, and robust
         evaluation across several noise families.
       </div>
+      <div class="diagram" aria-label="Tone tuning mechanism diagram">
+        <svg viewBox="0 0 1100 330" width="100%" height="auto" role="img" aria-labelledby="tone-loop-title tone-loop-desc">
+          <title id="tone-loop-title">Tone online tuning loop</title>
+          <desc id="tone-loop-desc">A loop showing how the controller sends anti-tone to the speaker, the microphone measures the result, and the rolling window updates the controller.</desc>
+          <defs>
+            <marker id="arrow" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="strokeWidth">
+              <path d="M0,0 L12,6 L0,12 z" fill="#0f766e"></path>
+            </marker>
+            <marker id="arrow-warm" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="strokeWidth">
+              <path d="M0,0 L12,6 L0,12 z" fill="#b45309"></path>
+            </marker>
+            <linearGradient id="panel" x1="0" x2="1">
+              <stop offset="0%" stop-color="#ffffff" />
+              <stop offset="100%" stop-color="#f7f3eb" />
+            </linearGradient>
+          </defs>
+
+          <rect x="10" y="18" width="1080" height="294" rx="24" fill="url(#panel)" stroke="rgba(24, 33, 43, 0.12)" />
+
+          <!-- Main loop -->
+          <rect x="70" y="70" width="160" height="82" rx="18" fill="#e7f6f4" stroke="#0f766e" />
+          <text x="150" y="104" text-anchor="middle" font-size="16" font-weight="700" fill="#0f766e">Anti-tone</text>
+          <text x="150" y="128" text-anchor="middle" font-size="12" fill="#35554f">phase + amplitude</text>
+
+          <rect x="320" y="70" width="160" height="82" rx="18" fill="#fff3e2" stroke="#b45309" />
+          <text x="400" y="104" text-anchor="middle" font-size="16" font-weight="700" fill="#b45309">Speaker</text>
+          <text x="400" y="128" text-anchor="middle" font-size="12" fill="#6c4a17">plays anti-noise</text>
+
+          <rect x="570" y="70" width="160" height="82" rx="18" fill="#f0f3ff" stroke="#5163a6" />
+          <text x="650" y="104" text-anchor="middle" font-size="16" font-weight="700" fill="#5163a6">Mic / ear</text>
+          <text x="650" y="128" text-anchor="middle" font-size="12" fill="#4a5568">measures what is left</text>
+
+          <rect x="820" y="70" width="200" height="82" rx="18" fill="#f5efe7" stroke="#8c6d3b" />
+          <text x="920" y="104" text-anchor="middle" font-size="16" font-weight="700" fill="#8c6d3b">Rolling window</text>
+          <text x="920" y="128" text-anchor="middle" font-size="12" fill="#6b5a3a">stable recent history</text>
+
+          <rect x="250" y="205" width="260" height="70" rx="18" fill="#eefaf1" stroke="#6a994e" />
+          <text x="380" y="235" text-anchor="middle" font-size="16" font-weight="700" fill="#4d7d36">Online update</text>
+          <text x="380" y="257" text-anchor="middle" font-size="12" fill="#4d6640">move weights a little each cycle</text>
+
+          <rect x="600" y="205" width="290" height="70" rx="18" fill="#f9f0ff" stroke="#9b59b6" />
+          <text x="745" y="235" text-anchor="middle" font-size="16" font-weight="700" fill="#8e44ad">Latency seed</text>
+          <text x="745" y="257" text-anchor="middle" font-size="12" fill="#6a4a7a">optional starting phase estimate</text>
+
+          <path d="M230 111 C260 111, 290 111, 320 111" fill="none" stroke="#0f766e" stroke-width="3.5" marker-end="url(#arrow)" />
+          <path d="M480 111 C510 111, 540 111, 570 111" fill="none" stroke="#0f766e" stroke-width="3.5" marker-end="url(#arrow)" />
+          <path d="M730 111 C760 111, 790 111, 820 111" fill="none" stroke="#0f766e" stroke-width="3.5" marker-end="url(#arrow)" />
+          <path d="M920 152 C920 176, 920 194, 920 205" fill="none" stroke="#b45309" stroke-width="3" marker-end="url(#arrow-warm)" />
+          <path d="M600 240 C560 240, 535 240, 510 240" fill="none" stroke="#6a994e" stroke-width="3" marker-end="url(#arrow)" />
+          <path d="M380 205 C380 180, 380 160, 380 152" fill="none" stroke="#5163a6" stroke-width="3" marker-end="url(#arrow)" />
+          <path d="M745 205 C745 180, 745 160, 745 152" fill="none" stroke="#8e44ad" stroke-width="3" marker-end="url(#arrow)" />
+
+          <text x="120" y="183" font-size="12" fill="#57606d">1. generate anti-tone</text>
+          <text x="360" y="183" font-size="12" fill="#57606d">2. output through speaker</text>
+          <text x="600" y="183" font-size="12" fill="#57606d">3. acoustic path to mic</text>
+          <text x="834" y="183" font-size="12" fill="#57606d">4. summarize recent result</text>
+          <text x="268" y="294" font-size="12" fill="#57606d">5. use recent window to update weights</text>
+          <text x="630" y="294" font-size="12" fill="#57606d">6. use latency seed if available</text>
+        </svg>
+      </div>
+      <p class="diagram-caption">
+        The important idea is the loop: output anti-tone, measure what comes back, summarize a recent window, then nudge the controller.
+        If latency measurement works, it gives the loop a better starting phase. If it fails, the tuner has to search from a weaker starting point.
+      </p>
     </section>
 
     <section>
@@ -293,9 +371,19 @@
               <td>Prevents the optimizer from overfitting to one synthetic noise shape.</td>
             </tr>
             <tr>
+              <td><strong>Locked test set</strong></td>
+              <td>A frozen scenario set that is never used to tune parameters.</td>
+              <td>Catches overfitting and protects the meaning of any claimed improvement.</td>
+            </tr>
+            <tr>
               <td><strong>Robust score</strong></td>
               <td>A combined score using mean, median, worst-case, and stability, rather than just the best single result.</td>
               <td>Used by <code>tests/optimize_sim.py</code> to rank controllers for general-purpose behavior.</td>
+            </tr>
+            <tr>
+              <td><strong>Lower-tail score</strong></td>
+              <td>Metrics such as p10 and p25 that emphasize the weak cases instead of the average case.</td>
+              <td>Matches the plan's goal of rewarding controllers that stay useful across many scenarios, not just the easiest ones.</td>
             </tr>
             <tr>
               <td><strong>Hybrid reference</strong></td>
@@ -303,9 +391,24 @@
               <td>Gives the realtime controller a better signal to adapt from when hardware supports it.</td>
             </tr>
             <tr>
+              <td><strong>Control mic vs experience mic</strong></td>
+              <td>The control mic is on or near the phone; the experience mic represents the user's ear position.</td>
+              <td>The plan requires product claims to be validated at the experience mic, not just where the phone listens.</td>
+            </tr>
+            <tr>
               <td><strong>Delay estimation</strong></td>
               <td>Estimating how many samples separate the control signal from the mic response.</td>
               <td>Used in realtime hardening so the controller can track the effective path better.</td>
+            </tr>
+            <tr>
+              <td><strong>Frozen baseline</strong></td>
+              <td>A fixed reference controller or scenario result that stays unchanged across runs.</td>
+              <td>Lets the benchmark report real progress instead of just score movement.</td>
+            </tr>
+            <tr>
+              <td><strong>Fallback policy</strong></td>
+              <td>A decision about whether to keep ANC, lower strength, guide placement, switch to masking, or stop.</td>
+              <td>Prevents weak or unsafe scenarios from being forced into unstable cancellation.</td>
             </tr>
           </tbody>
         </table>
@@ -413,6 +516,11 @@
               <td><code>python src/noise_canceller.py --mode tone ...</code></td>
               <td>Runs a single-tone ANC test, measures latency, and saves WAV artifacts plus a JSON report.</td>
               <td>Use for the simplest hardware sanity check.</td>
+            </tr>
+            <tr>
+              <td><code>python src/noise_canceller.py --mode tone --calibrate-tone-phase --tone-online-tune --tone-online-window-sec 0.5 ...</code></td>
+              <td>Runs a tone demo that first estimates a starting phase from latency and then keeps adapting phase and amplitude during the run.</td>
+              <td>Use when you want to tune tone cancellation by ear in one live session rather than by staged probes.</td>
             </tr>
             <tr>
               <td><code>python src/noise_canceller.py --mode realtime ...</code></td>
@@ -526,7 +634,125 @@
     </section>
 
     <section>
-      <h2>8) Practical expectations</h2>
+      <h2>8) What the new evaluation plan adds</h2>
+      <p class="section-intro">
+        The newer plan turns this repository from a small simulation loop into a product-grade benchmark for a phone placed
+        near the user. These are the concepts that were not part of the earlier artifact.
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Concept</th><th>Plain-English meaning</th><th>Why it matters here</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Product target</strong></td>
+              <td>A phone within arm's reach should reduce steady low-frequency noise at the user's head position.</td>
+              <td>Sets a realistic claim: local quiet-zone improvement, not whole-room cancellation.</td>
+            </tr>
+            <tr>
+              <td><strong>Phone placement validation</strong></td>
+              <td>Validation cases that vary distance, orientation, speaker direction, room type, and user posture.</td>
+              <td>Encodes the fact that the physical setup is part of the problem, not a side detail.</td>
+            </tr>
+            <tr>
+              <td><strong>Scenario registry</strong></td>
+              <td>A versioned list of fixed scenarios with metadata such as noise family, seed, geometry, and device context.</td>
+              <td>Makes benchmark results auditable and reproducible.</td>
+            </tr>
+            <tr>
+              <td><strong>Validation tiers</strong></td>
+              <td>Separate train, validation, phone-placement validation, real-validation, mobile-probe, and locked-test tiers.</td>
+              <td>Only the train tier should drive optimization; the other tiers act as gates.</td>
+            </tr>
+            <tr>
+              <td><strong>Experience-mic scoring</strong></td>
+              <td>Score reduction where the user hears it, not just at the phone microphone.</td>
+              <td>Prevents false wins that look good at the control mic but do not help the listener.</td>
+            </tr>
+            <tr>
+              <td><strong>Real-validation set</strong></td>
+              <td>Fixed real recordings from local capture or external datasets.</td>
+              <td>Checks whether the controller survives non-synthetic acoustic behavior.</td>
+            </tr>
+            <tr>
+              <td><strong>Mobile probe</strong></td>
+              <td>A short repeatable run on actual phone hardware to measure latency, clipping, and stability.</td>
+              <td>Mobile ANC can fail because of audio pipeline delay or output limits even when simulation looks good.</td>
+            </tr>
+            <tr>
+              <td><strong>Hardware probe</strong></td>
+              <td>A deeper bench run with external measurement microphones, calibrated speakers, or dummy-head style setup.</td>
+              <td>Useful for checking whether simulator gains hold up in a more physical test rig.</td>
+            </tr>
+            <tr>
+              <td><strong>Lower-tail metrics</strong></td>
+              <td>Ranking by p10 or per-regime floors instead of average reduction only.</td>
+              <td>Rewards controllers that stay reliable across the weak cases.</td>
+            </tr>
+            <tr>
+              <td><strong>Staged search</strong></td>
+              <td>First search broadly, then refine promising candidates, then stress-test them on held-out sets.</td>
+              <td>Keeps optimization from wasting time on unstable or overfit settings.</td>
+            </tr>
+            <tr>
+              <td><strong>Safety and artifact metrics</strong></td>
+              <td>Clipping, saturation, true peak, output RMS, convergence time, and instability checks.</td>
+              <td>Stops the benchmark from rewarding cancellation that is loud, distorted, or unstable.</td>
+            </tr>
+            <tr>
+              <td><strong>Preservation metrics</strong></td>
+              <td>Checks for wanted-sound preservation, especially speech and other important transients.</td>
+              <td>Noise reduction is not useful if it also suppresses the sounds the user wants to keep.</td>
+            </tr>
+            <tr>
+              <td><strong>Frozen baselines</strong></td>
+              <td>Reference systems such as no cancellation, fixed anti-phase tone, current NLMS, and previous best.</td>
+              <td>Lets the benchmark say whether a candidate is genuinely better than known alternatives.</td>
+            </tr>
+            <tr>
+              <td><strong>Fallback mode</strong></td>
+              <td>If ANC is ineffective, the app should lower aggressiveness, guide placement, stop ANC, or switch to masking.</td>
+              <td>Safer than forcing cancellation when the acoustics or latency are not good enough.</td>
+            </tr>
+            <tr>
+              <td><strong>Safe user controls</strong></td>
+              <td>Bounded product controls such as strength, focus, quiet-spot retuning, and masking blend.</td>
+              <td>Gives the user useful control without letting them push the system into instability.</td>
+            </tr>
+            <tr>
+              <td><strong>React Native plus native audio</strong></td>
+              <td>React Native handles UX and calibration, while low-latency ANC runs in native audio code.</td>
+              <td>Keeps the product layer flexible without putting sample-by-sample DSP in the wrong runtime.</td>
+            </tr>
+            <tr>
+              <td><strong>Mobile runtime constraints</strong></td>
+              <td>Latency, speaker headroom, battery, thermal load, and OS audio limits.</td>
+              <td>These can dominate the real product behavior even if the offline model is good.</td>
+            </tr>
+            <tr>
+              <td><strong>Benchmark reports</strong></td>
+              <td>Each run should write JSON, CSV, plots, audio examples, and mobile-probe outputs.</td>
+              <td>Gives the team a reproducible record of what changed and why a candidate passed or failed.</td>
+            </tr>
+            <tr>
+              <td><strong>Claim scope by coverage class</strong></td>
+              <td>A claim is only valid for the noise families and physical setups that were actually validated.</td>
+              <td>Keeps the repo from overclaiming "all noise" when it only tested a narrower class.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="note">
+        The key claim boundary is simple: the app may say it improves the user's local quiet zone only for the noise
+        families, placements, and frequency ranges that are actually represented in validation and locked-test tiers.
+        It should not claim "all noise" or broad cancellation for moving-source, moving-listener, or high-frequency cases
+        unless those cases are specifically benchmarked.
+      </div>
+    </section>
+
+    <section>
+      <h2>9) Practical expectations</h2>
       <p class="section-intro">These are the constraints that keep the results realistic.</p>
       <ul>
         <li>Best reduction appears at a local point and stable geometry.</li>
