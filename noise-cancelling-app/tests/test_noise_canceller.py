@@ -11,10 +11,13 @@ sys.path.insert(0, str(SRC))
 
 from noise_canceller import (  # noqa: E402
     append_ring_buffer,
+    build_amplitude_probe_values,
+    build_phase_probe_values,
     build_tone_sweep_candidates,
     estimate_anti_phase_from_latency,
     estimate_delay,
     parse_float_list,
+    normalize_phase_deg,
     render_tone_summary_svg,
     snapshot_ring_buffer,
     update_tone_controller,
@@ -53,6 +56,12 @@ def test_update_tone_controller_moves_toward_cancellation() -> None:
     assert w_cos > 0.0
 
 
+def test_normalize_phase_and_probe_values() -> None:
+    assert normalize_phase_deg(-45.0) == 315.0
+    assert build_phase_probe_values(180.0, 15.0) == [180.0, 165.0, 195.0]
+    assert build_amplitude_probe_values(0.1, 0.05) == [0.1, 0.05, 0.15000000000000002]
+
+
 def test_ring_buffer_snapshot_preserves_order_across_wrap() -> None:
     buffer = np.zeros(5, dtype=np.float32)
     write_pos, filled = append_ring_buffer(buffer, 0, 0, np.array([1, 2, 3], dtype=np.float32))
@@ -77,3 +86,22 @@ def test_render_tone_summary_svg_writes_artifact(tmp_path: Path) -> None:
     assert path is not None
     assert path.exists()
     assert path.suffix == ".svg"
+
+
+def test_render_tone_summary_svg_supports_hillclimb_report(tmp_path: Path) -> None:
+    report = {
+        "tone_hillclimb": {
+            "trace": [
+                {"iteration": 1, "stage": "phase", "action": "move", "phase_step_deg": 15.0, "best_phase_deg": 180.0, "anti_amplitude": 0.1, "estimated_reduction_db": 1.0},
+                {"iteration": 2, "stage": "phase", "action": "shrink", "phase_step_deg": 7.5, "best_phase_deg": 180.0, "anti_amplitude": 0.1, "estimated_reduction_db": 1.0},
+            ],
+        },
+        "report": {
+            "before": {"tone_mag_db": 42.0},
+            "after": {"tone_mag_db": 36.0},
+            "estimated_reduction_db": 6.0,
+        },
+    }
+    path = render_tone_summary_svg(report, tmp_path)
+    assert path is not None
+    assert path.exists()

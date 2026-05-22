@@ -96,6 +96,18 @@ python src/noise_canceller.py \
   --tone-online-tune
 ```
 
+For a slower, more intuitive search that tries neighboring phase/amplitude settings and keeps only improvements, use:
+
+```bash
+python src/noise_canceller.py \
+  --input-device 1 \
+  --output-device 2 \
+  --freq 120 \
+  --duration 10 \
+  --calibrate-tone-phase \
+  --tone-hillclimb
+```
+
 Run realtime ambient cancellation attempt:
 
 ```bash
@@ -111,7 +123,8 @@ python src/noise_canceller.py \
 Artifacts are saved under `runs/<timestamp>/`:
 
 - `report.json`
-- `tone_summary.svg` for tone runs with online tuning
+- `tone_summary.svg` for tone runs with online tuning or hill-climb search
+- `tone_hillclimb/*` for hill-climb probe artifacts
 - `mic_recording.wav`
 - `speaker_output.wav`
 - `realtime_mic.wav` (realtime mode)

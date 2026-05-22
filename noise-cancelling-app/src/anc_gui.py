@@ -103,6 +103,7 @@ class AncLabApp(tk.Tk):
         self.anc_hybrid_mix = tk.DoubleVar(value=0.8)
         self.anc_calibrate_phase = tk.BooleanVar(value=True)
         self.anc_tone_online = tk.BooleanVar(value=True)
+        self.anc_tone_hillclimb = tk.BooleanVar(value=False)
         self.anc_tone_online_window = tk.DoubleVar(value=0.5)
 
         self.status_text = tk.StringVar(value="Ready.")
@@ -267,6 +268,7 @@ class AncLabApp(tk.Tk):
         ttk.Checkbutton(checks, text="Disable LMS", variable=self.anc_disable_lms).grid(row=0, column=0, sticky="w")
         ttk.Checkbutton(checks, text="Calibrate phase", variable=self.anc_calibrate_phase).grid(row=0, column=1, sticky="w", padx=(10, 0))
         ttk.Checkbutton(checks, text="Tone online tune", variable=self.anc_tone_online).grid(row=1, column=0, sticky="w", pady=(4, 0))
+        ttk.Checkbutton(checks, text="Tone hillclimb", variable=self.anc_tone_hillclimb).grid(row=1, column=1, sticky="w", padx=(10, 0), pady=(4, 0))
 
         btn_row = ttk.Frame(card)
         btn_row.pack(fill="x")
@@ -445,7 +447,9 @@ class AncLabApp(tk.Tk):
             cmd.append("--disable-lms")
         if self.anc_calibrate_phase.get() and self.anc_mode.get() == "tone":
             cmd.append("--calibrate-tone-phase")
-        if self.anc_tone_online.get() and self.anc_mode.get() == "tone":
+        if self.anc_tone_hillclimb.get() and self.anc_mode.get() == "tone":
+            cmd.append("--tone-hillclimb")
+        elif self.anc_tone_online.get() and self.anc_mode.get() == "tone":
             cmd.append("--tone-online-tune")
         return cmd
 
