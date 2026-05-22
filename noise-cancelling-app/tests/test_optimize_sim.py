@@ -9,7 +9,7 @@ TESTS = ROOT / "tests"
 sys.path.insert(0, str(SRC))
 sys.path.insert(0, str(TESTS))
 
-from optimize_sim import summarize_reductions  # noqa: E402
+from optimize_sim import should_refine, summarize_reductions  # noqa: E402
 
 
 def test_summarize_reductions_reports_robust_metrics() -> None:
@@ -19,3 +19,23 @@ def test_summarize_reductions_reports_robust_metrics() -> None:
     assert summary["worst_case_reduction_db"] == -1.0
     assert "robust_score" in summary
 
+
+def test_should_refine_requires_positive_validation() -> None:
+    good_state = {
+        "search_mode": "coarse",
+        "passed_thresholds": True,
+        "validation_metrics": {
+            "robust_score": 1.0,
+            "worst_case_reduction_db": 0.5,
+        },
+    }
+    bad_state = {
+        "search_mode": "coarse",
+        "passed_thresholds": False,
+        "validation_metrics": {
+            "robust_score": 1.0,
+            "worst_case_reduction_db": -0.5,
+        },
+    }
+    assert should_refine(good_state) is True
+    assert should_refine(bad_state) is False

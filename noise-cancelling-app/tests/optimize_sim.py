@@ -51,6 +51,30 @@ def load_previous_best(out_path: Path) -> dict | None:
     return config
 
 
+def load_previous_state(out_path: Path) -> dict | None:
+    if not out_path.exists():
+        return None
+    try:
+        payload = json.loads(out_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(payload, dict):
+        return None
+    best = payload.get("best")
+    if not isinstance(best, dict):
+        return None
+    config = best.get("config")
+    if not isinstance(config, dict):
+        return None
+    validation = best.get("validation_metrics")
+    return {
+        "search_mode": payload.get("search_mode"),
+        "config": config,
+        "validation_metrics": validation if isinstance(validation, dict) else None,
+        "passed_thresholds": bool(best.get("passed_thresholds", False)),
+    }
+
+
 def build_grid(previous_best: dict | None) -> tuple[dict[str, list[int] | list[float]], str]:
     if previous_best is None:
         return {
@@ -89,6 +113,17 @@ def build_grid(previous_best: dict | None) -> tuple[dict[str, list[int] | list[f
         ),
     }
     return refined_grid, "adaptive"
+
+
+def should_refine(previous_state: dict | None) -> bool:
+    if previous_state is None:
+        return False
+    validation = previous_state.get("validation_metrics") or {}
+    return bool(previous_state.get("passed_thresholds")) and float(
+        validation.get("robust_score", float("-inf"))
+    ) > 0.0 and float(
+        validation.get("worst_case_reduction_db", float("-inf"))
+    ) > 0.0
 
 
 def build_scenarios() -> dict[str, list[dict[str, int | float | str]]]:
@@ -141,14 +176,17 @@ def evaluate_controller(cfg: SimConfig, scenarios: list[dict[str, int | float | 
 
     summary = summarize_reductions(reductions)
     summary["scenario_count"] = len(scenarios)
+    summary["passed_thresholds"] = bool(summary["worst_case_reduction_db"] >= 0.0)
     summary["scenario_results"] = scenario_results
     return summary
 
 
 def main() -> None:
     out_path = ROOT / "runs" / "sim_optimization.json"
-    previous_best = load_previous_best(out_path)
-    grid, search_mode = build_grid(previous_best)
+    previous_state = load_previous_state(out_path)
+    previous_best = previous_state["config"] if previous_state else None
+    search_mode = "adaptive" if should_refine(previous_state) else "coarse"
+    grid, _ = build_grid(previous_best if search_mode == "adaptive" else None)
     scenario_sets = build_scenarios()
     trials: list[dict] = []
     for filter_len, step_size, leak, output_limit in itertools.product(
@@ -171,13 +209,22 @@ def main() -> None:
                 "config": cfg.__dict__,
                 "metrics": train_summary,
                 "validation_metrics": validation_summary,
+                "passed_thresholds": bool(train_summary["passed_thresholds"] and validation_summary["passed_thresholds"]),
             }
         )
 
-    trials.sort(key=lambda t: t["metrics"]["robust_score"], reverse=True)
+    trials.sort(
+        key=lambda t: (
+            bool(t["passed_thresholds"]),
+            t["validation_metrics"]["robust_score"],
+            t["metrics"]["robust_score"],
+        ),
+        reverse=True,
+    )
     out = {
         "search_mode": search_mode,
         "previous_best_config": previous_best,
+        "previous_state": previous_state,
         "scenario_sets": scenario_sets,
         "best": trials[0],
         "top10": trials[:10],
