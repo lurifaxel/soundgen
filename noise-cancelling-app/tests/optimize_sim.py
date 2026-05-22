@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import argparse
 import itertools
 import json
 import statistics
@@ -17,6 +18,35 @@ from anc_benchmarks import load_scenario_set  # noqa: E402
 
 def unique_sorted(values: list[int] | list[float]) -> list[int] | list[float]:
     return sorted(dict.fromkeys(values))
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Optimize ANC simulation settings.")
+    parser.add_argument(
+        "--mode",
+        choices=("full", "quick"),
+        default="full",
+        help="full evaluates every candidate; quick screens with a smaller train subset first",
+    )
+    parser.add_argument(
+        "--screening-limit",
+        type=int,
+        default=2,
+        help="number of scenarios to keep per set during quick screening",
+    )
+    parser.add_argument(
+        "--top-k",
+        type=int,
+        default=5,
+        help="number of screened candidates to fully evaluate in quick mode",
+    )
+    parser.add_argument(
+        "--grid-limit",
+        type=int,
+        default=8,
+        help="number of grid points to screen in quick mode",
+    )
+    return parser.parse_args()
 
 
 def summarize_reductions(reductions: list[float]) -> dict[str, float]:
@@ -222,6 +252,22 @@ def build_scenarios() -> tuple[dict[str, list[dict[str, int | float | str]]], di
     )
 
 
+def limit_scenarios(
+    scenarios: list[dict[str, int | float | str]],
+    limit: int | None,
+) -> list[dict[str, int | float | str]]:
+    if limit is None or limit >= len(scenarios):
+        return list(scenarios)
+    return list(scenarios[: max(1, limit)])
+
+
+def build_screening_sets(
+    scenario_sets: dict[str, list[dict[str, int | float | str]]],
+    limit: int,
+) -> dict[str, list[dict[str, int | float | str]]]:
+    return {name: limit_scenarios(scenarios, limit) for name, scenarios in scenario_sets.items()}
+
+
 def evaluate_baseline_suite(
     baselines: dict[str, SimConfig],
     scenario_sets: dict[str, list[dict[str, int | float | str]]],
@@ -323,21 +369,32 @@ def evaluate_controller(cfg: SimConfig, scenarios: list[dict[str, int | float | 
 
 
 def main() -> None:
+    args = parse_args()
     out_path = ROOT / "runs" / "sim_optimization.json"
     previous_state = load_previous_state(out_path)
     previous_best = previous_state["config"] if previous_state else None
     search_mode = "adaptive" if should_refine(previous_state) else "coarse"
     grid, _ = build_grid(previous_best if search_mode == "adaptive" else None)
     scenario_sets, scenario_registries = build_scenarios()
+    screening_sets = (
+        build_screening_sets(scenario_sets, args.screening_limit)
+        if args.mode == "quick"
+        else scenario_sets
+    )
     baseline_configs = build_baseline_configs(previous_best)
     baseline_reports = evaluate_baseline_suite(baseline_configs, scenario_sets)
+    screening_trials: list[dict] = []
     trials: list[dict] = []
-    for filter_len, step_size, leak, output_limit in itertools.product(
+    candidate_grid = itertools.product(
         grid["filter_len"],
         grid["step_size"],
         grid["leak"],
         grid["output_limit"],
-    ):
+    )
+    if args.mode == "quick":
+        candidate_grid = itertools.islice(candidate_grid, max(1, args.grid_limit))
+
+    for filter_len, step_size, leak, output_limit in candidate_grid:
         cfg = SimConfig(
             duration_sec=2.0,
             filter_len=filter_len,
@@ -345,7 +402,15 @@ def main() -> None:
             leak=leak,
             output_limit=output_limit,
         )
-        train_summary = evaluate_controller(cfg, scenario_sets["train"])
+        train_summary = evaluate_controller(cfg, screening_sets["train"])
+        if args.mode == "quick":
+            screening_trials.append(
+                {
+                    "config": cfg.__dict__,
+                    "screening_metrics": train_summary,
+                }
+            )
+            continue
         validation_summary = evaluate_controller(cfg, scenario_sets["validation"])
         phone_validation_summary = evaluate_controller(cfg, scenario_sets["phone_validation"])
         no_signal_summary = evaluate_controller(cfg, scenario_sets["no_signal"])
@@ -397,6 +462,38 @@ def main() -> None:
             }
         )
 
+    if args.mode == "quick":
+        screening_trials.sort(
+            key=lambda t: (
+                bool(t["screening_metrics"]["passed_thresholds"]),
+                t["screening_metrics"]["robust_score"],
+                t["screening_metrics"]["worst_case_reduction_db"],
+            ),
+            reverse=True,
+        )
+        shortlisted = screening_trials[: max(1, args.top_k)]
+        out = {
+            "search_mode": search_mode,
+            "run_mode": args.mode,
+            "screening_limit": args.screening_limit,
+            "top_k": args.top_k,
+            "grid_limit": args.grid_limit,
+            "previous_best_config": previous_best,
+            "previous_state": previous_state,
+            "scenario_registries": scenario_registries,
+            "screening_sets": screening_sets,
+            "screened_candidates": screening_trials,
+            "best": shortlisted[0],
+            "top10": shortlisted[:10],
+            "count": len(screening_trials),
+            "screened_count": len(screening_trials),
+        }
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(out, indent=2), encoding="utf-8")
+        print(json.dumps(out["best"], indent=2))
+        print(f"wrote {search_mode} optimization summary to {out_path} in quick mode")
+        return
+
     trials.sort(
         key=lambda t: (
             bool(t["passed_thresholds"]),
@@ -408,6 +505,10 @@ def main() -> None:
     )
     out = {
         "search_mode": search_mode,
+        "run_mode": args.mode,
+        "screening_limit": None,
+        "top_k": None,
+        "grid_limit": None,
         "previous_best_config": previous_best,
         "previous_state": previous_state,
         "scenario_registries": scenario_registries,
@@ -420,7 +521,7 @@ def main() -> None:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(out, indent=2), encoding="utf-8")
     print(json.dumps(out["best"], indent=2))
-    print(f"wrote {search_mode} optimization summary to {out_path}")
+    print(f"wrote {search_mode} optimization summary to {out_path} in full mode")
 
 
 if __name__ == "__main__":

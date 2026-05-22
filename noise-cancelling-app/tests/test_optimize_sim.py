@@ -9,7 +9,13 @@ TESTS = ROOT / "tests"
 sys.path.insert(0, str(SRC))
 sys.path.insert(0, str(TESTS))
 
-from optimize_sim import build_baseline_configs, choose_fallback_action, should_refine, summarize_reductions  # noqa: E402
+from optimize_sim import (  # noqa: E402
+    build_baseline_configs,
+    choose_fallback_action,
+    limit_scenarios,
+    should_refine,
+    summarize_reductions,
+)
 
 
 def test_summarize_reductions_reports_robust_metrics() -> None:
@@ -54,3 +60,9 @@ def test_baseline_configs_include_frozen_controls() -> None:
     assert baselines["no_cancellation"].controller_mode == "off"
     assert baselines["fixed_anti_phase_tone"].controller_mode == "tone"
     assert baselines["masking_only_fallback"].tone_hz == 1800.0
+
+
+def test_limit_scenarios_keeps_quick_screening_small() -> None:
+    scenarios = [{"seed": 1}, {"seed": 2}, {"seed": 3}]
+    screened = limit_scenarios(scenarios, 2)
+    assert screened == [{"seed": 1}, {"seed": 2}]
