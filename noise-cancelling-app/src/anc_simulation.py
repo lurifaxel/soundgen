@@ -36,16 +36,52 @@ def pink_like_noise(rng: np.random.Generator, n: int, poles: float) -> np.ndarra
     return out
 
 
+def brown_like_noise(rng: np.random.Generator, n: int) -> np.ndarray:
+    white = rng.standard_normal(n).astype(np.float32)
+    out = np.zeros(n, dtype=np.float32)
+    acc = 0.0
+    for i in range(n):
+        acc += float(white[i])
+        out[i] = acc
+    return out
+
+
+def burst_noise(rng: np.random.Generator, n: int) -> np.ndarray:
+    white = rng.standard_normal(n).astype(np.float32)
+    out = np.zeros(n, dtype=np.float32)
+    burst_len = max(32, n // 20)
+    gap_len = max(64, n // 16)
+    idx = 0
+    active = True
+    while idx < n:
+        span = burst_len if active else gap_len
+        end = min(n, idx + span)
+        if active:
+            ramp = np.linspace(0.25, 1.0, end - idx, dtype=np.float32)
+            out[idx:end] = white[idx:end] * ramp
+        idx = end
+        active = not active
+    return out
+
+
 def build_noise(cfg: SimConfig, rng: np.random.Generator, n: int) -> np.ndarray:
     white = rng.standard_normal(n).astype(np.float32)
     pink = pink_like_noise(rng, n, poles=cfg.pink_pole)
+    brown = brown_like_noise(rng, n)
+    burst = burst_noise(rng, n)
     if cfg.noise_mode == "white":
         base = white
     elif cfg.noise_mode == "pink":
         base = pink
+    elif cfg.noise_mode == "brown":
+        base = brown
+    elif cfg.noise_mode == "burst":
+        base = burst
     else:
         w = float(np.clip(cfg.blend, 0.0, 1.0))
-        base = (1.0 - w) * white + w * pink
+        harmonic = 0.5 * pink + 0.5 * brown
+        transient = 0.6 * burst + 0.4 * white
+        base = (1.0 - w) * transient + w * harmonic
     return base / (np.max(np.abs(base)) + 1e-8)
 
 
@@ -76,6 +112,7 @@ def simulate_nlms_anc(cfg: SimConfig) -> dict:
 
     h_sec = make_secondary_path(cfg)
     sec_len = len(h_sec)
+    sec_use = min(sec_len, cfg.filter_len)
     anti_at_mic = np.zeros(n, dtype=np.float32)
     speaker_out = np.zeros(n, dtype=np.float32)
     error = np.zeros(n, dtype=np.float32)
@@ -91,7 +128,7 @@ def simulate_nlms_anc(cfg: SimConfig) -> dict:
         x_vec = ref_hist.copy()
 
         filtered_hist[1:] = filtered_hist[:-1]
-        filtered_hist[0] = float(np.dot(h_sec, ref_hist[:sec_len]))
+        filtered_hist[0] = float(np.dot(h_sec[:sec_use], ref_hist[:sec_use]))
 
         y = float(np.dot(w, x_vec))
         y = float(np.clip(y, -cfg.output_limit, cfg.output_limit))

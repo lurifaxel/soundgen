@@ -23,6 +23,17 @@ def test_repeatable_with_same_seed() -> None:
     assert r1["metrics"]["estimated_reduction_db"] == r2["metrics"]["estimated_reduction_db"]
 
 
+def test_new_noise_modes_are_repeatable() -> None:
+    brown = SimConfig(duration_sec=2.0, seed=11, noise_mode="brown", step_size=0.06)
+    burst = SimConfig(duration_sec=2.0, seed=11, noise_mode="burst", step_size=0.06)
+    brown_1 = simulate_nlms_anc(brown)
+    brown_2 = simulate_nlms_anc(brown)
+    burst_1 = simulate_nlms_anc(burst)
+    burst_2 = simulate_nlms_anc(burst)
+    assert brown_1["metrics"]["estimated_reduction_db"] == brown_2["metrics"]["estimated_reduction_db"]
+    assert burst_1["metrics"]["estimated_reduction_db"] == burst_2["metrics"]["estimated_reduction_db"]
+
+
 def test_higher_step_size_adapts_faster_than_tiny_step() -> None:
     slow = SimConfig(duration_sec=2.0, seed=3, step_size=0.005)
     fast = SimConfig(duration_sec=2.0, seed=3, step_size=0.08)
