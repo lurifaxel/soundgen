@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 import sounddevice as sd
 from scipy.io import wavfile
+from adaptive_controller import AdaptiveConfig, AdaptiveNLMSController
 
 
 @dataclass
@@ -177,19 +178,21 @@ def run_realtime_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
     anti-noise output. It is a POC helper, not production-grade ANC.
     """
     filter_len = int(cfg.realtime_filter_len)
-    mu = float(cfg.lms_mu)
-    leak = float(cfg.realtime_leak)
-    out_limit = float(cfg.realtime_output_limit)
     total_samples = int(cfg.duration_sec * cfg.sample_rate)
+    controller = AdaptiveNLMSController(
+        AdaptiveConfig(
+            filter_len=filter_len,
+            step_size=float(cfg.lms_mu),
+            leak=float(cfg.realtime_leak),
+            output_limit=float(cfg.realtime_output_limit),
+        )
+    )
 
     mic_log = np.zeros(total_samples, dtype=np.float32)
     out_log = np.zeros(total_samples, dtype=np.float32)
-    weights = np.zeros(filter_len, dtype=np.float32)
-    x_hist = np.zeros(filter_len - 1, dtype=np.float32)
     state = {"idx": 0}
 
     def callback(indata, outdata, frames, _time_info, status):
-        nonlocal x_hist, weights
         if status:
             print(f"audio status: {status}")
 
@@ -202,27 +205,18 @@ def run_realtime_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
         x = indata[:n, 0].astype(np.float32)
         mic_log[i0:i1] = x
 
-        x_full = np.concatenate([x_hist, x]).astype(np.float32)
         y = np.zeros(n, dtype=np.float32)
-        e = np.zeros(n, dtype=np.float32)
-        eps = 1e-8
-
         for k in range(n):
-            x_vec = x_full[k : k + filter_len][::-1]
-            yk = -float(np.dot(weights, x_vec))
-            yk = float(np.clip(yk, -out_limit, out_limit))
-            ek = x[k] + yk
-            norm = float(np.dot(x_vec, x_vec) + eps)
-            weights = (1.0 - leak) * weights - (mu / norm) * ek * x_vec
+            yk, x_vec = controller.predict(float(x[k]))
+            ek = float(x[k] + yk)
+            controller.adapt(x_vec, ek)
             y[k] = yk
-            e[k] = ek
 
         out_log[i0:i1] = y
         outdata[:n, 0] = y
         if n < len(outdata):
             outdata[n:, 0] = 0.0
 
-        x_hist = x_full[-(filter_len - 1) :].copy()
         state["idx"] += n
         if state["idx"] >= total_samples:
             raise sd.CallbackStop
@@ -254,7 +248,7 @@ def run_realtime_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
         "after_rms_db": float(after_db),
         "estimated_reduction_db": float(before_db - after_db),
         "filter_len": filter_len,
-        "final_weight_rms": float(np.sqrt(np.mean(np.square(weights)) + 1e-12)),
+        "final_weight_rms": controller.weight_rms(),
     }
 
 

@@ -7,6 +7,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import numpy as np
+from adaptive_controller import AdaptiveConfig, AdaptiveNLMSController
 
 
 @dataclass
@@ -73,15 +74,17 @@ def simulate_nlms_anc(cfg: SimConfig) -> dict:
     speaker_out = np.zeros(n, dtype=np.float32)
     error = np.zeros(n, dtype=np.float32)
 
-    w = np.zeros(cfg.filter_len, dtype=np.float32)
-    x_hist = np.zeros(cfg.filter_len - 1, dtype=np.float32)
+    controller = AdaptiveNLMSController(
+        AdaptiveConfig(
+            filter_len=cfg.filter_len,
+            step_size=cfg.step_size,
+            leak=cfg.leak,
+            output_limit=cfg.output_limit,
+        )
+    )
 
     for i in range(n):
-        x_hist = np.append(x_hist, ref[i])[-(cfg.filter_len - 1) :]
-        x_vec = np.concatenate(([ref[i]], x_hist[::-1]))[: cfg.filter_len].astype(np.float32)
-
-        y = -float(np.dot(w, x_vec))
-        y = float(np.clip(y, -cfg.output_limit, cfg.output_limit))
+        y, x_vec = controller.predict(float(ref[i]))
         speaker_out[i] = y
 
         # secondary path from speaker to mic
@@ -93,9 +96,7 @@ def simulate_nlms_anc(cfg: SimConfig) -> dict:
 
         e = primary[i] + anti
         error[i] = e
-
-        norm = float(np.dot(x_vec, x_vec) + 1e-9)
-        w = (1.0 - cfg.leak) * w - (cfg.step_size / norm) * e * x_vec
+        controller.adapt(x_vec, float(e))
 
     first = max(cfg.sample_rate // 2, n // 6)
     baseline = primary[:first]
@@ -107,7 +108,7 @@ def simulate_nlms_anc(cfg: SimConfig) -> dict:
             "baseline_rms_db": rms_db(baseline),
             "post_rms_db": rms_db(post),
             "estimated_reduction_db": float(reduction),
-            "final_weight_rms": float(np.sqrt(np.mean(np.square(w)) + 1e-12)),
+            "final_weight_rms": controller.weight_rms(),
         },
     }
 
