@@ -2,7 +2,9 @@
 
 Ideal outcome: Mac and Smartphone apps that activate noise cancelling and meaningfully reduces noise levels for the user.
 
-Important workflow point: work on improving the noise cancelling mechanism must be quantifiable and repeatable so that agents can work on improving it on their own. Inspiration from [OpenAI Codex Iterate on Difficult Problems-article](https://developers.openai.com/codex/use-cases/iterate-on-difficult-problems).
+Important workflow point:
+- Work on improving the noise cancelling mechanism must be quantifiable and repeatable so that agents can work on improving it on their own. Inspiration from [OpenAI Codex Iterate on Difficult Problems-article](https://developers.openai.com/codex/use-cases/iterate-on-difficult-problems).
+- Evaluating the noise cancelling must also be easy and convenient to do for human users
 
 Milestones in prio order:
 - Meaningful noise cancellation in prototype running on Macbook
