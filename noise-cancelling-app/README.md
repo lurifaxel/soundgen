@@ -9,6 +9,7 @@ Minimal Python CLI for validating narrowband active noise cancellation in one lo
 - Runs a low-frequency test tone (80–300 Hz suggested).
 - Records microphone input during playback.
 - Applies anti-tone cancellation with manual phase/amplitude and optional adaptive NLMS-style updates.
+- Supports realtime cancellation mode (`--mode realtime`) that listens to ambient audio and attempts broadband cancellation using an adaptive FIR/NLMS controller.
 - Saves run artifacts: config + latency + WAVs + dB report.
 
 ## Setup
@@ -39,11 +40,25 @@ python src/noise_canceller.py \
   --anti-amp 0.12
 ```
 
+Run realtime ambient cancellation attempt:
+
+```bash
+python src/noise_canceller.py \
+  --mode realtime \
+  --input-device 1 \
+  --output-device 2 \
+  --duration 20 \
+  --realtime-filter-len 256 \
+  --realtime-output-limit 0.4
+```
+
 Artifacts are saved under `runs/<timestamp>/`:
 
 - `report.json`
 - `mic_recording.wav`
 - `speaker_output.wav`
+- `realtime_mic.wav` (realtime mode)
+- `realtime_speaker.wav` (realtime mode)
 
 ## Notes
 

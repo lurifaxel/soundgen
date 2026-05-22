@@ -28,6 +28,9 @@ class RunConfig:
     lms_enabled: bool = True
     lms_mu: float = 0.0008
     lms_secondary_delay_samples: int = 22
+    realtime_filter_len: int = 256
+    realtime_leak: float = 1e-5
+    realtime_output_limit: float = 0.4
 
 
 def list_devices() -> None:
@@ -167,6 +170,94 @@ def run_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
     }
 
 
+def run_realtime_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
+    """Broadband realtime cancellation attempt (single mic + single speaker).
+
+    This uses a simple adaptive FIR (NLMS) that maps recent mic samples into
+    anti-noise output. It is a POC helper, not production-grade ANC.
+    """
+    filter_len = int(cfg.realtime_filter_len)
+    mu = float(cfg.lms_mu)
+    leak = float(cfg.realtime_leak)
+    out_limit = float(cfg.realtime_output_limit)
+    total_samples = int(cfg.duration_sec * cfg.sample_rate)
+
+    mic_log = np.zeros(total_samples, dtype=np.float32)
+    out_log = np.zeros(total_samples, dtype=np.float32)
+    weights = np.zeros(filter_len, dtype=np.float32)
+    x_hist = np.zeros(filter_len - 1, dtype=np.float32)
+    state = {"idx": 0}
+
+    def callback(indata, outdata, frames, _time_info, status):
+        nonlocal x_hist, weights
+        if status:
+            print(f"audio status: {status}")
+
+        i0 = state["idx"]
+        i1 = min(i0 + frames, total_samples)
+        n = i1 - i0
+        if n <= 0:
+            raise sd.CallbackStop
+
+        x = indata[:n, 0].astype(np.float32)
+        mic_log[i0:i1] = x
+
+        x_full = np.concatenate([x_hist, x]).astype(np.float32)
+        y = np.zeros(n, dtype=np.float32)
+        e = np.zeros(n, dtype=np.float32)
+        eps = 1e-8
+
+        for k in range(n):
+            x_vec = x_full[k : k + filter_len][::-1]
+            yk = -float(np.dot(weights, x_vec))
+            yk = float(np.clip(yk, -out_limit, out_limit))
+            ek = x[k] + yk
+            norm = float(np.dot(x_vec, x_vec) + eps)
+            weights = (1.0 - leak) * weights - (mu / norm) * ek * x_vec
+            y[k] = yk
+            e[k] = ek
+
+        out_log[i0:i1] = y
+        outdata[:n, 0] = y
+        if n < len(outdata):
+            outdata[n:, 0] = 0.0
+
+        x_hist = x_full[-(filter_len - 1) :].copy()
+        state["idx"] += n
+        if state["idx"] >= total_samples:
+            raise sd.CallbackStop
+
+    with sd.Stream(
+        samplerate=cfg.sample_rate,
+        blocksize=cfg.block_size,
+        dtype="float32",
+        channels=(1, 1),
+        device=(cfg.input_device, cfg.output_device),
+        callback=callback,
+    ):
+        while state["idx"] < total_samples:
+            time.sleep(0.05)
+
+    before_n = max(cfg.block_size * 8, int(cfg.settle_seconds * cfg.sample_rate))
+    before_n = min(before_n, total_samples // 2)
+    before = mic_log[:before_n]
+    after = mic_log[before_n:]
+
+    before_db = rms_db(before)
+    after_db = rms_db(after)
+    wavfile.write(run_dir / "realtime_mic.wav", cfg.sample_rate, mic_log)
+    wavfile.write(run_dir / "realtime_speaker.wav", cfg.sample_rate, out_log)
+
+    return {
+        "mode": "realtime_broadband_nlms",
+        "before_rms_db": float(before_db),
+        "after_rms_db": float(after_db),
+        "estimated_reduction_db": float(before_db - after_db),
+        "filter_len": filter_len,
+        "final_weight_rms": float(np.sqrt(np.mean(np.square(weights)) + 1e-12)),
+    }
+
+
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Noise cancellation POC CLI")
     p.add_argument("--list-devices", action="store_true")
@@ -180,6 +271,10 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--tone-amp", type=float, default=0.15)
     p.add_argument("--disable-lms", action="store_true")
     p.add_argument("--output-dir", default="runs")
+    p.add_argument("--mode", choices=("tone", "realtime"), default="tone")
+    p.add_argument("--realtime-filter-len", type=int, default=256)
+    p.add_argument("--realtime-leak", type=float, default=1e-5)
+    p.add_argument("--realtime-output-limit", type=float, default=0.4)
     return p.parse_args()
 
 
@@ -199,13 +294,16 @@ def main() -> None:
         input_device=args.input_device,
         output_device=args.output_device,
         lms_enabled=not args.disable_lms,
+        realtime_filter_len=args.realtime_filter_len,
+        realtime_leak=args.realtime_leak,
+        realtime_output_limit=args.realtime_output_limit,
     )
 
     run_dir = Path(args.output_dir) / time.strftime("%Y%m%d-%H%M%S")
     run_dir.mkdir(parents=True, exist_ok=True)
 
     latency = measure_roundtrip_latency(cfg)
-    result = run_cancellation(cfg, run_dir)
+    result = run_cancellation(cfg, run_dir) if args.mode == "tone" else run_realtime_cancellation(cfg, run_dir)
     report = {
         "config": asdict(cfg),
         "latency": latency,
