@@ -87,3 +87,31 @@ Artifacts are saved under `runs/<timestamp>/`:
 - Built for macOS first, but it can run on other OSes supported by PortAudio.
 - For best results use wired speaker + external USB mic in fixed geometry.
 - Start with stable single-frequency tone before broader-band ambitions.
+
+## Simulation + test loop (train → evaluate → improve)
+
+To make ANC logic improvement repeatable and automatable without depending on physical hardware every run, this repo now includes an offline simulator and test suite.
+
+Run deterministic simulation once:
+
+```bash
+python src/anc_simulation.py --seed 123
+```
+
+Run automated tests:
+
+```bash
+pytest tests/test_anc_simulation.py
+```
+
+Run parameter search loop (automatable for agent iterations):
+
+```bash
+python tests/optimize_sim.py
+```
+
+This writes `runs/sim_optimization.json` with top-performing parameter sets by estimated dB reduction. An agent can repeatedly:
+1. modify adaptation logic,
+2. run `pytest`,
+3. run `python tests/optimize_sim.py`,
+4. compare best reduction metrics over time.

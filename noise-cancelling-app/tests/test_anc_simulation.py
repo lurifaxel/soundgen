@@ -1,0 +1,31 @@
+from __future__ import annotations
+
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+SRC = ROOT / "src"
+sys.path.insert(0, str(SRC))
+
+from anc_simulation import SimConfig, simulate_nlms_anc  # noqa: E402
+
+
+def test_reduction_is_positive_for_blend_noise() -> None:
+    cfg = SimConfig(duration_sec=3.0, seed=7, noise_mode="blend", filter_len=96, step_size=0.06)
+    report = simulate_nlms_anc(cfg)
+    assert report["metrics"]["estimated_reduction_db"] > 1.0
+
+
+def test_repeatable_with_same_seed() -> None:
+    cfg = SimConfig(duration_sec=2.5, seed=99, noise_mode="pink")
+    r1 = simulate_nlms_anc(cfg)
+    r2 = simulate_nlms_anc(cfg)
+    assert r1["metrics"]["estimated_reduction_db"] == r2["metrics"]["estimated_reduction_db"]
+
+
+def test_higher_step_size_adapts_faster_than_tiny_step() -> None:
+    slow = SimConfig(duration_sec=2.0, seed=3, step_size=0.005)
+    fast = SimConfig(duration_sec=2.0, seed=3, step_size=0.08)
+    rslow = simulate_nlms_anc(slow)
+    rfast = simulate_nlms_anc(fast)
+    assert rfast["metrics"]["estimated_reduction_db"] > rslow["metrics"]["estimated_reduction_db"]
