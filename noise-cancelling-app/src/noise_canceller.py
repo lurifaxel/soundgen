@@ -39,6 +39,9 @@ class RunConfig:
     reference_channel: int | None = None
     error_channel: int = 0
     realtime_hybrid_mix: float = 0.8
+    tone_online_tune: bool = False
+    tone_online_mu: float = 0.35
+    tone_online_trace_sec: float = 0.25
 
 
 def list_devices() -> None:
@@ -133,6 +136,21 @@ def estimate_anti_phase_from_latency(
     return float((180.0 - phase_deg) % 360.0)
 
 
+def update_tone_controller(
+    w_sin: float,
+    w_cos: float,
+    coeff_sin: float,
+    coeff_cos: float,
+    mu: float,
+) -> tuple[float, float]:
+    mu = float(max(0.0, min(1.0, mu)))
+    target_sin = -float(coeff_sin)
+    target_cos = -float(coeff_cos)
+    new_w_sin = (1.0 - mu) * float(w_sin) + mu * target_sin
+    new_w_cos = (1.0 - mu) * float(w_cos) + mu * target_cos
+    return float(new_w_sin), float(new_w_cos)
+
+
 def parse_float_list(raw: str) -> list[float]:
     values: list[float] = []
     for part in raw.split(","):
@@ -220,6 +238,22 @@ def sweep_tone_settings(
     }
 
 
+def analyze_tone_coefficients(
+    signal: np.ndarray,
+    tone_sin: np.ndarray,
+    tone_cos: np.ndarray,
+) -> dict[str, float]:
+    pwr = float(np.dot(tone_sin, tone_sin) + np.dot(tone_cos, tone_cos) + 1e-9)
+    coeff_sin = float(np.dot(signal, tone_sin) / pwr)
+    coeff_cos = float(np.dot(signal, tone_cos) / pwr)
+    residual_mag = float(math.hypot(coeff_sin, coeff_cos))
+    return {
+        "coeff_sin": coeff_sin,
+        "coeff_cos": coeff_cos,
+        "residual_mag": residual_mag,
+    }
+
+
 def run_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
     total_samples = int(cfg.duration_sec * cfg.sample_rate)
     rec = np.zeros(total_samples, dtype=np.float32)
@@ -234,7 +268,9 @@ def run_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
     w_sin = cfg.anti_amplitude
     w_cos = 0.0
 
-    state = {"idx": 0}
+    state = {"idx": 0, "next_trace_idx": int(cfg.settle_seconds * cfg.sample_rate)}
+    tone_trace: list[dict] = []
+    trace_interval = max(cfg.block_size, int(cfg.tone_online_trace_sec * cfg.sample_rate))
 
     def callback(indata, outdata, frames, _time_info, status):
         nonlocal w_sin, w_cos
@@ -256,15 +292,37 @@ def run_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
         x = indata[:frames, 0].copy()
         rec[i0:i1] = x
 
-        if cfg.lms_enabled and i0 > int(cfg.settle_seconds * cfg.sample_rate):
+        if i0 > int(cfg.settle_seconds * cfg.sample_rate):
             xs = tone_sin[i0:i1]
             xc = tone_cos[i0:i1]
-            pwr = float(np.dot(xs, xs) + np.dot(xc, xc) + 1e-9)
-            grad_s = float(np.dot(x, xs))
-            grad_c = float(np.dot(x, xc))
-            step = cfg.lms_mu / pwr
-            w_sin -= step * grad_s
-            w_cos -= step * grad_c
+            if cfg.tone_online_tune:
+                coeffs = analyze_tone_coefficients(x, xs, xc)
+                w_sin, w_cos = update_tone_controller(
+                    w_sin,
+                    w_cos,
+                    coeffs["coeff_sin"],
+                    coeffs["coeff_cos"],
+                    cfg.tone_online_mu,
+                )
+                if i1 >= state["next_trace_idx"]:
+                    tone_trace.append(
+                        {
+                            "time_sec": float(i1 / cfg.sample_rate),
+                            "coeff_sin": coeffs["coeff_sin"],
+                            "coeff_cos": coeffs["coeff_cos"],
+                            "residual_mag": coeffs["residual_mag"],
+                            "w_sin": float(w_sin),
+                            "w_cos": float(w_cos),
+                        }
+                    )
+                    state["next_trace_idx"] = i1 + trace_interval
+            elif cfg.lms_enabled:
+                pwr = float(np.dot(xs, xs) + np.dot(xc, xc) + 1e-9)
+                grad_s = float(np.dot(x, xs))
+                grad_c = float(np.dot(x, xc))
+                step = cfg.lms_mu / pwr
+                w_sin -= step * grad_s
+                w_cos -= step * grad_c
 
         state["idx"] += frames
         if state["idx"] >= total_samples:
@@ -296,6 +354,7 @@ def run_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
         "after": after_stats,
         "estimated_reduction_db": float(reduction_db),
         "final_weights": {"sin": float(w_sin), "cos": float(w_cos)},
+        "tone_online_trace": tone_trace if cfg.tone_online_tune else None,
     }
 
 
@@ -454,6 +513,7 @@ def run_realtime_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
 
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Noise cancellation POC CLI")
+    p.add_argument("--gui", action="store_true", help="launch the desktop control panel")
     p.add_argument("--list-devices", action="store_true")
     p.add_argument("--input-device", type=int)
     p.add_argument("--output-device", type=int)
@@ -492,6 +552,23 @@ def parse_args() -> argparse.Namespace:
         help="probe a small phase/amplitude grid before the final tone run",
     )
     p.add_argument(
+        "--tone-online-tune",
+        action="store_true",
+        help="adapt tone cancellation continuously in one live run instead of doing staged probes",
+    )
+    p.add_argument(
+        "--tone-online-mu",
+        type=float,
+        default=0.35,
+        help="smoothing factor for continuous tone coefficient updates",
+    )
+    p.add_argument(
+        "--tone-online-trace-sec",
+        type=float,
+        default=0.25,
+        help="interval for recording rolling tone adaptation trace points",
+    )
+    p.add_argument(
         "--tone-sweep-probe-sec",
         type=float,
         default=2.5,
@@ -512,6 +589,11 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
+    if args.gui:
+        from anc_gui import main as gui_main
+
+        gui_main()
+        return
     if args.list_devices:
         list_devices()
         return
@@ -535,6 +617,9 @@ def main() -> None:
         reference_channel=args.reference_channel,
         error_channel=args.error_channel,
         realtime_hybrid_mix=args.realtime_hybrid_mix,
+        tone_online_tune=args.tone_online_tune,
+        tone_online_mu=args.tone_online_mu,
+        tone_online_trace_sec=args.tone_online_trace_sec,
     )
 
     run_dir = Path(args.output_dir) / time.strftime("%Y%m%d-%H%M%S")
@@ -550,7 +635,7 @@ def main() -> None:
             args.tone_phase_latency_scale,
         )
     sweep_report = None
-    if args.mode == "tone" and args.tone_sweep:
+    if args.mode == "tone" and args.tone_sweep and not args.tone_online_tune:
         base_phase = calibrated_phase if calibrated_phase is not None else cfg.anti_phase_deg
         sweep_report = sweep_tone_settings(
             cfg,
@@ -562,6 +647,8 @@ def main() -> None:
         )
         cfg.anti_phase_deg = float(sweep_report["best"]["phase_deg"])
         cfg.anti_amplitude = float(sweep_report["best"]["anti_amplitude"])
+    elif args.mode == "tone" and args.tone_sweep and args.tone_online_tune:
+        print("tone sweep ignored because tone online tune is enabled")
     elif calibrated_phase is not None:
         cfg.anti_phase_deg = calibrated_phase
     result = run_cancellation(cfg, run_dir) if args.mode == "tone" else run_realtime_cancellation(cfg, run_dir)
@@ -571,6 +658,11 @@ def main() -> None:
         "calibration": {
             "tone_phase_from_latency": calibrated_phase,
             "tone_phase_latency_scale": args.tone_phase_latency_scale if args.calibrate_tone_phase else None,
+        },
+        "tone_online": {
+            "enabled": args.tone_online_tune,
+            "mu": args.tone_online_mu if args.tone_online_tune else None,
+            "trace_sec": args.tone_online_trace_sec if args.tone_online_tune else None,
         },
         "tone_sweep": sweep_report,
         "report": result,

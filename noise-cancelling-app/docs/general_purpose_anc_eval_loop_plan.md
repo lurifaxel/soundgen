@@ -420,6 +420,7 @@ Implementation:
 - Keep Python as the reference implementation and optimizer authority.
 - Define a portable config format that mobile can consume later.
 - Avoid committing to C++ until the interface is stable.
+- Keep the single-tone MacBook demo as a continuous online tuner with rolling trace output, not as a staged probe-then-final sweep.
 
 Verification:
 
@@ -430,6 +431,7 @@ Validation:
 
 - Existing best-known configs should produce equivalent benchmark results through the engine boundary.
 - Reports should include the engine version and config schema version.
+- The tone demo should show adaptation in the same live session and emit a rolling trace of the controller state.
 
 Commit gate:
 

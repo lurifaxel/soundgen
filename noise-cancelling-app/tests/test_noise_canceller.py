@@ -14,6 +14,7 @@ from noise_canceller import (  # noqa: E402
     estimate_anti_phase_from_latency,
     estimate_delay,
     parse_float_list,
+    update_tone_controller,
 )
 
 
@@ -41,3 +42,9 @@ def test_tone_sweep_candidates_cover_phase_and_amplitude_grid() -> None:
 
 def test_parse_float_list_handles_commas_and_spaces() -> None:
     assert parse_float_list(" -15, 0, 15 ") == [-15.0, 0.0, 15.0]
+
+
+def test_update_tone_controller_moves_toward_cancellation() -> None:
+    w_sin, w_cos = update_tone_controller(0.12, 0.0, 0.08, -0.04, 0.5)
+    assert w_sin < 0.12
+    assert w_cos > 0.0

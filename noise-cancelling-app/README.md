@@ -30,6 +30,19 @@ pip install -r requirements.txt
 
 ## Usage
 
+Launch the desktop control panel:
+
+```bash
+python src/noise_canceller.py --gui
+```
+
+The GUI gives you:
+
+- separate start/stop controls for test noise and ANC
+- sliders for tone, amplitude, phase, filter length, leak, output limit, and timing
+- checkboxes for LMS, tone calibration, and continuous tone online tuning
+- device selectors for input/output routing
+
 List audio devices:
 
 ```bash
@@ -68,6 +81,18 @@ python src/noise_canceller.py \
   --duration 10 \
   --anti-phase 180 \
   --anti-amp 0.12
+```
+
+For a single-session tone demo that continuously adapts phase/amplitude as it listens, add:
+
+```bash
+python src/noise_canceller.py \
+  --input-device 1 \
+  --output-device 2 \
+  --freq 120 \
+  --duration 10 \
+  --calibrate-tone-phase \
+  --tone-online-tune
 ```
 
 Run realtime ambient cancellation attempt:
