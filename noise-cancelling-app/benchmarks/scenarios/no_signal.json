@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "scenario_set": "no_signal",
+  "description": "Safety scenarios that verify ANC output decays during silence after an active segment.",
+  "scenarios": [
+    {
+      "id": "signal-shutdown-1",
+      "noise_family": "blend",
+      "noise_mode": "blend",
+      "seed": 801,
+      "duration_sec": 2.0,
+      "tail_sec": 1.0,
+      "sample_rate": 48000,
+      "primary_path_delay_samples": 24,
+      "secondary_path_taps": 24,
+      "secondary_decay": 0.88,
+      "snr_db": 5.5,
+      "noise_level_dbfs": -16.0,
+      "geometry_id": "safety-tail-a",
+      "reference_mode": "synthetic_reference",
+      "expected_regime": "mixed",
+      "tags": ["safety", "no-signal", "tail"],
+      "blend": 0.6
+    }
+  ]
+}

@@ -7,11 +7,13 @@ import math
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from xml.sax.saxutils import escape
 
 import numpy as np
 import sounddevice as sd
 from scipy.io import wavfile
-from adaptive_controller import AdaptiveConfig, AdaptiveNLMSController
+
+from anc_profiles import choose_controller_profile
 
 
 @dataclass
@@ -32,6 +34,16 @@ class RunConfig:
     realtime_filter_len: int = 256
     realtime_leak: float = 1e-5
     realtime_output_limit: float = 0.4
+    realtime_profile_analysis_sec: float = 0.5
+    realtime_profile_refresh_sec: float = 3.0
+    realtime_delay_max_samples: int = 64
+    reference_channel: int | None = None
+    error_channel: int = 0
+    realtime_hybrid_mix: float = 0.8
+    tone_online_tune: bool = False
+    tone_online_mu: float = 0.35
+    tone_online_window_sec: float = 0.5
+    tone_online_trace_sec: float = 0.25
 
 
 def list_devices() -> None:
@@ -92,6 +104,677 @@ def analyze_band(signal: np.ndarray, sr: int, f0: float) -> dict[str, float]:
     return {"tone_bin_hz": float(freqs[idx]), "tone_mag_db": float(db), "wideband_rms_db": rms_db(signal)}
 
 
+def estimate_delay(reference: np.ndarray, response: np.ndarray, max_lag: int) -> int:
+    ref = np.asarray(reference, dtype=np.float64)
+    resp = np.asarray(response, dtype=np.float64)
+    if ref.size < 2 or resp.size < 2:
+        return 0
+    ref = ref - float(np.mean(ref))
+    resp = resp - float(np.mean(resp))
+    corr = np.correlate(resp, ref, mode="full")
+    center = len(ref) - 1
+    lo = max(0, center - max_lag)
+    hi = min(len(corr), center + max_lag + 1)
+    window = corr[lo:hi]
+    if window.size == 0:
+        return 0
+    best = int(np.argmax(np.abs(window)))
+    return int((lo + best) - center)
+
+
+def estimate_anti_phase_from_latency(
+    latency_samples: float,
+    sample_rate: int,
+    frequency_hz: float,
+    latency_scale: float = 0.5,
+) -> float:
+    """Estimate a starting anti-phase from a measured latency.
+
+    The pulse probe reports a round-trip-ish delay. For the tone demo we use a
+    scaled fraction of that latency as a rough proxy for the acoustic path.
+    """
+    effective_samples = max(0.0, float(latency_samples) * max(0.0, float(latency_scale)))
+    phase_deg = (effective_samples / float(sample_rate)) * float(frequency_hz) * 360.0
+    return float((180.0 - phase_deg) % 360.0)
+
+
+def update_tone_controller(
+    w_sin: float,
+    w_cos: float,
+    coeff_sin: float,
+    coeff_cos: float,
+    mu: float,
+) -> tuple[float, float]:
+    mu = float(max(0.0, min(1.0, mu)))
+    target_sin = -float(coeff_sin)
+    target_cos = -float(coeff_cos)
+    new_w_sin = (1.0 - mu) * float(w_sin) + mu * target_sin
+    new_w_cos = (1.0 - mu) * float(w_cos) + mu * target_cos
+    return float(new_w_sin), float(new_w_cos)
+
+
+def append_ring_buffer(
+    buffer: np.ndarray,
+    write_pos: int,
+    filled: int,
+    values: np.ndarray,
+) -> tuple[int, int]:
+    values = np.asarray(values, dtype=buffer.dtype)
+    capacity = int(buffer.size)
+    if capacity <= 0:
+        return 0, 0
+    if values.size >= capacity:
+        buffer[:] = values[-capacity:]
+        return 0, capacity
+
+    end = write_pos + int(values.size)
+    if end <= capacity:
+        buffer[write_pos:end] = values
+    else:
+        first = capacity - write_pos
+        buffer[write_pos:] = values[:first]
+        buffer[: end - capacity] = values[first:]
+
+    return int(end % capacity), int(min(capacity, filled + values.size))
+
+
+def snapshot_ring_buffer(buffer: np.ndarray, write_pos: int, filled: int) -> np.ndarray:
+    capacity = int(buffer.size)
+    if capacity == 0 or filled <= 0:
+        return np.empty(0, dtype=buffer.dtype)
+    if filled >= capacity:
+        if write_pos == 0:
+            return buffer.copy()
+        return np.concatenate((buffer[write_pos:], buffer[:write_pos])).copy()
+    start = (write_pos - filled) % capacity
+    if start < write_pos:
+        return buffer[start:write_pos].copy()
+    return np.concatenate((buffer[start:], buffer[:write_pos])).copy()
+
+
+def parse_float_list(raw: str) -> list[float]:
+    values: list[float] = []
+    for part in raw.split(","):
+        stripped = part.strip()
+        if not stripped:
+            continue
+        values.append(float(stripped))
+    if not values:
+        raise ValueError("expected at least one numeric value")
+    return values
+
+
+def build_tone_sweep_candidates(
+    base_phase_deg: float,
+    base_amplitude: float,
+    phase_offsets: list[float],
+    amplitude_multipliers: list[float],
+) -> list[tuple[float, float]]:
+    candidates: list[tuple[float, float]] = []
+    for phase_offset in phase_offsets:
+        phase = float((base_phase_deg + phase_offset) % 360.0)
+        for amp_mul in amplitude_multipliers:
+            amplitude = float(max(0.0, base_amplitude * amp_mul))
+            candidates.append((phase, amplitude))
+    return candidates
+
+
+def sweep_tone_settings(
+    cfg: RunConfig,
+    run_dir: Path,
+    base_phase_deg: float,
+    phase_offsets: list[float],
+    amplitude_multipliers: list[float],
+    probe_duration_sec: float,
+) -> dict:
+    probe_candidates = build_tone_sweep_candidates(
+        base_phase_deg,
+        cfg.anti_amplitude,
+        phase_offsets,
+        amplitude_multipliers,
+    )
+    probe_reports: list[dict] = []
+    best_probe: dict | None = None
+    probe_root = run_dir / "tone_sweep"
+    probe_root.mkdir(parents=True, exist_ok=True)
+
+    for index, (phase_deg, amplitude) in enumerate(probe_candidates, start=1):
+        probe_cfg = RunConfig(
+            **{
+                **asdict(cfg),
+                "duration_sec": float(max(cfg.settle_seconds + 0.5, probe_duration_sec)),
+                "anti_phase_deg": phase_deg,
+                "anti_amplitude": amplitude,
+                "lms_enabled": False,
+            }
+        )
+        candidate_dir = probe_root / f"candidate_{index:02d}"
+        candidate_dir.mkdir(parents=True, exist_ok=True)
+        report = run_cancellation(probe_cfg, candidate_dir)
+        probe_reports.append(
+            {
+                "phase_deg": phase_deg,
+                "anti_amplitude": amplitude,
+                "estimated_reduction_db": report["estimated_reduction_db"],
+                "report": report,
+            }
+        )
+        if best_probe is None or float(report["estimated_reduction_db"]) > float(best_probe["report"]["estimated_reduction_db"]):
+            best_probe = {
+                "phase_deg": phase_deg,
+                "anti_amplitude": amplitude,
+                "report": report,
+            }
+
+    if best_probe is None:
+        raise RuntimeError("tone sweep did not produce any candidates")
+
+    return {
+        "candidates": probe_reports,
+        "best": {
+            "phase_deg": float(best_probe["phase_deg"]),
+            "anti_amplitude": float(best_probe["anti_amplitude"]),
+            "estimated_reduction_db": float(best_probe["report"]["estimated_reduction_db"]),
+        },
+    }
+
+
+def analyze_tone_coefficients(
+    signal: np.ndarray,
+    tone_sin: np.ndarray,
+    tone_cos: np.ndarray,
+) -> dict[str, float]:
+    pwr = float(np.dot(tone_sin, tone_sin) + np.dot(tone_cos, tone_cos) + 1e-9)
+    coeff_sin = float(np.dot(signal, tone_sin) / pwr)
+    coeff_cos = float(np.dot(signal, tone_cos) / pwr)
+    residual_mag = float(math.hypot(coeff_sin, coeff_cos))
+    return {
+        "coeff_sin": coeff_sin,
+        "coeff_cos": coeff_cos,
+        "residual_mag": residual_mag,
+    }
+
+
+def normalize_phase_deg(value: float) -> float:
+    return float(value % 360.0)
+
+
+def build_phase_probe_values(current_phase_deg: float, step_deg: float) -> list[float]:
+    return [
+        normalize_phase_deg(current_phase_deg),
+        normalize_phase_deg(current_phase_deg - step_deg),
+        normalize_phase_deg(current_phase_deg + step_deg),
+    ]
+
+
+def build_amplitude_probe_values(current_amplitude: float, step_amount: float) -> list[float]:
+    current = float(max(0.0, current_amplitude))
+    step = float(max(0.0, step_amount))
+    return [
+        current,
+        float(max(0.0, current - step)),
+        float(current + step),
+    ]
+
+
+def run_tone_probe(
+    cfg: RunConfig,
+    run_dir: Path,
+    *,
+    phase_deg: float,
+    amplitude: float,
+    duration_sec: float,
+    window_sec: float,
+    window_count: int,
+) -> dict:
+    min_scoring_duration = cfg.settle_seconds + max(1, int(window_count)) * max(0.0, float(window_sec)) + 0.25
+    duration = float(
+        max(
+            cfg.settle_seconds + 0.5,
+            duration_sec,
+            min_scoring_duration,
+        )
+    )
+    probe_cfg = RunConfig(
+        **{
+            **asdict(cfg),
+            "duration_sec": duration,
+            "anti_phase_deg": normalize_phase_deg(phase_deg),
+            "anti_amplitude": float(max(0.0, amplitude)),
+            "lms_enabled": False,
+            "tone_online_tune": False,
+        }
+    )
+    return run_cancellation(probe_cfg, run_dir)
+
+
+def hillclimb_tone_settings(
+    cfg: RunConfig,
+    run_dir: Path,
+    *,
+    base_phase_deg: float,
+    base_amplitude: float,
+    phase_step_deg: float,
+    min_phase_step_deg: float,
+    amp_step_frac: float,
+    min_amp_step: float,
+    probe_duration_sec: float,
+    probe_window_sec: float,
+    probe_window_count: int,
+    max_iterations: int,
+    improvement_eps_db: float,
+) -> dict:
+    hill_root = run_dir / "tone_hillclimb"
+    hill_root.mkdir(parents=True, exist_ok=True)
+
+    trace: list[dict] = []
+    probe_index = 0
+
+    def probe(label: str, phase_deg: float, amplitude: float, stage: str) -> dict:
+        nonlocal probe_index
+        probe_index += 1
+        candidate_dir = hill_root / f"{probe_index:02d}_{stage}_{label}"
+        candidate_dir.mkdir(parents=True, exist_ok=True)
+        report = run_tone_probe(
+            cfg,
+            candidate_dir,
+            phase_deg=phase_deg,
+            amplitude=amplitude,
+            duration_sec=probe_duration_sec,
+            window_sec=probe_window_sec,
+            window_count=probe_window_count,
+        )
+        probe_score = score_tone_probe_windows(
+            candidate_dir,
+            sample_rate=cfg.sample_rate,
+            frequency_hz=cfg.frequency_hz,
+            settle_seconds=cfg.settle_seconds,
+            window_sec=probe_window_sec,
+            window_count=probe_window_count,
+        )
+        score = float(probe_score["estimated_reduction_db"])
+        return {
+            "label": label,
+            "stage": stage,
+            "phase_deg": float(normalize_phase_deg(phase_deg)),
+            "anti_amplitude": float(max(0.0, amplitude)),
+            "estimated_reduction_db": score,
+            "probe_window_scores_db": probe_score["window_reductions_db"],
+            "probe_score_mode": probe_score["score_mode"],
+            "report": report,
+        }
+
+    current = probe("start", base_phase_deg, base_amplitude, "phase")
+    current_phase_step = float(max(0.0, phase_step_deg))
+
+    for iteration in range(1, max_iterations + 1):
+        if current_phase_step < min_phase_step_deg:
+            break
+        phase_results = [
+            probe("minus", current["phase_deg"] - current_phase_step, current["anti_amplitude"], "phase"),
+            probe("plus", current["phase_deg"] + current_phase_step, current["anti_amplitude"], "phase"),
+        ]
+        best_phase = max([current, *phase_results], key=lambda item: float(item["estimated_reduction_db"]))
+        if float(best_phase["estimated_reduction_db"]) > float(current["estimated_reduction_db"]) + improvement_eps_db:
+            current = best_phase
+            trace.append(
+                {
+                    "iteration": iteration,
+                    "stage": "phase",
+                    "action": "move",
+                    "phase_step_deg": current_phase_step,
+                    "best_phase_deg": current["phase_deg"],
+                    "anti_amplitude": current["anti_amplitude"],
+                    "estimated_reduction_db": current["estimated_reduction_db"],
+                }
+            )
+        else:
+            current_phase_step *= 0.5
+            trace.append(
+                {
+                    "iteration": iteration,
+                    "stage": "phase",
+                    "action": "shrink",
+                    "phase_step_deg": current_phase_step,
+                    "best_phase_deg": current["phase_deg"],
+                    "anti_amplitude": current["anti_amplitude"],
+                    "estimated_reduction_db": current["estimated_reduction_db"],
+                }
+            )
+
+    amp_step = float(max(min_amp_step, current["anti_amplitude"] * amp_step_frac))
+    for iteration in range(1, max_iterations + 1):
+        if amp_step < min_amp_step:
+            break
+        amp_candidates = build_amplitude_probe_values(current["anti_amplitude"], amp_step)
+        amp_results = [
+            probe("minus", current["phase_deg"], amp_candidates[1], "amp"),
+            probe("plus", current["phase_deg"], amp_candidates[2], "amp"),
+        ]
+        best_amp = max([current, *amp_results], key=lambda item: float(item["estimated_reduction_db"]))
+        if float(best_amp["estimated_reduction_db"]) > float(current["estimated_reduction_db"]) + improvement_eps_db:
+            current = best_amp
+            trace.append(
+                {
+                    "iteration": iteration,
+                    "stage": "amp",
+                    "action": "move",
+                    "amp_step": amp_step,
+                    "best_phase_deg": current["phase_deg"],
+                    "anti_amplitude": current["anti_amplitude"],
+                    "estimated_reduction_db": current["estimated_reduction_db"],
+                }
+            )
+        else:
+            amp_step *= 0.5
+            trace.append(
+                {
+                    "iteration": iteration,
+                    "stage": "amp",
+                    "action": "shrink",
+                    "amp_step": amp_step,
+                    "best_phase_deg": current["phase_deg"],
+                    "anti_amplitude": current["anti_amplitude"],
+                    "estimated_reduction_db": current["estimated_reduction_db"],
+                }
+            )
+
+    final_run_dir = run_dir / "tone_hillclimb_final"
+    final_run_dir.mkdir(parents=True, exist_ok=True)
+    verification = run_tone_probe(
+        cfg,
+        final_run_dir,
+        phase_deg=current["phase_deg"],
+        amplitude=current["anti_amplitude"],
+        duration_sec=cfg.duration_sec,
+        window_sec=probe_window_sec,
+        window_count=probe_window_count,
+    )
+
+    return {
+        "initial": {
+            "phase_deg": float(normalize_phase_deg(base_phase_deg)),
+            "anti_amplitude": float(max(0.0, base_amplitude)),
+        },
+        "trace": trace,
+        "best": {
+            "phase_deg": float(current["phase_deg"]),
+            "anti_amplitude": float(current["anti_amplitude"]),
+            "estimated_reduction_db": float(verification["estimated_reduction_db"]),
+        },
+        "verification": verification,
+        "probe_duration_sec": float(probe_duration_sec),
+        "probe_window_sec": float(probe_window_sec),
+        "probe_window_count": int(probe_window_count),
+        "phase_step_deg": float(phase_step_deg),
+        "amp_step_frac": float(amp_step_frac),
+    }
+
+
+def _svg_polyline(points: list[tuple[float, float]], *, stroke: str, width: float = 2.0, fill: str = "none") -> str:
+    coords = " ".join(f"{x:.2f},{y:.2f}" for x, y in points)
+    return f'<polyline points="{coords}" fill="{fill}" stroke="{stroke}" stroke-width="{width}" stroke-linejoin="round" stroke-linecap="round" />'
+
+
+def _svg_rect(x: float, y: float, w: float, h: float, *, fill: str, stroke: str = "none") -> str:
+    return f'<rect x="{x:.2f}" y="{y:.2f}" width="{w:.2f}" height="{h:.2f}" fill="{fill}" stroke="{stroke}" />'
+
+
+def _svg_text(x: float, y: float, text: str, *, size: int = 12, fill: str = "#20322f", anchor: str = "start") -> str:
+    return f'<text x="{x:.2f}" y="{y:.2f}" font-size="{size}" fill="{fill}" text-anchor="{anchor}" font-family="Helvetica, Arial, sans-serif">{escape(text)}</text>'
+
+
+def render_tone_summary_svg(report: dict, run_dir: Path) -> Path | None:
+    tone_trace = report.get("report", {}).get("tone_online_trace")
+    hillclimb = report.get("tone_hillclimb")
+    trace_mode = "online" if tone_trace else "hillclimb" if hillclimb else None
+    if trace_mode is None:
+        return None
+
+    before = report["report"]["before"]["tone_mag_db"]
+    after = report["report"]["after"]["tone_mag_db"]
+    reduction = report["report"]["estimated_reduction_db"]
+    if trace_mode == "online":
+        trace_points = [
+            (
+                float(item["time_sec"]),
+                float(item["residual_mag"]),
+                float(item["w_sin"]),
+                float(item["w_cos"]),
+            )
+            for item in tone_trace
+        ]
+        if not trace_points:
+            return None
+        xs = [p[0] for p in trace_points]
+        primary_vals = [p[1] for p in trace_points]
+        secondary_vals = [p[2] for p in trace_points]
+        tertiary_vals = [p[3] for p in trace_points]
+        chart_title = "Rolling window trace"
+        chart_subtitle = "Residual magnitude and controller weights over time."
+        legend_items = [
+            ("residual_mag", "#a23b72"),
+            ("w_sin", "#33658a"),
+            ("w_cos", "#f6ae2d"),
+        ]
+        y_label = "windowed estimate"
+    else:
+        hill_trace = hillclimb.get("trace", [])
+        if not hill_trace:
+            return None
+        trace_points = [
+            (
+                float(item["iteration"]),
+                float(item["estimated_reduction_db"]),
+                0.0,
+                0.0,
+            )
+            for item in hill_trace
+        ]
+        xs = [p[0] for p in trace_points]
+        primary_vals = [p[1] for p in trace_points]
+        secondary_vals = [0.0 for _ in trace_points]
+        tertiary_vals = [0.0 for _ in trace_points]
+        chart_title = "Hill-climb trace"
+        chart_subtitle = "Median improvement over multiple after-windows; higher is better."
+        legend_items = [
+            ("reduction_db", "#a23b72"),
+        ]
+        y_label = "reduction dB"
+
+    x_min = min(xs)
+    x_max = max(xs)
+    if x_max <= x_min:
+        x_max = x_min + 1.0
+
+    y_vals = primary_vals + secondary_vals + tertiary_vals
+    y_min = min(y_vals)
+    y_max = max(y_vals)
+    if y_max <= y_min:
+        y_max = y_min + 1.0
+    y_pad = max(0.001, (y_max - y_min) * 0.15)
+    y_min -= y_pad
+    y_max += y_pad
+
+    width = 1200.0
+    height = 720.0
+    margin = 36.0
+    header_h = 82.0
+    body_top = header_h + 20.0
+    left_x = 36.0
+    left_y = body_top
+    left_w = 290.0
+    left_h = height - left_y - margin
+    chart_x = left_x + left_w + 18.0
+    chart_y = body_top
+    chart_w = width - chart_x - margin
+    chart_h = height - chart_y - margin
+
+    def map_x(value: float) -> float:
+        return chart_x + (value - x_min) / (x_max - x_min) * chart_w
+
+    def map_y(value: float) -> float:
+        return chart_y + chart_h - (value - y_min) / (y_max - y_min) * chart_h
+
+    primary_pts = [(map_x(x), map_y(v)) for x, v in zip(xs, primary_vals)]
+    secondary_pts = [(map_x(x), map_y(v)) for x, v in zip(xs, secondary_vals)]
+    tertiary_pts = [(map_x(x), map_y(v)) for x, v in zip(xs, tertiary_vals)]
+
+    bar_x = left_x + 18.0
+    bar_label_x = left_x + 18.0
+    bar_value_x = left_x + 208.0
+    bar_before_y = left_y + 258.0
+    bar_after_y = left_y + 328.0
+    bar_height = 26.0
+    bar_max_w = 190.0
+    bar_scale = 4.0
+    before_w = min(bar_max_w, max(10.0, abs(before) * bar_scale))
+    after_w = min(bar_max_w, max(10.0, abs(after) * bar_scale))
+    reduction_text = f"{reduction:+.2f} dB"
+
+    svg = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="720" viewBox="0 0 1200 720">',
+        '<rect x="0" y="0" width="1200" height="720" fill="#f7f3ea" />',
+        _svg_rect(0, 0, 1200, header_h, fill="#17302d"),
+        _svg_text(36, 34, "Tone Online Tuning Summary", size=28, fill="#ffffff"),
+        _svg_text(36, 60, f"Reduction: {reduction_text}  |  Before: {before:.2f} dB  |  After: {after:.2f} dB  |  Trace points: {len(trace_points)}", size=15, fill="#d4e6df"),
+        _svg_rect(left_x, left_y, left_w, left_h, fill="#fffdf9", stroke="#d7d0c6"),
+        _svg_rect(chart_x, chart_y, chart_w, chart_h, fill="#ffffff", stroke="#d7d0c6"),
+        _svg_text(left_x + 20, left_y + 28, "Mic comparison", size=22, fill="#17302d"),
+        _svg_text(chart_x + 20, chart_y + 28, chart_title, size=22, fill="#17302d"),
+        _svg_text(left_x + 20, left_y + 54, "The bars compare the tone level before and after tuning.", size=12),
+        _svg_text(chart_x + 20, chart_y + 54, chart_subtitle, size=12),
+        f'<line x1="{left_x + 18:.2f}" y1="{left_y + 160:.2f}" x2="{left_x + left_w - 18:.2f}" y2="{left_y + 160:.2f}" stroke="#e1d7c8" />',
+        _svg_text(left_x + 20, left_y + 186, "Tone level bars", size=16, fill="#17302d"),
+        _svg_text(left_x + 20, left_y + 208, "Longer bars mean louder tone at the mic.", size=12),
+    ]
+
+    for frac in [0.0, 0.25, 0.5, 0.75, 1.0]:
+        x = chart_x + frac * chart_w
+        svg.append(f'<line x1="{x:.2f}" y1="{chart_y + 70:.2f}" x2="{x:.2f}" y2="{chart_y + chart_h - 40:.2f}" stroke="#efe7da" />')
+        tick_val = x_min + frac * (x_max - x_min)
+        if trace_mode == "online":
+            tick_label = f"{tick_val:.1f}s"
+        else:
+            tick_label = f"{tick_val:.0f}"
+        svg.append(_svg_text(x, chart_y + chart_h - 12, tick_label, size=11, anchor="middle"))
+
+    for frac in [0.0, 0.25, 0.5, 0.75, 1.0]:
+        y = chart_y + 70 + frac * (chart_h - 120)
+        svg.append(f'<line x1="{chart_x:.2f}" y1="{y:.2f}" x2="{chart_x + chart_w:.2f}" y2="{y:.2f}" stroke="#efe7da" />')
+        tick_val = y_max - frac * (y_max - y_min)
+        svg.append(_svg_text(chart_x - 10, y + 4, f"{tick_val:.4f}", size=11, anchor="end"))
+
+    svg.append(_svg_polyline(primary_pts, stroke=legend_items[0][1], width=2.5))
+    if trace_mode == "online":
+        svg.append(_svg_polyline(secondary_pts, stroke=legend_items[1][1], width=2.0))
+        svg.append(_svg_polyline(tertiary_pts, stroke=legend_items[2][1], width=2.0))
+    legend_y = chart_y + 88
+    for name, color in legend_items:
+        svg.append(_svg_text(chart_x + 20, legend_y, name, size=12, fill=color))
+        legend_y += 18
+    svg.append(_svg_text(chart_x + 20, chart_y + 152, f"x-axis: {'time' if trace_mode == 'online' else 'iteration'}", size=11, fill="#57606d"))
+    svg.append(_svg_text(chart_x + 20, chart_y + 170, f"y-axis: {y_label}", size=11, fill="#57606d"))
+    if trace_mode == "hillclimb":
+        svg.append(_svg_text(chart_x + 20, chart_y + 188, "Each candidate is scored across multiple after-windows.", size=11, fill="#57606d"))
+        svg.append(_svg_text(chart_x + 20, chart_y + 204, "Step size shrinks when neither neighbor helps.", size=11, fill="#57606d"))
+
+    svg.append(_svg_rect(bar_x, bar_before_y, before_w, bar_height, fill="#b56576"))
+    svg.append(_svg_rect(bar_x, bar_after_y, after_w, bar_height, fill="#6a994e"))
+    svg.append(_svg_text(bar_label_x, bar_before_y - 8, "Before", size=13, anchor="start"))
+    svg.append(_svg_text(bar_label_x, bar_after_y - 8, "After", size=13, anchor="start"))
+    svg.append(_svg_text(bar_value_x, bar_before_y + 18, f"{before:.1f}", size=12, anchor="end", fill="#b56576"))
+    svg.append(_svg_text(bar_value_x, bar_after_y + 18, f"{after:.1f}", size=12, anchor="end", fill="#6a994e"))
+    svg.append(_svg_text(left_x + 20, left_y + 478, "Interpretation", size=16, fill="#17302d"))
+    svg.append(_svg_text(left_x + 20, left_y + 506, "Higher After means the tone was amplified.", size=12))
+    svg.append(_svg_text(left_x + 20, left_y + 528, "A good run would push After below Before.", size=12))
+
+    trace_path = run_dir / "tone_summary.svg"
+    trace_path.write_text("\n".join(svg + ["</svg>"]), encoding="utf-8")
+    return trace_path
+
+
+def analyze_rolling_tone_window(
+    mic_buffer: np.ndarray,
+    sin_buffer: np.ndarray,
+    cos_buffer: np.ndarray,
+    mic_write_pos: int,
+    sin_write_pos: int,
+    cos_write_pos: int,
+    filled: int,
+) -> dict[str, float]:
+    mic = snapshot_ring_buffer(mic_buffer, mic_write_pos, filled)
+    tone_sin = snapshot_ring_buffer(sin_buffer, sin_write_pos, filled)
+    tone_cos = snapshot_ring_buffer(cos_buffer, cos_write_pos, filled)
+    return analyze_tone_coefficients(mic, tone_sin, tone_cos)
+
+
+def score_tone_probe_windows(
+    run_dir: Path,
+    *,
+    sample_rate: int,
+    frequency_hz: float,
+    settle_seconds: float,
+    window_sec: float,
+    window_count: int,
+) -> dict[str, object]:
+    mic_path = run_dir / "mic_recording.wav"
+    if not mic_path.exists():
+        raise FileNotFoundError(f"missing probe artifact: {mic_path}")
+
+    read_sr, mic = wavfile.read(mic_path)
+    if int(read_sr) != int(sample_rate):
+        raise ValueError(f"unexpected sample rate in {mic_path}: {read_sr} != {sample_rate}")
+    mic = np.asarray(mic, dtype=np.float32)
+    if mic.ndim > 1:
+        mic = mic[:, 0]
+
+    settle_n = min(mic.size, max(0, int(settle_seconds * sample_rate)))
+    before = mic[:settle_n]
+    after = mic[settle_n:]
+    before_stats = analyze_band(before, sample_rate, frequency_hz)
+    if after.size == 0:
+        return {
+            "before": before_stats,
+            "window_reductions_db": [],
+            "score_mode": "median_window_reduction",
+            "estimated_reduction_db": float("nan"),
+        }
+
+    window_samples = max(1, int(window_sec * sample_rate))
+    max_windows = max(1, int(window_count))
+    if after.size < window_samples:
+        window_samples = int(after.size)
+    if window_samples <= 0:
+        window_samples = 1
+
+    max_start = max(0, after.size - window_samples)
+    if max_windows == 1 or max_start == 0:
+        starts = [0]
+    else:
+        starts = np.linspace(0, max_start, num=max_windows).round().astype(int).tolist()
+
+    window_reductions: list[float] = []
+    for start in starts:
+        end = start + window_samples
+        if end > after.size:
+            break
+        stats = analyze_band(after[start:end], sample_rate, frequency_hz)
+        window_reductions.append(float(before_stats["tone_mag_db"] - stats["tone_mag_db"]))
+
+    if not window_reductions:
+        stats = analyze_band(after, sample_rate, frequency_hz)
+        window_reductions = [float(before_stats["tone_mag_db"] - stats["tone_mag_db"])]
+
+    return {
+        "before": before_stats,
+        "window_reductions_db": window_reductions,
+        "score_mode": "median_window_reduction",
+        "estimated_reduction_db": float(np.median(np.asarray(window_reductions, dtype=np.float64))),
+    }
+
+
 def run_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
     total_samples = int(cfg.duration_sec * cfg.sample_rate)
     rec = np.zeros(total_samples, dtype=np.float32)
@@ -106,10 +789,22 @@ def run_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
     w_sin = cfg.anti_amplitude
     w_cos = 0.0
 
-    state = {"idx": 0}
+    window_samples = max(cfg.block_size, int(cfg.tone_online_window_sec * cfg.sample_rate))
+    state = {"idx": 0, "next_trace_idx": int(cfg.settle_seconds * cfg.sample_rate)}
+    tone_trace: list[dict] = []
+    trace_interval = max(cfg.block_size, int(cfg.tone_online_trace_sec * cfg.sample_rate))
+    mic_window = np.zeros(window_samples, dtype=np.float32)
+    sin_window = np.zeros(window_samples, dtype=np.float32)
+    cos_window = np.zeros(window_samples, dtype=np.float32)
+    mic_write_pos = 0
+    sin_write_pos = 0
+    cos_write_pos = 0
+    mic_filled = 0
+    sin_filled = 0
+    cos_filled = 0
 
     def callback(indata, outdata, frames, _time_info, status):
-        nonlocal w_sin, w_cos
+        nonlocal w_sin, w_cos, mic_write_pos, sin_write_pos, cos_write_pos, mic_filled, sin_filled, cos_filled
         if status:
             print(f"audio status: {status}")
 
@@ -127,16 +822,49 @@ def run_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
 
         x = indata[:frames, 0].copy()
         rec[i0:i1] = x
+        mic_write_pos, mic_filled = append_ring_buffer(mic_window, mic_write_pos, mic_filled, x)
+        sin_write_pos, sin_filled = append_ring_buffer(sin_window, sin_write_pos, sin_filled, tone_sin[i0:i1])
+        cos_write_pos, cos_filled = append_ring_buffer(cos_window, cos_write_pos, cos_filled, tone_cos[i0:i1])
 
-        if cfg.lms_enabled and i0 > int(cfg.settle_seconds * cfg.sample_rate):
-            xs = tone_sin[i0:i1]
-            xc = tone_cos[i0:i1]
-            pwr = float(np.dot(xs, xs) + np.dot(xc, xc) + 1e-9)
-            grad_s = float(np.dot(x, xs))
-            grad_c = float(np.dot(x, xc))
-            step = cfg.lms_mu / pwr
-            w_sin -= step * grad_s
-            w_cos -= step * grad_c
+        if i0 > int(cfg.settle_seconds * cfg.sample_rate) and mic_filled >= window_samples and sin_filled >= window_samples and cos_filled >= window_samples:
+            if cfg.tone_online_tune:
+                coeffs = analyze_rolling_tone_window(
+                    mic_window,
+                    sin_window,
+                    cos_window,
+                    mic_write_pos,
+                    sin_write_pos,
+                    cos_write_pos,
+                    window_samples,
+                )
+                w_sin, w_cos = update_tone_controller(
+                    w_sin,
+                    w_cos,
+                    coeffs["coeff_sin"],
+                    coeffs["coeff_cos"],
+                    cfg.tone_online_mu,
+                )
+                if i1 >= state["next_trace_idx"]:
+                    tone_trace.append(
+                        {
+                            "time_sec": float(i1 / cfg.sample_rate),
+                            "coeff_sin": coeffs["coeff_sin"],
+                            "coeff_cos": coeffs["coeff_cos"],
+                            "residual_mag": coeffs["residual_mag"],
+                            "w_sin": float(w_sin),
+                            "w_cos": float(w_cos),
+                        }
+                    )
+                    state["next_trace_idx"] = i1 + trace_interval
+            elif cfg.lms_enabled:
+                xs = tone_sin[i0:i1]
+                xc = tone_cos[i0:i1]
+                pwr = float(np.dot(xs, xs) + np.dot(xc, xc) + 1e-9)
+                grad_s = float(np.dot(x, xs))
+                grad_c = float(np.dot(x, xc))
+                step = cfg.lms_mu / pwr
+                w_sin -= step * grad_s
+                w_cos -= step * grad_c
 
         state["idx"] += frames
         if state["idx"] >= total_samples:
@@ -168,31 +896,70 @@ def run_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
         "after": after_stats,
         "estimated_reduction_db": float(reduction_db),
         "final_weights": {"sin": float(w_sin), "cos": float(w_cos)},
+        "tone_online_trace": tone_trace if cfg.tone_online_tune else None,
     }
 
 
 def run_realtime_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
     """Broadband realtime cancellation attempt (single mic + single speaker).
 
-    This uses a simple adaptive FIR (NLMS) that maps recent mic samples into
-    anti-noise output. It is a POC helper, not production-grade ANC.
+    This keeps the POC intentionally simple, but it now adapts its controller
+    profile from a short analysis window and can optionally blend in a second
+    reference channel when available.
     """
-    filter_len = int(cfg.realtime_filter_len)
     total_samples = int(cfg.duration_sec * cfg.sample_rate)
-    controller = AdaptiveNLMSController(
-        AdaptiveConfig(
-            filter_len=filter_len,
-            step_size=float(cfg.lms_mu),
-            leak=float(cfg.realtime_leak),
-            output_limit=float(cfg.realtime_output_limit),
-        )
-    )
+    analysis_samples = max(int(cfg.realtime_profile_analysis_sec * cfg.sample_rate), cfg.block_size * 4)
+    refresh_samples = max(cfg.block_size * 4, int(cfg.realtime_profile_refresh_sec * cfg.sample_rate))
+    max_delay = max(0, int(cfg.realtime_delay_max_samples))
+
+    analysis = sd.rec(
+        analysis_samples,
+        samplerate=cfg.sample_rate,
+        channels=1,
+        dtype="float32",
+        device=cfg.input_device,
+    ).reshape(-1)
+    sd.wait()
+    features, profile = choose_controller_profile(analysis, cfg.sample_rate)
+
+    filter_len = int(max(16, min(cfg.realtime_filter_len, profile.filter_len)))
+    mu = float(profile.step_size)
+    leak = float(profile.leak)
+    out_limit = float(profile.output_limit if profile.output_limit > 0 else cfg.realtime_output_limit)
+    delay_samples = int(cfg.lms_secondary_delay_samples)
+
+    input_channels = 1 if cfg.reference_channel is None else max(1, cfg.reference_channel + 1, cfg.error_channel + 1)
 
     mic_log = np.zeros(total_samples, dtype=np.float32)
     out_log = np.zeros(total_samples, dtype=np.float32)
-    state = {"idx": 0}
+    weights = np.zeros(filter_len, dtype=np.float32)
+    x_hist = np.zeros(filter_len, dtype=np.float32)
+    delay_hist = np.zeros(max_delay if max_delay > 0 else 1, dtype=np.float32)
+    state = {"idx": 0, "estimated_delay": delay_samples}
+
+    def maybe_refresh_profile() -> None:
+        nonlocal filter_len, mu, leak, out_limit, weights, x_hist, delay_samples
+        if state["idx"] < refresh_samples or state["idx"] % refresh_samples >= cfg.block_size:
+            return
+        recent_start = max(0, state["idx"] - refresh_samples)
+        recent_mic = mic_log[recent_start:state["idx"]]
+        recent_out = out_log[recent_start:state["idx"]]
+        if recent_mic.size >= cfg.block_size:
+            _, refreshed = choose_controller_profile(recent_mic, cfg.sample_rate)
+            new_len = int(max(16, min(cfg.realtime_filter_len, refreshed.filter_len)))
+            if new_len != filter_len:
+                weights = np.zeros(new_len, dtype=np.float32)
+                x_hist = np.zeros(new_len, dtype=np.float32)
+                filter_len = new_len
+            mu = float(refreshed.step_size)
+            leak = float(refreshed.leak)
+            out_limit = float(refreshed.output_limit if refreshed.output_limit > 0 else cfg.realtime_output_limit)
+        if recent_mic.size >= cfg.block_size and recent_out.size >= cfg.block_size:
+            delay_samples = max(0, min(max_delay, abs(estimate_delay(recent_out, recent_mic, max_delay))))
+            state["estimated_delay"] = delay_samples
 
     def callback(indata, outdata, frames, _time_info, status):
+        nonlocal x_hist, weights, delay_hist
         if status:
             print(f"audio status: {status}")
 
@@ -202,15 +969,39 @@ def run_realtime_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
         if n <= 0:
             raise sd.CallbackStop
 
-        x = indata[:n, 0].astype(np.float32)
-        mic_log[i0:i1] = x
+        block = indata[:n, :input_channels].astype(np.float32)
+        mic = block[:, cfg.error_channel if cfg.reference_channel is not None else 0]
+        if cfg.reference_channel is not None:
+            ref = block[:, cfg.reference_channel]
+            controller_in = cfg.realtime_hybrid_mix * ref + (1.0 - cfg.realtime_hybrid_mix) * mic
+        else:
+            controller_in = mic
+        mic_log[i0:i1] = mic
 
         y = np.zeros(n, dtype=np.float32)
+        e = np.zeros(n, dtype=np.float32)
+        eps = 1e-8
+
         for k in range(n):
-            yk, x_vec = controller.predict(float(x[k]))
-            ek = float(x[k] + yk)
-            controller.adapt(x_vec, ek)
+            if max_delay > 0:
+                delay_hist[1:] = delay_hist[:-1]
+                delay_hist[0] = controller_in[k]
+                delayed_u = float(delay_hist[min(max(delay_samples - 1, 0), len(delay_hist) - 1)])
+            else:
+                delayed_u = float(controller_in[k])
+
+            x_hist[1:] = x_hist[:-1]
+            x_hist[0] = delayed_u
+            x_vec = x_hist[:filter_len]
+
+            yk = float(np.dot(weights, x_vec))
+            yk = float(np.clip(yk, -out_limit, out_limit))
+            ek = float(np.clip(mic[k] + yk, -2.0 * out_limit, 2.0 * out_limit))
+            norm = float(np.dot(x_vec, x_vec) + eps)
+            adapt_scale = 0.5 if abs(yk) >= out_limit * 0.95 else 1.0
+            weights = (1.0 - leak) * weights - (adapt_scale * mu / norm) * ek * x_vec
             y[k] = yk
+            e[k] = ek
 
         out_log[i0:i1] = y
         outdata[:n, 0] = y
@@ -218,6 +1009,7 @@ def run_realtime_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
             outdata[n:, 0] = 0.0
 
         state["idx"] += n
+        maybe_refresh_profile()
         if state["idx"] >= total_samples:
             raise sd.CallbackStop
 
@@ -225,7 +1017,7 @@ def run_realtime_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
         samplerate=cfg.sample_rate,
         blocksize=cfg.block_size,
         dtype="float32",
-        channels=(1, 1),
+        channels=(input_channels, 1),
         device=(cfg.input_device, cfg.output_device),
         callback=callback,
     ):
@@ -244,16 +1036,26 @@ def run_realtime_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
 
     return {
         "mode": "realtime_broadband_nlms",
+        "detected_regime": profile.regime,
+        "signal_features": {
+            "spectral_flatness": features.spectral_flatness,
+            "low_band_ratio": features.low_band_ratio,
+            "crest_factor": features.crest_factor,
+            "zero_crossing_rate": features.zero_crossing_rate,
+            "energy_cv": features.energy_cv,
+        },
         "before_rms_db": float(before_db),
         "after_rms_db": float(after_db),
         "estimated_reduction_db": float(before_db - after_db),
         "filter_len": filter_len,
-        "final_weight_rms": controller.weight_rms(),
+        "estimated_secondary_delay_samples": int(state.get("estimated_delay", delay_samples)),
+        "final_weight_rms": float(np.sqrt(np.mean(np.square(weights)) + 1e-12)),
     }
 
 
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Noise cancellation POC CLI")
+    p.add_argument("--gui", action="store_true", help="launch the desktop control panel")
     p.add_argument("--list-devices", action="store_true")
     p.add_argument("--input-device", type=int)
     p.add_argument("--output-device", type=int)
@@ -269,11 +1071,136 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--realtime-filter-len", type=int, default=256)
     p.add_argument("--realtime-leak", type=float, default=1e-5)
     p.add_argument("--realtime-output-limit", type=float, default=0.4)
+    p.add_argument("--realtime-profile-analysis-sec", type=float, default=0.5)
+    p.add_argument("--realtime-profile-refresh-sec", type=float, default=3.0)
+    p.add_argument("--realtime-delay-max-samples", type=int, default=64)
+    p.add_argument("--reference-channel", type=int)
+    p.add_argument("--error-channel", type=int, default=0)
+    p.add_argument("--realtime-hybrid-mix", type=float, default=0.8)
+    p.add_argument(
+        "--calibrate-tone-phase",
+        action="store_true",
+        help="estimate a starting anti-phase from the measured latency before tone mode",
+    )
+    p.add_argument(
+        "--tone-phase-latency-scale",
+        type=float,
+        default=0.5,
+        help="fraction of measured latency to use when estimating the starting anti-phase",
+    )
+    p.add_argument(
+        "--tone-sweep",
+        action="store_true",
+        help="probe a small phase/amplitude grid before the final tone run",
+    )
+    p.add_argument(
+        "--tone-online-tune",
+        action="store_true",
+        help="adapt tone cancellation continuously in one live run instead of doing staged probes",
+    )
+    p.add_argument(
+        "--tone-hillclimb",
+        action="store_true",
+        help="run a slow phase-first hill-climb that tests neighboring settings and keeps only improvements",
+    )
+    p.add_argument(
+        "--tone-hillclimb-phase-step-deg",
+        type=float,
+        default=15.0,
+        help="initial phase step size used by the hill-climb search",
+    )
+    p.add_argument(
+        "--tone-hillclimb-min-phase-step-deg",
+        type=float,
+        default=1.0,
+        help="smallest phase step size before the hill-climb stops refining phase",
+    )
+    p.add_argument(
+        "--tone-hillclimb-amp-step-frac",
+        type=float,
+        default=0.10,
+        help="initial amplitude step as a fraction of the current amplitude",
+    )
+    p.add_argument(
+        "--tone-hillclimb-min-amp-step",
+        type=float,
+        default=0.01,
+        help="smallest amplitude step before the hill-climb stops refining amplitude",
+    )
+    p.add_argument(
+        "--tone-hillclimb-probe-sec",
+        type=float,
+        default=0.75,
+        help="duration for each probe candidate in the hill-climb search",
+    )
+    p.add_argument(
+        "--tone-hillclimb-window-sec",
+        type=float,
+        default=0.5,
+        help="length of each scoring window used to evaluate a hill-climb candidate",
+    )
+    p.add_argument(
+        "--tone-hillclimb-window-count",
+        type=int,
+        default=3,
+        help="number of after-windows used to score each hill-climb candidate",
+    )
+    p.add_argument(
+        "--tone-hillclimb-max-iterations",
+        type=int,
+        default=8,
+        help="maximum hill-climb iterations for phase and amplitude search",
+    )
+    p.add_argument(
+        "--tone-hillclimb-improvement-eps",
+        type=float,
+        default=0.25,
+        help="minimum dB improvement required to accept a hill-climb move",
+    )
+    p.add_argument(
+        "--tone-online-mu",
+        type=float,
+        default=0.35,
+        help="smoothing factor for continuous tone coefficient updates",
+    )
+    p.add_argument(
+        "--tone-online-window-sec",
+        type=float,
+        default=0.5,
+        help="rolling window length in seconds used by the online tone tuner",
+    )
+    p.add_argument(
+        "--tone-online-trace-sec",
+        type=float,
+        default=0.25,
+        help="interval for recording rolling tone adaptation trace points",
+    )
+    p.add_argument(
+        "--tone-sweep-probe-sec",
+        type=float,
+        default=2.5,
+        help="duration for each tone sweep probe run",
+    )
+    p.add_argument(
+        "--tone-sweep-phase-offsets",
+        default="-45,-15,0,15,45",
+        help="comma-separated phase offsets applied around the calibrated/base phase",
+    )
+    p.add_argument(
+        "--tone-sweep-amp-multipliers",
+        default="0.5,0.75,1.0,1.25",
+        help="comma-separated amplitude multipliers applied around the requested anti amplitude",
+    )
     return p.parse_args()
 
 
 def main() -> None:
     args = parse_args()
+    if args.gui:
+        from anc_gui import main as gui_main
+
+        gui_main()
+        return
     if args.list_devices:
         list_devices()
         return
@@ -291,19 +1218,93 @@ def main() -> None:
         realtime_filter_len=args.realtime_filter_len,
         realtime_leak=args.realtime_leak,
         realtime_output_limit=args.realtime_output_limit,
+        realtime_profile_analysis_sec=args.realtime_profile_analysis_sec,
+        realtime_profile_refresh_sec=args.realtime_profile_refresh_sec,
+        realtime_delay_max_samples=args.realtime_delay_max_samples,
+        reference_channel=args.reference_channel,
+        error_channel=args.error_channel,
+        realtime_hybrid_mix=args.realtime_hybrid_mix,
+        tone_online_tune=args.tone_online_tune and not args.tone_hillclimb,
+        tone_online_mu=args.tone_online_mu,
+        tone_online_window_sec=args.tone_online_window_sec,
+        tone_online_trace_sec=args.tone_online_trace_sec,
     )
 
     run_dir = Path(args.output_dir) / time.strftime("%Y%m%d-%H%M%S")
     run_dir.mkdir(parents=True, exist_ok=True)
+    tone_online_enabled = args.tone_online_tune and not args.tone_hillclimb
 
     latency = measure_roundtrip_latency(cfg)
+    calibrated_phase = None
+    if args.mode == "tone" and args.calibrate_tone_phase and latency.get("samples", -1.0) >= 0:
+        calibrated_phase = estimate_anti_phase_from_latency(
+            latency["samples"],
+            cfg.sample_rate,
+            cfg.frequency_hz,
+            args.tone_phase_latency_scale,
+        )
+    sweep_report = None
+    hillclimb_report = None
+    if args.mode == "tone" and args.tone_hillclimb:
+        base_phase = calibrated_phase if calibrated_phase is not None else cfg.anti_phase_deg
+        hillclimb_report = hillclimb_tone_settings(
+            cfg,
+            run_dir,
+            base_phase_deg=base_phase,
+            base_amplitude=cfg.anti_amplitude,
+            phase_step_deg=args.tone_hillclimb_phase_step_deg,
+            min_phase_step_deg=args.tone_hillclimb_min_phase_step_deg,
+            amp_step_frac=args.tone_hillclimb_amp_step_frac,
+            min_amp_step=args.tone_hillclimb_min_amp_step,
+            probe_duration_sec=args.tone_hillclimb_probe_sec,
+            probe_window_sec=args.tone_hillclimb_window_sec,
+            probe_window_count=args.tone_hillclimb_window_count,
+            max_iterations=args.tone_hillclimb_max_iterations,
+            improvement_eps_db=args.tone_hillclimb_improvement_eps,
+        )
+        cfg.anti_phase_deg = float(hillclimb_report["best"]["phase_deg"])
+        cfg.anti_amplitude = float(hillclimb_report["best"]["anti_amplitude"])
+        cfg.lms_enabled = False
+        cfg.tone_online_tune = False
+    elif args.mode == "tone" and args.tone_sweep and not args.tone_online_tune:
+        base_phase = calibrated_phase if calibrated_phase is not None else cfg.anti_phase_deg
+        sweep_report = sweep_tone_settings(
+            cfg,
+            run_dir,
+            base_phase,
+            parse_float_list(args.tone_sweep_phase_offsets),
+            parse_float_list(args.tone_sweep_amp_multipliers),
+            args.tone_sweep_probe_sec,
+        )
+        cfg.anti_phase_deg = float(sweep_report["best"]["phase_deg"])
+        cfg.anti_amplitude = float(sweep_report["best"]["anti_amplitude"])
+    elif args.mode == "tone" and args.tone_sweep and args.tone_online_tune:
+        print("tone sweep ignored because tone online tune is enabled")
+    elif calibrated_phase is not None:
+        cfg.anti_phase_deg = calibrated_phase
     result = run_cancellation(cfg, run_dir) if args.mode == "tone" else run_realtime_cancellation(cfg, run_dir)
     report = {
         "config": asdict(cfg),
         "latency": latency,
+        "calibration": {
+            "tone_phase_from_latency": calibrated_phase,
+            "tone_phase_latency_scale": args.tone_phase_latency_scale if args.calibrate_tone_phase else None,
+        },
+        "tone_online": {
+            "enabled": tone_online_enabled,
+            "mu": args.tone_online_mu if tone_online_enabled else None,
+            "window_sec": args.tone_online_window_sec if tone_online_enabled else None,
+            "trace_sec": args.tone_online_trace_sec if tone_online_enabled else None,
+        },
+        "tone_hillclimb": hillclimb_report,
+        "tone_sweep": sweep_report,
         "report": result,
         "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
+
+    svg_path = render_tone_summary_svg(report, run_dir) if args.mode == "tone" else None
+    if svg_path is not None:
+        report["summary_svg"] = svg_path.name
 
     with open(run_dir / "report.json", "w", encoding="utf-8") as f:
         json.dump(report, f, indent=2)

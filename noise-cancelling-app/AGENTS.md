@@ -1,0 +1,1 @@
+Keep the ideal outcome, workflow directive and milestones at the top of the README.md top of mind at all times. If plans or proposals that aren't aligned with those items surface, ask the user if they have changed their mind and if the README.md file should be updated accordingly before starting the work.

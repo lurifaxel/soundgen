@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "scenario_set": "locked_test",
+  "description": "Frozen scenarios used only for overfitting checks and release gating.",
+  "scenarios": [
+    {
+      "id": "locked-white-1",
+      "noise_family": "white",
+      "noise_mode": "white",
+      "seed": 701,
+      "duration_sec": 2.0,
+      "sample_rate": 48000,
+      "primary_path_delay_samples": 20,
+      "secondary_path_taps": 24,
+      "secondary_decay": 0.88,
+      "snr_db": 6.0,
+      "noise_level_dbfs": -16.0,
+      "geometry_id": "locked-geom-a",
+      "reference_mode": "synthetic_reference",
+      "expected_regime": "broadband",
+      "tags": ["locked", "test", "white"],
+      "blend": 0.3
+    }
+  ]
+}

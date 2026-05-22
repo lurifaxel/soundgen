@@ -1,6 +1,14 @@
-# Noise Cancelling POC (CLI)
+# Noise Cancelling POC
 
-Minimal Python CLI for validating narrowband active noise cancellation in one local point.
+Ideal outcome: Mac and Smartphone apps that activate noise cancelling and meaningfully reduces noise levels for the user.
+
+Important workflow point:
+- Work on improving the noise cancelling mechanism must be quantifiable and repeatable so that agents can work on improving it on their own. Inspiration from [OpenAI Codex Iterate on Difficult Problems-article](https://developers.openai.com/codex/use-cases/iterate-on-difficult-problems).
+- Evaluating the noise cancelling must also be easy and convenient to do for human users
+
+Milestones in prio order:
+- Meaningful noise cancellation in prototype running on Macbook
+- Port of prototype to React Native
 
 ## What it does
 
@@ -21,6 +29,19 @@ pip install -r requirements.txt
 ```
 
 ## Usage
+
+Launch the desktop control panel:
+
+```bash
+python src/noise_canceller.py --gui
+```
+
+The GUI gives you:
+
+- separate start/stop controls for test noise and ANC
+- sliders for tone, amplitude, phase, filter length, leak, output limit, and timing
+- checkboxes for LMS, tone calibration, and continuous tone online tuning
+- device selectors for input/output routing
 
 List audio devices:
 
@@ -62,6 +83,38 @@ python src/noise_canceller.py \
   --anti-amp 0.12
 ```
 
+For a single-session tone demo that continuously adapts phase/amplitude as it listens, add:
+
+```bash
+python src/noise_canceller.py \
+  --input-device 1 \
+  --output-device 2 \
+  --freq 120 \
+  --duration 10 \
+  --calibrate-tone-phase \
+  --tone-online-window-sec 0.5 \
+  --tone-online-tune
+```
+
+For a slower, more intuitive search that tries neighboring phase/amplitude settings and keeps only improvements, use:
+
+```bash
+python src/noise_canceller.py \
+  --input-device 1 \
+  --output-device 2 \
+  --freq 120 \
+  --duration 10 \
+  --calibrate-tone-phase \
+  --tone-hillclimb
+```
+
+By default the hill-climb now scores each candidate over multiple after-windows so it is less likely to chase a lucky short probe. You can tune that with:
+
+```bash
+--tone-hillclimb-window-count 3 \
+--tone-hillclimb-window-sec 0.5
+```
+
 Run realtime ambient cancellation attempt:
 
 ```bash
@@ -77,6 +130,8 @@ python src/noise_canceller.py \
 Artifacts are saved under `runs/<timestamp>/`:
 
 - `report.json`
+- `tone_summary.svg` for tone runs with online tuning or hill-climb search
+- `tone_hillclimb/*` for hill-climb probe artifacts
 - `mic_recording.wav`
 - `speaker_output.wav`
 - `realtime_mic.wav` (realtime mode)
@@ -110,7 +165,23 @@ Run parameter search loop (automatable for agent iterations):
 python tests/optimize_sim.py
 ```
 
-This writes `runs/sim_optimization.json` with top-performing parameter sets by estimated dB reduction. An agent can repeatedly:
+This writes `runs/sim_optimization.json` with top-performing parameter sets by robust score across a fixed train/validation scenario matrix. The current benchmark covers:
+
+- white noise
+- pink noise
+- brown noise
+- bursty/transient noise
+
+The optimizer now ranks controllers by mean, median, worst-case, and stability across those scenarios, then only narrows the search after a healthy broad run.
+
+Validated benchmark snapshot from the latest run:
+
+- best controller: `filter_len=64`, `step_size=0.03`, `leak=1e-5`, `output_limit=1.0`
+- train robust score: `14.20`
+- validation robust score: `14.65`
+- validation worst case: `9.82 dB`
+
+An agent can repeatedly:
 1. modify adaptation logic,
 2. run `pytest`,
 3. run `python tests/optimize_sim.py`,
