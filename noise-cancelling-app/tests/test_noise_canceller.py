@@ -4,6 +4,7 @@ from pathlib import Path
 import sys
 
 import numpy as np
+from scipy.io import wavfile
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
@@ -20,6 +21,7 @@ from noise_canceller import (  # noqa: E402
     normalize_phase_deg,
     render_tone_summary_svg,
     snapshot_ring_buffer,
+    score_tone_probe_windows,
     update_tone_controller,
 )
 
@@ -105,3 +107,33 @@ def test_render_tone_summary_svg_supports_hillclimb_report(tmp_path: Path) -> No
     path = render_tone_summary_svg(report, tmp_path)
     assert path is not None
     assert path.exists()
+
+
+def test_score_tone_probe_windows_prefers_repeated_better_windows(tmp_path: Path) -> None:
+    sample_rate = 48000
+    frequency_hz = 120.0
+    settle_seconds = 1.0
+    window_sec = 0.5
+    before = np.sin(2 * np.pi * frequency_hz * np.arange(sample_rate * 2) / sample_rate).astype(np.float32) * 0.2
+    after = np.concatenate(
+        [
+            np.sin(2 * np.pi * frequency_hz * np.arange(sample_rate // 2) / sample_rate).astype(np.float32) * 0.1,
+            np.sin(2 * np.pi * frequency_hz * np.arange(sample_rate // 2) / sample_rate).astype(np.float32) * 0.08,
+            np.sin(2 * np.pi * frequency_hz * np.arange(sample_rate // 2) / sample_rate).astype(np.float32) * 0.12,
+        ]
+    )
+    mic = np.concatenate([before[: sample_rate], after])
+    wavfile.write(tmp_path / "mic_recording.wav", sample_rate, mic.astype(np.float32))
+
+    result = score_tone_probe_windows(
+        tmp_path,
+        sample_rate=sample_rate,
+        frequency_hz=frequency_hz,
+        settle_seconds=settle_seconds,
+        window_sec=window_sec,
+        window_count=3,
+    )
+
+    assert result["score_mode"] == "median_window_reduction"
+    assert len(result["window_reductions_db"]) == 3
+    assert result["estimated_reduction_db"] > 0.0

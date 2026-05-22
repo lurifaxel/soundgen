@@ -324,11 +324,21 @@ def run_tone_probe(
     phase_deg: float,
     amplitude: float,
     duration_sec: float,
+    window_sec: float,
+    window_count: int,
 ) -> dict:
+    min_scoring_duration = cfg.settle_seconds + max(1, int(window_count)) * max(0.0, float(window_sec)) + 0.25
+    duration = float(
+        max(
+            cfg.settle_seconds + 0.5,
+            duration_sec,
+            min_scoring_duration,
+        )
+    )
     probe_cfg = RunConfig(
         **{
             **asdict(cfg),
-            "duration_sec": float(max(cfg.settle_seconds + 0.5, duration_sec)),
+            "duration_sec": duration,
             "anti_phase_deg": normalize_phase_deg(phase_deg),
             "anti_amplitude": float(max(0.0, amplitude)),
             "lms_enabled": False,
@@ -349,6 +359,8 @@ def hillclimb_tone_settings(
     amp_step_frac: float,
     min_amp_step: float,
     probe_duration_sec: float,
+    probe_window_sec: float,
+    probe_window_count: int,
     max_iterations: int,
     improvement_eps_db: float,
 ) -> dict:
@@ -369,14 +381,26 @@ def hillclimb_tone_settings(
             phase_deg=phase_deg,
             amplitude=amplitude,
             duration_sec=probe_duration_sec,
+            window_sec=probe_window_sec,
+            window_count=probe_window_count,
         )
-        score = float(report["estimated_reduction_db"])
+        probe_score = score_tone_probe_windows(
+            candidate_dir,
+            sample_rate=cfg.sample_rate,
+            frequency_hz=cfg.frequency_hz,
+            settle_seconds=cfg.settle_seconds,
+            window_sec=probe_window_sec,
+            window_count=probe_window_count,
+        )
+        score = float(probe_score["estimated_reduction_db"])
         return {
             "label": label,
             "stage": stage,
             "phase_deg": float(normalize_phase_deg(phase_deg)),
             "anti_amplitude": float(max(0.0, amplitude)),
             "estimated_reduction_db": score,
+            "probe_window_scores_db": probe_score["window_reductions_db"],
+            "probe_score_mode": probe_score["score_mode"],
             "report": report,
         }
 
@@ -478,6 +502,8 @@ def hillclimb_tone_settings(
         },
         "verification": verification,
         "probe_duration_sec": float(probe_duration_sec),
+        "probe_window_sec": float(probe_window_sec),
+        "probe_window_count": int(probe_window_count),
         "phase_step_deg": float(phase_step_deg),
         "amp_step_frac": float(amp_step_frac),
     }
@@ -548,7 +574,7 @@ def render_tone_summary_svg(report: dict, run_dir: Path) -> Path | None:
         secondary_vals = [0.0 for _ in trace_points]
         tertiary_vals = [0.0 for _ in trace_points]
         chart_title = "Hill-climb trace"
-        chart_subtitle = "Estimated reduction per step; higher is better."
+        chart_subtitle = "Median improvement over multiple after-windows; higher is better."
         legend_items = [
             ("reduction_db", "#a23b72"),
         ]
@@ -649,7 +675,8 @@ def render_tone_summary_svg(report: dict, run_dir: Path) -> Path | None:
     svg.append(_svg_text(chart_x + 20, chart_y + 152, f"x-axis: {'time' if trace_mode == 'online' else 'iteration'}", size=11, fill="#57606d"))
     svg.append(_svg_text(chart_x + 20, chart_y + 170, f"y-axis: {y_label}", size=11, fill="#57606d"))
     if trace_mode == "hillclimb":
-        svg.append(_svg_text(chart_x + 20, chart_y + 188, "Step size shrinks when neither neighbor helps.", size=11, fill="#57606d"))
+        svg.append(_svg_text(chart_x + 20, chart_y + 188, "Each candidate is scored across multiple after-windows.", size=11, fill="#57606d"))
+        svg.append(_svg_text(chart_x + 20, chart_y + 204, "Step size shrinks when neither neighbor helps.", size=11, fill="#57606d"))
 
     svg.append(_svg_rect(bar_x, bar_before_y, before_w, bar_height, fill="#b56576"))
     svg.append(_svg_rect(bar_x, bar_after_y, after_w, bar_height, fill="#6a994e"))
@@ -679,6 +706,71 @@ def analyze_rolling_tone_window(
     tone_sin = snapshot_ring_buffer(sin_buffer, sin_write_pos, filled)
     tone_cos = snapshot_ring_buffer(cos_buffer, cos_write_pos, filled)
     return analyze_tone_coefficients(mic, tone_sin, tone_cos)
+
+
+def score_tone_probe_windows(
+    run_dir: Path,
+    *,
+    sample_rate: int,
+    frequency_hz: float,
+    settle_seconds: float,
+    window_sec: float,
+    window_count: int,
+) -> dict[str, object]:
+    mic_path = run_dir / "mic_recording.wav"
+    if not mic_path.exists():
+        raise FileNotFoundError(f"missing probe artifact: {mic_path}")
+
+    read_sr, mic = wavfile.read(mic_path)
+    if int(read_sr) != int(sample_rate):
+        raise ValueError(f"unexpected sample rate in {mic_path}: {read_sr} != {sample_rate}")
+    mic = np.asarray(mic, dtype=np.float32)
+    if mic.ndim > 1:
+        mic = mic[:, 0]
+
+    settle_n = min(mic.size, max(0, int(settle_seconds * sample_rate)))
+    before = mic[:settle_n]
+    after = mic[settle_n:]
+    before_stats = analyze_band(before, sample_rate, frequency_hz)
+    if after.size == 0:
+        return {
+            "before": before_stats,
+            "window_reductions_db": [],
+            "score_mode": "median_window_reduction",
+            "estimated_reduction_db": float("nan"),
+        }
+
+    window_samples = max(1, int(window_sec * sample_rate))
+    max_windows = max(1, int(window_count))
+    if after.size < window_samples:
+        window_samples = int(after.size)
+    if window_samples <= 0:
+        window_samples = 1
+
+    max_start = max(0, after.size - window_samples)
+    if max_windows == 1 or max_start == 0:
+        starts = [0]
+    else:
+        starts = np.linspace(0, max_start, num=max_windows).round().astype(int).tolist()
+
+    window_reductions: list[float] = []
+    for start in starts:
+        end = start + window_samples
+        if end > after.size:
+            break
+        stats = analyze_band(after[start:end], sample_rate, frequency_hz)
+        window_reductions.append(float(before_stats["tone_mag_db"] - stats["tone_mag_db"]))
+
+    if not window_reductions:
+        stats = analyze_band(after, sample_rate, frequency_hz)
+        window_reductions = [float(before_stats["tone_mag_db"] - stats["tone_mag_db"])]
+
+    return {
+        "before": before_stats,
+        "window_reductions_db": window_reductions,
+        "score_mode": "median_window_reduction",
+        "estimated_reduction_db": float(np.median(np.asarray(window_reductions, dtype=np.float64))),
+    }
 
 
 def run_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
@@ -1040,6 +1132,18 @@ def parse_args() -> argparse.Namespace:
         help="duration for each probe candidate in the hill-climb search",
     )
     p.add_argument(
+        "--tone-hillclimb-window-sec",
+        type=float,
+        default=0.5,
+        help="length of each scoring window used to evaluate a hill-climb candidate",
+    )
+    p.add_argument(
+        "--tone-hillclimb-window-count",
+        type=int,
+        default=3,
+        help="number of after-windows used to score each hill-climb candidate",
+    )
+    p.add_argument(
         "--tone-hillclimb-max-iterations",
         type=int,
         default=8,
@@ -1151,6 +1255,8 @@ def main() -> None:
             amp_step_frac=args.tone_hillclimb_amp_step_frac,
             min_amp_step=args.tone_hillclimb_min_amp_step,
             probe_duration_sec=args.tone_hillclimb_probe_sec,
+            probe_window_sec=args.tone_hillclimb_window_sec,
+            probe_window_count=args.tone_hillclimb_window_count,
             max_iterations=args.tone_hillclimb_max_iterations,
             improvement_eps_db=args.tone_hillclimb_improvement_eps,
         )

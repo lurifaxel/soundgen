@@ -108,6 +108,13 @@ python src/noise_canceller.py \
   --tone-hillclimb
 ```
 
+By default the hill-climb now scores each candidate over multiple after-windows so it is less likely to chase a lucky short probe. You can tune that with:
+
+```bash
+--tone-hillclimb-window-count 3 \
+--tone-hillclimb-window-sec 0.5
+```
+
 Run realtime ambient cancellation attempt:
 
 ```bash
