@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "scenario_set": "real_validation",
+  "description": "Real-noise validation scenarios and dataset pointers for future WAV-backed evaluation.",
+  "scenarios": [
+    {
+      "id": "real-room-recording-1",
+      "noise_family": "room_noise",
+      "noise_mode": "room_noise",
+      "seed": 601,
+      "duration_sec": 5.0,
+      "sample_rate": 48000,
+      "primary_path_delay_samples": 24,
+      "secondary_path_taps": 32,
+      "secondary_decay": 0.9,
+      "snr_db": 5.0,
+      "noise_level_dbfs": -18.5,
+      "geometry_id": "local-room-a",
+      "reference_mode": "wav_fixture",
+      "expected_regime": "mixed",
+      "tags": ["real", "validation", "local"],
+      "blend": 0.5
+    },
+    {
+      "id": "real-demand-pointer-1",
+      "noise_family": "demand",
+      "noise_mode": "demand",
+      "seed": 602,
+      "duration_sec": 5.0,
+      "sample_rate": 48000,
+      "primary_path_delay_samples": 24,
+      "secondary_path_taps": 32,
+      "secondary_decay": 0.9,
+      "snr_db": 4.8,
+      "noise_level_dbfs": -18.0,
+      "geometry_id": "demand-pointer",
+      "reference_mode": "external_dataset",
+      "expected_regime": "mixed",
+      "tags": ["real", "validation", "demand"],
+      "blend": 0.5
+    }
+  ]
+}

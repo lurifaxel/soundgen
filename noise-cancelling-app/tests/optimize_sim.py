@@ -12,6 +12,7 @@ SRC = ROOT / "src"
 sys.path.insert(0, str(SRC))
 
 from anc_simulation import SimConfig, simulate_nlms_anc  # noqa: E402
+from anc_benchmarks import load_scenario_set  # noqa: E402
 
 
 def unique_sorted(values: list[int] | list[float]) -> list[int] | list[float]:
@@ -126,23 +127,25 @@ def should_refine(previous_state: dict | None) -> bool:
     ) > 0.0
 
 
-def build_scenarios() -> dict[str, list[dict[str, int | float | str]]]:
-    return {
-        "train": [
-            {"seed": 1, "noise_mode": "white", "primary_path_delay_samples": 16, "blend": 0.2},
-            {"seed": 7, "noise_mode": "pink", "primary_path_delay_samples": 24, "blend": 0.4},
-            {"seed": 13, "noise_mode": "brown", "primary_path_delay_samples": 32, "blend": 0.3},
-            {"seed": 21, "noise_mode": "burst", "primary_path_delay_samples": 16, "blend": 0.6},
-            {"seed": 42, "noise_mode": "blend", "primary_path_delay_samples": 24, "blend": 0.65},
-            {"seed": 99, "noise_mode": "white", "primary_path_delay_samples": 32, "blend": 0.15},
-        ],
-        "validation": [
-            {"seed": 101, "noise_mode": "white", "primary_path_delay_samples": 24, "blend": 0.25},
-            {"seed": 202, "noise_mode": "pink", "primary_path_delay_samples": 16, "blend": 0.55},
-            {"seed": 303, "noise_mode": "brown", "primary_path_delay_samples": 32, "blend": 0.35},
-            {"seed": 404, "noise_mode": "burst", "primary_path_delay_samples": 24, "blend": 0.5},
-        ],
-    }
+def build_scenarios() -> tuple[dict[str, list[dict[str, int | float | str]]], dict[str, dict]]:
+    train_registry = load_scenario_set("synthetic_train")
+    validation_registry = load_scenario_set("synthetic_validation")
+    return (
+        {
+            "train": train_registry["scenarios"],
+            "validation": validation_registry["scenarios"],
+        },
+        {
+            "train": {
+                "schema_version": train_registry["schema_version"],
+                "scenario_set": train_registry["scenario_set"],
+            },
+            "validation": {
+                "schema_version": validation_registry["schema_version"],
+                "scenario_set": validation_registry["scenario_set"],
+            },
+        },
+    )
 
 
 def evaluate_controller(cfg: SimConfig, scenarios: list[dict[str, int | float | str]]) -> dict:
@@ -187,7 +190,7 @@ def main() -> None:
     previous_best = previous_state["config"] if previous_state else None
     search_mode = "adaptive" if should_refine(previous_state) else "coarse"
     grid, _ = build_grid(previous_best if search_mode == "adaptive" else None)
-    scenario_sets = build_scenarios()
+    scenario_sets, scenario_registries = build_scenarios()
     trials: list[dict] = []
     for filter_len, step_size, leak, output_limit in itertools.product(
         grid["filter_len"],
@@ -225,6 +228,7 @@ def main() -> None:
         "search_mode": search_mode,
         "previous_best_config": previous_best,
         "previous_state": previous_state,
+        "scenario_registries": scenario_registries,
         "scenario_sets": scenario_sets,
         "best": trials[0],
         "top10": trials[:10],
