@@ -59,6 +59,7 @@ The current loop is useful, but still too small to tell us whether the system is
 - It does not model phone placement, speaker orientation, or user distance.
 - It does not yet capture mobile latency, speaker limits, OS audio constraints, battery/thermal constraints, or UX fallback behavior.
 - It does not yet define safe user controls such as cancellation strength, focus mode, quiet-spot retuning, or masking blend.
+- It does not yet make it easy for a human to quickly listen, compare, and judge candidate quality with a small curated playback bundle.
 
 The next loop needs to behave less like a parameter search and more like a product-grade evaluation harness.
 
@@ -72,9 +73,10 @@ Every improvement iteration should run this sequence:
 4. `synthetic_validation`: fixed held-out synthetic scenarios used to decide whether a candidate is acceptable.
 5. `phone_placement_validation`: fixed phone placement and ear-position scoring scenarios.
 6. `real_validation`: fixed real recordings from external or locally captured noise datasets.
-7. `mobile_probe`: short repeatable run on actual phone hardware that measures latency, clipping, output limits, and control stability.
-8. `locked_test`: rarely-run frozen scenarios that are never used to tune parameters.
-9. `hardware_probe`: optional deeper bench run with external measurement mics, dummy-head/ear-position mics, and calibrated speakers.
+7. `human_review`: short playback-based review of curated candidate examples using a simple rubric and pairwise comparison.
+8. `mobile_probe`: short repeatable run on actual phone hardware that measures latency, clipping, output limits, and control stability.
+9. `locked_test`: rarely-run frozen scenarios that are never used to tune parameters.
+10. `hardware_probe`: optional deeper bench run with external measurement mics, dummy-head/ear-position mics, and calibrated speakers.
 
 Only `synthetic_train` should drive optimization. All other tiers are gates.
 
@@ -208,6 +210,8 @@ Perceptual and preservation metrics:
 - speech/music preservation when wanted signal is present
 - no-signal behavior: output should decay toward silence
 - subjective listening samples for top candidates
+- a human review rubric that can score quietness, comfort, and artifact severity in under a minute
+- pairwise A/B playback clips for the best candidate, previous best, and no-cancellation baseline
 
 Mobile product metrics:
 
@@ -218,6 +222,13 @@ Mobile product metrics:
 - placement score before and after user nudging
 - fallback frequency: how often the app stops ANC, lowers strength, or switches to masking
 - safe user-control ranges for strength, focus, quiet-spot retuning, and masking blend
+
+Human evaluation artifacts:
+
+- curated audio clips for top candidates and key failure cases
+- a minimal review form or rubric for quietness, comfort, artifactiness, and perceived loudness
+- pairwise comparison outputs that let a human choose between candidate, previous best, and no cancellation without reading raw metrics
+- playback notes tied to git commit and scenario registry version
 
 ## Score Shape
 
@@ -304,6 +315,7 @@ The summary should include:
 - top failure examples
 - phone model, OS, latency, placement, orientation, and control settings when mobile data is present
 - whether the scored reduction was measured at the phone mic or the experience mic
+- human-review summary, reviewer notes, and pairwise comparison outcomes when available
 
 ## Implementation Phases
 
@@ -353,7 +365,31 @@ Commit gate:
 
 - Commit after metrics are tested and written to JSON.
 
-### Phase 3: Baselines, gates, and fallback policy
+### Phase 3: Human review loop
+
+Implementation:
+
+- Add a small curated human-review set built from the top candidate, previous best, and no-cancellation baseline.
+- Export short audio snippets and a lightweight playback manifest for each reviewed scenario.
+- Add a simple human rubric for quietness, comfort, artifact severity, and whether the candidate is better than the baseline.
+- Make the review artifacts part of the run output so a person can inspect the result without reading raw metrics.
+- Keep the human-review set separate from train and locked-test tuning data.
+
+Verification:
+
+- Unit tests for manifest generation and review artifact serialization.
+- Full test suite.
+
+Validation:
+
+- A human should be able to evaluate a candidate with a small, self-contained bundle of playback clips and notes.
+- The review output should make it easy to compare candidate vs previous best vs no cancellation.
+
+Commit gate:
+
+- Commit after the human-review artifacts are generated reliably and the review bundle is reproducible.
+
+### Phase 4: Baselines, gates, and fallback policy
 
 Implementation:
 
@@ -376,7 +412,7 @@ Commit gate:
 
 - Commit after baseline and gate reports are reproducible.
 
-### Phase 4: DSP engine boundary in Python
+### Phase 5: DSP engine boundary in Python
 
 Implementation:
 
@@ -399,7 +435,7 @@ Commit gate:
 
 - Commit after behavior is preserved and the boundary is documented.
 
-### Phase 5: Phone-style hardware probe
+### Phase 6: Phone-style hardware probe
 
 Implementation:
 
@@ -421,7 +457,7 @@ Commit gate:
 
 - Commit after dry-run passes; hardware artifacts remain untracked unless intentionally curated.
 
-### Phase 6: React Native prototype shell
+### Phase 7: React Native prototype shell
 
 Implementation:
 
@@ -444,7 +480,7 @@ Commit gate:
 
 - Commit after the app shell runs locally or the documented build check passes.
 
-### Phase 7: Native realtime audio backend
+### Phase 8: Native realtime audio backend
 
 Implementation:
 
@@ -468,7 +504,7 @@ Commit gate:
 
 - Commit each platform backend separately after its build/probe check passes.
 
-### Phase 8: Shared DSP core
+### Phase 9: Shared DSP core
 
 Implementation:
 
@@ -490,7 +526,7 @@ Commit gate:
 
 - Commit after parity tests pass and any known numerical differences are documented.
 
-### Phase 9: Real-noise validation set
+### Phase 10: Real-noise validation set
 
 Implementation:
 
@@ -512,7 +548,7 @@ Commit gate:
 
 - Commit code and small fixtures only.
 
-### Phase 10: Release-quality gate
+### Phase 11: Release-quality gate
 
 Implementation:
 
@@ -528,6 +564,7 @@ Validation:
 
 - A release candidate can be accepted or rejected by one command.
 - Product claims should be generated only from represented validation and locked-test coverage.
+- A release candidate should also have a human-review bundle available for quick listening when the run output changes materially.
 
 Commit gate:
 
@@ -561,6 +598,7 @@ The loop is suitable for "best general-purpose ANC this repo can produce" when:
 - safe user controls are bounded by the benchmark and cannot force unstable behavior
 - fallback behavior is explicit when ANC is weak, unsafe, or physically unrealistic
 - the benchmark produces reproducible JSON and human-readable reports
+- the benchmark produces reproducible JSON, human-readable reports, and a small human-review playback bundle
 - Python remains the offline reference and benchmark authority
 - mobile reports can be imported into the benchmark report format
 - a mobile or hardware probe confirms that simulator gains do not hide impossible latency, phone-speaker limits, or path assumptions

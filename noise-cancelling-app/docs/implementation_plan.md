@@ -147,6 +147,7 @@ The successor plan adds:
 
 - versioned scenario registries
 - train, validation, real-validation, locked-test, and hardware-probe tiers
+- human-review playback bundles and lightweight rubrics for quick human judgment
 - lower-tail and per-regime scoring
 - artifact and safety gates
 - frozen baselines and leaderboard deltas
