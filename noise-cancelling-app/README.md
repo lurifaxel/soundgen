@@ -1,0 +1,125 @@
+# Noise Cancelling POC (CLI)
+
+Minimal Python CLI for validating narrowband active noise cancellation in one local point.
+
+## What it does
+
+- Lists audio devices.
+- Measures round-trip latency using a pulse.
+- Runs a low-frequency test tone (80–300 Hz suggested).
+- Records microphone input during playback.
+- Applies anti-tone cancellation with manual phase/amplitude and optional adaptive NLMS-style updates.
+- Supports realtime cancellation mode (`--mode realtime`) that listens to ambient audio and attempts broadband cancellation using an adaptive FIR/NLMS controller.
+- Saves run artifacts: config + latency + WAVs + dB report.
+
+## Setup
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+## Usage
+
+List audio devices:
+
+```bash
+python src/noise_canceller.py --list-devices
+```
+
+Start a synthetic noise source first (for repeatable realtime ANC testing):
+
+```bash
+python src/noise_generator.py \
+  --output-device 2 \
+  --mode blend \
+  --blend 0.65 \
+  --amplitude 0.2 \
+  --seed 123 \
+  --repeat-seconds 5 \
+  --lfo-hz 0.2 \
+  --lfo-depth 0.35 \
+  --duration 60
+```
+
+Tips for varying the noise each run:
+
+- Change `--seed` (or omit it entirely for fresh random noise).
+- Change `--mode` (`white`, `pink`, `blend`) and `--blend`.
+- Set `--repeat-seconds > 0` to make a repeating pattern.
+- Adjust `--lfo-hz` / `--lfo-depth` to create slowly changing intensity over time.
+
+Run a measurement/cancellation trial:
+
+```bash
+python src/noise_canceller.py \
+  --input-device 1 \
+  --output-device 2 \
+  --freq 120 \
+  --duration 10 \
+  --anti-phase 180 \
+  --anti-amp 0.12
+```
+
+Run realtime ambient cancellation attempt:
+
+```bash
+python src/noise_canceller.py \
+  --mode realtime \
+  --input-device 1 \
+  --output-device 2 \
+  --duration 20 \
+  --realtime-filter-len 256 \
+  --realtime-output-limit 0.4
+```
+
+Artifacts are saved under `runs/<timestamp>/`:
+
+- `report.json`
+- `mic_recording.wav`
+- `speaker_output.wav`
+- `realtime_mic.wav` (realtime mode)
+- `realtime_speaker.wav` (realtime mode)
+
+## Notes
+
+- Built for macOS first, but it can run on other OSes supported by PortAudio.
+- For best results use wired speaker + external USB mic in fixed geometry.
+- Start with stable single-frequency tone before broader-band ambitions.
+
+## Simulation + test loop (train → evaluate → improve)
+
+To make ANC logic improvement repeatable and automatable without depending on physical hardware every run, this repo now includes an offline simulator and test suite.
+
+Run deterministic simulation once:
+
+```bash
+python src/anc_simulation.py --seed 123
+```
+
+Run automated tests:
+
+```bash
+pytest tests/test_anc_simulation.py
+```
+
+Run parameter search loop (automatable for agent iterations):
+
+```bash
+python tests/optimize_sim.py
+```
+
+This writes `runs/sim_optimization.json` with top-performing parameter sets by estimated dB reduction. An agent can repeatedly:
+1. modify adaptation logic,
+2. run `pytest`,
+3. run `python tests/optimize_sim.py`,
+4. compare best reduction metrics over time.
+
+Important: realtime cancellation and offline simulation now share the same adaptive controller implementation in `src/adaptive_controller.py`, so simulation-driven improvements directly apply to live dynamic cancellation behavior.
+
+## Theory artifact (beginner-friendly)
+
+If you want a readable explanation of the concepts/abbreviations and where they apply in this repo, open:
+
+- `docs/anc_theory_guide.html`
