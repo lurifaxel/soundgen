@@ -9,7 +9,7 @@ TESTS = ROOT / "tests"
 sys.path.insert(0, str(SRC))
 sys.path.insert(0, str(TESTS))
 
-from optimize_sim import should_refine, summarize_reductions  # noqa: E402
+from optimize_sim import build_baseline_configs, choose_fallback_action, should_refine, summarize_reductions  # noqa: E402
 
 
 def test_summarize_reductions_reports_robust_metrics() -> None:
@@ -39,3 +39,18 @@ def test_should_refine_requires_positive_validation() -> None:
     }
     assert should_refine(good_state) is True
     assert should_refine(bad_state) is False
+
+
+def test_choose_fallback_action_switches_masking_for_do_not_worsen() -> None:
+    action = choose_fallback_action(
+        {"expected_regime": "do_not_worsen", "fallback_mode": "masking"},
+        {"experience_mic_reduction_db": 12.0, "speaker_output_saturation_ratio": 0.0},
+    )
+    assert action == "switch_to_masking"
+
+
+def test_baseline_configs_include_frozen_controls() -> None:
+    baselines = build_baseline_configs(None)
+    assert baselines["no_cancellation"].controller_mode == "off"
+    assert baselines["fixed_anti_phase_tone"].controller_mode == "tone"
+    assert baselines["masking_only_fallback"].tone_hz == 1800.0

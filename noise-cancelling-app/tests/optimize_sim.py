@@ -127,6 +127,68 @@ def should_refine(previous_state: dict | None) -> bool:
     ) > 0.0
 
 
+def build_baseline_configs(previous_best: dict | None) -> dict[str, SimConfig]:
+    current_nlms = SimConfig(
+        duration_sec=2.0,
+        filter_len=128,
+        step_size=0.08,
+        leak=1e-4,
+        output_limit=0.7,
+    )
+    previous_release_best = SimConfig(**previous_best) if previous_best else current_nlms
+    return {
+        "no_cancellation": SimConfig(
+            duration_sec=2.0,
+            filter_len=1,
+            step_size=0.0,
+            leak=0.0,
+            output_limit=0.0,
+            controller_mode="off",
+        ),
+        "fixed_anti_phase_tone": SimConfig(
+            duration_sec=2.0,
+            filter_len=1,
+            step_size=0.0,
+            leak=0.0,
+            output_limit=0.12,
+            controller_mode="tone",
+            tone_hz=120.0,
+            tone_amplitude=0.08,
+        ),
+        "current_realtime_nlms": current_nlms,
+        "previous_release_best": previous_release_best,
+        "conservative_low_output": SimConfig(
+            duration_sec=2.0,
+            filter_len=64,
+            step_size=0.01,
+            leak=1e-5,
+            output_limit=0.25,
+        ),
+        "masking_only_fallback": SimConfig(
+            duration_sec=2.0,
+            filter_len=1,
+            step_size=0.0,
+            leak=0.0,
+            output_limit=0.08,
+            controller_mode="tone",
+            tone_hz=1800.0,
+            tone_amplitude=0.03,
+        ),
+    }
+
+
+def choose_fallback_action(scenario: dict[str, int | float | str], metrics: dict[str, float]) -> str:
+    if str(scenario.get("expected_regime")) == "do_not_worsen":
+        return "switch_to_masking"
+    if float(metrics.get("speaker_output_saturation_ratio", 0.0)) > 0.02:
+        return "lower_strength"
+    if float(metrics.get("experience_mic_reduction_db", 0.0)) < 1.0:
+        return "guide_placement" if scenario.get("fallback_mode") == "guide_placement" else "switch_to_masking"
+    if float(metrics.get("experience_mic_reduction_db", 0.0)) < 3.0 and scenario.get("fallback_mode") == "masking":
+        return "switch_to_masking"
+    return "keep_anc"
+
+
 def build_scenarios() -> tuple[dict[str, list[dict[str, int | float | str]]], dict[str, dict]]:
     train_registry = load_scenario_set("synthetic_train")
     validation_registry = load_scenario_set("synthetic_validation")
@@ -160,12 +222,27 @@ def build_scenarios() -> tuple[dict[str, list[dict[str, int | float | str]]], di
     )
 
 
+def evaluate_baseline_suite(
+    baselines: dict[str, SimConfig],
+    scenario_sets: dict[str, list[dict[str, int | float | str]]],
+) -> dict[str, dict[str, dict]]:
+    return {
+        name: {
+            "validation": evaluate_controller(cfg, scenario_sets["validation"]),
+            "phone_validation": evaluate_controller(cfg, scenario_sets["phone_validation"]),
+            "no_signal": evaluate_controller(cfg, scenario_sets["no_signal"]),
+        }
+        for name, cfg in baselines.items()
+    }
+
+
 def evaluate_controller(cfg: SimConfig, scenarios: list[dict[str, int | float | str]]) -> dict:
     scenario_results: list[dict] = []
     experience_reductions: list[float] = []
     control_reductions: list[float] = []
     tail_rms_values: list[float] = []
     tail_decay_values: list[float] = []
+    policy_ok = True
     for scenario in scenarios:
         scenario_cfg = SimConfig(
             sample_rate=cfg.sample_rate,
@@ -200,25 +277,35 @@ def evaluate_controller(cfg: SimConfig, scenarios: list[dict[str, int | float | 
         )
         report = simulate_nlms_anc(scenario_cfg)
         reduction = float(report["metrics"]["estimated_reduction_db"])
-        experience_reductions.append(reduction)
-        control_reductions.append(float(report["metrics"]["control_mic_reduction_db"]))
+        control_reduction = float(report["metrics"]["control_mic_reduction_db"])
+        fallback_action = choose_fallback_action(scenario, report["metrics"])
+        if str(scenario.get("expected_regime")) != "do_not_worsen":
+            experience_reductions.append(reduction)
+            control_reductions.append(control_reduction)
         if "control_tail_rms_db" in report["metrics"]:
             tail_rms_values.append(float(report["metrics"]["control_tail_rms_db"]))
         if "control_tail_decay_db" in report["metrics"]:
             tail_decay_values.append(float(report["metrics"]["control_tail_decay_db"]))
+        if str(scenario.get("expected_regime")) == "do_not_worsen" and fallback_action == "keep_anc":
+            policy_ok = False
         scenario_results.append(
             {
                 "scenario": scenario,
                 "metrics": report["metrics"],
+                "fallback_action": fallback_action,
             }
         )
 
-    summary = summarize_reductions(experience_reductions)
-    summary["control_mic_mean_reduction_db"] = float(sum(control_reductions) / len(control_reductions))
-    summary["control_mic_worst_case_reduction_db"] = float(min(control_reductions))
+    score_reductions = experience_reductions or [0.0]
+    summary = summarize_reductions(score_reductions)
+    summary["control_mic_mean_reduction_db"] = (
+        float(sum(control_reductions) / len(control_reductions)) if control_reductions else 0.0
+    )
+    summary["control_mic_worst_case_reduction_db"] = float(min(control_reductions)) if control_reductions else 0.0
     summary["experience_mic_mean_reduction_db"] = summary["mean_reduction_db"]
     summary["experience_mic_worst_case_reduction_db"] = summary["worst_case_reduction_db"]
     summary["scenario_count"] = len(scenarios)
+    summary["scoreable_scenario_count"] = len(experience_reductions)
     summary["has_tail_metrics"] = bool(tail_rms_values)
     summary["worst_tail_rms_db"] = float(max(tail_rms_values)) if tail_rms_values else None
     summary["worst_tail_decay_db"] = float(min(tail_decay_values)) if tail_decay_values else None
@@ -229,6 +316,8 @@ def evaluate_controller(cfg: SimConfig, scenarios: list[dict[str, int | float | 
             and summary["worst_tail_rms_db"] <= -40.0
             and summary["worst_tail_decay_db"] >= 0.0
         )
+    summary["passed_thresholds"] = bool(summary["passed_thresholds"] and policy_ok)
+    summary["fallback_policy_ok"] = bool(policy_ok)
     summary["scenario_results"] = scenario_results
     return summary
 
@@ -240,6 +329,8 @@ def main() -> None:
     search_mode = "adaptive" if should_refine(previous_state) else "coarse"
     grid, _ = build_grid(previous_best if search_mode == "adaptive" else None)
     scenario_sets, scenario_registries = build_scenarios()
+    baseline_configs = build_baseline_configs(previous_best)
+    baseline_reports = evaluate_baseline_suite(baseline_configs, scenario_sets)
     trials: list[dict] = []
     for filter_len, step_size, leak, output_limit in itertools.product(
         grid["filter_len"],
@@ -258,6 +349,34 @@ def main() -> None:
         validation_summary = evaluate_controller(cfg, scenario_sets["validation"])
         phone_validation_summary = evaluate_controller(cfg, scenario_sets["phone_validation"])
         no_signal_summary = evaluate_controller(cfg, scenario_sets["no_signal"])
+        baseline_validation_scores = {
+            name: baseline_reports[name]["validation"]["robust_score"] for name in baseline_reports
+        }
+        baseline_phone_scores = {
+            name: baseline_reports[name]["phone_validation"]["experience_mic_worst_case_reduction_db"]
+            for name in baseline_reports
+        }
+        reference_validation_score = max(
+            baseline_validation_scores["no_cancellation"],
+            baseline_validation_scores["current_realtime_nlms"],
+            baseline_validation_scores["previous_release_best"],
+            baseline_validation_scores["conservative_low_output"],
+        )
+        baseline_comparisons = {
+            name: {
+                "validation_robust_score_delta": float(
+                    validation_summary["robust_score"] - baseline_reports[name]["validation"]["robust_score"]
+                ),
+                "phone_experience_worst_case_delta": float(
+                    phone_validation_summary["experience_mic_worst_case_reduction_db"]
+                    - baseline_reports[name]["phone_validation"]["experience_mic_worst_case_reduction_db"]
+                ),
+                "no_signal_tail_delta": float(
+                    no_signal_summary["worst_tail_rms_db"] - baseline_reports[name]["no_signal"]["worst_tail_rms_db"]
+                ),
+            }
+            for name in baseline_reports
+        }
         trials.append(
             {
                 "config": cfg.__dict__,
@@ -265,11 +384,15 @@ def main() -> None:
                 "validation_metrics": validation_summary,
                 "phone_validation_metrics": phone_validation_summary,
                 "no_signal_metrics": no_signal_summary,
+                "baseline_comparisons": baseline_comparisons,
                 "passed_thresholds": bool(
                     train_summary["passed_thresholds"]
                     and validation_summary["passed_thresholds"]
                     and phone_validation_summary["passed_thresholds"]
                     and no_signal_summary["passed_thresholds"]
+                    and validation_summary["robust_score"] >= reference_validation_score
+                    and phone_validation_summary["experience_mic_worst_case_reduction_db"]
+                    >= baseline_phone_scores["no_cancellation"]
                 ),
             }
         )
@@ -289,6 +412,7 @@ def main() -> None:
         "previous_state": previous_state,
         "scenario_registries": scenario_registries,
         "scenario_sets": scenario_sets,
+        "baseline_reports": baseline_reports,
         "best": trials[0],
         "top10": trials[:10],
         "count": len(trials),

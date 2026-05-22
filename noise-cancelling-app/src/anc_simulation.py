@@ -27,6 +27,10 @@ class SimConfig:
     primary_path_delay_samples: int = 24
     secondary_path_taps: int = 24
     secondary_decay: float = 0.88
+    controller_mode: str = "adaptive"
+    tone_hz: float = 120.0
+    tone_amplitude: float = 0.08
+    tone_phase: float = 0.0
     experience_path_delay_samples: int | None = None
     experience_path_taps: int | None = None
     experience_decay: float | None = None
@@ -266,7 +270,15 @@ def simulate_nlms_anc(cfg: SimConfig) -> dict:
         filtered_hist[1:] = filtered_hist[:-1]
         filtered_hist[0] = float(np.dot(h_sec[:sec_use], ref_hist[:sec_use]))
 
-        y = float(np.dot(w, x_vec))
+        if cfg.controller_mode == "off":
+            y = 0.0
+        elif cfg.controller_mode == "tone":
+            y = float(
+                cfg.tone_amplitude
+                * np.sin((2.0 * np.pi * cfg.tone_hz * i / cfg.sample_rate) + cfg.tone_phase)
+            )
+        else:
+            y = float(np.dot(w, x_vec))
         y = float(np.clip(y, -cfg.output_limit, cfg.output_limit))
         speaker_out[i] = y
 
@@ -285,9 +297,9 @@ def simulate_nlms_anc(cfg: SimConfig) -> dict:
         experience_error[i] = experience_e
 
         norm = float(np.dot(filtered_hist, filtered_hist) + 1e-9)
-        if i < active_n:
+        if cfg.controller_mode == "adaptive" and i < active_n:
             w = (1.0 - cfg.leak) * w - (cfg.step_size / norm) * control_e * filtered_hist
-        else:
+        elif cfg.controller_mode == "adaptive":
             w = (1.0 - cfg.leak) * w
 
     features, profile = choose_controller_profile(ref, cfg.sample_rate)
