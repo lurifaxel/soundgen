@@ -136,3 +136,20 @@ Commit gate:
 - Step 3: complete.
 - Step 4: complete.
 - Step 5: complete.
+
+## Successor Plan: General-Purpose Evaluation Loop
+
+This checklist completed the first generalization pass: mixed synthetic scenarios, regime detection, realtime hardening, optimizer policy hardening, and documentation.
+
+The next active implementation plan is `docs/general_purpose_anc_eval_loop_plan.md`. Use it to evolve the current test-evaluate-improve loop from a small synthetic optimizer into a product-grade evaluation harness that can support broader claims about general-purpose noise cancellation.
+
+The successor plan adds:
+
+- versioned scenario registries
+- train, validation, real-validation, locked-test, and hardware-probe tiers
+- lower-tail and per-regime scoring
+- artifact and safety gates
+- frozen baselines and leaderboard deltas
+- reproducible run reports
+
+Each phase in that plan keeps the same discipline as this file: implement one bounded change, verify it, validate behavior, then commit before moving on.

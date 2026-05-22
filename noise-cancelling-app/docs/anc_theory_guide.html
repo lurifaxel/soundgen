@@ -391,6 +391,7 @@
         <li><code>tests/optimize_sim.py</code>: automated parameter search over a fixed train/validation scenario matrix.</li>
         <li><code>runs/sim_optimization.json</code>: the latest benchmark output, including the best candidate and scenario results.</li>
         <li><code>docs/implementation_plan.md</code>: the step-by-step implementation checklist used to make changes safely.</li>
+        <li><code>docs/general_purpose_anc_eval_loop_plan.md</code>: the next evaluation-loop plan for making improvement claims across many noise families, real recordings, and hardware probes.</li>
       </ul>
     </section>
 
@@ -460,7 +461,72 @@
     </section>
 
     <section>
-      <h2>7) Practical expectations</h2>
+      <h2>7) Evaluation theory for general-purpose ANC</h2>
+      <p class="section-intro">
+        A controller is not "general purpose" because it wins one optimization run. It earns that claim only when it keeps
+        improving across a defined distribution of noise, geometry, latency, and signal-level conditions without producing
+        unsafe or distracting artifacts.
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Principle</th><th>What it means</th><th>How the repo should use it</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Evaluate a distribution</strong></td>
+              <td>Replace a single favorite noise case with versioned train, validation, real-validation, locked-test, and hardware-probe tiers.</td>
+              <td>The optimizer may learn from train scenarios only. Validation and locked tests are gates that reveal overfitting.</td>
+            </tr>
+            <tr>
+              <td><strong>Optimize the lower tail</strong></td>
+              <td>General-purpose behavior depends more on weak cases than on the best case.</td>
+              <td>Rank candidates by p10 reduction, per-regime floors, and worst-case stability before considering mean reduction.</td>
+            </tr>
+            <tr>
+              <td><strong>Use hard safety gates</strong></td>
+              <td>A controller that cancels noise but clips, oscillates, saturates the speaker, or grows output during silence is not acceptable.</td>
+              <td>Fail candidates on clipping, peak level, output saturation, weight growth, no-signal decay, and instability detectors.</td>
+            </tr>
+            <tr>
+              <td><strong>Compare frozen baselines</strong></td>
+              <td>Progress should mean beating known reference systems, not merely changing a score.</td>
+              <td>Report deltas against no cancellation, fixed anti-phase tone, current NLMS, previous robust best, and simulation upper bounds.</td>
+            </tr>
+            <tr>
+              <td><strong>Measure artifacts</strong></td>
+              <td>RMS reduction alone misses audible damage, residual spikes, and wanted-signal suppression.</td>
+              <td>Add loudness-like residual measures, true-peak style limits, band-limited scores, convergence time, and listening examples.</td>
+            </tr>
+            <tr>
+              <td><strong>Probe real hardware</strong></td>
+              <td>Simulation can hide impossible latency, bad secondary-path assumptions, and room-response surprises.</td>
+              <td>Keep a short repeatable mic/speaker probe that records config, latency, WAVs, and a pass/fail report.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        The practical objective should therefore be a gated robust score, not a naive average. A useful shape is:
+        <code>score = p10 + median + min_regime_p10 + low_frequency_gain - instability_penalty</code>, with candidates rejected
+        before ranking if they violate safety or artifact gates.
+      </p>
+      <p>
+        External grounding: ANC topology and FxLMS expectations come from Kuo and Morgan's tutorial review
+        (<a href="https://doi.org/10.1109/5.763310">DOI 10.1109/5.763310</a>) and classic adaptive filtering work by
+        Widrow et al. (<a href="https://doi.org/10.1109/PROC.1975.10036">DOI 10.1109/PROC.1975.10036</a>). Loudness and
+        true-peak style safety checks should be informed by <a href="https://www.itu.int/rec/R-REC-BS.1770">ITU-R BS.1770</a>.
+        Real-noise coverage can draw from <a href="https://doi.org/10.5281/zenodo.1227121">DEMAND</a>,
+        <a href="https://research.google.com/audioset/index.html">AudioSet</a>, and DNS Challenge methodology
+        (<a href="https://arxiv.org/abs/2005.13981">arXiv:2005.13981</a>) where licensing and data access fit the project.
+      </p>
+      <p class="footer-note">
+        The detailed implementation sequence lives in <code>noise-cancelling-app/docs/general_purpose_anc_eval_loop_plan.md</code>.
+      </p>
+    </section>
+
+    <section>
+      <h2>8) Practical expectations</h2>
       <p class="section-intro">These are the constraints that keep the results realistic.</p>
       <ul>
         <li>Best reduction appears at a local point and stable geometry.</li>
