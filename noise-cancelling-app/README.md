@@ -92,6 +92,7 @@ python src/noise_canceller.py \
   --freq 120 \
   --duration 10 \
   --calibrate-tone-phase \
+  --tone-online-window-sec 0.5 \
   --tone-online-tune
 ```
 

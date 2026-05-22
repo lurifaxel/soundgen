@@ -41,6 +41,7 @@ class RunConfig:
     realtime_hybrid_mix: float = 0.8
     tone_online_tune: bool = False
     tone_online_mu: float = 0.35
+    tone_online_window_sec: float = 0.5
     tone_online_trace_sec: float = 0.25
 
 
@@ -151,6 +152,45 @@ def update_tone_controller(
     return float(new_w_sin), float(new_w_cos)
 
 
+def append_ring_buffer(
+    buffer: np.ndarray,
+    write_pos: int,
+    filled: int,
+    values: np.ndarray,
+) -> tuple[int, int]:
+    values = np.asarray(values, dtype=buffer.dtype)
+    capacity = int(buffer.size)
+    if capacity <= 0:
+        return 0, 0
+    if values.size >= capacity:
+        buffer[:] = values[-capacity:]
+        return 0, capacity
+
+    end = write_pos + int(values.size)
+    if end <= capacity:
+        buffer[write_pos:end] = values
+    else:
+        first = capacity - write_pos
+        buffer[write_pos:] = values[:first]
+        buffer[: end - capacity] = values[first:]
+
+    return int(end % capacity), int(min(capacity, filled + values.size))
+
+
+def snapshot_ring_buffer(buffer: np.ndarray, write_pos: int, filled: int) -> np.ndarray:
+    capacity = int(buffer.size)
+    if capacity == 0 or filled <= 0:
+        return np.empty(0, dtype=buffer.dtype)
+    if filled >= capacity:
+        if write_pos == 0:
+            return buffer.copy()
+        return np.concatenate((buffer[write_pos:], buffer[:write_pos])).copy()
+    start = (write_pos - filled) % capacity
+    if start < write_pos:
+        return buffer[start:write_pos].copy()
+    return np.concatenate((buffer[start:], buffer[:write_pos])).copy()
+
+
 def parse_float_list(raw: str) -> list[float]:
     values: list[float] = []
     for part in raw.split(","):
@@ -254,6 +294,21 @@ def analyze_tone_coefficients(
     }
 
 
+def analyze_rolling_tone_window(
+    mic_buffer: np.ndarray,
+    sin_buffer: np.ndarray,
+    cos_buffer: np.ndarray,
+    mic_write_pos: int,
+    sin_write_pos: int,
+    cos_write_pos: int,
+    filled: int,
+) -> dict[str, float]:
+    mic = snapshot_ring_buffer(mic_buffer, mic_write_pos, filled)
+    tone_sin = snapshot_ring_buffer(sin_buffer, sin_write_pos, filled)
+    tone_cos = snapshot_ring_buffer(cos_buffer, cos_write_pos, filled)
+    return analyze_tone_coefficients(mic, tone_sin, tone_cos)
+
+
 def run_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
     total_samples = int(cfg.duration_sec * cfg.sample_rate)
     rec = np.zeros(total_samples, dtype=np.float32)
@@ -268,12 +323,22 @@ def run_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
     w_sin = cfg.anti_amplitude
     w_cos = 0.0
 
+    window_samples = max(cfg.block_size, int(cfg.tone_online_window_sec * cfg.sample_rate))
     state = {"idx": 0, "next_trace_idx": int(cfg.settle_seconds * cfg.sample_rate)}
     tone_trace: list[dict] = []
     trace_interval = max(cfg.block_size, int(cfg.tone_online_trace_sec * cfg.sample_rate))
+    mic_window = np.zeros(window_samples, dtype=np.float32)
+    sin_window = np.zeros(window_samples, dtype=np.float32)
+    cos_window = np.zeros(window_samples, dtype=np.float32)
+    mic_write_pos = 0
+    sin_write_pos = 0
+    cos_write_pos = 0
+    mic_filled = 0
+    sin_filled = 0
+    cos_filled = 0
 
     def callback(indata, outdata, frames, _time_info, status):
-        nonlocal w_sin, w_cos
+        nonlocal w_sin, w_cos, mic_write_pos, sin_write_pos, cos_write_pos, mic_filled, sin_filled, cos_filled
         if status:
             print(f"audio status: {status}")
 
@@ -291,12 +356,21 @@ def run_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
 
         x = indata[:frames, 0].copy()
         rec[i0:i1] = x
+        mic_write_pos, mic_filled = append_ring_buffer(mic_window, mic_write_pos, mic_filled, x)
+        sin_write_pos, sin_filled = append_ring_buffer(sin_window, sin_write_pos, sin_filled, tone_sin[i0:i1])
+        cos_write_pos, cos_filled = append_ring_buffer(cos_window, cos_write_pos, cos_filled, tone_cos[i0:i1])
 
-        if i0 > int(cfg.settle_seconds * cfg.sample_rate):
-            xs = tone_sin[i0:i1]
-            xc = tone_cos[i0:i1]
+        if i0 > int(cfg.settle_seconds * cfg.sample_rate) and mic_filled >= window_samples and sin_filled >= window_samples and cos_filled >= window_samples:
             if cfg.tone_online_tune:
-                coeffs = analyze_tone_coefficients(x, xs, xc)
+                coeffs = analyze_rolling_tone_window(
+                    mic_window,
+                    sin_window,
+                    cos_window,
+                    mic_write_pos,
+                    sin_write_pos,
+                    cos_write_pos,
+                    window_samples,
+                )
                 w_sin, w_cos = update_tone_controller(
                     w_sin,
                     w_cos,
@@ -317,6 +391,8 @@ def run_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
                     )
                     state["next_trace_idx"] = i1 + trace_interval
             elif cfg.lms_enabled:
+                xs = tone_sin[i0:i1]
+                xc = tone_cos[i0:i1]
                 pwr = float(np.dot(xs, xs) + np.dot(xc, xc) + 1e-9)
                 grad_s = float(np.dot(x, xs))
                 grad_c = float(np.dot(x, xc))
@@ -563,6 +639,12 @@ def parse_args() -> argparse.Namespace:
         help="smoothing factor for continuous tone coefficient updates",
     )
     p.add_argument(
+        "--tone-online-window-sec",
+        type=float,
+        default=0.5,
+        help="rolling window length in seconds used by the online tone tuner",
+    )
+    p.add_argument(
         "--tone-online-trace-sec",
         type=float,
         default=0.25,
@@ -619,6 +701,7 @@ def main() -> None:
         realtime_hybrid_mix=args.realtime_hybrid_mix,
         tone_online_tune=args.tone_online_tune,
         tone_online_mu=args.tone_online_mu,
+        tone_online_window_sec=args.tone_online_window_sec,
         tone_online_trace_sec=args.tone_online_trace_sec,
     )
 
@@ -662,6 +745,7 @@ def main() -> None:
         "tone_online": {
             "enabled": args.tone_online_tune,
             "mu": args.tone_online_mu if args.tone_online_tune else None,
+            "window_sec": args.tone_online_window_sec if args.tone_online_tune else None,
             "trace_sec": args.tone_online_trace_sec if args.tone_online_tune else None,
         },
         "tone_sweep": sweep_report,

@@ -103,6 +103,7 @@ class AncLabApp(tk.Tk):
         self.anc_hybrid_mix = tk.DoubleVar(value=0.8)
         self.anc_calibrate_phase = tk.BooleanVar(value=True)
         self.anc_tone_online = tk.BooleanVar(value=True)
+        self.anc_tone_online_window = tk.DoubleVar(value=0.5)
 
         self.status_text = tk.StringVar(value="Ready.")
         self.device_text = tk.StringVar(value="")
@@ -249,6 +250,7 @@ class AncLabApp(tk.Tk):
         self._slider(card, "Profile refresh (sec)", self.anc_profile_refresh, 0.5, 10.0, 0.1)
         self._slider(card, "Delay max (samples)", self.anc_delay_max, 0, 256, 1, is_int=True)
         self._slider(card, "Hybrid mix", self.anc_hybrid_mix, 0.0, 1.0, 0.01)
+        self._slider(card, "Tone online window (sec)", self.anc_tone_online_window, 0.1, 2.0, 0.05)
         self._slider(card, "Error channel", self.anc_error_channel, 0, 8, 1, is_int=True)
         ref_row = ttk.Frame(card)
         ref_row.pack(fill="x", pady=(4, 0))
@@ -434,6 +436,7 @@ class AncLabApp(tk.Tk):
         cmd.extend(["--realtime-profile-refresh-sec", str(float(self.anc_profile_refresh.get()))])
         cmd.extend(["--realtime-delay-max-samples", str(int(self.anc_delay_max.get()))])
         cmd.extend(["--realtime-hybrid-mix", str(float(self.anc_hybrid_mix.get()))])
+        cmd.extend(["--tone-online-window-sec", str(float(self.anc_tone_online_window.get()))])
         cmd.extend(["--error-channel", str(int(self.anc_error_channel.get()))])
         ref = self.anc_reference_channel.get().strip()
         if ref:
