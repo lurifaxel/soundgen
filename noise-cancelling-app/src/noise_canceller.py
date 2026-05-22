@@ -117,6 +117,22 @@ def estimate_delay(reference: np.ndarray, response: np.ndarray, max_lag: int) ->
     return int((lo + best) - center)
 
 
+def estimate_anti_phase_from_latency(
+    latency_samples: float,
+    sample_rate: int,
+    frequency_hz: float,
+    latency_scale: float = 0.5,
+) -> float:
+    """Estimate a starting anti-phase from a measured latency.
+
+    The pulse probe reports a round-trip-ish delay. For the tone demo we use a
+    scaled fraction of that latency as a rough proxy for the acoustic path.
+    """
+    effective_samples = max(0.0, float(latency_samples) * max(0.0, float(latency_scale)))
+    phase_deg = (effective_samples / float(sample_rate)) * float(frequency_hz) * 360.0
+    return float((180.0 - phase_deg) % 360.0)
+
+
 def run_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
     total_samples = int(cfg.duration_sec * cfg.sample_rate)
     rec = np.zeros(total_samples, dtype=np.float32)
@@ -372,6 +388,17 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--reference-channel", type=int)
     p.add_argument("--error-channel", type=int, default=0)
     p.add_argument("--realtime-hybrid-mix", type=float, default=0.8)
+    p.add_argument(
+        "--calibrate-tone-phase",
+        action="store_true",
+        help="estimate a starting anti-phase from the measured latency before tone mode",
+    )
+    p.add_argument(
+        "--tone-phase-latency-scale",
+        type=float,
+        default=0.5,
+        help="fraction of measured latency to use when estimating the starting anti-phase",
+    )
     return p.parse_args()
 
 
@@ -406,10 +433,23 @@ def main() -> None:
     run_dir.mkdir(parents=True, exist_ok=True)
 
     latency = measure_roundtrip_latency(cfg)
+    calibrated_phase = None
+    if args.mode == "tone" and args.calibrate_tone_phase and latency.get("samples", -1.0) >= 0:
+        calibrated_phase = estimate_anti_phase_from_latency(
+            latency["samples"],
+            cfg.sample_rate,
+            cfg.frequency_hz,
+            args.tone_phase_latency_scale,
+        )
+        cfg.anti_phase_deg = calibrated_phase
     result = run_cancellation(cfg, run_dir) if args.mode == "tone" else run_realtime_cancellation(cfg, run_dir)
     report = {
         "config": asdict(cfg),
         "latency": latency,
+        "calibration": {
+            "tone_phase_from_latency": calibrated_phase,
+            "tone_phase_latency_scale": args.tone_phase_latency_scale if args.calibrate_tone_phase else None,
+        },
         "report": result,
         "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
