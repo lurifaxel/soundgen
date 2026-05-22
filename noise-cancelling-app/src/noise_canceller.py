@@ -34,6 +34,11 @@ class RunConfig:
     realtime_leak: float = 1e-5
     realtime_output_limit: float = 0.4
     realtime_profile_analysis_sec: float = 0.5
+    realtime_profile_refresh_sec: float = 3.0
+    realtime_delay_max_samples: int = 64
+    reference_channel: int | None = None
+    error_channel: int = 0
+    realtime_hybrid_mix: float = 0.8
 
 
 def list_devices() -> None:
@@ -92,6 +97,24 @@ def analyze_band(signal: np.ndarray, sr: int, f0: float) -> dict[str, float]:
     mag = np.abs(spectrum[idx])
     db = 20.0 * np.log10(mag + 1e-12)
     return {"tone_bin_hz": float(freqs[idx]), "tone_mag_db": float(db), "wideband_rms_db": rms_db(signal)}
+
+
+def estimate_delay(reference: np.ndarray, response: np.ndarray, max_lag: int) -> int:
+    ref = np.asarray(reference, dtype=np.float64)
+    resp = np.asarray(response, dtype=np.float64)
+    if ref.size < 2 or resp.size < 2:
+        return 0
+    ref = ref - float(np.mean(ref))
+    resp = resp - float(np.mean(resp))
+    corr = np.correlate(resp, ref, mode="full")
+    center = len(ref) - 1
+    lo = max(0, center - max_lag)
+    hi = min(len(corr), center + max_lag + 1)
+    window = corr[lo:hi]
+    if window.size == 0:
+        return 0
+    best = int(np.argmax(np.abs(window)))
+    return int((lo + best) - center)
 
 
 def run_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
@@ -176,11 +199,14 @@ def run_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
 def run_realtime_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
     """Broadband realtime cancellation attempt (single mic + single speaker).
 
-    This uses a simple adaptive FIR (NLMS) that maps recent mic samples into
-    anti-noise output. It is a POC helper, not production-grade ANC.
+    This keeps the POC intentionally simple, but it now adapts its controller
+    profile from a short analysis window and can optionally blend in a second
+    reference channel when available.
     """
     total_samples = int(cfg.duration_sec * cfg.sample_rate)
     analysis_samples = max(int(cfg.realtime_profile_analysis_sec * cfg.sample_rate), cfg.block_size * 4)
+    refresh_samples = max(cfg.block_size * 4, int(cfg.realtime_profile_refresh_sec * cfg.sample_rate))
+    max_delay = max(0, int(cfg.realtime_delay_max_samples))
 
     analysis = sd.rec(
         analysis_samples,
@@ -192,19 +218,44 @@ def run_realtime_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
     sd.wait()
     features, profile = choose_controller_profile(analysis, cfg.sample_rate)
 
-    filter_len = int(max(cfg.realtime_filter_len, profile.filter_len))
+    filter_len = int(max(16, min(cfg.realtime_filter_len, profile.filter_len)))
     mu = float(profile.step_size)
     leak = float(profile.leak)
     out_limit = float(profile.output_limit if profile.output_limit > 0 else cfg.realtime_output_limit)
+    delay_samples = int(cfg.lms_secondary_delay_samples)
+
+    input_channels = 1 if cfg.reference_channel is None else max(1, cfg.reference_channel + 1, cfg.error_channel + 1)
 
     mic_log = np.zeros(total_samples, dtype=np.float32)
     out_log = np.zeros(total_samples, dtype=np.float32)
     weights = np.zeros(filter_len, dtype=np.float32)
-    x_hist = np.zeros(filter_len - 1, dtype=np.float32)
-    state = {"idx": 0}
+    x_hist = np.zeros(filter_len, dtype=np.float32)
+    delay_hist = np.zeros(max_delay if max_delay > 0 else 1, dtype=np.float32)
+    state = {"idx": 0, "estimated_delay": delay_samples}
+
+    def maybe_refresh_profile() -> None:
+        nonlocal filter_len, mu, leak, out_limit, weights, x_hist, delay_samples
+        if state["idx"] < refresh_samples or state["idx"] % refresh_samples >= cfg.block_size:
+            return
+        recent_start = max(0, state["idx"] - refresh_samples)
+        recent_mic = mic_log[recent_start:state["idx"]]
+        recent_out = out_log[recent_start:state["idx"]]
+        if recent_mic.size >= cfg.block_size:
+            _, refreshed = choose_controller_profile(recent_mic, cfg.sample_rate)
+            new_len = int(max(16, min(cfg.realtime_filter_len, refreshed.filter_len)))
+            if new_len != filter_len:
+                weights = np.zeros(new_len, dtype=np.float32)
+                x_hist = np.zeros(new_len, dtype=np.float32)
+                filter_len = new_len
+            mu = float(refreshed.step_size)
+            leak = float(refreshed.leak)
+            out_limit = float(refreshed.output_limit if refreshed.output_limit > 0 else cfg.realtime_output_limit)
+        if recent_mic.size >= cfg.block_size and recent_out.size >= cfg.block_size:
+            delay_samples = max(0, min(max_delay, abs(estimate_delay(recent_out, recent_mic, max_delay))))
+            state["estimated_delay"] = delay_samples
 
     def callback(indata, outdata, frames, _time_info, status):
-        nonlocal x_hist, weights
+        nonlocal x_hist, weights, delay_hist
         if status:
             print(f"audio status: {status}")
 
@@ -214,21 +265,37 @@ def run_realtime_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
         if n <= 0:
             raise sd.CallbackStop
 
-        x = indata[:n, 0].astype(np.float32)
-        mic_log[i0:i1] = x
+        block = indata[:n, :input_channels].astype(np.float32)
+        mic = block[:, cfg.error_channel if cfg.reference_channel is not None else 0]
+        if cfg.reference_channel is not None:
+            ref = block[:, cfg.reference_channel]
+            controller_in = cfg.realtime_hybrid_mix * ref + (1.0 - cfg.realtime_hybrid_mix) * mic
+        else:
+            controller_in = mic
+        mic_log[i0:i1] = mic
 
-        x_full = np.concatenate([x_hist, x]).astype(np.float32)
         y = np.zeros(n, dtype=np.float32)
         e = np.zeros(n, dtype=np.float32)
         eps = 1e-8
 
         for k in range(n):
-            x_vec = x_full[k : k + filter_len][::-1]
+            if max_delay > 0:
+                delay_hist[1:] = delay_hist[:-1]
+                delay_hist[0] = controller_in[k]
+                delayed_u = float(delay_hist[min(max(delay_samples - 1, 0), len(delay_hist) - 1)])
+            else:
+                delayed_u = float(controller_in[k])
+
+            x_hist[1:] = x_hist[:-1]
+            x_hist[0] = delayed_u
+            x_vec = x_hist[:filter_len]
+
             yk = float(np.dot(weights, x_vec))
             yk = float(np.clip(yk, -out_limit, out_limit))
-            ek = x[k] + yk
+            ek = float(np.clip(mic[k] + yk, -2.0 * out_limit, 2.0 * out_limit))
             norm = float(np.dot(x_vec, x_vec) + eps)
-            weights = (1.0 - leak) * weights - (mu / norm) * ek * x_vec
+            adapt_scale = 0.5 if abs(yk) >= out_limit * 0.95 else 1.0
+            weights = (1.0 - leak) * weights - (adapt_scale * mu / norm) * ek * x_vec
             y[k] = yk
             e[k] = ek
 
@@ -237,8 +304,8 @@ def run_realtime_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
         if n < len(outdata):
             outdata[n:, 0] = 0.0
 
-        x_hist = x_full[-(filter_len - 1) :].copy()
         state["idx"] += n
+        maybe_refresh_profile()
         if state["idx"] >= total_samples:
             raise sd.CallbackStop
 
@@ -246,7 +313,7 @@ def run_realtime_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
         samplerate=cfg.sample_rate,
         blocksize=cfg.block_size,
         dtype="float32",
-        channels=(1, 1),
+        channels=(input_channels, 1),
         device=(cfg.input_device, cfg.output_device),
         callback=callback,
     ):
@@ -277,6 +344,7 @@ def run_realtime_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
         "after_rms_db": float(after_db),
         "estimated_reduction_db": float(before_db - after_db),
         "filter_len": filter_len,
+        "estimated_secondary_delay_samples": int(state.get("estimated_delay", delay_samples)),
         "final_weight_rms": float(np.sqrt(np.mean(np.square(weights)) + 1e-12)),
     }
 
@@ -299,6 +367,11 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--realtime-leak", type=float, default=1e-5)
     p.add_argument("--realtime-output-limit", type=float, default=0.4)
     p.add_argument("--realtime-profile-analysis-sec", type=float, default=0.5)
+    p.add_argument("--realtime-profile-refresh-sec", type=float, default=3.0)
+    p.add_argument("--realtime-delay-max-samples", type=int, default=64)
+    p.add_argument("--reference-channel", type=int)
+    p.add_argument("--error-channel", type=int, default=0)
+    p.add_argument("--realtime-hybrid-mix", type=float, default=0.8)
     return p.parse_args()
 
 
@@ -322,6 +395,11 @@ def main() -> None:
         realtime_leak=args.realtime_leak,
         realtime_output_limit=args.realtime_output_limit,
         realtime_profile_analysis_sec=args.realtime_profile_analysis_sec,
+        realtime_profile_refresh_sec=args.realtime_profile_refresh_sec,
+        realtime_delay_max_samples=args.realtime_delay_max_samples,
+        reference_channel=args.reference_channel,
+        error_channel=args.error_channel,
+        realtime_hybrid_mix=args.realtime_hybrid_mix,
     )
 
     run_dir = Path(args.output_dir) / time.strftime("%Y%m%d-%H%M%S")
