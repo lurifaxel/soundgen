@@ -12,6 +12,8 @@ import numpy as np
 import sounddevice as sd
 from scipy.io import wavfile
 
+from anc_profiles import choose_controller_profile
+
 
 @dataclass
 class RunConfig:
@@ -31,6 +33,7 @@ class RunConfig:
     realtime_filter_len: int = 256
     realtime_leak: float = 1e-5
     realtime_output_limit: float = 0.4
+    realtime_profile_analysis_sec: float = 0.5
 
 
 def list_devices() -> None:
@@ -176,11 +179,23 @@ def run_realtime_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
     This uses a simple adaptive FIR (NLMS) that maps recent mic samples into
     anti-noise output. It is a POC helper, not production-grade ANC.
     """
-    filter_len = int(cfg.realtime_filter_len)
-    mu = float(cfg.lms_mu)
-    leak = float(cfg.realtime_leak)
-    out_limit = float(cfg.realtime_output_limit)
     total_samples = int(cfg.duration_sec * cfg.sample_rate)
+    analysis_samples = max(int(cfg.realtime_profile_analysis_sec * cfg.sample_rate), cfg.block_size * 4)
+
+    analysis = sd.rec(
+        analysis_samples,
+        samplerate=cfg.sample_rate,
+        channels=1,
+        dtype="float32",
+        device=cfg.input_device,
+    ).reshape(-1)
+    sd.wait()
+    features, profile = choose_controller_profile(analysis, cfg.sample_rate)
+
+    filter_len = int(max(cfg.realtime_filter_len, profile.filter_len))
+    mu = float(profile.step_size)
+    leak = float(profile.leak)
+    out_limit = float(profile.output_limit if profile.output_limit > 0 else cfg.realtime_output_limit)
 
     mic_log = np.zeros(total_samples, dtype=np.float32)
     out_log = np.zeros(total_samples, dtype=np.float32)
@@ -250,6 +265,14 @@ def run_realtime_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
 
     return {
         "mode": "realtime_broadband_nlms",
+        "detected_regime": profile.regime,
+        "signal_features": {
+            "spectral_flatness": features.spectral_flatness,
+            "low_band_ratio": features.low_band_ratio,
+            "crest_factor": features.crest_factor,
+            "zero_crossing_rate": features.zero_crossing_rate,
+            "energy_cv": features.energy_cv,
+        },
         "before_rms_db": float(before_db),
         "after_rms_db": float(after_db),
         "estimated_reduction_db": float(before_db - after_db),
@@ -275,6 +298,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--realtime-filter-len", type=int, default=256)
     p.add_argument("--realtime-leak", type=float, default=1e-5)
     p.add_argument("--realtime-output-limit", type=float, default=0.4)
+    p.add_argument("--realtime-profile-analysis-sec", type=float, default=0.5)
     return p.parse_args()
 
 
@@ -297,6 +321,7 @@ def main() -> None:
         realtime_filter_len=args.realtime_filter_len,
         realtime_leak=args.realtime_leak,
         realtime_output_limit=args.realtime_output_limit,
+        realtime_profile_analysis_sec=args.realtime_profile_analysis_sec,
     )
 
     run_dir = Path(args.output_dir) / time.strftime("%Y%m%d-%H%M%S")

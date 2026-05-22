@@ -8,6 +8,8 @@ from pathlib import Path
 
 import numpy as np
 
+from anc_profiles import choose_controller_profile
+
 
 @dataclass
 class SimConfig:
@@ -145,12 +147,15 @@ def simulate_nlms_anc(cfg: SimConfig) -> dict:
         norm = float(np.dot(filtered_hist, filtered_hist) + 1e-9)
         w = (1.0 - cfg.leak) * w - (cfg.step_size / norm) * e * filtered_hist
 
+    features, profile = choose_controller_profile(ref, cfg.sample_rate)
     first = max(cfg.sample_rate // 2, n // 6)
     baseline = primary[:first]
     post = error[-first:]
     reduction = rms_db(baseline) - rms_db(post)
     return {
         "config": asdict(cfg),
+        "detected_regime": profile.regime,
+        "signal_features": asdict(features),
         "metrics": {
             "baseline_rms_db": rms_db(baseline),
             "post_rms_db": rms_db(post),

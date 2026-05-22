@@ -23,6 +23,13 @@ def test_repeatable_with_same_seed() -> None:
     assert r1["metrics"]["estimated_reduction_db"] == r2["metrics"]["estimated_reduction_db"]
 
 
+def test_simulation_reports_detected_regime_and_features() -> None:
+    cfg = SimConfig(duration_sec=2.0, seed=5, noise_mode="white")
+    report = simulate_nlms_anc(cfg)
+    assert report["detected_regime"] in {"broadband", "mixed", "transient", "narrowband"}
+    assert "spectral_flatness" in report["signal_features"]
+
+
 def test_new_noise_modes_are_repeatable() -> None:
     brown = SimConfig(duration_sec=2.0, seed=11, noise_mode="brown", step_size=0.06)
     burst = SimConfig(duration_sec=2.0, seed=11, noise_mode="burst", step_size=0.06)
