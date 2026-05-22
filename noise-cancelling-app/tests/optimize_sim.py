@@ -130,10 +130,14 @@ def should_refine(previous_state: dict | None) -> bool:
 def build_scenarios() -> tuple[dict[str, list[dict[str, int | float | str]]], dict[str, dict]]:
     train_registry = load_scenario_set("synthetic_train")
     validation_registry = load_scenario_set("synthetic_validation")
+    phone_validation_registry = load_scenario_set("phone_placement_validation")
+    no_signal_registry = load_scenario_set("no_signal")
     return (
         {
             "train": train_registry["scenarios"],
             "validation": validation_registry["scenarios"],
+            "phone_validation": phone_validation_registry["scenarios"],
+            "no_signal": no_signal_registry["scenarios"],
         },
         {
             "train": {
@@ -144,17 +148,29 @@ def build_scenarios() -> tuple[dict[str, list[dict[str, int | float | str]]], di
                 "schema_version": validation_registry["schema_version"],
                 "scenario_set": validation_registry["scenario_set"],
             },
+            "phone_validation": {
+                "schema_version": phone_validation_registry["schema_version"],
+                "scenario_set": phone_validation_registry["scenario_set"],
+            },
+            "no_signal": {
+                "schema_version": no_signal_registry["schema_version"],
+                "scenario_set": no_signal_registry["scenario_set"],
+            },
         },
     )
 
 
 def evaluate_controller(cfg: SimConfig, scenarios: list[dict[str, int | float | str]]) -> dict:
     scenario_results: list[dict] = []
-    reductions: list[float] = []
+    experience_reductions: list[float] = []
+    control_reductions: list[float] = []
+    tail_rms_values: list[float] = []
+    tail_decay_values: list[float] = []
     for scenario in scenarios:
         scenario_cfg = SimConfig(
             sample_rate=cfg.sample_rate,
             duration_sec=cfg.duration_sec,
+            tail_sec=float(scenario.get("tail_sec", 0.0)),
             filter_len=cfg.filter_len,
             step_size=cfg.step_size,
             leak=cfg.leak,
@@ -166,10 +182,30 @@ def evaluate_controller(cfg: SimConfig, scenarios: list[dict[str, int | float | 
             primary_path_delay_samples=int(scenario["primary_path_delay_samples"]),
             secondary_path_taps=cfg.secondary_path_taps,
             secondary_decay=cfg.secondary_decay,
+            experience_path_delay_samples=(
+                int(scenario["experience_path_delay_samples"])
+                if scenario.get("experience_path_delay_samples") is not None
+                else None
+            ),
+            experience_path_taps=(
+                int(scenario["experience_path_taps"])
+                if scenario.get("experience_path_taps") is not None
+                else None
+            ),
+            experience_decay=(
+                float(scenario["experience_decay"])
+                if scenario.get("experience_decay") is not None
+                else None
+            ),
         )
         report = simulate_nlms_anc(scenario_cfg)
         reduction = float(report["metrics"]["estimated_reduction_db"])
-        reductions.append(reduction)
+        experience_reductions.append(reduction)
+        control_reductions.append(float(report["metrics"]["control_mic_reduction_db"]))
+        if "control_tail_rms_db" in report["metrics"]:
+            tail_rms_values.append(float(report["metrics"]["control_tail_rms_db"]))
+        if "control_tail_decay_db" in report["metrics"]:
+            tail_decay_values.append(float(report["metrics"]["control_tail_decay_db"]))
         scenario_results.append(
             {
                 "scenario": scenario,
@@ -177,9 +213,22 @@ def evaluate_controller(cfg: SimConfig, scenarios: list[dict[str, int | float | 
             }
         )
 
-    summary = summarize_reductions(reductions)
+    summary = summarize_reductions(experience_reductions)
+    summary["control_mic_mean_reduction_db"] = float(sum(control_reductions) / len(control_reductions))
+    summary["control_mic_worst_case_reduction_db"] = float(min(control_reductions))
+    summary["experience_mic_mean_reduction_db"] = summary["mean_reduction_db"]
+    summary["experience_mic_worst_case_reduction_db"] = summary["worst_case_reduction_db"]
     summary["scenario_count"] = len(scenarios)
+    summary["has_tail_metrics"] = bool(tail_rms_values)
+    summary["worst_tail_rms_db"] = float(max(tail_rms_values)) if tail_rms_values else None
+    summary["worst_tail_decay_db"] = float(min(tail_decay_values)) if tail_decay_values else None
     summary["passed_thresholds"] = bool(summary["worst_case_reduction_db"] >= 0.0)
+    if tail_rms_values:
+        summary["passed_thresholds"] = bool(
+            summary["passed_thresholds"]
+            and summary["worst_tail_rms_db"] <= -40.0
+            and summary["worst_tail_decay_db"] >= 0.0
+        )
     summary["scenario_results"] = scenario_results
     return summary
 
@@ -207,12 +256,21 @@ def main() -> None:
         )
         train_summary = evaluate_controller(cfg, scenario_sets["train"])
         validation_summary = evaluate_controller(cfg, scenario_sets["validation"])
+        phone_validation_summary = evaluate_controller(cfg, scenario_sets["phone_validation"])
+        no_signal_summary = evaluate_controller(cfg, scenario_sets["no_signal"])
         trials.append(
             {
                 "config": cfg.__dict__,
                 "metrics": train_summary,
                 "validation_metrics": validation_summary,
-                "passed_thresholds": bool(train_summary["passed_thresholds"] and validation_summary["passed_thresholds"]),
+                "phone_validation_metrics": phone_validation_summary,
+                "no_signal_metrics": no_signal_summary,
+                "passed_thresholds": bool(
+                    train_summary["passed_thresholds"]
+                    and validation_summary["passed_thresholds"]
+                    and phone_validation_summary["passed_thresholds"]
+                    and no_signal_summary["passed_thresholds"]
+                ),
             }
         )
 
@@ -220,6 +278,7 @@ def main() -> None:
         key=lambda t: (
             bool(t["passed_thresholds"]),
             t["validation_metrics"]["robust_score"],
+            t["phone_validation_metrics"]["robust_score"],
             t["metrics"]["robust_score"],
         ),
         reverse=True,

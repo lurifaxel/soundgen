@@ -49,6 +49,16 @@ OPTIONAL_STRING_FIELDS = {
     "fallback_mode",
 }
 OPTIONAL_LIST_FIELDS = {"allowed_user_controls"}
+OPTIONAL_INT_FIELDS = {
+    "experience_path_delay_samples",
+    "experience_path_taps",
+    "tail_samples",
+}
+OPTIONAL_FLOAT_FIELDS = {
+    "experience_decay",
+    "phone_to_ear_distance_cm",
+    "tail_sec",
+}
 
 
 def _error(path: Path, message: str) -> ScenarioRegistryError:
@@ -99,6 +109,14 @@ def _normalize_scenario(path: Path, scenario: dict[str, Any], index: int) -> dic
     for key in OPTIONAL_LIST_FIELDS:
         if key in scenario and scenario[key] is not None:
             _require_list_of_strings(path, scenario, key)
+    for key in OPTIONAL_INT_FIELDS:
+        if key in scenario and scenario[key] is not None:
+            _require_type(path, scenario, key, int)
+    for key in OPTIONAL_FLOAT_FIELDS:
+        if key in scenario and scenario[key] is not None:
+            value = scenario.get(key)
+            if not isinstance(value, (int, float)) or isinstance(value, bool):
+                raise _error(path, f"scenario '{scenario.get('id', '<missing>')}' field '{key}' must be numeric")
 
     if "noise_mode" in scenario and scenario["noise_mode"] is not None:
         if not isinstance(scenario["noise_mode"], str) or not scenario["noise_mode"]:
@@ -122,6 +140,10 @@ def _normalize_scenario(path: Path, scenario: dict[str, Any], index: int) -> dic
         raise _error(path, f"scenario '{scenario.get('id', '<missing>')}' field 'primary_path_delay_samples' must be non-negative")
     if float(scenario["secondary_decay"]) <= 0:
         raise _error(path, f"scenario '{scenario.get('id', '<missing>')}' field 'secondary_decay' must be positive")
+    if "experience_decay" in scenario and scenario["experience_decay"] is not None and float(scenario["experience_decay"]) <= 0:
+        raise _error(path, f"scenario '{scenario.get('id', '<missing>')}' field 'experience_decay' must be positive")
+    if "tail_sec" in scenario and scenario["tail_sec"] is not None and float(scenario["tail_sec"]) < 0:
+        raise _error(path, f"scenario '{scenario.get('id', '<missing>')}' field 'tail_sec' must be non-negative")
 
     normalized = dict(scenario)
     normalized["blend"] = blend

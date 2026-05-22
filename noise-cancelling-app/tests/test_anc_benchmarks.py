@@ -22,6 +22,24 @@ def test_load_scenario_set_returns_normalized_registry() -> None:
     assert first["tags"] == ["synthetic", "train", "white"]
 
 
+def test_load_phone_validation_registry_includes_product_fields() -> None:
+    registry = load_scenario_set("phone_placement_validation")
+    scenario = registry["scenarios"][0]
+
+    assert scenario["phone_placement"] == "bedside_table"
+    assert scenario["experience_mic_position"] == "ear_proxy_left"
+    assert scenario["experience_path_taps"] == 40
+    assert scenario["experience_decay"] == 0.84
+
+
+def test_load_no_signal_registry_includes_tail_metadata() -> None:
+    registry = load_scenario_set("no_signal")
+    scenario = registry["scenarios"][0]
+
+    assert scenario["tail_sec"] == 1.0
+    assert scenario["noise_mode"] == "blend"
+
+
 def test_load_scenario_registry_rejects_invalid_schema(tmp_path: Path) -> None:
     path = tmp_path / "broken.json"
     path.write_text(
