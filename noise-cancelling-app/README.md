@@ -28,6 +28,28 @@ List audio devices:
 python src/noise_canceller.py --list-devices
 ```
 
+Start a synthetic noise source first (for repeatable realtime ANC testing):
+
+```bash
+python src/noise_generator.py \
+  --output-device 2 \
+  --mode blend \
+  --blend 0.65 \
+  --amplitude 0.2 \
+  --seed 123 \
+  --repeat-seconds 5 \
+  --lfo-hz 0.2 \
+  --lfo-depth 0.35 \
+  --duration 60
+```
+
+Tips for varying the noise each run:
+
+- Change `--seed` (or omit it entirely for fresh random noise).
+- Change `--mode` (`white`, `pink`, `blend`) and `--blend`.
+- Set `--repeat-seconds > 0` to make a repeating pattern.
+- Adjust `--lfo-hz` / `--lfo-depth` to create slowly changing intensity over time.
+
 Run a measurement/cancellation trial:
 
 ```bash
