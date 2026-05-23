@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://noise-cancelling-app.local/protocol/phone-control.schema.json",
+  "title": "Phone Control Protocol",
+  "type": "object",
+  "required": ["revision", "current_command"],
+  "properties": {
+    "revision": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "current_command": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/playToneCommand"
+        },
+        {
+          "$ref": "#/$defs/stopCommand"
+        },
+        {
+          "$ref": "#/$defs/idleCommand"
+        }
+      ]
+    },
+    "base_url": {
+      "type": "string"
+    },
+    "command_log_file": {
+      "type": "string"
+    }
+  },
+  "$defs": {
+    "baseCommand": {
+      "type": "object",
+      "required": ["command_id", "kind", "created_utc"],
+      "properties": {
+        "command_id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "created_utc": {
+          "type": "string"
+        }
+      }
+    },
+    "playToneCommand": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/baseCommand"
+        },
+        {
+          "type": "object",
+          "required": ["audio_url", "audio_file", "frequency_hz", "amplitude", "duration_sec", "sample_rate"],
+          "properties": {
+            "kind": {
+              "const": "play_tone"
+            },
+            "audio_url": {
+              "type": "string"
+            },
+            "audio_file": {
+              "type": "string"
+            },
+            "frequency_hz": {
+              "type": "number"
+            },
+            "amplitude": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "duration_sec": {
+              "type": "number",
+              "minimum": 0
+            },
+            "sample_rate": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        }
+      ]
+    },
+    "stopCommand": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/baseCommand"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "stop"
+            }
+          }
+        }
+      ]
+    },
+    "idleCommand": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/baseCommand"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "idle"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

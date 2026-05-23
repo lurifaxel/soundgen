@@ -1,0 +1,86 @@
+# phone-noise-source
+
+React Native phone app that acts as the external noise source for the Mac phone-noise lab.
+
+## What it does
+
+- Connects to the local Mac control server over Wi-Fi.
+- Polls the current command state.
+- Plays the Mac-hosted tone asset when the server tells it to play.
+- Stops playback when the server sends a stop command.
+
+## Run it
+
+```bash
+cd mobile/phone-noise-source
+npm run start
+```
+
+Use a supported Node version first: `20.19.4`, `22.13.0`, `24.3.0`, or newer in those supported lines. Node `23.x` will install with warnings and is not the intended setup for this app.
+This folder now includes a `.nvmrc` pinned to `22.13.0`.
+If `nvm` is not already loaded in your shell, source it first with `source $HOME/.nvm/nvm.sh`, then run `nvm use`.
+
+The app defaults to `http://127.0.0.1:8765`, which is the USB-reverse path we use with `adb reverse`.
+If you want a different default, provide it before launch:
+
+```bash
+EXPO_PUBLIC_PHONE_LAB_SERVER_URL=http://192.168.10.154:8765 npm run start
+```
+
+For local-network HTTP to work on a real phone, install a dev/standalone build rather than relying on Expo Go.
+If you are using Wi-Fi instead of `adb reverse`, paste the Mac URL printed by the measurement runner into the app.
+
+If you are connected by USB debugging and do not want to rely on Wi-Fi, you can use adb reverse:
+
+```bash
+adb reverse tcp:8765 tcp:8765
+```
+
+Then run the Mac script with:
+
+```bash
+.venv/bin/python scripts/run_phone_noise_lab_measurement.py \
+  --input-device 1 \
+  --public-base-url http://127.0.0.1:8765
+```
+
+In that mode, the app should already default to `http://127.0.0.1:8765`; keep it if it is already there, or paste it once if you are using an older build.
+
+The Mac measurement runner writes a `run_manifest.json` alongside the normal artifacts so the run directory is self-describing during debugging.
+
+If the Mac has already issued a tone command before you tap `Prime audio`, the app will now catch up and start playback once audio is primed.
+The tone source loops until the Mac sends `stop`, so a short stream ending should not be treated as the normal completion path.
+
+## Android build prerequisites
+
+Before `npx expo run:android --device` will work on macOS, install and configure:
+
+- Android Studio
+- Android SDK Platform
+- Android SDK Platform-Tools
+- Android SDK Build-Tools
+- Android SDK Command-line Tools
+- a connected Android device with `USB debugging` enabled
+
+Expo and Gradle also need a modern Java runtime. On this machine, the bundled Android Studio JBR works:
+
+```bash
+export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+export PATH="$JAVA_HOME/bin:$PATH"
+java -version
+```
+
+If `java -version` still shows `1.8.x`, the Android build will fail.
+
+You also need the Android SDK on the default path or exported explicitly:
+
+```bash
+export ANDROID_HOME="$HOME/Library/Android/sdk"
+export ANDROID_SDK_ROOT="$ANDROID_HOME"
+export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+adb devices
+```
+
+If `adb devices` is empty or `adb` is not found, Expo cannot build or install the dev client to the phone.
+
+This app currently pins the Android Gradle wrapper to `8.14.3`. If you regenerate the native Android project, keep the wrapper in the Gradle 8 line unless you also update the React Native / Expo toolchain to one that is known to work with Gradle 9.

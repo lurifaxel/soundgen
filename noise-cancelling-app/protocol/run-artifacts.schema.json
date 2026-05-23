@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://noise-cancelling-app.local/protocol/run-artifacts.schema.json",
+  "title": "Phone Noise Lab Run Artifacts",
+  "type": "object",
+  "required": ["config", "phone_command", "summary", "mic_recording_file", "report_file", "summary_svg"],
+  "properties": {
+    "config": {
+      "type": "object"
+    },
+    "phone_command": {
+      "type": "object"
+    },
+    "summary": {
+      "type": "object"
+    },
+    "mic_recording_file": {
+      "type": "string"
+    },
+    "phone_command_log_file": {
+      "type": "string"
+    },
+    "report_file": {
+      "type": "string"
+    },
+    "summary_svg": {
+      "type": "string"
+    },
+    "tone_audio_file": {
+      "type": "string"
+    },
+    "tone_audio_url": {
+      "type": "string"
+    }
+  }
+}

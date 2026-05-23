@@ -1,11 +1,21 @@
 # Noise Cancelling App
 
-Goal: Create an app that can reduce the noise around it.
+Goal: Create a Mac + phone setup that can play controlled noise from the phone, cancel it from the Mac, and save repeatable measurement artifacts.
 
 ## POC instructions
 
-Bygg en minimal MacBook-app/CLI som testar fysisk aktiv brusreducering i en enda lokal punkt. Första målet är inte AI, mobilapp eller snygg UI, utan att bevisa att vi kan mäta latency, spela in/spela upp med låg fördröjning och få mätbar dB-reduktion vid en mikrofon. Börja med MacBookens inbyggda mic/högtalare om det går, men stöd extern USB-mic och trådad högtalare eftersom det sannolikt krävs för bra resultat.
+Start with a split system:
 
-Första implementationen: lista audio devices, mät round-trip latency, spela upp en testton 80–300 Hz, spela in mikrofonen, och implementera enkel tonkansellering med justerbar fas/amplitud. När det fungerar: mät sekundärvägen högtalare → mikrofon och implementera enkel FxLMS/FxNLMS-loop. Varje körning ska spara config, latency, före/efter-WAV och en enkel dB-rapport.
+- `mobile/phone-noise-source/`: React Native app that acts as the external noise source
+- `src/`, `scripts/`, `tests/`: MacBook Python control, measurement, and cancellation logic
+- `protocol/`: shared JSON command and artifact schemas
 
-Definition of done för POC v1: appen kan reproducibelt visa minst några dB reduktion för en stabil låg frekvens i fast geometri, med före/efter-spektrum och tydlig latencyrapport. Lägg inte tid på Bluetooth, ML-modeller, moln, login, React-UI eller bredbandsbrus förrän smalbandskanselleringen fungerar stabilt.
+The first milestone is measurement-only. Be able to:
+
+1. Start a local Mac control server.
+2. Connect the phone app to it over Wi-Fi.
+3. Tell the phone to play a 120 Hz tone.
+4. Record the Mac microphone while the phone tone is playing.
+5. Save config, command log, mic WAV, report JSON, and a summary chart.
+
+Once that works, move on to cancellation on the Mac against the phone source. The long-term goal is still meaningful noise reduction in a repeatable local setup, with the React Native app becoming the phone-side product direction later.

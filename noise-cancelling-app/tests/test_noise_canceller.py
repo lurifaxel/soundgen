@@ -15,13 +15,18 @@ from noise_canceller import (  # noqa: E402
     build_amplitude_probe_values,
     build_phase_probe_values,
     build_tone_sweep_candidates,
+    estimate_secondary_path_ir,
     estimate_anti_phase_from_latency,
     estimate_delay,
+    derive_path_aware_tone_seed,
     parse_float_list,
     normalize_phase_deg,
+    generate_secondary_path_probe_signal,
+    estimate_path_aware_tone_coefficients,
     render_tone_summary_svg,
     render_and_write_tone_report,
     run_tone_repeatability,
+    run_secondary_path_probe,
     snapshot_ring_buffer,
     score_tone_probe_windows,
     RunConfig,
@@ -66,6 +71,69 @@ def test_normalize_phase_and_probe_values() -> None:
     assert normalize_phase_deg(-45.0) == 315.0
     assert build_phase_probe_values(180.0, 15.0) == [180.0, 165.0, 195.0]
     assert build_amplitude_probe_values(0.1, 0.05) == [0.1, 0.05, 0.15000000000000002]
+
+
+def test_generate_secondary_path_probe_signal_supports_noise_and_chirp() -> None:
+    noise_a = generate_secondary_path_probe_signal(48000, 0.05, 0.1, probe_type="noise", seed=7)
+    noise_b = generate_secondary_path_probe_signal(48000, 0.05, 0.1, probe_type="noise", seed=7)
+    chirp = generate_secondary_path_probe_signal(48000, 0.05, 0.1, probe_type="chirp", seed=7)
+
+    assert noise_a.shape == noise_b.shape == chirp.shape
+    assert np.allclose(noise_a, noise_b)
+    assert not np.allclose(noise_a, chirp)
+    assert float(np.max(np.abs(noise_a))) > 0.0
+    assert float(np.max(np.abs(chirp))) > 0.0
+
+
+def test_estimate_secondary_path_ir_recovers_peak_delay() -> None:
+    rng = np.random.default_rng(5)
+    probe = rng.standard_normal(2048).astype(np.float32)
+    ir = np.zeros(32, dtype=np.float32)
+    ir[7] = 1.0
+    ir[11] = 0.3
+    response = np.convolve(probe, ir, mode="full")[: probe.size].astype(np.float32)
+
+    estimate = estimate_secondary_path_ir(
+        probe,
+        response,
+        sample_rate=48000,
+        ir_len_samples=32,
+    )
+
+    assert abs(int(estimate["peak_index"]) - 7) <= 1
+    assert float(estimate["confidence"]) > 1.0
+    assert float(estimate["latency_samples"]) >= 0.0
+    assert float(estimate["latency_ms"]) >= 0.0
+
+
+def test_estimate_path_aware_tone_coefficients_uses_secondary_path_ir() -> None:
+    mic = np.array([0.0, 0.0, 1.0, 0.0], dtype=np.float32)
+    tone_sin = np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float32)
+    tone_cos = np.array([0.0, 1.0, 0.0, 0.0], dtype=np.float32)
+    ir = np.array([0.0, 1.0], dtype=np.float32)
+
+    plain = estimate_path_aware_tone_coefficients(mic, tone_sin, tone_cos, None)
+    aware = estimate_path_aware_tone_coefficients(mic, tone_sin, tone_cos, ir)
+
+    assert plain["coeff_sin"] != aware["coeff_sin"] or plain["coeff_cos"] != aware["coeff_cos"]
+
+
+def test_derive_path_aware_tone_seed_is_conservative() -> None:
+    seed = derive_path_aware_tone_seed(
+        {
+            "latency_samples": 6815.0,
+            "peak_strength": 0.0037,
+            "probe_amplitude": 0.08,
+        },
+        sample_rate=48000,
+        frequency_hz=120.0,
+        default_anti_phase_deg=180.0,
+        default_anti_amplitude=0.12,
+    )
+
+    assert 0.0 <= seed["anti_phase_deg"] < 360.0
+    assert 0.02 <= seed["anti_amplitude"] <= 0.12
+    assert seed["gain_scale"] <= 1.0
 
 
 def test_ring_buffer_snapshot_preserves_order_across_wrap() -> None:
@@ -210,3 +278,49 @@ def test_run_tone_repeatability_writes_attempt_reports(tmp_path: Path, monkeypat
     assert (tmp_path / "tone_repeatability" / "attempt_02" / "tone_summary.svg").exists()
     assert (tmp_path / "tone_repeatability" / "attempt_03" / "tone_summary.svg").exists()
     assert (tmp_path / "tone_repeatability" / "summary.json").exists()
+
+
+def test_run_secondary_path_probe_writes_artifacts(tmp_path: Path, monkeypatch) -> None:
+    cfg = RunConfig(sample_rate=48000, duration_sec=1.0, frequency_hz=120.0, input_device=1, output_device=2)
+    captured: dict[str, np.ndarray] = {}
+    ir = np.zeros(48, dtype=np.float32)
+    ir[9] = 1.0
+    ir[14] = 0.25
+
+    def fake_playrec(data, samplerate, channels, dtype, input_mapping, output_mapping, device):
+        captured["probe"] = np.asarray(data, dtype=np.float32).reshape(-1)
+        response = np.convolve(captured["probe"], ir, mode="full")[: captured["probe"].size].astype(np.float32)
+        return response.reshape(-1, 1)
+
+    monkeypatch.setattr("noise_canceller.sd.playrec", fake_playrec)
+    monkeypatch.setattr("noise_canceller.sd.wait", lambda: None)
+
+    report = run_secondary_path_probe(
+        cfg,
+        tmp_path,
+        probe_type="chirp",
+        duration_sec=0.05,
+        amplitude=0.1,
+        ir_len_sec=0.05,
+        seed=11,
+    )
+
+    secondary = report["secondary_path"]
+    assert secondary["probe_type"] == "chirp"
+    assert secondary["speaker_probe_file"] == "speaker_probe.wav"
+    assert secondary["mic_probe_file"] == "mic_probe.wav"
+    assert secondary["ir_file"] == "secondary_path_ir.npy"
+    assert secondary["report_file"] == "secondary_path_report.json"
+    assert secondary["summary_svg"] == "secondary_path_summary.svg"
+    assert (tmp_path / "speaker_probe.wav").exists()
+    assert (tmp_path / "mic_probe.wav").exists()
+    assert (tmp_path / "secondary_path_ir.npy").exists()
+    assert (tmp_path / "secondary_path_report.json").exists()
+    assert (tmp_path / "secondary_path_summary.svg").exists()
+    assert secondary["sample_rate"] == 48000
+    assert secondary["input_device"] == 1
+    assert secondary["output_device"] == 2
+    assert secondary["latency_samples"] >= 0.0
+    assert secondary["latency_ms"] >= 0.0
+    assert secondary["confidence"] > 0.0
+    assert captured["probe"].size > 0

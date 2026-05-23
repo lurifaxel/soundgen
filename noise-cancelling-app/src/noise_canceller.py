@@ -12,8 +12,12 @@ from xml.sax.saxutils import escape
 import numpy as np
 import sounddevice as sd
 from scipy.io import wavfile
+from scipy.signal import fftconvolve
 
-from anc_profiles import choose_controller_profile
+try:
+    from .anc_profiles import choose_controller_profile
+except ImportError:  # pragma: no cover - keeps direct script execution working
+    from anc_profiles import choose_controller_profile
 
 
 @dataclass
@@ -44,6 +48,8 @@ class RunConfig:
     tone_online_mu: float = 0.35
     tone_online_window_sec: float = 0.5
     tone_online_trace_sec: float = 0.25
+    secondary_path_ir_path: str | None = None
+    tone_path_aware: bool = False
 
 
 def list_devices() -> None:
@@ -151,6 +157,368 @@ def update_tone_controller(
     new_w_sin = (1.0 - mu) * float(w_sin) + mu * target_sin
     new_w_cos = (1.0 - mu) * float(w_cos) + mu * target_cos
     return float(new_w_sin), float(new_w_cos)
+
+
+def generate_secondary_path_probe_signal(
+    sample_rate: int,
+    duration_sec: float,
+    amplitude: float,
+    *,
+    probe_type: str = "noise",
+    seed: int = 12345,
+) -> np.ndarray:
+    n = max(1, int(duration_sec * sample_rate))
+    probe_kind = str(probe_type).lower().strip()
+    if probe_kind == "chirp":
+        t = np.arange(n, dtype=np.float64) / float(sample_rate)
+        f0 = 40.0
+        f1 = min(0.45 * float(sample_rate), 4000.0)
+        sweep = f1 - f0
+        duration = max(float(duration_sec), 1e-6)
+        phase = 2.0 * np.pi * (f0 * t + 0.5 * sweep * np.square(t) / duration)
+        probe = np.sin(phase).astype(np.float32)
+    else:
+        rng = np.random.default_rng(seed)
+        probe = rng.standard_normal(n).astype(np.float32)
+        probe -= float(np.mean(probe))
+        peak = float(np.max(np.abs(probe)))
+        if peak <= 1e-12:
+            probe[:] = 0.0
+            probe[0] = 1.0
+            peak = 1.0
+        probe = probe / peak
+    fade_len = max(1, int(sample_rate * 0.01))
+    fade_len = min(fade_len, n // 2 if n > 1 else 1)
+    if fade_len > 0:
+        fade = np.linspace(0.0, 1.0, fade_len, dtype=np.float32)
+        envelope = np.ones(n, dtype=np.float32)
+        envelope[:fade_len] = fade
+        envelope[-fade_len:] = fade[::-1]
+        probe *= envelope
+    if probe_kind == "chirp":
+        peak = float(np.max(np.abs(probe)))
+        if peak <= 1e-12:
+            probe[:] = 0.0
+            probe[0] = 1.0
+            peak = 1.0
+        probe = probe / peak
+    rms = float(np.sqrt(np.mean(np.square(probe), dtype=np.float64)) + 1e-12)
+    return (probe * float(max(0.0, amplitude)) / rms).astype(np.float32)
+
+
+def estimate_secondary_path_ir(
+    probe: np.ndarray,
+    response: np.ndarray,
+    *,
+    sample_rate: int,
+    ir_len_samples: int,
+    regularization: float = 1e-4,
+) -> dict[str, object]:
+    probe = np.asarray(probe, dtype=np.float64).reshape(-1)
+    response = np.asarray(response, dtype=np.float64).reshape(-1)
+    if probe.size == 0 or response.size == 0:
+        raise ValueError("probe and response must be non-empty")
+
+    probe = probe - float(np.mean(probe))
+    response = response - float(np.mean(response))
+    n_fft = 1 << (int(probe.size + response.size - 1) - 1).bit_length()
+    probe_fft = np.fft.rfft(probe, n=n_fft)
+    response_fft = np.fft.rfft(response, n=n_fft)
+    denom = np.abs(probe_fft) ** 2
+    denom = denom + float(regularization) * float(np.max(denom) + 1e-12)
+    ir_full = np.fft.irfft(response_fft * np.conj(probe_fft) / (denom + 1e-12), n=n_fft)
+    ir_len = max(1, min(int(ir_len_samples), int(ir_full.size)))
+    ir = np.asarray(ir_full[:ir_len], dtype=np.float32)
+    peak_index = int(np.argmax(np.abs(ir)))
+    peak_value = float(ir[peak_index])
+    peak_abs = float(abs(peak_value))
+    if ir.size > 1:
+        mask = np.ones(ir.size, dtype=bool)
+        start = max(0, peak_index - 8)
+        end = min(ir.size, peak_index + 9)
+        mask[start:end] = False
+        noise = ir[mask]
+        noise_floor = float(np.sqrt(np.mean(np.square(noise), dtype=np.float64)) + 1e-12) if noise.size else 1e-12
+    else:
+        noise_floor = 1e-12
+    confidence = float(peak_abs / noise_floor)
+    return {
+        "ir": ir,
+        "peak_index": peak_index,
+        "peak_value": peak_value,
+        "peak_abs": peak_abs,
+        "confidence": confidence,
+        "latency_samples": float(peak_index),
+        "latency_ms": float(1000.0 * peak_index / sample_rate),
+    }
+
+
+def load_secondary_path_ir(path: str | None) -> tuple[np.ndarray | None, dict[str, float | int]]:
+    if not path:
+        return None, {}
+    ir_path = Path(path)
+    if not ir_path.exists():
+        raise FileNotFoundError(f"missing secondary path IR: {ir_path}")
+    ir = np.asarray(np.load(ir_path), dtype=np.float32).reshape(-1)
+    if ir.size == 0:
+        raise ValueError(f"secondary path IR is empty: {ir_path}")
+    peak_abs = float(np.max(np.abs(ir)))
+    peak_index = int(np.argmax(np.abs(ir)))
+    normalized = ir / peak_abs if peak_abs > 1e-12 else ir
+    meta = {
+        "path": str(ir_path),
+        "samples": int(ir.size),
+        "peak_index": int(peak_index),
+        "peak_abs": float(peak_abs),
+        "latency_samples": float(peak_index),
+        "latency_ms": float(0.0),  # caller may overwrite with probe metadata if available
+    }
+    return normalized.astype(np.float32), meta
+
+
+def apply_secondary_path_filter(signal: np.ndarray, ir: np.ndarray | None) -> np.ndarray:
+    if ir is None or ir.size == 0:
+        return np.asarray(signal, dtype=np.float32)
+    filtered = fftconvolve(np.asarray(signal, dtype=np.float32), np.asarray(ir, dtype=np.float32), mode="same")
+    return np.asarray(filtered, dtype=np.float32)
+
+
+def estimate_path_aware_tone_coefficients(
+    mic_window: np.ndarray,
+    sin_window: np.ndarray,
+    cos_window: np.ndarray,
+    secondary_path_ir: np.ndarray | None,
+) -> dict[str, float]:
+    if secondary_path_ir is None or secondary_path_ir.size == 0:
+        return analyze_tone_coefficients(mic_window, sin_window, cos_window)
+    filtered_sin = apply_secondary_path_filter(sin_window, secondary_path_ir)
+    filtered_cos = apply_secondary_path_filter(cos_window, secondary_path_ir)
+    return analyze_tone_coefficients(mic_window, filtered_sin, filtered_cos)
+
+
+def derive_path_aware_tone_seed(
+    secondary_path: dict[str, object],
+    *,
+    sample_rate: int,
+    frequency_hz: float,
+    default_anti_phase_deg: float,
+    default_anti_amplitude: float,
+) -> dict[str, float]:
+    latency_samples = float(secondary_path.get("latency_samples", secondary_path.get("peak_index", 0.0)) or 0.0)
+    anti_phase_deg = estimate_anti_phase_from_latency(latency_samples, sample_rate, frequency_hz, 1.0)
+    probe_amplitude = float(secondary_path.get("probe_amplitude", 0.0) or 0.0)
+    peak_strength = float(secondary_path.get("peak_strength", 0.0) or 0.0)
+    estimated_gain = peak_strength / max(probe_amplitude, 1e-12) if probe_amplitude > 0.0 else 0.0
+    gain_scale = float(np.clip(estimated_gain / 0.1 if estimated_gain > 0.0 else 0.5, 0.25, 1.0))
+    anti_amplitude = float(np.clip(default_anti_amplitude * gain_scale * 0.5, 0.02, default_anti_amplitude))
+    return {
+        "anti_phase_deg": float(anti_phase_deg),
+        "anti_amplitude": float(anti_amplitude),
+        "latency_samples": float(latency_samples),
+        "estimated_gain": float(estimated_gain),
+        "gain_scale": float(gain_scale),
+        "seeded_from_default_phase_deg": float(default_anti_phase_deg),
+        "seeded_from_default_amplitude": float(default_anti_amplitude),
+    }
+
+
+def render_secondary_path_summary_svg(report: dict, run_dir: Path) -> Path | None:
+    probe = report.get("secondary_path", {})
+    ir_path = probe.get("ir_path") or probe.get("ir_file")
+    if not ir_path:
+        return None
+    ir_file = run_dir / ir_path
+    if not ir_file.exists():
+        return None
+    ir = np.asarray(np.load(ir_file), dtype=np.float32).reshape(-1)
+    if ir.size == 0:
+        return None
+
+    peak_index = int(probe.get("peak_index", int(np.argmax(np.abs(ir)))))
+    peak_abs = float(probe.get("peak_abs", float(np.max(np.abs(ir)))))
+    confidence = float(probe.get("confidence", 0.0))
+    sample_rate = int(report.get("config", {}).get("sample_rate", 48000))
+    freq_response = np.abs(np.fft.rfft(ir, n=max(4096, int(1 << (ir.size - 1).bit_length()))))
+    freqs = np.fft.rfftfreq(max(4096, int(1 << (ir.size - 1).bit_length())), d=1.0 / sample_rate)
+    band_limit = min(freqs.size, int(np.searchsorted(freqs, min(2000.0, sample_rate / 2.0))))
+    band_limit = max(2, band_limit)
+
+    width = 1200.0
+    height = 720.0
+    margin = 36.0
+    header_h = 82.0
+    body_top = header_h + 20.0
+    left_x = 36.0
+    left_y = body_top
+    left_w = 320.0
+    left_h = height - left_y - margin
+    chart_x = left_x + left_w + 18.0
+    chart_y = body_top
+    chart_w = width - chart_x - margin
+    chart_h = height - chart_y - margin
+
+    ir_view = ir[: min(ir.size, 512)]
+    if ir_view.size < 2:
+        ir_view = np.pad(ir_view, (0, 2 - ir_view.size))
+    ir_xs = list(range(ir_view.size))
+    ir_ys = ir_view.astype(np.float64).tolist()
+    ir_y_min = min(ir_ys)
+    ir_y_max = max(ir_ys)
+    if ir_y_max <= ir_y_min:
+        ir_y_max = ir_y_min + 1.0
+
+    def map_ir_x(idx: float) -> float:
+        return chart_x + 20.0 + (idx / max(1.0, float(ir_view.size - 1))) * (chart_w - 40.0)
+
+    def map_ir_y(value: float) -> float:
+        return chart_y + chart_h - 90.0 - (value - ir_y_min) / (ir_y_max - ir_y_min) * (chart_h - 130.0)
+
+    ir_points = [(map_ir_x(float(i)), map_ir_y(v)) for i, v in zip(ir_xs, ir_ys)]
+    ir_peak_x = map_ir_x(float(peak_index)) if peak_index < ir_view.size else map_ir_x(float(ir_view.size - 1))
+
+    freq_xs = freqs[:band_limit]
+    freq_ys = freq_response[:band_limit]
+    freq_y_min = float(np.min(freq_ys))
+    freq_y_max = float(np.max(freq_ys))
+    if freq_y_max <= freq_y_min:
+        freq_y_max = freq_y_min + 1.0
+
+    def map_fr_x(freq: float) -> float:
+        return chart_x + 20.0 + (freq / max(1.0, min(2000.0, sample_rate / 2.0))) * (chart_w - 40.0)
+
+    def map_fr_y(value: float) -> float:
+        return chart_y + chart_h - 90.0 - (value - freq_y_min) / (freq_y_max - freq_y_min) * (chart_h - 130.0)
+
+    fr_points = [(map_fr_x(float(f)), map_fr_y(float(v))) for f, v in zip(freq_xs, freq_ys)]
+
+    svg = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="720" viewBox="0 0 1200 720">',
+        '<rect x="0" y="0" width="1200" height="720" fill="#f7f3ea" />',
+        _svg_rect(0, 0, 1200, header_h, fill="#17302d"),
+        _svg_text(36, 34, "Secondary Path Probe", size=28, fill="#ffffff"),
+        _svg_text(36, 60, f"Latency: {float(probe.get('latency_ms', 0.0)):.2f} ms  |  Confidence: {confidence:.2f}  |  Peak: {peak_abs:.4f}", size=15, fill="#d4e6df"),
+        _svg_rect(left_x, left_y, left_w, left_h, fill="#fffdf9", stroke="#d7d0c6"),
+        _svg_rect(chart_x, chart_y, chart_w, chart_h, fill="#ffffff", stroke="#d7d0c6"),
+        _svg_text(left_x + 20, left_y + 28, "Probe Summary", size=22, fill="#17302d"),
+        _svg_text(left_x + 20, left_y + 54, f"Probe type: {probe.get('probe_type', 'unknown')}", size=12),
+        _svg_text(left_x + 20, left_y + 76, f"Sample rate: {sample_rate}", size=12),
+        _svg_text(left_x + 20, left_y + 98, f"Input device: {probe.get('input_device', '<none>')}", size=12),
+        _svg_text(left_x + 20, left_y + 120, f"Output device: {probe.get('output_device', '<none>')}", size=12),
+        _svg_text(left_x + 20, left_y + 142, f"IR samples: {int(probe.get('ir_samples', ir.size))}", size=12),
+        _svg_text(left_x + 20, left_y + 164, f"Peak index: {peak_index}", size=12),
+        _svg_text(left_x + 20, left_y + 186, f"Peak strength: {peak_abs:.4f}", size=12),
+        _svg_text(left_x + 20, left_y + 208, f"Confidence: {confidence:.2f}", size=12),
+        _svg_text(left_x + 20, left_y + 238, "Artifacts", size=16, fill="#17302d"),
+        _svg_text(left_x + 20, left_y + 260, f"speaker_probe: {probe.get('speaker_probe_file', 'speaker_probe.wav')}", size=11),
+        _svg_text(left_x + 20, left_y + 280, f"mic_probe: {probe.get('mic_probe_file', 'mic_probe.wav')}", size=11),
+        _svg_text(left_x + 20, left_y + 300, f"ir: {probe.get('ir_file', 'secondary_path_ir.npy')}", size=11),
+        _svg_text(left_x + 20, left_y + 320, f"report: {probe.get('report_file', 'secondary_path_report.json')}", size=11),
+        _svg_text(left_x + 20, left_y + 340, f"svg: {probe.get('summary_svg', 'secondary_path_summary.svg')}", size=11),
+        _svg_text(chart_x + 20, chart_y + 28, "Impulse / Frequency Response", size=22, fill="#17302d"),
+        _svg_text(chart_x + 20, chart_y + 54, "Early peak indicates measured latency; the right plot shows the low-frequency response.", size=12),
+    ]
+
+    svg.append(f'<line x1="{chart_x + 20:.2f}" y1="{chart_y + chart_h - 74:.2f}" x2="{chart_x + chart_w - 20:.2f}" y2="{chart_y + chart_h - 74:.2f}" stroke="#e1d7c8" />')
+    svg.append(f'<line x1="{ir_peak_x:.2f}" y1="{chart_y + 60:.2f}" x2="{ir_peak_x:.2f}" y2="{chart_y + chart_h - 80:.2f}" stroke="#b56576" stroke-dasharray="4 4" />')
+    svg.append(_svg_polyline(ir_points, stroke="#33658a", width=2.2))
+    svg.append(_svg_text(chart_x + 20, chart_y + chart_h - 48, f"IR preview ({min(ir.size, 512)} samples)", size=11, fill="#57606d"))
+
+    right_band_top = chart_y + 360.0
+    right_band_bottom = chart_y + chart_h - 74.0
+    band_height = right_band_bottom - right_band_top
+    if fr_points:
+        for frac in [0.0, 0.25, 0.5, 0.75, 1.0]:
+            y = right_band_top + frac * band_height
+            svg.append(f'<line x1="{chart_x + 20:.2f}" y1="{y:.2f}" x2="{chart_x + chart_w - 20:.2f}" y2="{y:.2f}" stroke="#efe7da" />')
+        for freq in [0.0, 500.0, 1000.0, 1500.0, 2000.0]:
+            if freq <= min(2000.0, sample_rate / 2.0):
+                x = map_fr_x(freq)
+                svg.append(f'<line x1="{x:.2f}" y1="{right_band_top:.2f}" x2="{x:.2f}" y2="{right_band_bottom:.2f}" stroke="#efe7da" />')
+                svg.append(_svg_text(x, right_band_bottom + 16, f"{freq:.0f}", size=10, anchor="middle"))
+        svg.append(_svg_polyline(fr_points, stroke="#6a994e", width=2.0))
+        svg.append(_svg_text(chart_x + 20, chart_y + 386, "Frequency response preview", size=12, fill="#57606d"))
+    trace_path = run_dir / "secondary_path_summary.svg"
+    trace_path.write_text("\n".join(svg + ["</svg>"]), encoding="utf-8")
+    return trace_path
+
+
+def run_secondary_path_probe(
+    cfg: RunConfig,
+    run_dir: Path,
+    *,
+    probe_type: str,
+    duration_sec: float,
+    amplitude: float,
+    ir_len_sec: float,
+    seed: int,
+) -> dict:
+    total_samples = max(1, int(duration_sec * cfg.sample_rate))
+    probe = generate_secondary_path_probe_signal(
+        cfg.sample_rate,
+        duration_sec,
+        amplitude,
+        probe_type=probe_type,
+        seed=seed,
+    )
+    if probe.size != total_samples:
+        probe = np.resize(probe, total_samples).astype(np.float32)
+
+    rec = sd.playrec(
+        probe,
+        samplerate=cfg.sample_rate,
+        channels=1,
+        dtype="float32",
+        input_mapping=[1],
+        output_mapping=[1],
+        device=(cfg.input_device, cfg.output_device),
+    ).reshape(-1)
+    sd.wait()
+
+    ir_len_samples = max(64, min(total_samples, int(ir_len_sec * cfg.sample_rate)))
+    estimate = estimate_secondary_path_ir(
+        probe,
+        rec,
+        sample_rate=cfg.sample_rate,
+        ir_len_samples=ir_len_samples,
+    )
+    ir = np.asarray(estimate["ir"], dtype=np.float32)
+    ir_path = run_dir / "secondary_path_ir.npy"
+    wavfile.write(run_dir / "speaker_probe.wav", cfg.sample_rate, probe.astype(np.float32))
+    wavfile.write(run_dir / "mic_probe.wav", cfg.sample_rate, rec.astype(np.float32))
+    np.save(ir_path, ir)
+
+    report = {
+        "config": asdict(cfg),
+        "secondary_path": {
+            "probe_type": probe_type,
+            "sample_rate": cfg.sample_rate,
+            "input_device": cfg.input_device,
+            "output_device": cfg.output_device,
+            "probe_duration_sec": float(duration_sec),
+            "probe_amplitude": float(amplitude),
+            "probe_seed": int(seed),
+            "latency_samples": float(estimate["latency_samples"]),
+            "latency_ms": float(estimate["latency_ms"]),
+            "peak_index": int(estimate["peak_index"]),
+            "peak_strength": float(estimate["peak_abs"]),
+            "confidence": float(estimate["confidence"]),
+            "ir_samples": int(ir.size),
+            "ir_path": ir_path.name,
+            "ir_file": ir_path.name,
+            "speaker_probe_file": "speaker_probe.wav",
+            "mic_probe_file": "mic_probe.wav",
+            "report_file": "secondary_path_report.json",
+            "summary_svg": "secondary_path_summary.svg",
+        },
+        "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
+    svg_path = render_secondary_path_summary_svg(report, run_dir)
+    if svg_path is not None:
+        report["summary_svg"] = svg_path.name
+    with open(run_dir / "secondary_path_report.json", "w", encoding="utf-8") as f:
+        json.dump(report, f, indent=2)
+    return report
 
 
 def append_ring_buffer(
@@ -866,6 +1234,8 @@ def run_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
     phase_rad = math.radians(cfg.anti_phase_deg)
     tone_sin = np.sin(2 * np.pi * cfg.frequency_hz * t + phase_rad).astype(np.float32)
     tone_cos = np.cos(2 * np.pi * cfg.frequency_hz * t + phase_rad).astype(np.float32)
+    secondary_path_ir, secondary_path_meta = load_secondary_path_ir(cfg.secondary_path_ir_path)
+    tone_path_aware = bool(cfg.tone_path_aware or secondary_path_ir is not None)
 
     w_sin = cfg.anti_amplitude
     w_cos = 0.0
@@ -909,15 +1279,23 @@ def run_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
 
         if i0 > int(cfg.settle_seconds * cfg.sample_rate) and mic_filled >= window_samples and sin_filled >= window_samples and cos_filled >= window_samples:
             if cfg.tone_online_tune:
-                coeffs = analyze_rolling_tone_window(
-                    mic_window,
-                    sin_window,
-                    cos_window,
-                    mic_write_pos,
-                    sin_write_pos,
-                    cos_write_pos,
-                    window_samples,
-                )
+                if tone_path_aware:
+                    coeffs = estimate_path_aware_tone_coefficients(
+                        snapshot_ring_buffer(mic_window, mic_write_pos, mic_filled),
+                        snapshot_ring_buffer(sin_window, sin_write_pos, sin_filled),
+                        snapshot_ring_buffer(cos_window, cos_write_pos, cos_filled),
+                        secondary_path_ir,
+                    )
+                else:
+                    coeffs = analyze_rolling_tone_window(
+                        mic_window,
+                        sin_window,
+                        cos_window,
+                        mic_write_pos,
+                        sin_write_pos,
+                        cos_write_pos,
+                        window_samples,
+                    )
                 w_sin, w_cos = update_tone_controller(
                     w_sin,
                     w_cos,
@@ -940,6 +1318,9 @@ def run_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
             elif cfg.lms_enabled:
                 xs = tone_sin[i0:i1]
                 xc = tone_cos[i0:i1]
+                if tone_path_aware:
+                    xs = apply_secondary_path_filter(xs, secondary_path_ir)
+                    xc = apply_secondary_path_filter(xc, secondary_path_ir)
                 pwr = float(np.dot(xs, xs) + np.dot(xc, xc) + 1e-9)
                 grad_s = float(np.dot(x, xs))
                 grad_c = float(np.dot(x, xc))
@@ -978,6 +1359,13 @@ def run_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
         "estimated_reduction_db": float(reduction_db),
         "final_weights": {"sin": float(w_sin), "cos": float(w_cos)},
         "tone_online_trace": tone_trace if cfg.tone_online_tune else None,
+        "tone_path_aware": {
+            "enabled": bool(tone_path_aware),
+            "secondary_path_ir_path": secondary_path_meta.get("path"),
+            "secondary_path_ir_samples": int(secondary_path_meta.get("samples", 0)),
+            "secondary_path_peak_index": int(secondary_path_meta.get("peak_index", 0)),
+            "secondary_path_peak_abs": float(secondary_path_meta.get("peak_abs", 0.0)),
+        },
     }
 
 
@@ -1235,7 +1623,47 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--tone-amp", type=float, default=0.15)
     p.add_argument("--disable-lms", action="store_true")
     p.add_argument("--output-dir", default="runs")
-    p.add_argument("--mode", choices=("tone", "realtime"), default="tone")
+    p.add_argument("--mode", choices=("tone", "realtime", "secondary_path_probe"), default="tone")
+    p.add_argument(
+        "--tone-secondary-path-ir",
+        default=None,
+        help="path to a measured secondary-path impulse response for path-aware tone runs",
+    )
+    p.add_argument(
+        "--tone-path-aware",
+        action="store_true",
+        help="treat the tone controller as path-aware when a secondary-path IR is available",
+    )
+    p.add_argument(
+        "--secondary-path-probe-type",
+        default="noise",
+        choices=("noise", "chirp"),
+        help="probe waveform used to measure the secondary path",
+    )
+    p.add_argument(
+        "--secondary-path-probe-duration",
+        type=float,
+        default=1.5,
+        help="duration of the secondary-path probe signal",
+    )
+    p.add_argument(
+        "--secondary-path-probe-amplitude",
+        type=float,
+        default=0.08,
+        help="amplitude of the secondary-path probe signal",
+    )
+    p.add_argument(
+        "--secondary-path-probe-seed",
+        type=int,
+        default=12345,
+        help="seed for deterministic probe generation",
+    )
+    p.add_argument(
+        "--secondary-path-ir-len-sec",
+        type=float,
+        default=0.25,
+        help="maximum IR length to keep when estimating the secondary path",
+    )
     p.add_argument("--realtime-filter-len", type=int, default=256)
     p.add_argument("--realtime-leak", type=float, default=1e-5)
     p.add_argument("--realtime-output-limit", type=float, default=0.4)
@@ -1402,11 +1830,62 @@ def main() -> None:
         tone_online_mu=args.tone_online_mu,
         tone_online_window_sec=args.tone_online_window_sec,
         tone_online_trace_sec=args.tone_online_trace_sec,
+        secondary_path_ir_path=args.tone_secondary_path_ir,
+        tone_path_aware=bool(args.tone_path_aware or args.tone_secondary_path_ir),
     )
 
     run_dir = Path(args.output_dir) / time.strftime("%Y%m%d-%H%M%S")
     run_dir.mkdir(parents=True, exist_ok=True)
     tone_online_enabled = args.tone_online_tune and not args.tone_hillclimb
+    secondary_path_calibration = None
+    if args.mode == "tone" and args.tone_secondary_path_ir and args.tone_path_aware:
+        _, secondary_path_calibration = load_secondary_path_ir(args.tone_secondary_path_ir)
+        if secondary_path_calibration:
+            secondary_path_report = {
+                "latency_samples": secondary_path_calibration.get("latency_samples", 0.0),
+                "peak_index": secondary_path_calibration.get("peak_index", 0),
+                "peak_strength": secondary_path_calibration.get("peak_abs", 0.0),
+                "probe_amplitude": None,
+            }
+            probe_report_path = Path(args.tone_secondary_path_ir).with_name("secondary_path_report.json")
+            if probe_report_path.exists():
+                try:
+                    with open(probe_report_path, "r", encoding="utf-8") as f:
+                        probe_report = json.load(f)
+                    secondary_path_report.update(probe_report.get("secondary_path", {}))
+                except Exception:
+                    pass
+            seed = derive_path_aware_tone_seed(
+                secondary_path_report,
+                sample_rate=cfg.sample_rate,
+                frequency_hz=cfg.frequency_hz,
+                default_anti_phase_deg=cfg.anti_phase_deg,
+                default_anti_amplitude=cfg.anti_amplitude,
+            )
+            cfg.anti_phase_deg = seed["anti_phase_deg"]
+            cfg.anti_amplitude = seed["anti_amplitude"]
+            secondary_path_calibration.update(seed)
+    if args.mode == "secondary_path_probe":
+        result = run_secondary_path_probe(
+            cfg,
+            run_dir,
+            probe_type=args.secondary_path_probe_type,
+            duration_sec=args.secondary_path_probe_duration,
+            amplitude=args.secondary_path_probe_amplitude,
+            ir_len_sec=args.secondary_path_ir_len_sec,
+            seed=args.secondary_path_probe_seed,
+        )
+        report = {
+            "config": asdict(cfg),
+            "secondary_path": result.get("secondary_path", {}),
+            "report": result,
+            "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        }
+        with open(run_dir / "report.json", "w", encoding="utf-8") as f:
+            json.dump(report, f, indent=2)
+        print(json.dumps(report, indent=2))
+        print(f"saved artifacts in {run_dir}")
+        return
 
     latency = measure_roundtrip_latency(cfg)
     calibrated_phase = None
@@ -1472,6 +1951,7 @@ def main() -> None:
             "window_sec": args.tone_online_window_sec if tone_online_enabled else None,
             "trace_sec": args.tone_online_trace_sec if tone_online_enabled else None,
         },
+        "secondary_path_calibration": secondary_path_calibration,
         "tone_hillclimb": hillclimb_report,
         "tone_sweep": sweep_report,
         "report": result,

@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+import mimetypes
+import threading
+import sys
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from src.phone_noise_lab import build_phone_tone_command, build_stop_command, guess_public_base_url, utc_timestamp, write_json
+
+
+def parse_args() -> argparse.Namespace:
+    p = argparse.ArgumentParser(description="Run the local Mac phone-noise control server")
+    p.add_argument("--run-dir", default="runs/phone_noise_lab")
+    p.add_argument("--host", default="0.0.0.0")
+    p.add_argument("--port", type=int, default=8765)
+    p.add_argument(
+        "--public-base-url",
+        default=None,
+        help="base URL advertised to the phone app, e.g. http://192.168.1.42:8765",
+    )
+    p.add_argument("--sample-rate", type=int, default=48000)
+    return p.parse_args()
+
+
+class PhoneNoiseLabState:
+    def __init__(self, run_dir: Path, base_url: str, sample_rate: int) -> None:
+        self.run_dir = run_dir
+        self.base_url = base_url
+        self.sample_rate = int(sample_rate)
+        self.lock = threading.RLock()
+        self.revision = 0
+        self.command_count = 0
+        self.current_command: dict[str, object] = {
+            "command_id": "idle",
+            "kind": "idle",
+            "created_utc": utc_timestamp(),
+        }
+        self.command_log_path = self.run_dir / "phone_command_log.jsonl"
+        self.state_path = self.run_dir / "server_state.json"
+        self.write_state()
+
+    def write_state(self) -> None:
+        payload = self.snapshot()
+        write_json(self.state_path, payload)
+
+    def snapshot(self) -> dict[str, object]:
+        with self.lock:
+            return {
+                "revision": int(self.revision),
+                "command_count": int(self.command_count),
+                "base_url": self.base_url,
+                "run_dir": self.run_dir.name,
+                "sample_rate": int(self.sample_rate),
+                "current_command": self.current_command,
+                "command_log_file": self.command_log_path.name,
+            }
+
+    def append_log(self, entry: dict[str, object]) -> None:
+        with open(self.command_log_path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(entry) + "\n")
+
+    def record_command(self, payload: dict[str, object]) -> dict[str, object]:
+        kind = str(payload.get("kind", "")).strip().lower()
+        if kind == "play_tone":
+            command = build_phone_tone_command(
+                self.run_dir,
+                base_url=self.base_url,
+                frequency_hz=float(payload.get("frequency_hz", 120.0)),
+                amplitude=float(payload.get("amplitude", 0.2)),
+                duration_sec=float(payload.get("duration_sec", 6.0)),
+                sample_rate=int(payload.get("sample_rate", self.sample_rate)),
+                command_id=str(payload.get("command_id") or ""),
+            )
+        elif kind == "stop":
+            command = build_stop_command()
+        else:
+            raise ValueError(f"unsupported command kind: {kind!r}")
+
+        with self.lock:
+            self.revision += 1
+            self.command_count += 1
+            self.current_command = command
+            entry = {
+                "revision": int(self.revision),
+                "created_utc": utc_timestamp(),
+                "command": command,
+            }
+            self.append_log(entry)
+            self.write_state()
+        return command
+
+    def read_command_log(self) -> list[dict[str, object]]:
+        if not self.command_log_path.exists():
+            return []
+        entries: list[dict[str, object]] = []
+        with open(self.command_log_path, "r", encoding="utf-8") as f:
+            for line in f:
+                raw = line.strip()
+                if not raw:
+                    continue
+                entries.append(json.loads(raw))
+        return entries
+
+
+class PhoneNoiseLabServer(ThreadingHTTPServer):
+    def __init__(self, address: tuple[str, int], handler, state: PhoneNoiseLabState) -> None:
+        super().__init__(address, handler)
+        self.state = state
+
+
+class PhoneNoiseLabHandler(BaseHTTPRequestHandler):
+    server: PhoneNoiseLabServer
+
+    def log_message(self, format: str, *args) -> None:  # noqa: A003
+        print(f"[phone-noise-lab] {self.address_string()} - {format % args}")
+
+    def _send_json(self, status: int, payload: dict[str, object]) -> None:
+        body = json.dumps(payload, indent=2).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _read_json(self) -> dict[str, object]:
+        length = int(self.headers.get("Content-Length", "0"))
+        raw = self.rfile.read(length) if length > 0 else b"{}"
+        return json.loads(raw.decode("utf-8"))
+
+    def do_GET(self) -> None:  # noqa: N802
+        parsed = urlparse(self.path)
+        if parsed.path == "/api/health":
+            self._send_json(HTTPStatus.OK, {"status": "ok", "server_time_utc": utc_timestamp()})
+            return
+        if parsed.path == "/api/state":
+            self._send_json(HTTPStatus.OK, self.server.state.snapshot())
+            return
+        if parsed.path == "/api/command-log":
+            self._send_json(
+                HTTPStatus.OK,
+                {
+                    "entries": self.server.state.read_command_log(),
+                    "count": int(self.server.state.command_count),
+                },
+            )
+            return
+        if parsed.path.startswith("/artifacts/"):
+            filename = Path(parsed.path.removeprefix("/artifacts/")).name
+            file_path = self.server.state.run_dir / filename
+            if not file_path.exists():
+                self.send_error(HTTPStatus.NOT_FOUND, "artifact not found")
+                return
+            mime_type, _ = mimetypes.guess_type(str(file_path))
+            data = file_path.read_bytes()
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Content-Type", mime_type or "application/octet-stream")
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        self.send_error(HTTPStatus.NOT_FOUND, "unknown endpoint")
+
+    def do_POST(self) -> None:  # noqa: N802
+        parsed = urlparse(self.path)
+        if parsed.path != "/api/command":
+            self.send_error(HTTPStatus.NOT_FOUND, "unknown endpoint")
+            return
+        payload = self._read_json()
+        try:
+            command = self.server.state.record_command(payload)
+        except Exception as exc:  # pragma: no cover - defensive HTTP path
+            self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+            return
+        self._send_json(
+            HTTPStatus.OK,
+            {
+                "ok": True,
+                "command": command,
+                "state": self.server.state.snapshot(),
+            },
+        )
+
+
+def main() -> int:
+    args = parse_args()
+    run_dir = Path(args.run_dir)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    base_url = args.public_base_url or guess_public_base_url(args.port, args.host)
+    state = PhoneNoiseLabState(run_dir, base_url, args.sample_rate)
+    server = PhoneNoiseLabServer((args.host, args.port), PhoneNoiseLabHandler, state)
+    print(f"phone noise lab server listening on {base_url}")
+    print(f"artifacts: {run_dir}")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

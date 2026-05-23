@@ -10,6 +10,11 @@ Milestones in prio order:
 - Meaningful noise cancellation in prototype running on Macbook
 - Port of prototype to React Native
 
+Repo split:
+- `src/`, `scripts/`, `tests/`: existing MacBook Python prototype and benchmarks
+- `mobile/phone-noise-source/`: React Native phone app that plays the external tone source
+- `protocol/`: shared JSON schemas for phone commands and run artifacts
+
 ## What it does
 
 - Lists audio devices.
@@ -128,6 +133,72 @@ python scripts/run_mac_tone_repeatability.py \
 
 It writes one `report.json` and one `tone_summary.svg` per attempt, plus a top-level `summary.json` in `runs/mac_tone_repeatability/`.
 
+To compare the no-cancel baseline, hill-climb baseline, and a conservative path-aware candidate in one command, use:
+
+```bash
+python scripts/run_mac_tone_benchmark.py \
+  --input-device 1 \
+  --output-device 2 \
+  --freq 120 \
+  --duration 8 \
+  --repeats 2
+```
+
+It first captures a secondary-path probe, then runs the three tone trials in separate subdirs and writes `runs/mac_tone_benchmark/summary.json`.
+The benchmark marks the path-aware candidate as accepted only if it beats hill-climb on verified reduction and does not amplify the tone.
+
+To run the phone-source measurement benchmark end to end, use:
+
+```bash
+python scripts/run_phone_noise_lab_measurement.py \
+  --input-device 1 \
+  --sample-rate 48000 \
+  --frequency-hz 120 \
+  --tone-amplitude 0.2
+```
+
+That script starts the local Mac control server, tells the phone app to play a 120 Hz tone, records the Mac mic, and writes a run directory with:
+
+- `config.json`
+- `phone_command_log.jsonl`
+- `mic_recording.wav`
+- `run_manifest.json`
+- `report.json`
+- `phone_noise_lab_summary.svg`
+
+Phone app note:
+- The `mobile/phone-noise-source/` app is meant to be installed as a dev/standalone build on the phone so the local-network and cleartext HTTP settings take effect.
+- The phone app defaults to `http://127.0.0.1:8765` for the common `adb reverse` path. If you are using Wi-Fi instead, paste the Mac server URL shown by the runner, then tap `Prime audio` once before the Mac sends the tone command.
+- See [mobile/phone-noise-source/README.md](/Users/axel/Dev/soundgen/noise-cancelling-app/mobile/phone-noise-source/README.md) for the Android build prerequisites, including Android Studio, SDK paths, `adb`, and the Java runtime requirement.
+- If you are connected by USB debugging and do not want to rely on Wi-Fi, run `adb reverse tcp:8765 tcp:8765` on the Mac and use `--public-base-url http://127.0.0.1:8765` with the measurement runner.
+
+To measure the speaker-to-mic secondary path directly, run the probe mode:
+
+```bash
+python src/noise_canceller.py \
+  --mode secondary_path_probe \
+  --input-device 1 \
+  --output-device 2 \
+  --secondary-path-probe-type chirp \
+  --secondary-path-probe-duration 1.5 \
+  --secondary-path-probe-amplitude 0.08
+```
+
+It writes `speaker_probe.wav`, `mic_probe.wav`, `secondary_path_ir.npy`, `secondary_path_report.json`, and `secondary_path_summary.svg`.
+
+If you already have a measured secondary-path IR, feed it into tone mode with:
+
+```bash
+python src/noise_canceller.py \
+  --input-device 1 \
+  --output-device 2 \
+  --freq 120 \
+  --duration 10 \
+  --tone-secondary-path-ir runs/<timestamp>/secondary_path_ir.npy \
+  --tone-path-aware \
+  --tone-hillclimb
+```
+
 Run realtime ambient cancellation attempt:
 
 ```bash
@@ -155,6 +226,7 @@ Artifacts are saved under `runs/<timestamp>/`:
 - Built for macOS first, but it can run on other OSes supported by PortAudio.
 - For best results use wired speaker + external USB mic in fixed geometry.
 - Start with stable single-frequency tone before broader-band ambitions.
+- The phone-source app is intended to be opened on the phone and pointed at the Mac server URL on the local Wi-Fi network.
 
 ## Simulation + test loop (train → evaluate → improve)
 
