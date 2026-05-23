@@ -107,3 +107,47 @@ def test_measurement_runner_writes_expected_artifacts(tmp_path: Path, monkeypatc
     assert (run_dir / "run_manifest.json").exists()
     assert (run_dir / "report.json").exists()
     assert (run_dir / "phone_noise_lab_summary.svg").exists()
+
+
+def test_quick_mode_uses_short_timings_by_default() -> None:
+    args = Namespace(
+        quick=True,
+        pre_tone_sec=None,
+        tone_sec=None,
+        post_tone_sec=None,
+    )
+
+    assert runner.resolve_timing(args) == (0.5, 2.0, 0.5)
+
+
+def test_quick_mode_allows_explicit_timing_overrides() -> None:
+    args = Namespace(
+        quick=True,
+        pre_tone_sec=0.25,
+        tone_sec=3.5,
+        post_tone_sec=0.25,
+    )
+
+    assert runner.resolve_timing(args) == (0.25, 3.5, 0.25)
+
+
+def test_listen_mode_uses_long_timings_by_default() -> None:
+    args = Namespace(
+        listen=True,
+        pre_tone_sec=None,
+        tone_sec=None,
+        post_tone_sec=None,
+    )
+
+    assert runner.resolve_timing(args) == (1.5, 10.0, 1.5)
+
+
+def test_listen_mode_allows_explicit_timing_overrides() -> None:
+    args = Namespace(
+        listen=True,
+        pre_tone_sec=1.0,
+        tone_sec=12.0,
+        post_tone_sec=1.0,
+    )
+
+    assert runner.resolve_timing(args) == (1.0, 12.0, 1.0)

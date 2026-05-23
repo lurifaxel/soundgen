@@ -50,7 +50,6 @@ export default function App() {
     setPlaying(false);
     player.loop = false;
     player.pause();
-    player.seekTo(0);
   }
 
   async function playCommand(command) {
@@ -70,7 +69,6 @@ export default function App() {
     setConnectionDetail(`Loading tone from ${command.audio_url}`);
     player.replace(command.audio_url);
     player.loop = true;
-    player.seekTo(0);
     player.play();
     activeCommandIdRef.current = command.command_id;
     playingRef.current = true;

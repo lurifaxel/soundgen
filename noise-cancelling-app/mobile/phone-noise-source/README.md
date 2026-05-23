@@ -51,6 +51,28 @@ The Mac measurement runner writes a `run_manifest.json` alongside the normal art
 If the Mac has already issued a tone command before you tap `Prime audio`, the app will now catch up and start playback once audio is primed.
 The tone source loops until the Mac sends `stop`, so a short stream ending should not be treated as the normal completion path.
 
+For a quick flow check, the Mac runner also supports:
+
+```bash
+.venv/bin/python scripts/run_phone_noise_lab_measurement.py \
+  --quick \
+  --input-device 1 \
+  --public-base-url http://127.0.0.1:8765
+```
+
+That defaults to roughly `0.5s` pre-tone, `2.0s` tone, and `0.5s` post-tone unless you override those values.
+
+For a longer run that is easier to judge by ear, use:
+
+```bash
+.venv/bin/python scripts/run_phone_noise_lab_measurement.py \
+  --listen \
+  --input-device 1 \
+  --public-base-url http://127.0.0.1:8765
+```
+
+That defaults to roughly `1.5s` pre-tone, `10.0s` tone, and `1.5s` post-tone unless you override those values.
+
 ## Android build prerequisites
 
 Before `npx expo run:android --device` will work on macOS, install and configure:

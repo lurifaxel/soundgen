@@ -157,6 +157,15 @@ python scripts/run_phone_noise_lab_measurement.py \
   --tone-amplitude 0.2
 ```
 
+For a quick flow check, use:
+
+```bash
+python scripts/run_phone_noise_lab_measurement.py \
+  --quick \
+  --input-device 1 \
+  --public-base-url http://127.0.0.1:8765
+```
+
 That script starts the local Mac control server, tells the phone app to play a 120 Hz tone, records the Mac mic, and writes a run directory with:
 
 - `config.json`
@@ -171,6 +180,19 @@ Phone app note:
 - The phone app defaults to `http://127.0.0.1:8765` for the common `adb reverse` path. If you are using Wi-Fi instead, paste the Mac server URL shown by the runner, then tap `Prime audio` once before the Mac sends the tone command.
 - See [mobile/phone-noise-source/README.md](/Users/axel/Dev/soundgen/noise-cancelling-app/mobile/phone-noise-source/README.md) for the Android build prerequisites, including Android Studio, SDK paths, `adb`, and the Java runtime requirement.
 - If you are connected by USB debugging and do not want to rely on Wi-Fi, run `adb reverse tcp:8765 tcp:8765` on the Mac and use `--public-base-url http://127.0.0.1:8765` with the measurement runner.
+
+Use `--quick` when you mainly want to verify the flow or compare rough settings. Use a longer run when the result looks noisy, the phone or Mac setup is moving around, or you want a more stable read on the tone-frequency reduction.
+
+For a longer, more ear-friendly check, use `--listen`:
+
+```bash
+python scripts/run_phone_noise_lab_measurement.py \
+  --listen \
+  --input-device 1 \
+  --public-base-url http://127.0.0.1:8765
+```
+
+That defaults to roughly `1.5s` pre-tone, `10.0s` tone, and `1.5s` post-tone unless you override those values.
 
 To measure the speaker-to-mic secondary path directly, run the probe mode:
 
@@ -197,6 +219,22 @@ python src/noise_canceller.py \
   --tone-secondary-path-ir runs/<timestamp>/secondary_path_ir.npy \
   --tone-path-aware \
   --tone-hillclimb
+```
+
+For a human-listenable A/B/A check, keep the same 8-second tone window but gate the anti-tone on for 2 seconds, off for 2 seconds, then on again for the last 2 seconds:
+
+```bash
+python src/noise_canceller.py \
+  --input-device 1 \
+  --output-device 2 \
+  --freq 120 \
+  --duration 8 \
+  --calibrate-tone-phase \
+  --tone-secondary-path-ir runs/<timestamp>/secondary_path_ir.npy \
+  --tone-path-aware \
+  --tone-anti-gate-start-sec 2 \
+  --tone-anti-gate-period-sec 2 \
+  --disable-lms
 ```
 
 Run realtime ambient cancellation attempt:

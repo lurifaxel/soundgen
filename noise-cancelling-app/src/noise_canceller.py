@@ -48,6 +48,8 @@ class RunConfig:
     tone_online_mu: float = 0.35
     tone_online_window_sec: float = 0.5
     tone_online_trace_sec: float = 0.25
+    tone_anti_gate_start_sec: float = 0.0
+    tone_anti_gate_period_sec: float = 0.0
     secondary_path_ir_path: str | None = None
     tone_path_aware: bool = False
 
@@ -108,6 +110,29 @@ def analyze_band(signal: np.ndarray, sr: int, f0: float) -> dict[str, float]:
     mag = np.abs(spectrum[idx])
     db = 20.0 * np.log10(mag + 1e-12)
     return {"tone_bin_hz": float(freqs[idx]), "tone_mag_db": float(db), "wideband_rms_db": rms_db(signal)}
+
+
+def build_tone_anti_gate_envelope(
+    total_samples: int,
+    sample_rate: int,
+    start_sec: float,
+    period_sec: float,
+) -> np.ndarray:
+    envelope = np.ones(max(0, int(total_samples)), dtype=np.float32)
+    period_samples = int(round(period_sec * sample_rate))
+    if period_samples <= 0:
+        return envelope
+
+    start_samples = max(0, int(round(start_sec * sample_rate)))
+    if start_samples >= envelope.size:
+        envelope.fill(0.0)
+        return envelope
+
+    envelope[:start_samples] = 0.0
+    active_indices = np.arange(start_samples, envelope.size, dtype=np.int64)
+    active_cycles = ((active_indices - start_samples) // period_samples) % 2
+    envelope[start_samples:] = (active_cycles == 0).astype(np.float32)
+    return envelope
 
 
 def estimate_delay(reference: np.ndarray, response: np.ndarray, max_lag: int) -> int:
@@ -1230,6 +1255,12 @@ def run_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
     out = np.zeros(total_samples, dtype=np.float32)
     t = np.arange(total_samples, dtype=np.float64) / cfg.sample_rate
     primary_tone = (cfg.tone_amplitude * np.sin(2 * np.pi * cfg.frequency_hz * t)).astype(np.float32)
+    anti_gate = build_tone_anti_gate_envelope(
+        total_samples,
+        cfg.sample_rate,
+        cfg.tone_anti_gate_start_sec,
+        cfg.tone_anti_gate_period_sec,
+    )
 
     phase_rad = math.radians(cfg.anti_phase_deg)
     tone_sin = np.sin(2 * np.pi * cfg.frequency_hz * t + phase_rad).astype(np.float32)
@@ -1265,7 +1296,7 @@ def run_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
             frames = total_samples - i0
             i1 = total_samples
 
-        y = primary_tone[i0:i1] + (w_sin * tone_sin[i0:i1] + w_cos * tone_cos[i0:i1])
+        y = primary_tone[i0:i1] + anti_gate[i0:i1] * (w_sin * tone_sin[i0:i1] + w_cos * tone_cos[i0:i1])
         out[i0:i1] = y
         outdata[:frames, 0] = y
         if frames < len(outdata):
@@ -1365,6 +1396,12 @@ def run_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
             "secondary_path_ir_samples": int(secondary_path_meta.get("samples", 0)),
             "secondary_path_peak_index": int(secondary_path_meta.get("peak_index", 0)),
             "secondary_path_peak_abs": float(secondary_path_meta.get("peak_abs", 0.0)),
+        },
+        "tone_anti_gate": {
+            "enabled": bool(cfg.tone_anti_gate_period_sec > 0.0),
+            "start_sec": float(cfg.tone_anti_gate_start_sec),
+            "period_sec": float(cfg.tone_anti_gate_period_sec),
+            "pattern": "off_then_on_toggle",
         },
     }
 
@@ -1778,6 +1815,18 @@ def parse_args() -> argparse.Namespace:
         help="interval for recording rolling tone adaptation trace points",
     )
     p.add_argument(
+        "--tone-anti-gate-start-sec",
+        type=float,
+        default=0.0,
+        help="delay before the anti-tone starts; once started it toggles on/off by period",
+    )
+    p.add_argument(
+        "--tone-anti-gate-period-sec",
+        type=float,
+        default=0.0,
+        help="length of each on/off anti-tone segment; 0 disables gating",
+    )
+    p.add_argument(
         "--tone-sweep-probe-sec",
         type=float,
         default=2.5,
@@ -1830,6 +1879,8 @@ def main() -> None:
         tone_online_mu=args.tone_online_mu,
         tone_online_window_sec=args.tone_online_window_sec,
         tone_online_trace_sec=args.tone_online_trace_sec,
+        tone_anti_gate_start_sec=args.tone_anti_gate_start_sec,
+        tone_anti_gate_period_sec=args.tone_anti_gate_period_sec,
         secondary_path_ir_path=args.tone_secondary_path_ir,
         tone_path_aware=bool(args.tone_path_aware or args.tone_secondary_path_ir),
     )
@@ -1950,6 +2001,11 @@ def main() -> None:
             "mu": args.tone_online_mu if tone_online_enabled else None,
             "window_sec": args.tone_online_window_sec if tone_online_enabled else None,
             "trace_sec": args.tone_online_trace_sec if tone_online_enabled else None,
+        },
+        "tone_anti_gate": {
+            "enabled": bool(args.tone_anti_gate_period_sec > 0.0),
+            "start_sec": args.tone_anti_gate_start_sec if args.tone_anti_gate_period_sec > 0.0 else None,
+            "period_sec": args.tone_anti_gate_period_sec if args.tone_anti_gate_period_sec > 0.0 else None,
         },
         "secondary_path_calibration": secondary_path_calibration,
         "tone_hillclimb": hillclimb_report,

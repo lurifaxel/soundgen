@@ -1,1 +1,4 @@
 Keep the ideal outcome, workflow directive and milestones at the top of the README.md top of mind at all times. If plans or proposals that aren't aligned with those items surface, ask the user if they have changed their mind and if the README.md file should be updated accordingly before starting the work.
+
+Before starting or changing an experiment, create or update a brief markdown note under `docs/experiments/` using the standard template. Keep it short, and include at least: purpose, hypothesis, setup, procedure, success criteria, artifacts, results, conclusion, and next step. After the run, update the same note with the actual outcome and the artifact paths.
+Name experiment notes as `YYYY-MM-DD_HH-MM_<readable-slug>.md` using the experiment start time in UTC, with the timestamp first and the human-readable slug after it.

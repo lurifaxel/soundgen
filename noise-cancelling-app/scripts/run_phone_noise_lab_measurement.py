@@ -35,9 +35,20 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--sample-rate", type=int, default=48000)
     p.add_argument("--frequency-hz", type=float, default=120.0)
     p.add_argument("--tone-amplitude", type=float, default=0.2)
-    p.add_argument("--pre-tone-sec", type=float, default=1.5)
-    p.add_argument("--tone-sec", type=float, default=6.0)
-    p.add_argument("--post-tone-sec", type=float, default=0.75)
+    p.add_argument("--pre-tone-sec", type=float, default=None)
+    p.add_argument("--tone-sec", type=float, default=None)
+    p.add_argument("--post-tone-sec", type=float, default=None)
+    preset_group = p.add_mutually_exclusive_group()
+    preset_group.add_argument(
+        "--quick",
+        action="store_true",
+        help="use a short flow-check run (defaults to 0.5s pre, 2.0s tone, 0.5s post unless overridden)",
+    )
+    preset_group.add_argument(
+        "--listen",
+        action="store_true",
+        help="use a longer ear-check run (defaults to 1.5s pre, 10.0s tone, 1.5s post unless overridden)",
+    )
     p.add_argument("--server-host", default="0.0.0.0")
     p.add_argument("--server-port", type=int, default=8765)
     p.add_argument(
@@ -47,6 +58,19 @@ def parse_args() -> argparse.Namespace:
     )
     p.add_argument("--output-dir", default="runs/phone_noise_lab")
     return p.parse_args()
+
+
+def resolve_timing(args: argparse.Namespace) -> tuple[float, float, float]:
+    if getattr(args, "quick", False):
+        pre_default, tone_default, post_default = 0.5, 2.0, 0.5
+    elif getattr(args, "listen", False):
+        pre_default, tone_default, post_default = 1.5, 10.0, 1.5
+    else:
+        pre_default, tone_default, post_default = 1.5, 6.0, 0.75
+    pre_sec = float(args.pre_tone_sec if args.pre_tone_sec is not None else pre_default)
+    tone_sec = float(args.tone_sec if args.tone_sec is not None else tone_default)
+    post_sec = float(args.post_tone_sec if args.post_tone_sec is not None else post_default)
+    return pre_sec, tone_sec, post_sec
 
 
 def start_server(run_dir: Path, host: str, port: int, public_base_url: str) -> subprocess.Popen[str]:
@@ -106,6 +130,7 @@ def load_jsonl(path: Path) -> list[dict[str, object]]:
 
 def main() -> int:
     args = parse_args()
+    pre_sec, tone_sec, post_sec = resolve_timing(args)
     output_root = Path(args.output_dir)
     output_root.mkdir(parents=True, exist_ok=True)
     run_dir = output_root / time.strftime("%Y%m%d-%H%M%S", time.gmtime())
@@ -116,11 +141,11 @@ def main() -> int:
         input_device=args.input_device,
         frequency_hz=args.frequency_hz,
         tone_amplitude=args.tone_amplitude,
-        pre_tone_sec=args.pre_tone_sec,
-        tone_sec=args.tone_sec,
-        post_tone_sec=args.post_tone_sec,
+        pre_tone_sec=pre_sec,
+        tone_sec=tone_sec,
+        post_tone_sec=post_sec,
     )
-    public_base_url = args.public_base_url or guess_public_base_url(args.server_port, args.server_host)
+    public_base_url = getattr(args, "public_base_url", None) or guess_public_base_url(args.server_port, args.server_host)
     server = start_server(run_dir, args.server_host, args.server_port, public_base_url)
     server_url = f"http://127.0.0.1:{args.server_port}"
     try:

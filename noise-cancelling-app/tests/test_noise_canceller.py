@@ -14,6 +14,7 @@ from noise_canceller import (  # noqa: E402
     append_ring_buffer,
     build_amplitude_probe_values,
     build_phase_probe_values,
+    build_tone_anti_gate_envelope,
     build_tone_sweep_candidates,
     estimate_secondary_path_ir,
     estimate_anti_phase_from_latency,
@@ -59,6 +60,17 @@ def test_tone_sweep_candidates_cover_phase_and_amplitude_grid() -> None:
 
 def test_parse_float_list_handles_commas_and_spaces() -> None:
     assert parse_float_list(" -15, 0, 15 ") == [-15.0, 0.0, 15.0]
+
+
+def test_build_tone_anti_gate_envelope_alternates_after_delay() -> None:
+    envelope = build_tone_anti_gate_envelope(
+        total_samples=8,
+        sample_rate=1,
+        start_sec=2.0,
+        period_sec=2.0,
+    )
+
+    assert envelope.tolist() == [0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0, 1.0]
 
 
 def test_update_tone_controller_moves_toward_cancellation() -> None:
