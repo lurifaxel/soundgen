@@ -115,6 +115,17 @@ By default the hill-climb now scores each candidate over multiple after-windows 
 --tone-hillclimb-window-sec 0.5
 ```
 
+To run the same locked tone eval several times and collect a repeatability summary, use the helper script:
+
+```bash
+python scripts/run_mac_tone_repeatability.py \
+  --input-device 1 \
+  --output-device 2 \
+  --runs 3
+```
+
+It writes one `report.json` and one `tone_summary.svg` per attempt, plus a top-level `summary.json` in `runs/mac_tone_repeatability/`.
+
 Run realtime ambient cancellation attempt:
 
 ```bash
