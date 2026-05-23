@@ -1134,6 +1134,93 @@ def run_realtime_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
     }
 
 
+def render_and_write_tone_report(report: dict, run_dir: Path) -> dict:
+    svg_path = render_tone_summary_svg(report, run_dir)
+    if svg_path is not None:
+        report["summary_svg"] = svg_path.name
+    with open(run_dir / "report.json", "w", encoding="utf-8") as f:
+        json.dump(report, f, indent=2)
+    return report
+
+
+def summarize_tone_repeatability(attempts: list[dict], *, target_reduction_db: float) -> dict:
+    reductions = np.asarray([float(attempt["estimated_reduction_db"]) for attempt in attempts], dtype=np.float64)
+    if reductions.size == 0:
+        return {
+            "target_reduction_db": float(target_reduction_db),
+            "attempt_count": 0,
+            "attempts": [],
+            "reduction_db": {},
+            "passes_target": False,
+        }
+    return {
+        "target_reduction_db": float(target_reduction_db),
+        "attempt_count": int(reductions.size),
+        "attempts": [
+            {
+                "attempt": int(attempt["attempt"]),
+                "run_dir": attempt["run_dir"],
+                "summary_svg": attempt.get("summary_svg"),
+                "estimated_reduction_db": float(attempt["estimated_reduction_db"]),
+            }
+            for attempt in attempts
+        ],
+        "reduction_db": {
+            "mean": float(np.mean(reductions)),
+            "median": float(np.median(reductions)),
+            "min": float(np.min(reductions)),
+            "max": float(np.max(reductions)),
+            "std": float(np.std(reductions)),
+        },
+        "passes_target": bool(np.all(reductions >= float(target_reduction_db))),
+    }
+
+
+def run_tone_repeatability(
+    cfg: RunConfig,
+    run_dir: Path,
+    initial_report: dict,
+    repeat_count: int,
+    *,
+    target_reduction_db: float = 6.0,
+) -> dict:
+    repeat_count = max(1, int(repeat_count))
+    repeat_root = run_dir / "tone_repeatability"
+    repeat_root.mkdir(parents=True, exist_ok=True)
+
+    attempts = [
+        {
+            "attempt": 1,
+            "run_dir": run_dir.name,
+            "summary_svg": initial_report.get("summary_svg"),
+            "estimated_reduction_db": float(initial_report["report"]["estimated_reduction_db"]),
+        }
+    ]
+    for attempt_idx in range(2, repeat_count + 1):
+        attempt_dir = repeat_root / f"attempt_{attempt_idx:02d}"
+        attempt_dir.mkdir(parents=True, exist_ok=True)
+        attempt_result = run_cancellation(cfg, attempt_dir)
+        attempt_report = {
+            "config": asdict(cfg),
+            "report": attempt_result,
+            "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        }
+        render_and_write_tone_report(attempt_report, attempt_dir)
+        attempts.append(
+            {
+                "attempt": attempt_idx,
+                "run_dir": str(attempt_dir.relative_to(run_dir)),
+                "summary_svg": attempt_report.get("summary_svg"),
+                "estimated_reduction_db": float(attempt_result["estimated_reduction_db"]),
+            }
+        )
+
+    summary = summarize_tone_repeatability(attempts, target_reduction_db=target_reduction_db)
+    with open(repeat_root / "summary.json", "w", encoding="utf-8") as f:
+        json.dump(summary, f, indent=2)
+    return summary
+
+
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Noise cancellation POC CLI")
     p.add_argument("--gui", action="store_true", help="launch the desktop control panel")
@@ -1237,6 +1324,12 @@ def parse_args() -> argparse.Namespace:
         type=float,
         default=0.25,
         help="minimum dB improvement required to accept a hill-climb move",
+    )
+    p.add_argument(
+        "--tone-repeat-final-runs",
+        type=int,
+        default=1,
+        help="number of identical final tone runs to record for repeatability",
     )
     p.add_argument(
         "--tone-online-mu",
@@ -1384,13 +1477,19 @@ def main() -> None:
         "report": result,
         "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
-
-    svg_path = render_tone_summary_svg(report, run_dir) if args.mode == "tone" else None
-    if svg_path is not None:
-        report["summary_svg"] = svg_path.name
-
-    with open(run_dir / "report.json", "w", encoding="utf-8") as f:
-        json.dump(report, f, indent=2)
+    if args.mode == "tone":
+        render_and_write_tone_report(report, run_dir)
+        if args.tone_repeat_final_runs > 1:
+            report["repeatability"] = run_tone_repeatability(
+                cfg,
+                run_dir,
+                report,
+                args.tone_repeat_final_runs,
+            )
+            render_and_write_tone_report(report, run_dir)
+    else:
+        with open(run_dir / "report.json", "w", encoding="utf-8") as f:
+            json.dump(report, f, indent=2)
 
     print(json.dumps(report, indent=2))
     print(f"saved artifacts in {run_dir}")

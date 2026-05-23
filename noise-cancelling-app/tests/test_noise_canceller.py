@@ -20,8 +20,12 @@ from noise_canceller import (  # noqa: E402
     parse_float_list,
     normalize_phase_deg,
     render_tone_summary_svg,
+    render_and_write_tone_report,
+    run_tone_repeatability,
     snapshot_ring_buffer,
     score_tone_probe_windows,
+    RunConfig,
+    summarize_tone_repeatability,
     update_tone_controller,
 )
 
@@ -155,3 +159,54 @@ def test_score_tone_probe_windows_prefers_repeated_better_windows(tmp_path: Path
     assert result["score_mode"] == "median_window_reduction"
     assert len(result["window_reductions_db"]) == 3
     assert result["estimated_reduction_db"] > 0.0
+
+
+def test_summarize_tone_repeatability_reports_pass_fail() -> None:
+    attempts = [
+        {"attempt": 1, "run_dir": "run_1", "summary_svg": "a.svg", "estimated_reduction_db": 6.5},
+        {"attempt": 2, "run_dir": "run_2", "summary_svg": "b.svg", "estimated_reduction_db": 7.0},
+        {"attempt": 3, "run_dir": "run_3", "summary_svg": "c.svg", "estimated_reduction_db": 5.5},
+    ]
+
+    summary = summarize_tone_repeatability(attempts, target_reduction_db=6.0)
+
+    assert summary["attempt_count"] == 3
+    assert summary["passes_target"] is False
+    assert summary["reduction_db"]["median"] == 6.5
+    assert summary["attempts"][0]["summary_svg"] == "a.svg"
+
+
+def test_run_tone_repeatability_writes_attempt_reports(tmp_path: Path, monkeypatch) -> None:
+    cfg = RunConfig(sample_rate=48000, duration_sec=1.0, frequency_hz=120.0)
+    initial_report = {
+        "summary_svg": "initial.svg",
+        "report": {"estimated_reduction_db": 6.5},
+    }
+    call_count = {"count": 0}
+
+    def fake_run_cancellation(_cfg, run_dir):
+        call_count["count"] += 1
+        (run_dir / "mic_recording.wav").write_bytes(b"data")
+        (run_dir / "speaker_output.wav").write_bytes(b"data")
+        return {
+            "before": {"tone_mag_db": 40.0},
+            "after": {"tone_mag_db": 33.0},
+            "estimated_reduction_db": 7.0 + call_count["count"],
+        }
+
+    def fake_render_and_write_tone_report(report, run_dir):
+        (run_dir / "tone_summary.svg").write_text("<svg />", encoding="utf-8")
+        (run_dir / "report.json").write_text("{}", encoding="utf-8")
+        report["summary_svg"] = "tone_summary.svg"
+        return report
+
+    monkeypatch.setattr("noise_canceller.run_cancellation", fake_run_cancellation)
+    monkeypatch.setattr("noise_canceller.render_and_write_tone_report", fake_render_and_write_tone_report)
+
+    summary = run_tone_repeatability(cfg, tmp_path, initial_report, repeat_count=3)
+
+    assert call_count["count"] == 2
+    assert summary["attempt_count"] == 3
+    assert (tmp_path / "tone_repeatability" / "attempt_02" / "tone_summary.svg").exists()
+    assert (tmp_path / "tone_repeatability" / "attempt_03" / "tone_summary.svg").exists()
+    assert (tmp_path / "tone_repeatability" / "summary.json").exists()
