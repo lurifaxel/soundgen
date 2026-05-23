@@ -226,6 +226,8 @@ def sweep_tone_settings(
     phase_offsets: list[float],
     amplitude_multipliers: list[float],
     probe_duration_sec: float,
+    probe_window_sec: float = 0.5,
+    probe_window_count: int = 3,
 ) -> dict:
     probe_candidates = build_tone_sweep_candidates(
         base_phase_deg,
@@ -239,18 +241,17 @@ def sweep_tone_settings(
     probe_root.mkdir(parents=True, exist_ok=True)
 
     for index, (phase_deg, amplitude) in enumerate(probe_candidates, start=1):
-        probe_cfg = RunConfig(
-            **{
-                **asdict(cfg),
-                "duration_sec": float(max(cfg.settle_seconds + 0.5, probe_duration_sec)),
-                "anti_phase_deg": phase_deg,
-                "anti_amplitude": amplitude,
-                "lms_enabled": False,
-            }
-        )
         candidate_dir = probe_root / f"candidate_{index:02d}"
         candidate_dir.mkdir(parents=True, exist_ok=True)
-        report = run_cancellation(probe_cfg, candidate_dir)
+        report = run_tone_probe(
+            cfg,
+            candidate_dir,
+            phase_deg=phase_deg,
+            amplitude=amplitude,
+            duration_sec=probe_duration_sec,
+            window_sec=probe_window_sec,
+            window_count=probe_window_count,
+        )
         probe_reports.append(
             {
                 "phase_deg": phase_deg,
@@ -345,7 +346,11 @@ def run_tone_probe(
             "tone_online_tune": False,
         }
     )
-    return run_cancellation(probe_cfg, run_dir)
+    report = run_cancellation(probe_cfg, run_dir)
+    svg_path = render_tone_summary_svg({"config": asdict(probe_cfg), "report": report}, run_dir)
+    if svg_path is not None:
+        report["summary_svg"] = svg_path.name
+    return report
 
 
 def hillclimb_tone_settings(
@@ -404,7 +409,20 @@ def hillclimb_tone_settings(
             "report": report,
         }
 
-    current = probe("start", base_phase_deg, base_amplitude, "phase")
+    coarse_sweep = sweep_tone_settings(
+        cfg,
+        hill_root / "coarse_sweep",
+        base_phase_deg=base_phase_deg,
+        phase_offsets=[-135.0, -90.0, -45.0, 0.0, 45.0, 90.0, 135.0],
+        amplitude_multipliers=[0.5, 0.75, 1.0, 1.25],
+        probe_duration_sec=probe_duration_sec,
+    )
+    current = probe(
+        "coarse_best",
+        coarse_sweep["best"]["phase_deg"],
+        coarse_sweep["best"]["anti_amplitude"],
+        "coarse",
+    )
     current_phase_step = float(max(0.0, phase_step_deg))
 
     for iteration in range(1, max_iterations + 1):
@@ -527,9 +545,7 @@ def _svg_text(x: float, y: float, text: str, *, size: int = 12, fill: str = "#20
 def render_tone_summary_svg(report: dict, run_dir: Path) -> Path | None:
     tone_trace = report.get("report", {}).get("tone_online_trace")
     hillclimb = report.get("tone_hillclimb")
-    trace_mode = "online" if tone_trace else "hillclimb" if hillclimb else None
-    if trace_mode is None:
-        return None
+    trace_mode = "online" if tone_trace else "hillclimb" if hillclimb else "plain"
 
     before = report["report"]["before"]["tone_mag_db"]
     after = report["report"]["after"]["tone_mag_db"]
@@ -558,7 +574,7 @@ def render_tone_summary_svg(report: dict, run_dir: Path) -> Path | None:
             ("w_cos", "#f6ae2d"),
         ]
         y_label = "windowed estimate"
-    else:
+    elif trace_mode == "hillclimb":
         hill_trace = hillclimb.get("trace", [])
         if not hill_trace:
             return None
@@ -581,6 +597,18 @@ def render_tone_summary_svg(report: dict, run_dir: Path) -> Path | None:
             ("reduction_db", "#a23b72"),
         ]
         y_label = "reduction dB"
+    else:
+        trace_points = [(0.0, before, 0.0, 0.0), (1.0, after, 0.0, 0.0)]
+        xs = [p[0] for p in trace_points]
+        primary_vals = [p[1] for p in trace_points]
+        secondary_vals = []
+        tertiary_vals = []
+        chart_title = "Attempt summary"
+        chart_subtitle = "Before/after comparison for an attempt without a live trace."
+        legend_items = [
+            ("tone_db", "#a23b72"),
+        ]
+        y_label = "tone dB"
 
     x_min = min(xs)
     x_max = max(xs)
@@ -650,14 +678,16 @@ def render_tone_summary_svg(report: dict, run_dir: Path) -> Path | None:
         _svg_text(left_x + 20, left_y + 208, "Longer bars mean louder tone at the mic.", size=12),
     ]
 
-    for frac in [0.0, 0.25, 0.5, 0.75, 1.0]:
+    if trace_mode == "plain":
+        x_ticks = [(0.0, "Before"), (1.0, "After")]
+    elif trace_mode == "online":
+        x_ticks = [(frac, f"{x_min + frac * (x_max - x_min):.1f}s") for frac in [0.0, 0.25, 0.5, 0.75, 1.0]]
+    else:
+        x_ticks = [(frac, f"{x_min + frac * (x_max - x_min):.0f}") for frac in [0.0, 0.25, 0.5, 0.75, 1.0]]
+
+    for frac, tick_label in x_ticks:
         x = chart_x + frac * chart_w
         svg.append(f'<line x1="{x:.2f}" y1="{chart_y + 70:.2f}" x2="{x:.2f}" y2="{chart_y + chart_h - 40:.2f}" stroke="#efe7da" />')
-        tick_val = x_min + frac * (x_max - x_min)
-        if trace_mode == "online":
-            tick_label = f"{tick_val:.1f}s"
-        else:
-            tick_label = f"{tick_val:.0f}"
         svg.append(_svg_text(x, chart_y + chart_h - 12, tick_label, size=11, anchor="middle"))
 
     for frac in [0.0, 0.25, 0.5, 0.75, 1.0]:
@@ -674,11 +704,16 @@ def render_tone_summary_svg(report: dict, run_dir: Path) -> Path | None:
     for name, color in legend_items:
         svg.append(_svg_text(chart_x + 20, legend_y, name, size=12, fill=color))
         legend_y += 18
-    svg.append(_svg_text(chart_x + 20, chart_y + 152, f"x-axis: {'time' if trace_mode == 'online' else 'iteration'}", size=11, fill="#57606d"))
+    x_axis_label = "time" if trace_mode == "online" else "iteration" if trace_mode == "hillclimb" else "summary"
+    svg.append(_svg_text(chart_x + 20, chart_y + 152, f"x-axis: {x_axis_label}", size=11, fill="#57606d"))
     svg.append(_svg_text(chart_x + 20, chart_y + 170, f"y-axis: {y_label}", size=11, fill="#57606d"))
     if trace_mode == "hillclimb":
         svg.append(_svg_text(chart_x + 20, chart_y + 188, "Each candidate is scored across multiple after-windows.", size=11, fill="#57606d"))
         svg.append(_svg_text(chart_x + 20, chart_y + 204, "Step size shrinks when neither neighbor helps.", size=11, fill="#57606d"))
+    elif trace_mode == "plain":
+        svg.append(_svg_text(chart_x + 20, chart_y + 188, f"Frequency: {report['config']['frequency_hz']:.1f} Hz", size=11, fill="#57606d"))
+        svg.append(_svg_text(chart_x + 20, chart_y + 204, f"Anti-phase: {report['config']['anti_phase_deg']:.1f}°  Anti-amp: {report['config']['anti_amplitude']:.3f}", size=11, fill="#57606d"))
+        svg.append(_svg_text(chart_x + 20, chart_y + 220, "No live trace was recorded for this attempt.", size=11, fill="#57606d"))
 
     svg.append(_svg_rect(bar_x, bar_before_y, before_w, bar_height, fill="#b56576"))
     svg.append(_svg_rect(bar_x, bar_after_y, after_w, bar_height, fill="#6a994e"))
@@ -1275,6 +1310,8 @@ def main() -> None:
             parse_float_list(args.tone_sweep_phase_offsets),
             parse_float_list(args.tone_sweep_amp_multipliers),
             args.tone_sweep_probe_sec,
+            args.tone_hillclimb_window_sec,
+            args.tone_hillclimb_window_count,
         )
         cfg.anti_phase_deg = float(sweep_report["best"]["phase_deg"])
         cfg.anti_amplitude = float(sweep_report["best"]["anti_amplitude"])

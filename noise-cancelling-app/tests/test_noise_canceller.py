@@ -109,6 +109,24 @@ def test_render_tone_summary_svg_supports_hillclimb_report(tmp_path: Path) -> No
     assert path.exists()
 
 
+def test_render_tone_summary_svg_supports_plain_report(tmp_path: Path) -> None:
+    report = {
+        "config": {
+            "frequency_hz": 120.0,
+            "anti_phase_deg": 180.0,
+            "anti_amplitude": 0.12,
+        },
+        "report": {
+            "before": {"tone_mag_db": 42.0},
+            "after": {"tone_mag_db": 38.0},
+            "estimated_reduction_db": 4.0,
+        },
+    }
+    path = render_tone_summary_svg(report, tmp_path)
+    assert path is not None
+    assert path.exists()
+
+
 def test_score_tone_probe_windows_prefers_repeated_better_windows(tmp_path: Path) -> None:
     sample_rate = 48000
     frequency_hz = 120.0
