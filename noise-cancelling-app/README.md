@@ -28,6 +28,8 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
+If you want Codex to run the tone tests against the actual audio hardware devices, start it with `-s danger-full-access -a on-request` so it can access the Mac audio devices used by the input/output tone path.
+
 ## Usage
 
 Launch the desktop control panel:
