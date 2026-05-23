@@ -417,11 +417,45 @@ def hillclimb_tone_settings(
         amplitude_multipliers=[0.5, 0.75, 1.0, 1.25],
         probe_duration_sec=probe_duration_sec,
     )
-    current = probe(
-        "coarse_best",
-        coarse_sweep["best"]["phase_deg"],
-        coarse_sweep["best"]["anti_amplitude"],
-        "coarse",
+    top_coarse = sorted(
+        coarse_sweep["candidates"],
+        key=lambda item: float(item["estimated_reduction_db"]),
+        reverse=True,
+    )[: min(3, len(coarse_sweep["candidates"]))]
+    verify_root = hill_root / "coarse_verify"
+    verify_root.mkdir(parents=True, exist_ok=True)
+    verified_candidates: list[dict] = []
+    for index, candidate in enumerate(top_coarse, start=1):
+        candidate_dir = verify_root / f"candidate_{index:02d}"
+        candidate_dir.mkdir(parents=True, exist_ok=True)
+        report = run_tone_probe(
+            cfg,
+            candidate_dir,
+            phase_deg=float(candidate["phase_deg"]),
+            amplitude=float(candidate["anti_amplitude"]),
+            duration_sec=cfg.duration_sec,
+            window_sec=probe_window_sec,
+            window_count=probe_window_count,
+        )
+        verified_candidates.append(
+            {
+                "phase_deg": float(candidate["phase_deg"]),
+                "anti_amplitude": float(candidate["anti_amplitude"]),
+                "estimated_reduction_db": float(report["estimated_reduction_db"]),
+                "summary_svg": report.get("summary_svg"),
+                "report": report,
+            }
+        )
+    current = max(verified_candidates, key=lambda item: float(item["estimated_reduction_db"]))
+    trace.append(
+        {
+            "iteration": 0,
+            "stage": "coarse_verify",
+            "action": "select",
+            "best_phase_deg": current["phase_deg"],
+            "anti_amplitude": current["anti_amplitude"],
+            "estimated_reduction_db": current["estimated_reduction_db"],
+        }
     )
     current_phase_step = float(max(0.0, phase_step_deg))
 
@@ -499,7 +533,7 @@ def hillclimb_tone_settings(
 
     final_run_dir = run_dir / "tone_hillclimb_final"
     final_run_dir.mkdir(parents=True, exist_ok=True)
-    verification = run_tone_probe(
+    final_candidate_verification = run_tone_probe(
         cfg,
         final_run_dir,
         phase_deg=current["phase_deg"],
@@ -509,12 +543,24 @@ def hillclimb_tone_settings(
         window_count=probe_window_count,
     )
 
+    best_verified = max(verified_candidates, key=lambda item: float(item["estimated_reduction_db"]))
+    if float(best_verified["estimated_reduction_db"]) > float(final_candidate_verification["estimated_reduction_db"]) + improvement_eps_db:
+        current = best_verified
+        verification = best_verified["report"]
+    else:
+        verification = final_candidate_verification
+
     return {
         "initial": {
             "phase_deg": float(normalize_phase_deg(base_phase_deg)),
             "anti_amplitude": float(max(0.0, base_amplitude)),
         },
         "trace": trace,
+        "coarse_verification_best": {
+            "phase_deg": float(best_verified["phase_deg"]),
+            "anti_amplitude": float(best_verified["anti_amplitude"]),
+            "estimated_reduction_db": float(best_verified["estimated_reduction_db"]),
+        },
         "best": {
             "phase_deg": float(current["phase_deg"]),
             "anti_amplitude": float(current["anti_amplitude"]),
