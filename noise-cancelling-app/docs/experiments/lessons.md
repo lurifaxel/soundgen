@@ -1,0 +1,28 @@
+# Experiment Learnings
+
+This is the short, reusable memory for experiment work. Keep it to durable findings, not per-run notes.
+
+## Current Learnings
+
+- The experiment note for each run stays in `docs/experiments/YYYY-MM-DD_HH-MM_<slug>.md`.
+- The skill should stay generic; specific findings belong here or in the relevant experiment note.
+- The LG_H870 can produce a clearly audible `1000 Hz` tone when the app is in the right state and the run starts cleanly.
+- The same phone does not reliably produce an ear-audible `120 Hz` tone in the same setup, even when the run completes and the mic sees a signal.
+- A back-to-back `1000 Hz` run can collapse in mic strength compared with the first clean-start run.
+- UI/state matters: if the app is on the wrong screen or stale launcher state, the run can be misleading.
+- Mic metrics are useful for confirming the pipeline, but they do not directly equal human loudness.
+
+## 1000 Hz Reference Band
+
+These are rough, device-specific `tone_mag_delta_db` ballparks for the LG_H870 setup, not calibrated SPL.
+
+- `0 to 5 dB`: probably not working, or only leakage / a very weak trace.
+- `5 to 15 dB`: weak or unstable; do not trust it as a good audible run.
+- `15 to 30 dB`: tone is present, but audibility may still vary by session.
+- `50 dB+`: clearly working and usually strong enough to treat as a healthy run.
+- `80 dB+`: very strong clean-start diagnostic run.
+
+## When to Add More
+
+- Add a new bullet when the finding is repeatable or changes a default assumption.
+- Do not add one-off observations here unless they changed how we run experiments.

@@ -177,7 +177,7 @@ That script starts the local Mac control server, tells the phone app to play a 1
 
 Phone app note:
 - The `mobile/phone-noise-source/` app is meant to be installed as a dev/standalone build on the phone so the local-network and cleartext HTTP settings take effect.
-- The phone app defaults to `http://127.0.0.1:8765` for the common `adb reverse` path. If you are using Wi-Fi instead, paste the Mac server URL shown by the runner, then tap `Prime audio` once before the Mac sends the tone command.
+- The phone app defaults to `http://127.0.0.1:8765` for the common `adb reverse` path. It now primes audio automatically on launch, so you usually only need to paste the Mac server URL if you are using Wi-Fi instead.
 - See [mobile/phone-noise-source/README.md](/Users/axel/Dev/soundgen/noise-cancelling-app/mobile/phone-noise-source/README.md) for the Android build prerequisites, including Android Studio, SDK paths, `adb`, and the Java runtime requirement.
 - If you are connected by USB debugging and do not want to rely on Wi-Fi, run `adb reverse tcp:8765 tcp:8765` on the Mac and use `--public-base-url http://127.0.0.1:8765` with the measurement runner.
 

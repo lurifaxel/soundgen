@@ -21,6 +21,7 @@ This folder now includes a `.nvmrc` pinned to `22.13.0`.
 If `nvm` is not already loaded in your shell, source it first with `source $HOME/.nvm/nvm.sh`, then run `nvm use`.
 
 The app defaults to `http://127.0.0.1:8765`, which is the USB-reverse path we use with `adb reverse`.
+Audio priming happens automatically when the app opens, and the `Prime audio` button is only a fallback if that automatic step fails.
 If you want a different default, provide it before launch:
 
 ```bash
@@ -48,7 +49,6 @@ In that mode, the app should already default to `http://127.0.0.1:8765`; keep it
 
 The Mac measurement runner writes a `run_manifest.json` alongside the normal artifacts so the run directory is self-describing during debugging.
 
-If the Mac has already issued a tone command before you tap `Prime audio`, the app will now catch up and start playback once audio is primed.
 The tone source loops until the Mac sends `stop`, so a short stream ending should not be treated as the normal completion path.
 
 For a quick flow check, the Mac runner also supports:

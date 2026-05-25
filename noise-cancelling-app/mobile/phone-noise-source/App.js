@@ -22,21 +22,35 @@ function isPlayToneCommand(command) {
   return command && command.kind === "play_tone";
 }
 
+function formatTimestamp(value) {
+  if (!value) {
+    return "<none>";
+  }
+  return new Intl.DateTimeFormat(undefined, {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }).format(value);
+}
+
 export default function App() {
   const [serverUrl, setServerUrl] = useState(DEFAULT_SERVER_URL);
   const [serverInput, setServerInput] = useState(DEFAULT_SERVER_URL);
   const [connectionState, setConnectionState] = useState("idle");
-  const [connectionDetail, setConnectionDetail] = useState("Set the Mac server URL and press Connect.");
+  const [connectionDetail, setConnectionDetail] = useState("Set the Mac server URL and press Connect. Audio primes automatically.");
   const [currentState, setCurrentState] = useState(null);
   const [audioPrimed, setAudioPrimed] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [lastError, setLastError] = useState("");
+  const [lastStateRefreshAt, setLastStateRefreshAt] = useState(null);
+  const [lastCommandChangeAt, setLastCommandChangeAt] = useState(null);
 
   const player = useAudioPlayer(null);
   const playerStatus = useAudioPlayerStatus(player);
   const activeCommandIdRef = useRef(null);
   const lastSeenRevisionRef = useRef(-1);
   const audioPrimedRef = useRef(false);
+  const audioPrimePromiseRef = useRef(null);
   const playingRef = useRef(false);
   const runCompleteRef = useRef(false);
 
@@ -57,8 +71,12 @@ export default function App() {
       return;
     }
     if (!audioPrimedRef.current) {
-      setConnectionDetail("Audio is not primed yet. Tap Prime Audio once, then the Mac can drive playback.");
-      return;
+      try {
+        await primeAudio(true);
+      } catch (error) {
+        setConnectionDetail("Audio is not primed yet. Tap Prime Audio once, then the Mac can drive playback.");
+        return;
+      }
     }
 
     if (activeCommandIdRef.current === command.command_id && playingRef.current) {
@@ -76,20 +94,53 @@ export default function App() {
     setConnectionDetail(`Playing ${Number(command.frequency_hz).toFixed(1)} Hz tone`);
   }
 
-  async function primeAudio() {
-    await setAudioModeAsync({
-      playsInSilentMode: true,
-      shouldPlayInBackground: false,
-      interruptionMode: "doNotMix",
-    });
-    audioPrimedRef.current = true;
-    setAudioPrimed(true);
-    setConnectionDetail("Audio primed. Leave this screen open while the Mac runs a measurement.");
-
-    if (isPlayToneCommand(currentState?.current_command)) {
-      await playCommand(currentState.current_command);
+  async function primeAudio(auto = false) {
+    if (audioPrimedRef.current) {
+      return;
     }
+    if (audioPrimePromiseRef.current) {
+      return audioPrimePromiseRef.current;
+    }
+
+    const primePromise = (async () => {
+      try {
+        setConnectionDetail(auto ? "Priming audio automatically..." : "Priming audio...");
+        await setAudioModeAsync({
+          playsInSilentMode: true,
+          shouldPlayInBackground: false,
+          interruptionMode: "doNotMix",
+        });
+        audioPrimedRef.current = true;
+        setAudioPrimed(true);
+        setConnectionDetail(
+          auto
+            ? "Audio primed automatically. Leave this screen open while the Mac runs a measurement."
+            : "Audio primed. Leave this screen open while the Mac runs a measurement.",
+        );
+
+        if (isPlayToneCommand(currentState?.current_command)) {
+          await playCommand(currentState.current_command);
+        }
+      } catch (error) {
+        setLastError(String(error?.message || error));
+        setConnectionDetail(
+          auto
+            ? "Auto-priming audio failed. Tap Prime audio to try again."
+            : "Audio priming failed. Tap Prime audio to try again.",
+        );
+        throw error;
+      } finally {
+        audioPrimePromiseRef.current = null;
+      }
+    })();
+
+    audioPrimePromiseRef.current = primePromise;
+    return primePromise;
   }
+
+  useEffect(() => {
+    void primeAudio(true);
+  }, []);
 
   async function refreshState(url) {
     if (runCompleteRef.current) {
@@ -106,6 +157,7 @@ export default function App() {
       }
       const state = await response.json();
       setCurrentState(state);
+      setLastStateRefreshAt(new Date());
       setConnectionState("connected");
       setLastError("");
       setConnectionDetail(`Connected to ${state.base_url}. Revision ${state.revision}.`);
@@ -113,6 +165,7 @@ export default function App() {
       const revision = Number(state.revision ?? -1);
       if (revision !== lastSeenRevisionRef.current) {
         lastSeenRevisionRef.current = revision;
+        setLastCommandChangeAt(new Date());
         if (isPlayToneCommand(state.current_command)) {
           await playCommand(state.current_command);
         } else if (state.current_command?.kind === "stop") {
@@ -204,7 +257,9 @@ export default function App() {
               <Text style={styles.buttonText}>Connect</Text>
             </Pressable>
             <Pressable
-              onPress={primeAudio}
+              onPress={() => {
+                void primeAudio(false);
+              }}
               style={({ pressed }) => [styles.secondaryButton, pressed && styles.buttonPressed]}
             >
               <Text style={styles.secondaryButtonText}>{audioPrimed ? "Audio primed" : "Prime audio"}</Text>
@@ -226,6 +281,7 @@ export default function App() {
               <Text style={styles.commandLine}>Tone: {Number(stateSummary.frequency_hz || 0).toFixed(1)} Hz</Text>
               <Text style={styles.commandLine}>Amplitude: {Number(stateSummary.amplitude || 0).toFixed(2)}</Text>
               <Text style={styles.commandLine}>Audio URL: {stateSummary.audio_url || "<none>"}</Text>
+              <Text style={styles.commandLine}>Last command change: {formatTimestamp(lastCommandChangeAt)}</Text>
             </>
           ) : (
             <Text style={styles.detailText}>Waiting for the first command from the Mac.</Text>
@@ -239,6 +295,7 @@ export default function App() {
           </View>
           <Text style={styles.commandLine}>Revision: {String(currentState?.revision ?? 0)}</Text>
           <Text style={styles.commandLine}>Command count: {String(currentState?.command_count ?? 0)}</Text>
+          <Text style={styles.commandLine}>Last sync: {formatTimestamp(lastStateRefreshAt)}</Text>
           <Text style={styles.commandLine}>Server base URL: {String(currentState?.base_url || serverUrl)}</Text>
           <Text style={styles.commandLine}>Command log file: {String(currentState?.command_log_file || "phone_command_log.jsonl")}</Text>
         </View>

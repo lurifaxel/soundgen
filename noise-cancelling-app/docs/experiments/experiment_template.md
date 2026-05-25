@@ -1,29 +1,46 @@
 # Experiment: <name>
 
-Filename convention: `YYYY-MM-DD_HH-MM_<readable-slug>.md` in UTC, with the timestamp first.
+Filename convention: `YYYY-MM-DD_HH-MM_<readable-slug>.md` in UTC, timestamp first.
 
 ## Status
 - `planned` | `running` | `done` | `failed`
 
 ## Purpose
-What this experiment is trying to learn.
+What this is trying to learn.
 
 ## Hypothesis
-What we expect to be true.
+If `<change>`, then `<primary metric>` will `<move by amount>`, because `<reason>`.
+
+## Control
+What stays the same.
+
+## Variable
+What changes in this run.
+
+## Primary Metric
+The one number that decides the result.
+
+## Stop Condition
+When to stop, rerun, or abandon the idea.
 
 ## Setup
-- Devices
+- Device(s)
 - Signal type
 - Control path
 - Important parameters
+- Commit hash
+
+## Run Command
+Exact command used.
 
 ## Procedure
-1. Step one
-2. Step two
-3. Step three
+1. Inspect the target UI/device state.
+2. Create or update this note.
+3. Run the smallest meaningful test.
+4. Repeat only if the result is surprising or borderline.
 
-## Success Criteria
-How we decide whether this worked.
+## Expected Failure Mode
+What failure would mean the idea is wrong.
 
 ## Artifacts
 - `runs/.../config.json`
@@ -33,13 +50,19 @@ How we decide whether this worked.
 - `runs/.../phone_noise_lab_summary.svg`
 
 ## Results
-What happened, with the key numbers.
+Key numbers and what happened.
+
+## Decision
+- `repeat`
+- `tune`
+- `discard`
+- `promote`
 
 ## Conclusion
 What we learned.
 
 ## Next Step
-What to try next.
+The next experiment or fix.
 
 ## Notes
-Anything weird, fragile, or worth remembering.
+Anything fragile, weird, or worth remembering.
