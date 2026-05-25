@@ -9,6 +9,7 @@ This is the short, reusable memory for experiment work. Keep it to durable findi
 - The LG_H870 can produce a clearly audible `1000 Hz` tone when the app is in the right state and the run starts cleanly.
 - The same phone does not reliably produce an ear-audible `120 Hz` tone in the same setup, even when the run completes and the mic sees a signal.
 - A back-to-back `1000 Hz` run can collapse in mic strength compared with the first clean-start run.
+- The collapse was caused by the app stopping its polling after a `stop` command; removing that latch lets later runs reconnect and play normally without restarting the app.
 - UI/state matters: if the app is on the wrong screen or stale launcher state, the run can be misleading.
 - Mic metrics are useful for confirming the pipeline, but they do not directly equal human loudness.
 

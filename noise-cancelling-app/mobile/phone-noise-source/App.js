@@ -52,7 +52,6 @@ export default function App() {
   const audioPrimedRef = useRef(false);
   const audioPrimePromiseRef = useRef(null);
   const playingRef = useRef(false);
-  const runCompleteRef = useRef(false);
 
   useEffect(() => {
     setPlaying(Boolean(playerStatus?.playing));
@@ -139,13 +138,10 @@ export default function App() {
   }
 
   useEffect(() => {
-    void primeAudio(true);
+    void primeAudio(true).catch(() => {});
   }, []);
 
   async function refreshState(url) {
-    if (runCompleteRef.current) {
-      return;
-    }
     try {
       const response = await fetch(`${url}/api/state`, {
         headers: {
@@ -170,17 +166,10 @@ export default function App() {
           await playCommand(state.current_command);
         } else if (state.current_command?.kind === "stop") {
           await stopPlayback();
-          runCompleteRef.current = true;
           setConnectionDetail("Received stop command from Mac.");
         }
       }
     } catch (error) {
-      if (runCompleteRef.current) {
-        setConnectionState("connected");
-        setLastError("");
-        setConnectionDetail("Run complete. Mac server stopped.");
-        return;
-      }
       setConnectionState("disconnected");
       setLastError(String(error?.message || error));
     }
@@ -248,7 +237,7 @@ export default function App() {
           <View style={styles.row}>
             <Pressable
               onPress={() => {
-                runCompleteRef.current = false;
+                lastSeenRevisionRef.current = -1;
                 const nextUrl = normalizeUrl(serverInput);
                 setServerUrl(nextUrl);
               }}
@@ -258,7 +247,7 @@ export default function App() {
             </Pressable>
             <Pressable
               onPress={() => {
-                void primeAudio(false);
+                void primeAudio(false).catch(() => {});
               }}
               style={({ pressed }) => [styles.secondaryButton, pressed && styles.buttonPressed]}
             >
