@@ -12,6 +12,8 @@ This is the short, reusable memory for experiment work. Keep it to durable findi
 - The collapse was caused by the app stopping its polling after a `stop` command; removing that latch lets later runs reconnect and play normally without restarting the app.
 - UI/state matters: if the app is on the wrong screen or stale launcher state, the run can be misleading.
 - Mic metrics are useful for confirming the pipeline, but they do not directly equal human loudness.
+- A tone auto-lock controller can lock onto room hum around `60-108 Hz` if it starts when the target tone is absent; the analysis window has to overlap a real tone window, or the lock needs a stronger hum-rejection gate.
+- Using the phone server's exact `play_tone` WAV as the reference signal can achieve a real feedforward win on the LG_H870, but only if the controller starts first and waits for the live command.
 
 ## 1000 Hz Reference Band
 

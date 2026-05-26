@@ -103,6 +103,32 @@ python src/noise_canceller.py \
   --tone-online-tune
 ```
 
+For a mic-driven narrowband canceller that auto-locks onto the strongest tone before it starts cancelling, use:
+
+```bash
+python src/noise_canceller.py \
+  --mode tone_track \
+  --input-device 1 \
+  --output-device 2 \
+  --duration 10 \
+  --tone-lock-analysis-sec 0.75 \
+  --tone-online-tune
+```
+
+This mode listens to the mic first, estimates the dominant tone, and then starts the anti-tone with that frequency already locked in.
+
+For a feedforward path that uses the phone server's actual `play_tone` WAV as the reference signal, use:
+
+```bash
+python src/noise_canceller.py \
+  --mode phone_reference \
+  --input-device 1 \
+  --output-device 2 \
+  --phone-server-url http://127.0.0.1:8765
+```
+
+Start the controller first, then start the phone runner so the controller can wait for the live `play_tone` command and fetch the exact reference WAV.
+
 For a slower, more intuitive search that tries neighboring phase/amplitude settings and keeps only improvements, use:
 
 ```bash

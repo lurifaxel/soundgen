@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 from pathlib import Path
 import sys
 
@@ -16,12 +17,15 @@ from noise_canceller import (  # noqa: E402
     build_phase_probe_values,
     build_tone_anti_gate_envelope,
     build_tone_sweep_candidates,
+    build_tone_lock_seed,
     estimate_secondary_path_ir,
     estimate_anti_phase_from_latency,
+    estimate_dominant_tone_frequency,
     estimate_delay,
     derive_path_aware_tone_seed,
     parse_float_list,
     normalize_phase_deg,
+    wait_for_phone_tone_reference,
     generate_secondary_path_probe_signal,
     estimate_path_aware_tone_coefficients,
     render_tone_summary_svg,
@@ -71,6 +75,115 @@ def test_build_tone_anti_gate_envelope_alternates_after_delay() -> None:
     )
 
     assert envelope.tolist() == [0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0, 1.0]
+
+
+def test_estimate_dominant_tone_frequency_finds_known_tone() -> None:
+    sample_rate = 48_000
+    frequency_hz = 1_000.0
+    t = np.arange(sample_rate, dtype=np.float32) / sample_rate
+    tone = 0.2 * np.sin(2.0 * np.pi * frequency_hz * t).astype(np.float32)
+
+    estimate = estimate_dominant_tone_frequency(tone, sample_rate, min_hz=100.0, max_hz=2_000.0)
+
+    assert abs(float(estimate["frequency_hz"]) - frequency_hz) < 5.0
+    assert float(estimate["confidence"]) > 10.0
+
+
+def test_build_tone_lock_seed_returns_scaled_initial_weights() -> None:
+    sample_rate = 48_000
+    frequency_hz = 1_000.0
+    t = np.arange(sample_rate, dtype=np.float32) / sample_rate
+    tone = 0.2 * np.sin(2.0 * np.pi * frequency_hz * t).astype(np.float32)
+
+    seed = build_tone_lock_seed(
+        tone,
+        sample_rate,
+        anti_amplitude=0.12,
+        min_hz=100.0,
+        max_hz=2_000.0,
+    )
+
+    assert abs(float(seed["frequency_hz"]) - frequency_hz) < 5.0
+    assert abs(float(seed["initial_w_sin"])) <= 0.12 + 1e-6
+    assert abs(float(seed["initial_w_cos"])) <= 0.12 + 1e-6
+
+
+def test_build_tone_lock_seed_finds_tone_in_tail_window() -> None:
+    sample_rate = 48_000
+    frequency_hz = 1_000.0
+    silence = np.zeros(sample_rate // 2, dtype=np.float32)
+    t = np.arange(sample_rate // 2, dtype=np.float32) / sample_rate
+    tone = 0.2 * np.sin(2.0 * np.pi * frequency_hz * t).astype(np.float32)
+    signal = np.concatenate([silence, tone])
+
+    seed = build_tone_lock_seed(
+        signal[-(sample_rate // 4) :],
+        sample_rate,
+        anti_amplitude=0.12,
+        min_hz=100.0,
+        max_hz=2_000.0,
+    )
+
+    assert abs(float(seed["frequency_hz"]) - frequency_hz) < 5.0
+
+
+def test_wait_for_phone_tone_reference_waits_for_server_and_command(monkeypatch) -> None:
+    sample_rate = 48_000
+    frequency_hz = 1_000.0
+    t = np.arange(sample_rate // 10, dtype=np.float32) / sample_rate
+    tone = (0.2 * np.sin(2.0 * np.pi * frequency_hz * t)).astype(np.float32)
+    buf = io.BytesIO()
+    wavfile.write(buf, sample_rate, tone)
+    audio_bytes = buf.getvalue()
+
+    states = iter(
+        [
+            ConnectionRefusedError("server not up yet"),
+            {
+                "revision": 7,
+                "current_command": {
+                    "kind": "play_tone",
+                    "audio_url": "http://example.test/tone.wav",
+                    "frequency_hz": frequency_hz,
+                },
+            },
+        ]
+    )
+
+    def fake_fetch_json(_url: str, timeout_sec: float = 5.0) -> dict[str, object]:
+        state = next(states)
+        if isinstance(state, Exception):
+            raise state
+        return state
+
+    class FakeResponse:
+        def __init__(self, data: bytes):
+            self._data = data
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+        def read(self) -> bytes:
+            return self._data
+
+    monkeypatch.setattr("noise_canceller.fetch_json", fake_fetch_json)
+    monkeypatch.setattr(
+        "noise_canceller.urllib.request.urlopen",
+        lambda url, timeout=10.0: FakeResponse(audio_bytes),
+    )
+
+    reference, phone_command, phone_state = wait_for_phone_tone_reference(
+        "http://127.0.0.1:8765",
+        timeout_sec=1.0,
+        poll_sec=0.0,
+    )
+
+    assert reference.size == tone.size
+    assert phone_command["kind"] == "play_tone"
+    assert int(phone_state["revision"]) == 7
 
 
 def test_update_tone_controller_moves_toward_cancellation() -> None:

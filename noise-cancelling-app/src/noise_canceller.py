@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import math
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from xml.sax.saxutils import escape
+import urllib.error
+import urllib.request
 
 import numpy as np
 import sounddevice as sd
@@ -16,8 +19,10 @@ from scipy.signal import fftconvolve
 
 try:
     from .anc_profiles import choose_controller_profile
+    from .adaptive_controller import AdaptiveConfig, AdaptiveNLMSController
 except ImportError:  # pragma: no cover - keeps direct script execution working
     from anc_profiles import choose_controller_profile
+    from adaptive_controller import AdaptiveConfig, AdaptiveNLMSController
 
 
 @dataclass
@@ -26,6 +31,9 @@ class RunConfig:
     block_size: int = 256
     duration_sec: float = 8.0
     frequency_hz: float = 120.0
+    tone_lock_analysis_sec: float = 0.75
+    tone_lock_min_hz: float = 60.0
+    tone_lock_max_hz: float = 3000.0
     tone_amplitude: float = 0.15
     anti_amplitude: float = 0.12
     anti_phase_deg: float = 180.0
@@ -110,6 +118,134 @@ def analyze_band(signal: np.ndarray, sr: int, f0: float) -> dict[str, float]:
     mag = np.abs(spectrum[idx])
     db = 20.0 * np.log10(mag + 1e-12)
     return {"tone_bin_hz": float(freqs[idx]), "tone_mag_db": float(db), "wideband_rms_db": rms_db(signal)}
+
+
+def fetch_json(url: str, timeout_sec: float = 5.0) -> dict[str, object]:
+    with urllib.request.urlopen(url, timeout=float(timeout_sec)) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def wait_for_phone_tone_reference(
+    phone_server_url: str,
+    *,
+    timeout_sec: float = 30.0,
+    poll_sec: float = 0.25,
+) -> tuple[np.ndarray, dict[str, object], dict[str, object]]:
+    deadline = time.time() + float(timeout_sec)
+    last_state: dict[str, object] = {}
+    last_error: Exception | None = None
+    while time.time() < deadline:
+        try:
+            state = fetch_json(f"{phone_server_url.rstrip('/')}/api/state", timeout_sec=5.0)
+            last_state = state
+            current = state.get("current_command", {})
+            if isinstance(current, dict) and str(current.get("kind", "")).lower() == "play_tone":
+                audio_url = str(current.get("audio_url", "")).strip()
+                if not audio_url:
+                    raise RuntimeError("play_tone command is missing audio_url")
+                with urllib.request.urlopen(audio_url, timeout=10.0) as response:
+                    data = response.read()
+                read_sr, ref = wavfile.read(io.BytesIO(data))
+                return np.asarray(ref, dtype=np.float32).reshape(-1), current, state
+        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError, json.JSONDecodeError) as err:
+            last_error = err
+        except Exception as err:
+            last_error = err
+        time.sleep(float(poll_sec))
+    raise TimeoutError(
+        f"timed out waiting for play_tone command from {phone_server_url}; "
+        f"last state: {last_state}; last error: {last_error}"
+    )
+
+
+def estimate_dominant_tone_frequency(
+    signal: np.ndarray,
+    sample_rate: int,
+    *,
+    min_hz: float = 60.0,
+    max_hz: float = 3000.0,
+) -> dict[str, float]:
+    x = np.asarray(signal, dtype=np.float32).reshape(-1)
+    if x.size == 0:
+        return {
+            "frequency_hz": float(min_hz),
+            "confidence": 0.0,
+            "peak_mag_db": float("-inf"),
+            "peak_bin_hz": float(min_hz),
+        }
+
+    centered = x - float(np.mean(x))
+    window = np.hanning(len(centered)).astype(np.float32)
+    spectrum = np.abs(np.fft.rfft(centered * window)).astype(np.float64)
+    freqs = np.fft.rfftfreq(len(centered), d=1.0 / sample_rate)
+
+    band_mask = (freqs >= float(min_hz)) & (freqs <= float(max_hz))
+    if not np.any(band_mask):
+        band_mask = np.ones_like(freqs, dtype=bool)
+
+    band_indices = np.flatnonzero(band_mask)
+    band_spectrum = spectrum[band_mask]
+    peak_rel = int(np.argmax(band_spectrum))
+    peak_idx = int(band_indices[peak_rel])
+    peak_bin_hz = float(freqs[peak_idx])
+    peak_freq = peak_bin_hz
+
+    if 0 < peak_idx < spectrum.size - 1:
+        left = float(spectrum[peak_idx - 1])
+        mid = float(spectrum[peak_idx])
+        right = float(spectrum[peak_idx + 1])
+        denom = left - 2.0 * mid + right
+        if abs(denom) > 1e-12:
+            bin_hz = float(freqs[1] - freqs[0]) if freqs.size > 1 else 0.0
+            peak_freq = peak_bin_hz + 0.5 * (left - right) / denom * bin_hz
+
+    peak_freq = float(np.clip(peak_freq, float(min_hz), float(max_hz)))
+    peak_mag = float(spectrum[peak_idx])
+    peak_mag_db = float(20.0 * np.log10(peak_mag + 1e-12))
+    median_mag = float(np.median(band_spectrum) + 1e-12)
+    confidence = float(peak_mag / median_mag)
+    return {
+        "frequency_hz": peak_freq,
+        "confidence": confidence,
+        "peak_mag_db": peak_mag_db,
+        "peak_bin_hz": peak_bin_hz,
+    }
+
+
+def build_tone_lock_seed(
+    signal: np.ndarray,
+    sample_rate: int,
+    *,
+    anti_amplitude: float,
+    min_hz: float = 60.0,
+    max_hz: float = 3000.0,
+    secondary_path_ir: np.ndarray | None = None,
+) -> dict[str, float]:
+    lock = estimate_dominant_tone_frequency(signal, sample_rate, min_hz=min_hz, max_hz=max_hz)
+    frequency_hz = float(lock["frequency_hz"])
+    n = max(1, int(np.asarray(signal).size))
+    t = np.arange(n, dtype=np.float64) / float(sample_rate)
+    tone_sin = np.sin(2.0 * np.pi * frequency_hz * t).astype(np.float32)
+    tone_cos = np.cos(2.0 * np.pi * frequency_hz * t).astype(np.float32)
+    if secondary_path_ir is not None and secondary_path_ir.size > 0:
+        coeffs = estimate_path_aware_tone_coefficients(np.asarray(signal, dtype=np.float32), tone_sin, tone_cos, secondary_path_ir)
+    else:
+        coeffs = analyze_tone_coefficients(np.asarray(signal, dtype=np.float32), tone_sin, tone_cos)
+
+    coeff_mag = max(float(coeffs["residual_mag"]), 1e-9)
+    target_mag = float(max(0.0, anti_amplitude))
+    scale = target_mag / coeff_mag
+    return {
+        "frequency_hz": frequency_hz,
+        "confidence": float(lock["confidence"]),
+        "peak_mag_db": float(lock["peak_mag_db"]),
+        "peak_bin_hz": float(lock["peak_bin_hz"]),
+        "coeff_sin": float(coeffs["coeff_sin"]),
+        "coeff_cos": float(coeffs["coeff_cos"]),
+        "initial_w_sin": float(-coeffs["coeff_sin"] * scale),
+        "initial_w_cos": float(-coeffs["coeff_cos"] * scale),
+        "scale": float(scale),
+    }
 
 
 def build_tone_anti_gate_envelope(
@@ -1150,9 +1286,12 @@ def render_tone_summary_svg(report: dict, run_dir: Path) -> Path | None:
         svg.append(_svg_text(chart_x + 20, chart_y + 188, "Each candidate is scored across multiple after-windows.", size=11, fill="#57606d"))
         svg.append(_svg_text(chart_x + 20, chart_y + 204, "Step size shrinks when neither neighbor helps.", size=11, fill="#57606d"))
     elif trace_mode == "plain":
-        svg.append(_svg_text(chart_x + 20, chart_y + 188, f"Frequency: {report['config']['frequency_hz']:.1f} Hz", size=11, fill="#57606d"))
+        frequency_label = report.get("report", {}).get("detected_frequency_hz", report["config"]["frequency_hz"])
+        svg.append(_svg_text(chart_x + 20, chart_y + 188, f"Frequency: {float(frequency_label):.1f} Hz", size=11, fill="#57606d"))
         svg.append(_svg_text(chart_x + 20, chart_y + 204, f"Anti-phase: {report['config']['anti_phase_deg']:.1f}°  Anti-amp: {report['config']['anti_amplitude']:.3f}", size=11, fill="#57606d"))
         svg.append(_svg_text(chart_x + 20, chart_y + 220, "No live trace was recorded for this attempt.", size=11, fill="#57606d"))
+        if report.get("report", {}).get("detected_frequency_hz") is not None:
+            svg.append(_svg_text(chart_x + 20, chart_y + 236, f"Auto-lock confidence: {report['report'].get('frequency_lock', {}).get('confidence', 0.0):.2f}", size=11, fill="#57606d"))
 
     svg.append(_svg_rect(bar_x, bar_before_y, before_w, bar_height, fill="#b56576"))
     svg.append(_svg_rect(bar_x, bar_after_y, after_w, bar_height, fill="#6a994e"))
@@ -1406,6 +1545,321 @@ def run_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
     }
 
 
+def run_tone_track_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
+    total_samples = int(cfg.duration_sec * cfg.sample_rate)
+    analysis_samples = max(cfg.block_size * 4, int(cfg.tone_lock_analysis_sec * cfg.sample_rate))
+    analysis_samples = min(analysis_samples, max(1, total_samples - 1))
+    analysis_samples = max(1, analysis_samples)
+
+    analysis = sd.rec(
+        analysis_samples,
+        samplerate=cfg.sample_rate,
+        channels=1,
+        dtype="float32",
+        device=cfg.input_device,
+    ).reshape(-1)
+    sd.wait()
+
+    secondary_path_ir, secondary_path_meta = load_secondary_path_ir(cfg.secondary_path_ir_path)
+    tone_path_aware = bool(cfg.tone_path_aware or secondary_path_ir is not None)
+    lock_window_samples = min(
+        analysis.size,
+        max(cfg.block_size, int(cfg.tone_online_window_sec * cfg.sample_rate)),
+    )
+    lock_window = analysis[-lock_window_samples:] if lock_window_samples > 0 else analysis
+    seed = build_tone_lock_seed(
+        lock_window,
+        cfg.sample_rate,
+        anti_amplitude=cfg.anti_amplitude,
+        min_hz=cfg.tone_lock_min_hz,
+        max_hz=cfg.tone_lock_max_hz,
+        secondary_path_ir=secondary_path_ir if tone_path_aware else None,
+    )
+    frequency_hz = float(seed["frequency_hz"])
+    t = np.arange(total_samples, dtype=np.float64) / cfg.sample_rate
+    tone_sin = np.sin(2 * np.pi * frequency_hz * t).astype(np.float32)
+    tone_cos = np.cos(2 * np.pi * frequency_hz * t).astype(np.float32)
+    anti_gate = np.ones(total_samples, dtype=np.float32)
+    anti_gate[:analysis_samples] = 0.0
+    if cfg.tone_anti_gate_period_sec > 0.0:
+        gate = build_tone_anti_gate_envelope(
+            total_samples,
+            cfg.sample_rate,
+            float(analysis_samples / cfg.sample_rate) + max(0.0, cfg.tone_anti_gate_start_sec),
+            cfg.tone_anti_gate_period_sec,
+        )
+        anti_gate *= gate
+
+    rec = np.zeros(total_samples, dtype=np.float32)
+    rec[:analysis_samples] = analysis.astype(np.float32)
+    out = np.zeros(total_samples, dtype=np.float32)
+
+    w_sin = float(seed["initial_w_sin"])
+    w_cos = float(seed["initial_w_cos"])
+    window_samples = max(cfg.block_size, int(cfg.tone_online_window_sec * cfg.sample_rate))
+    state = {"idx": analysis_samples, "next_trace_idx": analysis_samples + int(cfg.settle_seconds * cfg.sample_rate)}
+    tone_trace: list[dict] = []
+    trace_interval = max(cfg.block_size, int(cfg.tone_online_trace_sec * cfg.sample_rate))
+    mic_window = np.zeros(window_samples, dtype=np.float32)
+    sin_window = np.zeros(window_samples, dtype=np.float32)
+    cos_window = np.zeros(window_samples, dtype=np.float32)
+    mic_write_pos = 0
+    sin_write_pos = 0
+    cos_write_pos = 0
+    mic_filled = 0
+    sin_filled = 0
+    cos_filled = 0
+
+    def callback(indata, outdata, frames, _time_info, status):
+        nonlocal w_sin, w_cos, mic_write_pos, sin_write_pos, cos_write_pos, mic_filled, sin_filled, cos_filled
+        if status:
+            print(f"audio status: {status}")
+
+        i0 = state["idx"]
+        i1 = i0 + frames
+        if i1 > total_samples:
+            frames = total_samples - i0
+            i1 = total_samples
+
+        x = indata[:frames, 0].copy()
+        rec[i0:i1] = x
+        mic_write_pos, mic_filled = append_ring_buffer(mic_window, mic_write_pos, mic_filled, x)
+        sin_write_pos, sin_filled = append_ring_buffer(sin_window, sin_write_pos, sin_filled, tone_sin[i0:i1])
+        cos_write_pos, cos_filled = append_ring_buffer(cos_window, cos_write_pos, cos_filled, tone_cos[i0:i1])
+
+        y = anti_gate[i0:i1] * (w_sin * tone_sin[i0:i1] + w_cos * tone_cos[i0:i1])
+        out[i0:i1] = y
+        outdata[:frames, 0] = y
+        if frames < len(outdata):
+            outdata[frames:, 0] = 0.0
+
+        if i0 >= analysis_samples and mic_filled >= window_samples and sin_filled >= window_samples and cos_filled >= window_samples:
+            if cfg.tone_online_tune:
+                if tone_path_aware:
+                    coeffs = estimate_path_aware_tone_coefficients(
+                        snapshot_ring_buffer(mic_window, mic_write_pos, mic_filled),
+                        snapshot_ring_buffer(sin_window, sin_write_pos, sin_filled),
+                        snapshot_ring_buffer(cos_window, cos_write_pos, cos_filled),
+                        secondary_path_ir,
+                    )
+                else:
+                    coeffs = analyze_rolling_tone_window(
+                        mic_window,
+                        sin_window,
+                        cos_window,
+                        mic_write_pos,
+                        sin_write_pos,
+                        cos_write_pos,
+                        window_samples,
+                    )
+                w_sin, w_cos = update_tone_controller(
+                    w_sin,
+                    w_cos,
+                    coeffs["coeff_sin"],
+                    coeffs["coeff_cos"],
+                    cfg.tone_online_mu,
+                )
+                if i1 >= state["next_trace_idx"]:
+                    tone_trace.append(
+                        {
+                            "time_sec": float(i1 / cfg.sample_rate),
+                            "coeff_sin": coeffs["coeff_sin"],
+                            "coeff_cos": coeffs["coeff_cos"],
+                            "residual_mag": coeffs["residual_mag"],
+                            "w_sin": float(w_sin),
+                            "w_cos": float(w_cos),
+                        }
+                    )
+                    state["next_trace_idx"] = i1 + trace_interval
+            elif cfg.lms_enabled:
+                xs = tone_sin[i0:i1]
+                xc = tone_cos[i0:i1]
+                if tone_path_aware:
+                    xs = apply_secondary_path_filter(xs, secondary_path_ir)
+                    xc = apply_secondary_path_filter(xc, secondary_path_ir)
+                pwr = float(np.dot(xs, xs) + np.dot(xc, xc) + 1e-9)
+                grad_s = float(np.dot(x, xs))
+                grad_c = float(np.dot(x, xc))
+                step = cfg.lms_mu / pwr
+                w_sin -= step * grad_s
+                w_cos -= step * grad_c
+
+        state["idx"] += frames
+        if state["idx"] >= total_samples:
+            raise sd.CallbackStop
+
+    with sd.Stream(
+        samplerate=cfg.sample_rate,
+        blocksize=cfg.block_size,
+        dtype="float32",
+        channels=(1, 1),
+        device=(cfg.input_device, cfg.output_device),
+        callback=callback,
+    ):
+        while state["idx"] < total_samples:
+            time.sleep(0.05)
+
+    settle_n = min(total_samples, max(1, int(cfg.settle_seconds * cfg.sample_rate)))
+    before = rec[:analysis_samples]
+    after_start = min(total_samples, analysis_samples + settle_n)
+    after = rec[after_start:]
+    if after.size == 0:
+        after = rec[analysis_samples:]
+
+    before_stats = analyze_band(before, cfg.sample_rate, frequency_hz)
+    after_stats = analyze_band(after, cfg.sample_rate, frequency_hz)
+    reduction_db = before_stats["tone_mag_db"] - after_stats["tone_mag_db"]
+
+    wavfile.write(run_dir / "mic_recording.wav", cfg.sample_rate, rec)
+    wavfile.write(run_dir / "speaker_output.wav", cfg.sample_rate, out)
+
+    return {
+        "mode": "tone_track_auto_lock",
+        "detected_frequency_hz": float(frequency_hz),
+        "frequency_lock": {
+            "confidence": float(seed["confidence"]),
+            "peak_mag_db": float(seed["peak_mag_db"]),
+            "peak_bin_hz": float(seed["peak_bin_hz"]),
+            "analysis_samples": int(analysis_samples),
+            "lock_window_samples": int(lock_window_samples),
+            "status": "auto",
+        },
+        "before": before_stats,
+        "after": after_stats,
+        "estimated_reduction_db": float(reduction_db),
+        "final_weights": {"sin": float(w_sin), "cos": float(w_cos)},
+        "tone_online_trace": tone_trace if cfg.tone_online_tune else None,
+        "tone_path_aware": {
+            "enabled": bool(tone_path_aware),
+            "secondary_path_ir_path": secondary_path_meta.get("path"),
+            "secondary_path_ir_samples": int(secondary_path_meta.get("samples", 0)),
+            "secondary_path_peak_index": int(secondary_path_meta.get("peak_index", 0)),
+            "secondary_path_peak_abs": float(secondary_path_meta.get("peak_abs", 0.0)),
+        },
+        "tone_anti_gate": {
+            "enabled": bool(cfg.tone_anti_gate_period_sec > 0.0),
+            "start_sec": float(cfg.tone_anti_gate_start_sec),
+            "period_sec": float(cfg.tone_anti_gate_period_sec),
+            "pattern": "off_then_on_toggle",
+        },
+    }
+
+
+def run_phone_reference_cancellation(
+    cfg: RunConfig,
+    run_dir: Path,
+    *,
+    phone_server_url: str,
+    reference_timeout_sec: float,
+    reference_poll_sec: float,
+) -> dict:
+    reference, phone_command, phone_state = wait_for_phone_tone_reference(
+        phone_server_url,
+        timeout_sec=reference_timeout_sec,
+        poll_sec=reference_poll_sec,
+    )
+    if reference.size == 0:
+        raise RuntimeError("phone tone reference is empty")
+
+    profile_features, profile = choose_controller_profile(reference, cfg.sample_rate)
+    controller = AdaptiveNLMSController(
+        AdaptiveConfig(
+            filter_len=int(max(16, min(cfg.realtime_filter_len, profile.filter_len))),
+            step_size=float(profile.step_size),
+            leak=float(profile.leak),
+            output_limit=float(profile.output_limit if profile.output_limit > 0 else cfg.realtime_output_limit),
+        )
+    )
+
+    tone_duration_sec = float(reference.size / cfg.sample_rate)
+    total_samples = int(max(1, round((tone_duration_sec + cfg.settle_seconds) * cfg.sample_rate)))
+    ref_log = np.zeros(total_samples, dtype=np.float32)
+    mic_log = np.zeros(total_samples, dtype=np.float32)
+    out_log = np.zeros(total_samples, dtype=np.float32)
+    ref_log[: reference.size] = reference[: min(reference.size, total_samples)]
+
+    delay_samples = max(0, int(cfg.lms_secondary_delay_samples))
+    delay_hist = np.zeros(max(delay_samples, 1), dtype=np.float32)
+    state = {"idx": 0}
+
+    def callback(indata, outdata, frames, _time_info, status):
+        nonlocal delay_hist
+        if status:
+            print(f"audio status: {status}")
+
+        i0 = state["idx"]
+        i1 = min(i0 + frames, total_samples)
+        n = i1 - i0
+        if n <= 0:
+            raise sd.CallbackStop
+
+        mic = indata[:n, 0].astype(np.float32)
+        mic_log[i0:i1] = mic
+        y = np.zeros(n, dtype=np.float32)
+
+        for k in range(n):
+            ref_sample = float(ref_log[i0 + k]) if (i0 + k) < reference.size else 0.0
+            if delay_samples > 0:
+                delay_hist[1:] = delay_hist[:-1]
+                delay_hist[0] = ref_sample
+                ref_in = float(delay_hist[-1])
+            else:
+                ref_in = ref_sample
+            yk, _ = controller.step(ref_in, float(mic[k]))
+            y[k] = yk
+
+        out_log[i0:i1] = y
+        outdata[:n, 0] = y
+        if n < len(outdata):
+            outdata[n:, 0] = 0.0
+
+        state["idx"] += n
+        if state["idx"] >= total_samples:
+            raise sd.CallbackStop
+
+    with sd.Stream(
+        samplerate=cfg.sample_rate,
+        blocksize=cfg.block_size,
+        dtype="float32",
+        channels=(1, 1),
+        device=(cfg.input_device, cfg.output_device),
+        callback=callback,
+    ):
+        while state["idx"] < total_samples:
+            time.sleep(0.05)
+
+    settle_n = max(cfg.block_size * 8, int(cfg.settle_seconds * cfg.sample_rate))
+    settle_n = min(settle_n, total_samples // 2)
+    before = mic_log[:settle_n]
+    after = mic_log[settle_n:]
+    before_stats = analyze_band(before, cfg.sample_rate, float(phone_command.get("frequency_hz", cfg.frequency_hz)))
+    after_stats = analyze_band(after, cfg.sample_rate, float(phone_command.get("frequency_hz", cfg.frequency_hz)))
+    reduction_db = before_stats["tone_mag_db"] - after_stats["tone_mag_db"]
+
+    wavfile.write(run_dir / "mic_recording.wav", cfg.sample_rate, mic_log)
+    wavfile.write(run_dir / "speaker_output.wav", cfg.sample_rate, out_log)
+
+    return {
+        "mode": "phone_reference_feedforward",
+        "phone_server_url": phone_server_url,
+        "phone_state_revision": int(phone_state.get("revision", 0) or 0),
+        "phone_command": phone_command,
+        "detected_regime": profile.regime,
+        "signal_features": {
+            "spectral_flatness": profile_features.spectral_flatness,
+            "low_band_ratio": profile_features.low_band_ratio,
+            "crest_factor": profile_features.crest_factor,
+            "zero_crossing_rate": profile_features.zero_crossing_rate,
+            "energy_cv": profile_features.energy_cv,
+        },
+        "before": before_stats,
+        "after": after_stats,
+        "estimated_reduction_db": float(reduction_db),
+        "filter_len": int(controller.cfg.filter_len),
+        "final_weight_rms": float(np.sqrt(np.mean(np.square(controller.weights)) + 1e-12)),
+    }
+
+
 def run_realtime_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
     """Broadband realtime cancellation attempt (single mic + single speaker).
 
@@ -1655,12 +2109,30 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--duration", type=float, default=8.0)
     p.add_argument("--freq", type=float, default=120.0)
     p.add_argument("--sample-rate", type=int, default=48000)
+    p.add_argument(
+        "--tone-lock-analysis-sec",
+        type=float,
+        default=0.75,
+        help="mic-only analysis window used to auto-lock the dominant tone before cancellation starts",
+    )
+    p.add_argument(
+        "--tone-lock-min-hz",
+        type=float,
+        default=60.0,
+        help="lowest tone frequency considered during auto-lock analysis",
+    )
+    p.add_argument(
+        "--tone-lock-max-hz",
+        type=float,
+        default=3000.0,
+        help="highest tone frequency considered during auto-lock analysis",
+    )
     p.add_argument("--anti-phase", type=float, default=180.0)
     p.add_argument("--anti-amp", type=float, default=0.12)
     p.add_argument("--tone-amp", type=float, default=0.15)
     p.add_argument("--disable-lms", action="store_true")
     p.add_argument("--output-dir", default="runs")
-    p.add_argument("--mode", choices=("tone", "realtime", "secondary_path_probe"), default="tone")
+    p.add_argument("--mode", choices=("tone", "tone_track", "phone_reference", "realtime", "secondary_path_probe"), default="tone")
     p.add_argument(
         "--tone-secondary-path-ir",
         default=None,
@@ -1842,6 +2314,23 @@ def parse_args() -> argparse.Namespace:
         default="0.5,0.75,1.0,1.25",
         help="comma-separated amplitude multipliers applied around the requested anti amplitude",
     )
+    p.add_argument(
+        "--phone-server-url",
+        default=None,
+        help="phone noise lab server URL used by phone_reference mode to fetch the active play_tone reference",
+    )
+    p.add_argument(
+        "--phone-reference-timeout-sec",
+        type=float,
+        default=45.0,
+        help="how long to wait for the phone server to expose a play_tone command in phone_reference mode",
+    )
+    p.add_argument(
+        "--phone-reference-poll-sec",
+        type=float,
+        default=0.25,
+        help="poll interval while waiting for the phone tone command in phone_reference mode",
+    )
     return p.parse_args()
 
 
@@ -1860,6 +2349,9 @@ def main() -> None:
         sample_rate=args.sample_rate,
         duration_sec=args.duration,
         frequency_hz=args.freq,
+        tone_lock_analysis_sec=args.tone_lock_analysis_sec,
+        tone_lock_min_hz=args.tone_lock_min_hz,
+        tone_lock_max_hz=args.tone_lock_max_hz,
         anti_phase_deg=args.anti_phase,
         anti_amplitude=args.anti_amp,
         tone_amplitude=args.tone_amp,
@@ -1938,7 +2430,9 @@ def main() -> None:
         print(f"saved artifacts in {run_dir}")
         return
 
-    latency = measure_roundtrip_latency(cfg)
+    latency = {"samples": -1.0, "ms": -1.0, "detected": 0.0}
+    if args.mode != "phone_reference":
+        latency = measure_roundtrip_latency(cfg)
     calibrated_phase = None
     if args.mode == "tone" and args.calibrate_tone_phase and latency.get("samples", -1.0) >= 0:
         calibrated_phase = estimate_anti_phase_from_latency(
@@ -1986,9 +2480,24 @@ def main() -> None:
         cfg.anti_amplitude = float(sweep_report["best"]["anti_amplitude"])
     elif args.mode == "tone" and args.tone_sweep and args.tone_online_tune:
         print("tone sweep ignored because tone online tune is enabled")
-    elif calibrated_phase is not None:
+    elif calibrated_phase is not None and args.mode == "tone":
         cfg.anti_phase_deg = calibrated_phase
-    result = run_cancellation(cfg, run_dir) if args.mode == "tone" else run_realtime_cancellation(cfg, run_dir)
+    if args.mode == "tone":
+        result = run_cancellation(cfg, run_dir)
+    elif args.mode == "tone_track":
+        result = run_tone_track_cancellation(cfg, run_dir)
+    elif args.mode == "phone_reference":
+        if not args.phone_server_url:
+            raise SystemExit("--phone-server-url is required for --mode phone_reference")
+        result = run_phone_reference_cancellation(
+            cfg,
+            run_dir,
+            phone_server_url=str(args.phone_server_url),
+            reference_timeout_sec=float(args.phone_reference_timeout_sec),
+            reference_poll_sec=float(args.phone_reference_poll_sec),
+        )
+    else:
+        result = run_realtime_cancellation(cfg, run_dir)
     report = {
         "config": asdict(cfg),
         "latency": latency,
