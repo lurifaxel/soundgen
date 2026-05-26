@@ -3,6 +3,10 @@
 ## Status
 - `blocked`
 
+## Hardware Check
+- This attempt was run on the Raspberry Pi host, not on the MacBook that is actually connected to the phone/audio chain for this experiment.
+- No phone was connected to this host, so the run could not represent the intended hardware setup.
+
 ## Purpose
 Check whether the phone-reference feedforward controller can reproduce the already-successful 1000 Hz tone result on another run without any simulation or synthetic sweep.
 
@@ -66,6 +70,7 @@ If the controller starts first and waits for the live `play_tone` command, then 
 - Hard blocker encountered:
   - `sounddevice.PortAudioError: Error querying device 1`
   - `sd.query_devices()` did not return usable device output in this environment
+  - wrong machine for the experiment hardware chain, so the required phone-connected Mac setup was not present
 - Therefore no valid repeatability measurement was captured on this host.
 
 ## Decision

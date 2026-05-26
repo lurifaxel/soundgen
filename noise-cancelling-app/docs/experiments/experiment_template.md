@@ -29,6 +29,7 @@ When to stop, rerun, or abandon the idea.
 - Control path
 - Important parameters
 - Commit hash
+- Hardware check: explicitly verify which machine/device chain is being used (for example Mac vs RPi, and whether the phone/USB/adb path is actually connected) before running.
 
 ## Run Command
 Exact command used.
@@ -36,8 +37,9 @@ Exact command used.
 ## Procedure
 1. Inspect the target UI/device state.
 2. Create or update this note.
-3. Run the smallest meaningful test.
-4. Repeat only if the result is surprising or borderline.
+3. Verify the actual hardware in use, and do not assume a device chain from memory or prior runs.
+4. Run the smallest meaningful test.
+5. Repeat only if the result is surprising or borderline.
 
 ## Expected Failure Mode
 What failure would mean the idea is wrong.
