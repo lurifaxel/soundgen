@@ -1,21 +1,48 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import json
 import queue
 import subprocess
 import sys
 import threading
+import time
+import shutil
 import tkinter as tk
+import urllib.error
+import urllib.request
+from urllib.parse import quote
 from dataclasses import dataclass
 from pathlib import Path
 from tkinter import ttk
 
 import sounddevice as sd
 
+try:
+    from src.phone_lab_preflight import format_preflight_result, run_phone_lab_preflight
+except ImportError:  # pragma: no cover - keeps direct ``python src/noise_canceller.py --gui`` working
+    from phone_lab_preflight import format_preflight_result, run_phone_lab_preflight
+
 
 ROOT = Path(__file__).resolve().parents[1]
 NOISE_GENERATOR = ROOT / "src" / "noise_generator.py"
 NOISE_CANCELLER = ROOT / "src" / "noise_canceller.py"
+PHONE_APP_DIR = ROOT / "mobile" / "phone-noise-source"
+PHONE_METRO_PROJECT_URL = "http://127.0.0.1:8081"
+
+
+def build_phone_app_launch_cmd(adb: str) -> list[str]:
+    dev_url = "phonenoisesource://expo-development-client/?url=" + quote(PHONE_METRO_PROJECT_URL, safe="")
+    return [
+        adb,
+        "shell",
+        "am",
+        "start",
+        "-a",
+        "android.intent.action.VIEW",
+        "-d",
+        dev_url,
+    ]
 
 
 @dataclass
@@ -48,6 +75,7 @@ class AncLabApp(tk.Tk):
         self._build_vars()
         self._build_layout()
         self._refresh_devices()
+        self.after(300, self._auto_start_phone_demo)
         self.after(100, self._pump_logs)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
 
@@ -82,9 +110,16 @@ class AncLabApp(tk.Tk):
         self.generator_duration = tk.DoubleVar(value=0.0)
         self.generator_random_seed = tk.BooleanVar(value=True)
 
+        self.phone_lab_port = tk.IntVar(value=8765)
+        self.phone_lab_public_url = tk.StringVar(value="http://127.0.0.1:8765")
+        self.phone_lab_frequency = tk.DoubleVar(value=1000.0)
+        self.phone_lab_amplitude = tk.DoubleVar(value=0.2)
+        self.phone_lab_duration = tk.DoubleVar(value=10.0)
+        self.phone_lab_sample_rate = tk.IntVar(value=48000)
+
         self.anc_input = tk.StringVar()
         self.anc_output = tk.StringVar()
-        self.anc_mode = tk.StringVar(value="tone")
+        self.anc_mode = tk.StringVar(value="phone_reference")
         self.anc_duration = tk.DoubleVar(value=12.0)
         self.anc_frequency = tk.DoubleVar(value=120.0)
         self.anc_tone_amp = tk.DoubleVar(value=0.15)
@@ -115,7 +150,7 @@ class AncLabApp(tk.Tk):
         ttk.Label(header, text="Noise Cancelling Lab", style="Title.TLabel").pack(anchor="w")
         ttk.Label(
             header,
-            text="Start and stop test noise separately from ANC, then tune the sliders by ear.",
+            text="The phone demo starts ready to go: localhost URL, phone server, and phone-reference ANC.",
             style="Subtitle.TLabel",
         ).pack(anchor="w", pady=(4, 0))
 
@@ -143,6 +178,7 @@ class AncLabApp(tk.Tk):
         right.pack(side="right", fill="both", expand=True)
 
         self._build_device_card(left)
+        self._build_phone_lab_card(left)
         self._build_generator_card(left)
         self._build_anc_card(left)
 
@@ -221,6 +257,34 @@ class AncLabApp(tk.Tk):
         ttk.Button(btn_row, text="Start noise", command=self.start_noise).pack(side="left", expand=True, fill="x", padx=(0, 6))
         ttk.Button(btn_row, text="Stop noise", command=self.stop_noise).pack(side="left", expand=True, fill="x")
 
+    def _build_phone_lab_card(self, parent: tk.Widget) -> None:
+        card = self._card(parent, "Phone tone source")
+        ttk.Label(
+            card,
+            text="Start the phone lab server, then send play_tone / stop commands to the connected phone.",
+            wraplength=360,
+        ).pack(anchor="w", pady=(0, 8))
+        self._slider(card, "Tone frequency (Hz)", self.phone_lab_frequency, 80.0, 2000.0, 1.0)
+        self._slider(card, "Tone amplitude", self.phone_lab_amplitude, 0.0, 1.0, 0.01)
+        self._slider(card, "Tone duration (sec)", self.phone_lab_duration, 0.25, 20.0, 0.25)
+        self._slider(card, "Sample rate", self.phone_lab_sample_rate, 8000, 96000, 1000, is_int=True)
+        url_row = ttk.Frame(card)
+        url_row.pack(fill="x", pady=(4, 2))
+        ttk.Label(url_row, text="Public phone URL").pack(anchor="w")
+        ttk.Entry(url_row, textvariable=self.phone_lab_public_url).pack(fill="x", pady=(4, 0))
+        port_row = ttk.Frame(card)
+        port_row.pack(fill="x", pady=(6, 8))
+        ttk.Label(port_row, text="Server port").pack(side="left")
+        ttk.Spinbox(port_row, from_=1024, to=65535, textvariable=self.phone_lab_port, width=8).pack(side="right")
+        btn_row = ttk.Frame(card)
+        btn_row.pack(fill="x")
+        ttk.Button(btn_row, text="Start phone server", command=self.start_phone_server).pack(side="left", expand=True, fill="x", padx=(0, 6))
+        ttk.Button(btn_row, text="Play tone", command=self.play_phone_tone).pack(side="left", expand=True, fill="x")
+        btn_row2 = ttk.Frame(card)
+        btn_row2.pack(fill="x", pady=(6, 0))
+        ttk.Button(btn_row2, text="Stop tone", command=self.stop_phone_tone).pack(side="left", expand=True, fill="x", padx=(0, 6))
+        ttk.Button(btn_row2, text="Stop phone server", command=self.stop_phone_server).pack(side="left", expand=True, fill="x")
+
     def _build_anc_card(self, parent: tk.Widget) -> None:
         card = self._card(parent, "Noise cancelling")
         device_row = ttk.Frame(card)
@@ -236,8 +300,13 @@ class AncLabApp(tk.Tk):
         mode_row = ttk.Frame(card)
         mode_row.pack(fill="x", pady=(0, 6))
         ttk.Label(mode_row, text="ANC mode").pack(side="left")
-        for label, value in (("Tone", "tone"), ("Realtime", "realtime")):
+        for label, value in (("Tone", "tone"), ("Phone ref", "phone_reference"), ("Realtime", "realtime")):
             ttk.Radiobutton(mode_row, text=label, value=value, variable=self.anc_mode).pack(side="left", padx=4)
+
+        phone_ref_row = ttk.Frame(card)
+        phone_ref_row.pack(fill="x", pady=(0, 6))
+        ttk.Label(phone_ref_row, text="Phone server URL").pack(anchor="w")
+        ttk.Entry(phone_ref_row, textvariable=self.phone_lab_public_url).pack(fill="x", pady=(4, 0))
 
         self._slider(card, "Duration (sec)", self.anc_duration, 1.0, 120.0, 1.0)
         self._slider(card, "Frequency (Hz)", self.anc_frequency, 20.0, 500.0, 1.0)
@@ -440,6 +509,12 @@ class AncLabApp(tk.Tk):
         cmd.extend(["--realtime-hybrid-mix", str(float(self.anc_hybrid_mix.get()))])
         cmd.extend(["--tone-online-window-sec", str(float(self.anc_tone_online_window.get()))])
         cmd.extend(["--error-channel", str(int(self.anc_error_channel.get()))])
+        if self.anc_mode.get() == "phone_reference":
+            phone_url = self.phone_lab_public_url.get().strip().rstrip("/") or "http://127.0.0.1:8765"
+            self.anc_frequency.set(float(self.phone_lab_frequency.get()))
+            cmd.extend(["--phone-server-url", phone_url])
+            cmd.extend(["--phone-reference-timeout-sec", "300"])
+            cmd.extend(["--phone-reference-poll-sec", "0.25"])
         ref = self.anc_reference_channel.get().strip()
         if ref:
             cmd.extend(["--reference-channel", ref])
@@ -460,6 +535,9 @@ class AncLabApp(tk.Tk):
         self._stop_process("noise")
 
     def start_anc(self) -> None:
+        if self.anc_mode.get() == "phone_reference" and not self._phone_preflight_is_ready():
+            self._log("Not starting ANC because the phone app is not on the expected screen yet.")
+            return
         self._start_process("anc", self._base_anc_cmd(), "anc")
 
     def stop_anc(self) -> None:
@@ -472,13 +550,15 @@ class AncLabApp(tk.Tk):
     def stop_all(self) -> None:
         self.stop_noise()
         self.stop_anc()
+        self.stop_phone_tone()
+        self.stop_phone_server()
 
     def clear_log(self) -> None:
         self.log_text.configure(state="normal")
         self.log_text.delete("1.0", "end")
         self.log_text.configure(state="disabled")
 
-    def _start_process(self, key: str, cmd: list[str], label: str) -> None:
+    def _start_process(self, key: str, cmd: list[str], label: str, *, cwd: Path = ROOT) -> None:
         if key in self._processes and self._processes[key].process.poll() is None:
             self._log(f"{label} already running.")
             return
@@ -494,11 +574,327 @@ class AncLabApp(tk.Tk):
             stderr=subprocess.STDOUT,
             text=True,
             bufsize=1,
-            cwd=str(ROOT),
+            cwd=str(cwd),
         )
         self._processes[key] = ProcessHandle(name=label, process=process, log_prefix=label)
         threading.Thread(target=self._drain_process, args=(key,), daemon=True).start()
         self._set_status()
+
+    def _phone_server_control_url(self) -> str:
+        return f"http://127.0.0.1:{int(self.phone_lab_port.get())}"
+
+    def _phone_metro_control_url(self) -> str:
+        return "http://127.0.0.1:8081/status"
+
+    def _adb_binary(self) -> str | None:
+        adb = shutil.which("adb")
+        if adb:
+            return adb
+        candidates = [
+            Path.home() / "Library" / "Android" / "sdk" / "platform-tools" / "adb",
+            Path.home() / "Android" / "Sdk" / "platform-tools" / "adb",
+        ]
+        for candidate in candidates:
+            if candidate.exists():
+                return str(candidate)
+        return None
+
+    def _ensure_adb_reverse(self, port: int = 8765) -> None:
+        adb = self._adb_binary()
+        if adb is None:
+            self._log("adb not found; skipping adb reverse.")
+            return
+        try:
+            result = subprocess.run(
+                [adb, "reverse", f"tcp:{int(port)}", f"tcp:{int(port)}"],
+                cwd=str(ROOT),
+                capture_output=True,
+                text=True,
+                timeout=10.0,
+                check=True,
+            )
+            detail = (result.stdout or result.stderr or "ok").strip()
+            self._log(f"Configured adb reverse tcp:{int(port)} tcp:{int(port)} ({detail})")
+        except subprocess.CalledProcessError as exc:
+            detail = (exc.stdout or exc.stderr or str(exc)).strip()
+            self._log(f"adb reverse failed: {detail}")
+        except Exception as exc:  # pragma: no cover - defensive startup path
+            self._log(f"adb reverse failed: {exc}")
+
+    def _phone_metro_cmd(self) -> list[str]:
+        npm = shutil.which("npm")
+        if npm is None:
+            return []
+        return [npm, "run", "start"]
+
+    def _phone_metro_is_healthy(self) -> bool:
+        try:
+            with urllib.request.urlopen(self._phone_metro_control_url(), timeout=1.5) as response:
+                body = response.read().decode("utf-8").strip()
+                return response.status == 200 and "packager-status:running" in body
+        except Exception:
+            return False
+
+    def _start_phone_metro(self) -> None:
+        if self._phone_metro_is_healthy():
+            self._log("Phone Metro already running; reusing it.")
+            return
+        cmd = self._phone_metro_cmd()
+        if not cmd:
+            self._log("npm not found; cannot start the phone Metro server.")
+            return
+        self._start_process("phone_metro", cmd, "phone metro", cwd=PHONE_APP_DIR)
+
+    def _wait_for_phone_metro(self, timeout_sec: float = 30.0) -> bool:
+        deadline = time.time() + float(timeout_sec)
+        while time.time() < deadline:
+            if self._phone_metro_is_healthy():
+                return True
+            handle = self._processes.get("phone_metro")
+            if handle is not None and handle.process.poll() is not None:
+                self._log(f"Phone Metro exited before becoming ready with code {handle.process.returncode}.")
+                return False
+            time.sleep(0.25)
+        return False
+
+    def _launch_phone_app(self) -> None:
+        adb = self._adb_binary()
+        if adb is None:
+            self._log("adb not found; cannot launch the phone app screen.")
+            return
+        try:
+            result = subprocess.run(
+                build_phone_app_launch_cmd(adb),
+                cwd=str(ROOT),
+                capture_output=True,
+                text=True,
+                timeout=10.0,
+                check=True,
+            )
+            detail = (result.stdout or result.stderr or "ok").strip()
+            self._log(f"Launched phone app screen via adb ({detail})")
+        except subprocess.CalledProcessError as exc:
+            detail = (exc.stdout or exc.stderr or str(exc)).strip()
+            self._log(f"Failed to launch phone app screen: {detail}")
+        except Exception as exc:  # pragma: no cover - defensive startup path
+            self._log(f"Failed to launch phone app screen: {exc}")
+
+    def _phone_server_is_healthy(self) -> bool:
+        try:
+            with urllib.request.urlopen(f"{self._phone_server_control_url()}/api/health", timeout=1.5) as response:
+                return response.status == 200
+        except Exception:
+            return False
+
+    def _wait_for_phone_server(self, timeout_sec: float = 10.0) -> bool:
+        deadline = time.time() + float(timeout_sec)
+        while time.time() < deadline:
+            if self._phone_server_is_healthy():
+                return True
+            handle = self._processes.get("phone_server")
+            if handle is not None and handle.process.poll() is not None:
+                self._log(f"Phone server exited before becoming ready with code {handle.process.returncode}.")
+                return False
+            time.sleep(0.2)
+        return False
+
+    def _wait_for_phone_server_to_stop(self, timeout_sec: float = 3.0) -> bool:
+        deadline = time.time() + float(timeout_sec)
+        while time.time() < deadline:
+            if not self._phone_server_is_healthy():
+                return True
+            time.sleep(0.2)
+        return False
+
+    def _phone_server_supports_heartbeat(self) -> bool:
+        try:
+            with urllib.request.urlopen(f"{self._phone_server_control_url()}/api/phone-heartbeat", timeout=1.5) as response:
+                return response.status == 200
+        except Exception:
+            return False
+
+    def _stop_stale_phone_server_if_owned_by_repo(self) -> bool:
+        lsof = shutil.which("lsof")
+        if lsof is None:
+            self._log("Existing phone server is incompatible, but lsof is unavailable to identify it.")
+            return False
+        try:
+            result = subprocess.run(
+                [lsof, f"-tiTCP:{int(self.phone_lab_port.get())}", "-sTCP:LISTEN"],
+                capture_output=True,
+                text=True,
+                timeout=5.0,
+                check=False,
+            )
+            pids = [pid.strip() for pid in result.stdout.splitlines() if pid.strip()]
+            for pid in pids:
+                ps = subprocess.run(
+                    ["ps", "-p", pid, "-o", "command="],
+                    capture_output=True,
+                    text=True,
+                    timeout=5.0,
+                    check=False,
+                )
+                command = ps.stdout.strip()
+                if "phone_noise_lab_server.py" not in command:
+                    self._log(f"Port {int(self.phone_lab_port.get())} is held by a non-phone-lab process: {command}")
+                    continue
+                subprocess.run(["kill", pid], capture_output=True, text=True, timeout=5.0, check=False)
+                self._log(f"Stopped stale phone server process {pid}.")
+                time.sleep(0.5)
+                return True
+        except Exception as exc:  # pragma: no cover - defensive local process cleanup
+            self._log(f"Could not inspect stale phone server process: {exc}")
+        return False
+
+    def _phone_server_cmd(self) -> list[str]:
+        run_dir = ROOT / "runs" / "phone_noise_lab_gui" / time.strftime("%Y%m%d-%H%M%S")
+        run_dir.mkdir(parents=True, exist_ok=True)
+        public_url = self.phone_lab_public_url.get().strip().rstrip("/") or "http://127.0.0.1:8765"
+        self.phone_lab_public_url.set(public_url)
+        return [
+            sys.executable,
+            str(ROOT / "scripts" / "phone_noise_lab_server.py"),
+            "--run-dir",
+            str(run_dir),
+            "--host",
+            "0.0.0.0",
+            "--port",
+            str(int(self.phone_lab_port.get())),
+            "--public-base-url",
+            public_url,
+        ]
+
+    def start_phone_server(self) -> bool:
+        self._ensure_adb_reverse(int(self.phone_lab_port.get()))
+        if self._phone_server_is_healthy():
+            if self._phone_server_supports_heartbeat():
+                self._log(f"Phone server already running on {self._phone_server_control_url()}; reusing it.")
+                return True
+            self._log("Existing phone server is missing /api/phone-heartbeat; treating it as stale.")
+            if self._stop_stale_phone_server_if_owned_by_repo() and not self._wait_for_phone_server_to_stop():
+                self._log("Stale phone server is still listening; not starting a duplicate.")
+                return False
+        self._start_process("phone_server", self._phone_server_cmd(), "phone server")
+        if self._wait_for_phone_server():
+            self._log(f"Phone server is ready on {self._phone_server_control_url()}.")
+            return True
+        self._log("Phone server did not become ready; phone controls will stay blocked.")
+        return False
+
+    def stop_phone_server(self) -> None:
+        self._stop_process("phone_server")
+
+    def _post_phone_command(self, payload: dict[str, object]) -> dict[str, object]:
+        data = json.dumps(payload).encode("utf-8")
+        request = urllib.request.Request(
+            f"{self._phone_server_control_url()}/api/command",
+            data=data,
+            method="POST",
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(request, timeout=10.0) as response:
+            raw = response.read().decode("utf-8")
+        return json.loads(raw)
+
+    def play_phone_tone(self) -> None:
+        self._ensure_adb_reverse(int(self.phone_lab_port.get()))
+        if not self._phone_preflight_is_ready():
+            self._log("Not sending play_tone because the phone app is not ready yet.")
+            return
+        try:
+            response = self._post_phone_command(
+                {
+                    "kind": "play_tone",
+                    "frequency_hz": float(self.phone_lab_frequency.get()),
+                    "amplitude": float(self.phone_lab_amplitude.get()),
+                    "duration_sec": float(self.phone_lab_duration.get()),
+                    "sample_rate": int(self.phone_lab_sample_rate.get()),
+                }
+            )
+            command = response.get("command", {})
+            self._log(
+                "Phone tone started: "
+                f"{command.get('frequency_hz', self.phone_lab_frequency.get())} Hz @ "
+                f"{command.get('amplitude', self.phone_lab_amplitude.get())}"
+            )
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError, ValueError) as exc:
+            self._log(f"Failed to start phone tone: {exc}")
+
+    def stop_phone_tone(self) -> None:
+        try:
+            response = self._post_phone_command({"kind": "stop"})
+            command = response.get("command", {})
+            self._log(f"Phone tone stopped: {command.get('kind', 'stop')}")
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError, ValueError) as exc:
+            self._log(f"Failed to stop phone tone: {exc}")
+
+    def _auto_start_phone_demo(self) -> None:
+        if self.anc_mode.get() != "phone_reference":
+            return
+        self._ensure_adb_reverse(8081)
+        if not self.start_phone_server():
+            self._log("Phone demo is not ready because the phone server could not be started.")
+            return
+        self._clear_phone_tone_state()
+        self._start_phone_metro()
+        if not self._wait_for_phone_metro():
+            self._log("Phone Metro did not become ready; the phone app may stay on the launcher.")
+        self._launch_phone_app()
+        if self._wait_for_phone_preflight():
+            self._log("Phone demo prepared. Use Play tone or Start ANC.")
+        else:
+            self._log("Phone demo is not ready. Check the phone screen and Metro log before Play tone or Start ANC.")
+
+    def _phone_preflight_result(self):
+        return run_phone_lab_preflight(
+            server_url=self._phone_server_control_url(),
+            adb_reverse_port=int(self.phone_lab_port.get()),
+        )
+
+    def _log_phone_preflight_result(self, result) -> None:
+        payload = format_preflight_result(result)
+        self._log(f"Phone preflight ok={payload['ok']}: {payload['checks']}")
+
+    def _phone_preflight_is_ready(self) -> bool:
+        try:
+            result = self._phone_preflight_result()
+            self._log_phone_preflight_result(result)
+            return bool(result.ok)
+        except Exception as exc:  # pragma: no cover - defensive startup path
+            self._log(f"Phone preflight failed: {exc}")
+            return False
+
+    def _log_phone_preflight(self) -> None:
+        self._phone_preflight_is_ready()
+
+    def _wait_for_phone_preflight(self, timeout_sec: float = 20.0) -> bool:
+        deadline = time.time() + float(timeout_sec)
+        last_result = None
+        last_error: Exception | None = None
+        while time.time() < deadline:
+            try:
+                last_result = self._phone_preflight_result()
+                last_error = None
+                if last_result.ok:
+                    self._log_phone_preflight_result(last_result)
+                    return True
+            except Exception as exc:  # pragma: no cover - defensive startup path
+                last_error = exc
+            time.sleep(0.5)
+        if last_result is not None:
+            self._log_phone_preflight_result(last_result)
+        elif last_error is not None:
+            self._log(f"Phone preflight failed: {last_error}")
+        return False
+
+    def _clear_phone_tone_state(self) -> None:
+        try:
+            response = self._post_phone_command({"kind": "stop"})
+            command = response.get("command", {})
+            self._log(f"Reset phone tone state: {command.get('kind', 'stop')}")
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError, ValueError) as exc:
+            self._log(f"Could not reset phone tone state: {exc}")
 
     def _stop_process(self, key: str) -> None:
         handle = self._processes.get(key)

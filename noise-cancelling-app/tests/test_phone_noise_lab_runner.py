@@ -15,6 +15,11 @@ assert spec is not None and spec.loader is not None
 runner = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(runner)
 
+preflight_spec = importlib.util.spec_from_file_location("phone_lab_preflight", ROOT / "src" / "phone_lab_preflight.py")
+assert preflight_spec is not None and preflight_spec.loader is not None
+preflight = importlib.util.module_from_spec(preflight_spec)
+preflight_spec.loader.exec_module(preflight)
+
 
 class _FakeProcess:
     def terminate(self) -> None:
@@ -25,6 +30,21 @@ class _FakeProcess:
 
     def kill(self) -> None:
         pass
+
+
+def _fake_preflight_ok(*args, **kwargs):  # noqa: ANN001, ANN002
+    return preflight.PreflightResult(
+        ok=True,
+        checks=[
+            preflight.PreflightCheck("adb available", True, "adb"),
+            preflight.PreflightCheck("adb device", True, "device"),
+            preflight.PreflightCheck("adb reverse", True, "ok"),
+            preflight.PreflightCheck("phone foreground", True, "com.anonymous.phonenoisesource/.MainActivity"),
+            preflight.PreflightCheck("phone heartbeat", True, "screen='phone-noise-source', connection_state='connected'"),
+        ],
+        adb_path="/tmp/adb",
+        server_url="http://127.0.0.1:8765",
+    )
 
 
 def test_measurement_runner_writes_expected_artifacts(tmp_path: Path, monkeypatch) -> None:
@@ -53,6 +73,7 @@ def test_measurement_runner_writes_expected_artifacts(tmp_path: Path, monkeypatc
     monkeypatch.setattr(runner, "guess_public_base_url", lambda port, host: f"http://192.168.1.42:{port}")
     monkeypatch.setattr(runner, "start_server", lambda *args, **kwargs: _FakeProcess())
     monkeypatch.setattr(runner, "wait_for_health", lambda *args, **kwargs: None)
+    monkeypatch.setattr(runner, "run_phone_lab_preflight", _fake_preflight_ok)
     monkeypatch.setattr(runner.time, "sleep", lambda *args, **kwargs: None)
     monkeypatch.setattr(runner.sd, "rec", lambda *args, **kwargs: np.zeros(total_samples, dtype=np.float32).reshape(-1, 1))
     monkeypatch.setattr(runner.sd, "wait", lambda: None)

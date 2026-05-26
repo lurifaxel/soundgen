@@ -65,6 +65,29 @@ export default function App() {
     player.pause();
   }
 
+  async function sendHeartbeat(url, state) {
+    try {
+      await fetch(`${url}/api/phone-heartbeat`, {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          screen: "phone-noise-source",
+          connection_state: "connected",
+          audio_primed: audioPrimedRef.current,
+          playing: playingRef.current,
+          server_url: url,
+          revision: Number(state?.revision ?? -1),
+          current_command_kind: state?.current_command?.kind || "unknown",
+        }),
+      });
+    } catch {
+      // Heartbeat is best-effort; the main state poll still drives the UI.
+    }
+  }
+
   async function playCommand(command) {
     if (!isPlayToneCommand(command) || !command.audio_url) {
       return;
@@ -157,6 +180,7 @@ export default function App() {
       setConnectionState("connected");
       setLastError("");
       setConnectionDetail(`Connected to ${state.base_url}. Revision ${state.revision}.`);
+      void sendHeartbeat(url, state);
 
       const revision = Number(state.revision ?? -1);
       if (revision !== lastSeenRevisionRef.current) {

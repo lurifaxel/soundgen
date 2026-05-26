@@ -40,6 +40,15 @@ class PhoneNoiseLabState:
         self.lock = threading.RLock()
         self.revision = 0
         self.command_count = 0
+        self.phone_client_status: dict[str, object] = {
+            "screen": "unknown",
+            "connection_state": "unknown",
+            "audio_primed": False,
+            "playing": False,
+            "server_url": None,
+            "revision": None,
+            "updated_utc": None,
+        }
         self.current_command: dict[str, object] = {
             "command_id": "idle",
             "kind": "idle",
@@ -62,6 +71,7 @@ class PhoneNoiseLabState:
                 "run_dir": self.run_dir.name,
                 "sample_rate": int(self.sample_rate),
                 "current_command": self.current_command,
+                "phone_client_status": self.phone_client_status,
                 "command_log_file": self.command_log_path.name,
             }
 
@@ -98,6 +108,25 @@ class PhoneNoiseLabState:
             self.append_log(entry)
             self.write_state()
         return command
+
+    def update_phone_client_status(self, payload: dict[str, object]) -> dict[str, object]:
+        status = {
+            "screen": str(payload.get("screen", "unknown") or "unknown"),
+            "connection_state": str(payload.get("connection_state", "unknown") or "unknown"),
+            "audio_primed": bool(payload.get("audio_primed", False)),
+            "playing": bool(payload.get("playing", False)),
+            "server_url": str(payload.get("server_url", "") or ""),
+            "revision": payload.get("revision"),
+            "updated_utc": utc_timestamp(),
+        }
+        with self.lock:
+            self.phone_client_status = status
+            self.write_state()
+        return status
+
+    def read_phone_client_status(self) -> dict[str, object]:
+        with self.lock:
+            return dict(self.phone_client_status)
 
     def read_command_log(self) -> list[dict[str, object]]:
         if not self.command_log_path.exists():
@@ -145,6 +174,9 @@ class PhoneNoiseLabHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/state":
             self._send_json(HTTPStatus.OK, self.server.state.snapshot())
             return
+        if parsed.path == "/api/phone-heartbeat":
+            self._send_json(HTTPStatus.OK, {"ok": True, "status": self.server.state.read_phone_client_status()})
+            return
         if parsed.path == "/api/command-log":
             self._send_json(
                 HTTPStatus.OK,
@@ -173,7 +205,17 @@ class PhoneNoiseLabHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
         if parsed.path != "/api/command":
-            self.send_error(HTTPStatus.NOT_FOUND, "unknown endpoint")
+            if parsed.path != "/api/phone-heartbeat":
+                self.send_error(HTTPStatus.NOT_FOUND, "unknown endpoint")
+                return
+        if parsed.path == "/api/phone-heartbeat":
+            payload = self._read_json()
+            try:
+                status = self.server.state.update_phone_client_status(payload)
+            except Exception as exc:  # pragma: no cover - defensive HTTP path
+                self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+                return
+            self._send_json(HTTPStatus.OK, {"ok": True, "status": status})
             return
         payload = self._read_json()
         try:

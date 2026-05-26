@@ -15,6 +15,34 @@ Repo split:
 - `mobile/phone-noise-source/`: React Native phone app that plays the external tone source
 - `protocol/`: shared JSON schemas for phone commands and run artifacts
 
+## Prerequisites
+
+Before starting the GUI, the phone app, or any experiment run, make sure the runtime prerequisites are already set up.
+
+### Mac prototype / GUI / experiments
+
+- Activate `.venv`
+- Install the Python dependencies
+- Make sure the Mac audio devices you plan to use appear in `python src/noise_canceller.py --list-devices`
+- Use the same Mac output/input device pair consistently for the demo or experiment you are about to run
+
+### Android phone app
+
+- Use a supported Node version: `20.19.4`, `22.13.0`, `24.3.0`, or a newer version in one of those supported lines
+- Load `nvm` if needed and run `nvm use` in `mobile/phone-noise-source`
+- Make sure `adb` and the Android SDK are on `PATH`
+- Enable `USB debugging` on the phone and accept the RSA prompt
+- Use a dev/standalone build on the phone, not Expo Go
+
+### Phone-to-Mac demo path
+
+- Decide whether you are using `adb reverse` with `http://127.0.0.1:8765` or a LAN URL
+- If using `adb reverse`, run `adb reverse tcp:8765 tcp:8765` before the phone connects
+- Make sure the phone app is on the expected screen before starting the run
+- Make sure the Mac phone server or measurement runner is already running before the phone tries to connect
+- The GUI device dropdowns are Mac audio devices only; the phone itself is controlled over the server URL, not selected as an audio device
+- The GUI and the phone-runner now share a preflight check that verifies `adb`, `adb reverse`, the phone app foreground screen, and the phone heartbeat before a run is allowed to proceed
+
 ## What it does
 
 - Lists audio devices.
@@ -49,6 +77,20 @@ The GUI gives you:
 - sliders for tone, amplitude, phase, filter length, leak, output limit, and timing
 - checkboxes for LMS, tone calibration, and continuous tone online tuning
 - device selectors for input/output routing
+
+It also has a phone-tone control card:
+
+- start the local phone server
+- send `play_tone` / `stop` commands to the connected phone
+- tune the phone tone frequency, amplitude, duration, and server URL from the same window
+
+On launch, the GUI pre-fills the localhost phone URL, starts the phone server, and prepares the phone demo without emitting audio yet.
+It also tries `adb reverse tcp:8765 tcp:8765` and `adb reverse tcp:8081 tcp:8081` automatically on startup and again before it talks to the phone, so the USB-reverse path is ready when a device is attached.
+If an Android device is attached, it also starts the phone app Metro server and launches the dev-client URL automatically so the phone lands on the actual app screen instead of the Expo launcher.
+It also runs the shared phone preflight so you can see whether the phone app is on the expected screen and whether the phone heartbeat is present.
+Once that preflight passes, use `Play tone` and `Start ANC` explicitly to start the phone source and the Mac cancellation path.
+
+For the phone-based demo, keep the ANC mode on `Phone ref`. That mode uses the phone server's current `play_tone` command as the cancellation reference, so you can start and stop both the tone and the cancellation from the GUI.
 
 List audio devices:
 

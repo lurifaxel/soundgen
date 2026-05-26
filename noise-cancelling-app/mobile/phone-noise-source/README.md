@@ -2,6 +2,20 @@
 
 React Native phone app that acts as the external noise source for the Mac phone-noise lab.
 
+## Prerequisites
+
+Before you try to run the app, make sure these are already in place:
+
+- A supported Node version is active (`20.19.4`, `22.13.0`, `24.3.0`, or newer in those supported lines)
+- `nvm` is loaded if needed and `nvm use` has been run in this folder
+- The phone is connected by USB and `USB debugging` is enabled
+- `adb` is on `PATH`
+- If you want the common USB-reverse path, run `adb reverse tcp:8765 tcp:8765` on the Mac before pressing `Connect`
+- The Mac server or measurement runner is already running before the phone tries to connect
+- The phone is not chosen from the Mac GUI audio device lists; it talks to the Mac over the server URL in this app
+- If you start the Mac GUI, it will also try `adb reverse tcp:8765 tcp:8765` and `adb reverse tcp:8081 tcp:8081` automatically when the phone demo starts
+- If you start the Mac GUI with an attached Android phone, it will also start the phone app Metro server and open the dev-client URL so the phone lands on the app screen instead of the Expo launcher
+
 ## What it does
 
 - Connects to the local Mac control server over Wi-Fi.

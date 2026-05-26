@@ -27,6 +27,7 @@ from src.phone_noise_lab import (
     summarize_phone_noise_windows,
     write_json,
 )
+from src.phone_lab_preflight import format_preflight_result, run_phone_lab_preflight
 
 
 def parse_args() -> argparse.Namespace:
@@ -151,6 +152,11 @@ def main() -> int:
     try:
         print(f"Phone URL: {public_base_url}")
         wait_for_health(server_url)
+        preflight = run_phone_lab_preflight(server_url=server_url, adb_reverse_port=args.server_port)
+        preflight_payload = format_preflight_result(preflight)
+        print(json.dumps({"phone_preflight": preflight_payload}, indent=2))
+        if not preflight.ok:
+            raise SystemExit(f"phone preflight failed: {preflight_payload['checks']}")
         write_json(run_dir / "config.json", asdict(cfg))
 
         total_sec = cfg.pre_tone_sec + cfg.tone_sec + cfg.post_tone_sec
