@@ -100,14 +100,58 @@
     <li><code>tests/optimize_sim.py</code>: automated parameter search to compare adaptation settings and identify better candidates.</li>
   </ul>
 
-  <h2>4) Why this staged approach is used</h2>
+  <h2>4) Target location, mic-origin offsets, and why it matters</h2>
+  <p>
+    In the current implementation, the cancellation target is no longer just a label. It is a structured target
+    location that can describe an <strong>offset from the microphone</strong>, where the microphone is treated as the origin.
+    The default remains the legacy mic point for backwards compatibility, but you can also specify a 3D offset in
+    millimeters.
+  </p>
+  <table>
+    <thead>
+      <tr><th>Field</th><th>Meaning</th><th>Example</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>offset_mm</code></td>
+        <td>3-value vector in millimeters, relative to the microphone origin.</td>
+        <td><code>0,0,0</code>, <code>25,0,0</code>, <code>{"offset_mm":[25,0,0]}</code></td>
+      </tr>
+      <tr>
+        <td><code>origin</code></td>
+        <td>Reference origin, currently <code>microphone</code> by default.</td>
+        <td><code>{"origin":"microphone","offset_mm":[0,0,0]}</code></td>
+      </tr>
+      <tr>
+        <td><code>legacy_name</code></td>
+        <td>Backwards-compatible label for old workflows that still expect a symbolic name.</td>
+        <td><code>mac_microphone_pickup_point</code></td>
+      </tr>
+    </tbody>
+  </table>
+  <p>
+    The theory is simple: ANC is only truly meaningful at a <em>location</em>, not in the abstract. If the user wants
+    cancellation at the head position, the useful model is the distance and direction from the microphone to that point.
+    That offset matters because phase, delay, and acoustic level all change with position in 3D space.
+  </p>
+  <ul>
+    <li><strong>X</strong>: left/right relative to the mic.</li>
+    <li><strong>Y</strong>: forward/back relative to the mic.</li>
+    <li><strong>Z</strong>: up/down relative to the mic.</li>
+  </ul>
+  <p>
+    In the repo today, the offset is stored, shown in reports, and passed through the CLI/GUI. That means the code can
+    evolve toward location-aware calibration without breaking the current default behavior.
+  </p>
+
+  <h2>5) Why this staged approach is used</h2>
   <ol>
     <li><strong>Start simple</strong>: tone-based cancellation validates timing and control loop basics.</li>
     <li><strong>Add realtime adaptive loop</strong>: tests wider/noisier conditions with FIR + NLMS.</li>
     <li><strong>Use simulation for iteration speed</strong>: enables repeated train/evaluate/improve runs in automation.</li>
   </ol>
 
-  <h2>5) Practical expectations</h2>
+  <h2>6) Practical expectations</h2>
   <ul>
     <li>Best reduction appears at a local point and stable geometry.</li>
     <li>Lower frequencies are usually easier to reduce than broad high-frequency noise.</li>
@@ -119,7 +163,7 @@
     <code>noise-cancelling-app/README.md</code> while cross-referencing the source files above.
   </p>
 
-  <h2>6) Experiments and lessons</h2>
+  <h2>7) Experiments and lessons</h2>
   <p>
     These are the main tracks we have tried so far, how they have gone, what looks worth trying next, and a few viable
     directions we have not yet tried in earnest.
