@@ -14,6 +14,9 @@ This is the short, reusable memory for experiment work. Keep it to durable findi
 - Mic metrics are useful for confirming the pipeline, but they do not directly equal human loudness.
 - A tone auto-lock controller can lock onto room hum around `60-108 Hz` if it starts when the target tone is absent; the analysis window has to overlap a real tone window, or the lock needs a stronger hum-rejection gate.
 - Using the phone server's exact `play_tone` WAV as the reference signal can achieve a real feedforward win on the LG_H870, but only if the controller starts first and waits for the live command.
+- The same phone-reference feedforward strategy generalized from 120 Hz to 1000 Hz and still cleared the 6 dB target, so the reference-source approach is worth carrying forward as a real candidate instead of a one-tone trick.
+- The restored generic phone-reference controller also cleared 1050 Hz, so the 1000 Hz success was not an exact one-off and the simpler generic feedforward path is the version to keep.
+- The experimental tone-seeded/path-aware branch did not improve the result and regressed badly; treat that detour as discarded unless there is a new reason to revisit it.
 
 ## 1000 Hz Reference Band
 

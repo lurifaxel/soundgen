@@ -1807,7 +1807,6 @@ def run_phone_reference_cancellation(
                 ref_in = ref_sample
             yk, _ = controller.step(ref_in, float(mic[k]))
             y[k] = yk
-
         out_log[i0:i1] = y
         outdata[:n, 0] = y
         if n < len(outdata):
@@ -1832,6 +1831,8 @@ def run_phone_reference_cancellation(
     settle_n = min(settle_n, total_samples // 2)
     before = mic_log[:settle_n]
     after = mic_log[settle_n:]
+    if after.size == 0:
+        after = mic_log[settle_n:]
     before_stats = analyze_band(before, cfg.sample_rate, float(phone_command.get("frequency_hz", cfg.frequency_hz)))
     after_stats = analyze_band(after, cfg.sample_rate, float(phone_command.get("frequency_hz", cfg.frequency_hz)))
     reduction_db = before_stats["tone_mag_db"] - after_stats["tone_mag_db"]
