@@ -1,0 +1,323 @@
+#!/usr/bin/env python3
+"""Slow phone-feedback quiet-spot search using JBL source and Mac anti-noise."""
+
+from __future__ import annotations
+
+import argparse
+import itertools
+import json
+import math
+import threading
+import time
+import urllib.request
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import sounddevice as sd
+
+
+@dataclass(frozen=True)
+class Candidate:
+    frequency_hz: float
+    amplitude: float
+    phase_deg: float
+
+
+class ToneState:
+    def __init__(self, frequency_hz: float = 80.0, amplitude: float = 0.0, phase_deg: float = 0.0) -> None:
+        self.frequency_hz = frequency_hz
+        self.amplitude = amplitude
+        self.phase_deg = phase_deg
+        self._lock = threading.Lock()
+
+    def set(self, frequency_hz: float, amplitude: float, phase_deg: float) -> None:
+        with self._lock:
+            self.frequency_hz = float(frequency_hz)
+            self.amplitude = float(amplitude)
+            self.phase_deg = float(phase_deg)
+
+    def snapshot(self) -> Candidate:
+        with self._lock:
+            return Candidate(self.frequency_hz, self.amplitude, self.phase_deg)
+
+
+class SineCallback:
+    def __init__(self, state: ToneState, sample_rate: int) -> None:
+        self.state = state
+        self.sample_rate = sample_rate
+        self.sample_index = 0
+
+    def __call__(self, outdata: np.ndarray, frames: int, _time: Any, status: sd.CallbackFlags) -> None:
+        if status:
+            print(f"audio callback status: {status}", flush=True)
+        candidate = self.state.snapshot()
+        indices = np.arange(self.sample_index, self.sample_index + frames, dtype=np.float64)
+        self.sample_index += frames
+        phase_rad = math.radians(candidate.phase_deg)
+        signal = candidate.amplitude * np.sin(
+            (2.0 * math.pi * candidate.frequency_hz * indices / float(self.sample_rate)) + phase_rad
+        )
+        outdata[:] = np.column_stack([signal, signal]).astype(np.float32)
+
+
+def parse_float_list(value: str) -> list[float]:
+    return [float(part.strip()) for part in value.split(",") if part.strip()]
+
+
+def fetch_heartbeat(server_url: str, timeout_sec: float = 1.0) -> dict[str, Any]:
+    url = server_url.rstrip("/") + "/api/phone-heartbeat"
+    with urllib.request.urlopen(url, timeout=timeout_sec) as response:
+        payload = json.loads(response.read().decode("utf-8"))
+    if not payload.get("ok"):
+        raise RuntimeError(f"phone heartbeat was not ok: {payload}")
+    return payload["status"]
+
+
+def mic_rms_dbfs(status: dict[str, Any]) -> float | None:
+    mic_meter = status.get("mic_meter")
+    if not isinstance(mic_meter, dict) or not mic_meter.get("ok"):
+        return None
+    value = mic_meter.get("rms_dbfs")
+    return float(value) if isinstance(value, (int, float)) else None
+
+
+def mean_dbfs(values: list[float]) -> float | None:
+    return float(np.mean(values)) if values else None
+
+
+def collect_score(
+    *,
+    server_url: str,
+    duration_sec: float,
+    poll_sec: float,
+    phase: str,
+    candidate: Candidate,
+) -> dict[str, Any]:
+    started = time.monotonic()
+    samples: list[dict[str, Any]] = []
+    rms_values: list[float] = []
+    while time.monotonic() - started < duration_sec:
+        elapsed = time.monotonic() - started
+        try:
+            status = fetch_heartbeat(server_url)
+            rms = mic_rms_dbfs(status)
+            sample = {
+                "phase": phase,
+                "elapsed_sec": elapsed,
+                "candidate": candidate.__dict__,
+                "rms_dbfs": rms,
+                "mic_meter": status.get("mic_meter"),
+                "phone_updated_utc": status.get("updated_utc"),
+            }
+            if rms is not None:
+                rms_values.append(rms)
+        except Exception as exc:  # noqa: BLE001 - tolerate short heartbeat misses.
+            sample = {
+                "phase": phase,
+                "elapsed_sec": elapsed,
+                "candidate": candidate.__dict__,
+                "error": str(exc),
+            }
+        samples.append(sample)
+        time.sleep(poll_sec)
+    return {
+        "phase": phase,
+        "candidate": candidate.__dict__,
+        "sample_count": len(samples),
+        "rms_mean_dbfs": mean_dbfs(rms_values),
+        "rms_min_dbfs": float(np.min(rms_values)) if rms_values else None,
+        "rms_max_dbfs": float(np.max(rms_values)) if rms_values else None,
+        "samples": samples,
+    }
+
+
+def build_candidates(args: argparse.Namespace) -> list[Candidate]:
+    frequencies = parse_float_list(args.search_frequencies_hz)
+    amplitudes = parse_float_list(args.search_amplitudes)
+    phases = parse_float_list(args.search_phases_deg)
+    return [
+        Candidate(frequency_hz=frequency, amplitude=amplitude, phase_deg=phase)
+        for frequency, amplitude, phase in itertools.product(frequencies, amplitudes, phases)
+    ]
+
+
+def run(args: argparse.Namespace) -> dict[str, Any]:
+    started_at = datetime.now(timezone.utc)
+    run_dir = Path(args.output_dir) / f"{started_at.strftime('%Y%m%d-%H%M%S')}_phone_quiet_spot_search"
+    run_dir.mkdir(parents=True, exist_ok=True)
+
+    initial_status = fetch_heartbeat(args.server_url)
+    if initial_status.get("screen") != "phone-noise-source":
+        raise RuntimeError(f"phone is not on expected app screen: {initial_status}")
+    if mic_rms_dbfs(initial_status) is None:
+        raise RuntimeError(f"phone mic meter is not ready: {initial_status}")
+
+    candidates = build_candidates(args)
+    source_state = ToneState(args.source_frequency_hz, args.source_amplitude, 0.0)
+    anti_state = ToneState(candidates[0].frequency_hz if candidates else 80.0, 0.0, 0.0)
+
+    config = {
+        "started_utc": started_at.isoformat(),
+        "server_url": args.server_url,
+        "source_output_device": args.source_output_device,
+        "anti_output_device": args.anti_output_device,
+        "source_fixture_frequency_hz": args.source_frequency_hz,
+        "source_amplitude": args.source_amplitude,
+        "source_sample_rate": args.source_sample_rate,
+        "anti_sample_rate": args.anti_sample_rate,
+        "search_frequencies_hz": parse_float_list(args.search_frequencies_hz),
+        "search_amplitudes": parse_float_list(args.search_amplitudes),
+        "search_phases_deg": parse_float_list(args.search_phases_deg),
+        "settle_sec": args.settle_sec,
+        "source_warmup_sec": args.source_warmup_sec,
+        "score_sec": args.score_sec,
+        "baseline_sec": args.baseline_sec,
+        "final_hold_sec": args.final_hold_sec,
+        "poll_sec": args.poll_sec,
+        "algorithm_note": "Optimizer only scores candidate anti-tones from phone RMS; it does not read the source fixture frequency.",
+    }
+    (run_dir / "config.json").write_text(json.dumps(config, indent=2) + "\n")
+
+    all_samples: list[dict[str, Any]] = []
+    candidate_scores: list[dict[str, Any]] = []
+    best_score: dict[str, Any] | None = None
+
+    source_stream = sd.OutputStream(
+        device=args.source_output_device,
+        channels=2,
+        samplerate=args.source_sample_rate,
+        dtype="float32",
+        callback=SineCallback(source_state, args.source_sample_rate),
+    )
+    anti_stream = sd.OutputStream(
+        device=args.anti_output_device,
+        channels=2,
+        samplerate=args.anti_sample_rate,
+        dtype="float32",
+        callback=SineCallback(anti_state, args.anti_sample_rate),
+    )
+
+    with source_stream, anti_stream:
+        anti_state.set(candidates[0].frequency_hz if candidates else 80.0, 0.0, 0.0)
+        print(f"warming source for {args.source_warmup_sec:.1f}s", flush=True)
+        time.sleep(args.source_warmup_sec)
+        print("collecting source-only baseline", flush=True)
+        time.sleep(args.settle_sec)
+        baseline_candidate = anti_state.snapshot()
+        baseline_score = collect_score(
+            server_url=args.server_url,
+            duration_sec=args.baseline_sec,
+            poll_sec=args.poll_sec,
+            phase="baseline",
+            candidate=baseline_candidate,
+        )
+        all_samples.extend(baseline_score.pop("samples"))
+        baseline_rms = baseline_score["rms_mean_dbfs"]
+        print(f"baseline rms={baseline_rms}", flush=True)
+
+        for index, candidate in enumerate(candidates, start=1):
+            anti_state.set(candidate.frequency_hz, candidate.amplitude, candidate.phase_deg)
+            print(f"candidate {index}/{len(candidates)} {candidate}", flush=True)
+            time.sleep(args.settle_sec)
+            score = collect_score(
+                server_url=args.server_url,
+                duration_sec=args.score_sec,
+                poll_sec=args.poll_sec,
+                phase="candidate",
+                candidate=candidate,
+            )
+            all_samples.extend(score.pop("samples"))
+            if isinstance(baseline_rms, (int, float)) and isinstance(score["rms_mean_dbfs"], (int, float)):
+                score["reduction_db"] = baseline_rms - score["rms_mean_dbfs"]
+            else:
+                score["reduction_db"] = None
+            candidate_scores.append(score)
+            print(
+                f"  rms={score['rms_mean_dbfs']} reduction={score['reduction_db']} dB",
+                flush=True,
+            )
+            if score["reduction_db"] is not None and (
+                best_score is None or float(score["reduction_db"]) > float(best_score["reduction_db"])
+            ):
+                best_score = score
+
+        if best_score is not None:
+            best_candidate = Candidate(**best_score["candidate"])
+            anti_state.set(best_candidate.frequency_hz, best_candidate.amplitude, best_candidate.phase_deg)
+            print(f"holding best candidate {best_candidate}", flush=True)
+            time.sleep(args.settle_sec)
+            final_score = collect_score(
+                server_url=args.server_url,
+                duration_sec=args.final_hold_sec,
+                poll_sec=args.poll_sec,
+                phase="final_hold",
+                candidate=best_candidate,
+            )
+            all_samples.extend(final_score.pop("samples"))
+            if isinstance(baseline_rms, (int, float)) and isinstance(final_score["rms_mean_dbfs"], (int, float)):
+                final_score["reduction_db"] = baseline_rms - final_score["rms_mean_dbfs"]
+            else:
+                final_score["reduction_db"] = None
+        else:
+            anti_state.set(80.0, 0.0, 0.0)
+            final_score = None
+
+    samples_path = run_dir / "phone_mic_samples.jsonl"
+    with samples_path.open("w") as sample_file:
+        for sample in all_samples:
+            sample_file.write(json.dumps(sample) + "\n")
+
+    report = {
+        "run_dir": str(run_dir),
+        "config": config,
+        "initial_phone_status": initial_status,
+        "baseline_score": baseline_score,
+        "candidate_scores": candidate_scores,
+        "best_score": best_score,
+        "final_score": final_score,
+        "success_10db_for_10s": bool(
+            final_score
+            and final_score.get("reduction_db") is not None
+            and float(final_score["reduction_db"]) >= 10.0
+            and args.final_hold_sec >= 10.0
+        ),
+        "artifacts": {
+            "config": str(run_dir / "config.json"),
+            "samples": str(samples_path),
+            "report": str(run_dir / "report.json"),
+        },
+    }
+    (run_dir / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+    print(json.dumps(report, indent=2), flush=True)
+    return report
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--server-url", default="http://127.0.0.1:8765")
+    parser.add_argument("--source-output-device", type=int, required=True)
+    parser.add_argument("--anti-output-device", type=int, required=True)
+    parser.add_argument("--source-frequency-hz", type=float, default=80.0)
+    parser.add_argument("--source-amplitude", type=float, default=0.16)
+    parser.add_argument("--source-sample-rate", type=int, default=44100)
+    parser.add_argument("--anti-sample-rate", type=int, default=48000)
+    parser.add_argument("--search-frequencies-hz", default="60,80,100")
+    parser.add_argument("--search-amplitudes", default="0.03,0.06,0.09")
+    parser.add_argument("--search-phases-deg", default="0,90,180,270")
+    parser.add_argument("--settle-sec", type=float, default=0.8)
+    parser.add_argument("--source-warmup-sec", type=float, default=5.0)
+    parser.add_argument("--score-sec", type=float, default=1.2)
+    parser.add_argument("--baseline-sec", type=float, default=2.0)
+    parser.add_argument("--final-hold-sec", type=float, default=4.0)
+    parser.add_argument("--poll-sec", type=float, default=0.25)
+    parser.add_argument("--output-dir", default="runs/phone_quiet_spot_search")
+    args = parser.parse_args()
+    run(args)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
