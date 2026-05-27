@@ -23,6 +23,14 @@ Snapshots should use the same dated filename style as experiments: `YYYY-MM-DD_H
 ## Current Constraint
 - The main physical or procedural limitation blocking progress.
 
+## Algorithm Overview
+- High-level description of the current algorithm or search loop that produced the results.
+- Keep it short, but specific enough that someone can tell what was actually run.
+
+## Domain Terms
+- Plain-language explanations of the project-specific terms a non-expert would need.
+- Define any shorthand, device names, metrics, or control concepts that appear in the summary.
+
 ## Most Useful Next Experiments
 - The next 1-3 experiments that would most reduce uncertainty.
 

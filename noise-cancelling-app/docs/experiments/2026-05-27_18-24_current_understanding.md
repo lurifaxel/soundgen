@@ -25,6 +25,22 @@
 - The narrow `140 Hz` objective is no longer blocked.
 - The remaining unknown is whether the `140 Hz` result repeats cleanly and whether any broader multi-tone target is worth resuming.
 
+## Algorithm Overview
+- The current 140 Hz result came from an adaptive quiet-spot search.
+- The runner started the JBL source at `140 Hz`, used the phone mic heartbeat to estimate the source band after warmup, scored candidate MacBook anti-tones against a nearby source-only control, then repeated the top candidates before a 10-second final hold.
+- The winning candidate was selected from the repeated confirmation windows, not from a single short probe.
+- The harness kept local controls and the final hold separate so short-lived transients would not count as success.
+
+## Domain Terms
+- `JBL Flip 5`: the Bluetooth speaker used as the external noise source.
+- `MacBook speaker`: the anti-noise speaker that plays the cancelling tone.
+- `Android phone mic`: the feedback sensor that measures whether the sound got quieter.
+- `dBFS`: a digital level measure from the phone mic pipeline, not calibrated room loudness.
+- `Source-only control`: a measurement of the JBL tone without anti-noise so the candidate can be compared against a nearby baseline.
+- `Quiet spot`: the anti-tone setting that makes the phone mic read lower than the source-only control.
+- `Hold`: the final 10-second validation window that must stay quiet enough to count.
+- `Candidate confirmation`: repeating the strongest short-window candidates before trusting them.
+
 ## Most Useful Next Experiments
 - Rerun the same `140 Hz` setup to check repeatability.
 - If repeatable, decide whether the project stays scoped to `140 Hz` or expands back to `200 Hz`.
