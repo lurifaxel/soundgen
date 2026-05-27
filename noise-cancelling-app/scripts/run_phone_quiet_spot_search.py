@@ -67,6 +67,36 @@ def parse_float_list(value: str) -> list[float]:
     return [float(part.strip()) for part in value.split(",") if part.strip()]
 
 
+def normalize_phase_deg(phase_deg: float) -> float:
+    return float(phase_deg % 360.0)
+
+
+def clamp(value: float, low: float, high: float) -> float:
+    return max(low, min(high, value))
+
+
+def unique_candidates(candidates: list[Candidate]) -> list[Candidate]:
+    seen: set[tuple[float, float, float]] = set()
+    unique: list[Candidate] = []
+    for candidate in candidates:
+        key = (
+            round(candidate.frequency_hz, 6),
+            round(candidate.amplitude, 6),
+            round(normalize_phase_deg(candidate.phase_deg), 6),
+        )
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(
+            Candidate(
+                frequency_hz=key[0],
+                amplitude=key[1],
+                phase_deg=key[2],
+            )
+        )
+    return unique
+
+
 def fetch_heartbeat(server_url: str, timeout_sec: float = 1.0) -> dict[str, Any]:
     url = server_url.rstrip("/") + "/api/phone-heartbeat"
     with urllib.request.urlopen(url, timeout=timeout_sec) as response:
@@ -138,10 +168,96 @@ def build_candidates(args: argparse.Namespace) -> list[Candidate]:
     frequencies = parse_float_list(args.search_frequencies_hz)
     amplitudes = parse_float_list(args.search_amplitudes)
     phases = parse_float_list(args.search_phases_deg)
-    return [
+    return unique_candidates([
         Candidate(frequency_hz=frequency, amplitude=amplitude, phase_deg=phase)
         for frequency, amplitude, phase in itertools.product(frequencies, amplitudes, phases)
-    ]
+    ])
+
+
+def build_refinement_candidates(
+    center: Candidate,
+    *,
+    frequency_step_hz: float,
+    amplitude_step: float,
+    phase_step_deg: float,
+    min_frequency_hz: float,
+    max_frequency_hz: float,
+    min_amplitude: float,
+    max_amplitude: float,
+) -> list[Candidate]:
+    candidates: list[Candidate] = []
+    for frequency_delta, amplitude_delta, phase_delta in itertools.product((-1.0, 0.0, 1.0), repeat=3):
+        frequency = clamp(
+            center.frequency_hz + frequency_delta * frequency_step_hz,
+            min_frequency_hz,
+            max_frequency_hz,
+        )
+        amplitude = clamp(
+            center.amplitude + amplitude_delta * amplitude_step,
+            min_amplitude,
+            max_amplitude,
+        )
+        phase = normalize_phase_deg(center.phase_deg + phase_delta * phase_step_deg)
+        candidates.append(Candidate(frequency_hz=frequency, amplitude=amplitude, phase_deg=phase))
+    return unique_candidates(candidates)
+
+
+def candidate_from_score(score: dict[str, Any]) -> Candidate:
+    return Candidate(**score["candidate"])
+
+
+def should_replace_best(score: dict[str, Any], best_score: dict[str, Any] | None) -> bool:
+    if score.get("reduction_db") is None:
+        return False
+    return best_score is None or float(score["reduction_db"]) > float(best_score["reduction_db"])
+
+
+def score_candidate(
+    *,
+    candidate: Candidate,
+    anti_state: ToneState,
+    server_url: str,
+    settle_sec: float,
+    score_sec: float,
+    poll_sec: float,
+    baseline_rms: float | None,
+    interleave_control: bool,
+    all_samples: list[dict[str, Any]],
+    phase_prefix: str,
+) -> dict[str, Any]:
+    local_control_score = None
+    if interleave_control:
+        anti_state.set(candidate.frequency_hz, 0.0, candidate.phase_deg)
+        print(f"{phase_prefix} local source-only control", flush=True)
+        time.sleep(settle_sec)
+        local_control_score = collect_score(
+            server_url=server_url,
+            duration_sec=score_sec,
+            poll_sec=poll_sec,
+            phase=f"{phase_prefix}_control",
+            candidate=anti_state.snapshot(),
+        )
+        all_samples.extend(local_control_score.pop("samples"))
+
+    anti_state.set(candidate.frequency_hz, candidate.amplitude, candidate.phase_deg)
+    print(f"{phase_prefix} {candidate}", flush=True)
+    time.sleep(settle_sec)
+    score = collect_score(
+        server_url=server_url,
+        duration_sec=score_sec,
+        poll_sec=poll_sec,
+        phase=phase_prefix,
+        candidate=candidate,
+    )
+    all_samples.extend(score.pop("samples"))
+    control_rms = local_control_score["rms_mean_dbfs"] if local_control_score is not None else baseline_rms
+    score["local_control_score"] = local_control_score
+    if isinstance(control_rms, (int, float)) and isinstance(score["rms_mean_dbfs"], (int, float)):
+        score["reduction_db"] = control_rms - score["rms_mean_dbfs"]
+    else:
+        score["reduction_db"] = None
+    print(f"  rms={score['rms_mean_dbfs']} reduction={score['reduction_db']} dB", flush=True)
+    return score
 
 
 def run(args: argparse.Namespace) -> dict[str, Any]:
@@ -171,6 +287,16 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "search_frequencies_hz": parse_float_list(args.search_frequencies_hz),
         "search_amplitudes": parse_float_list(args.search_amplitudes),
         "search_phases_deg": parse_float_list(args.search_phases_deg),
+        "search_mode": args.search_mode,
+        "adaptive_rounds": args.adaptive_rounds,
+        "adaptive_frequency_step_hz": args.adaptive_frequency_step_hz,
+        "adaptive_amplitude_step": args.adaptive_amplitude_step,
+        "adaptive_phase_step_deg": args.adaptive_phase_step_deg,
+        "adaptive_step_decay": args.adaptive_step_decay,
+        "min_search_frequency_hz": args.min_search_frequency_hz,
+        "max_search_frequency_hz": args.max_search_frequency_hz,
+        "min_search_amplitude": args.min_search_amplitude,
+        "max_search_amplitude": args.max_search_amplitude,
         "settle_sec": args.settle_sec,
         "source_warmup_sec": args.source_warmup_sec,
         "score_sec": args.score_sec,
@@ -220,50 +346,76 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         print(f"baseline rms={baseline_rms}", flush=True)
 
         for index, candidate in enumerate(candidates, start=1):
-            local_control_score = None
-            if args.interleave_control:
-                anti_state.set(candidate.frequency_hz, 0.0, candidate.phase_deg)
-                print(f"candidate {index}/{len(candidates)} local source-only control", flush=True)
-                time.sleep(args.settle_sec)
-                local_control_score = collect_score(
-                    server_url=args.server_url,
-                    duration_sec=args.score_sec,
-                    poll_sec=args.poll_sec,
-                    phase="candidate_control",
-                    candidate=anti_state.snapshot(),
-                )
-                all_samples.extend(local_control_score.pop("samples"))
-
-            anti_state.set(candidate.frequency_hz, candidate.amplitude, candidate.phase_deg)
-            print(f"candidate {index}/{len(candidates)} {candidate}", flush=True)
-            time.sleep(args.settle_sec)
-            score = collect_score(
-                server_url=args.server_url,
-                duration_sec=args.score_sec,
-                poll_sec=args.poll_sec,
-                phase="candidate",
+            score = score_candidate(
                 candidate=candidate,
+                anti_state=anti_state,
+                server_url=args.server_url,
+                settle_sec=args.settle_sec,
+                score_sec=args.score_sec,
+                poll_sec=args.poll_sec,
+                baseline_rms=baseline_rms,
+                interleave_control=args.interleave_control,
+                all_samples=all_samples,
+                phase_prefix=f"grid_{index:03d}",
             )
-            all_samples.extend(score.pop("samples"))
-            control_rms = (
-                local_control_score["rms_mean_dbfs"]
-                if local_control_score is not None
-                else baseline_rms
-            )
-            score["local_control_score"] = local_control_score
-            if isinstance(control_rms, (int, float)) and isinstance(score["rms_mean_dbfs"], (int, float)):
-                score["reduction_db"] = control_rms - score["rms_mean_dbfs"]
-            else:
-                score["reduction_db"] = None
             candidate_scores.append(score)
-            print(
-                f"  rms={score['rms_mean_dbfs']} reduction={score['reduction_db']} dB",
-                flush=True,
-            )
-            if score["reduction_db"] is not None and (
-                best_score is None or float(score["reduction_db"]) > float(best_score["reduction_db"])
-            ):
+            if should_replace_best(score, best_score):
                 best_score = score
+
+        adaptive_round_summaries: list[dict[str, Any]] = []
+        frequency_step = float(args.adaptive_frequency_step_hz)
+        amplitude_step = float(args.adaptive_amplitude_step)
+        phase_step = float(args.adaptive_phase_step_deg)
+        if args.search_mode == "adaptive" and best_score is not None:
+            for round_index in range(1, args.adaptive_rounds + 1):
+                center = candidate_from_score(best_score)
+                round_candidates = build_refinement_candidates(
+                    center,
+                    frequency_step_hz=frequency_step,
+                    amplitude_step=amplitude_step,
+                    phase_step_deg=phase_step,
+                    min_frequency_hz=args.min_search_frequency_hz,
+                    max_frequency_hz=args.max_search_frequency_hz,
+                    min_amplitude=args.min_search_amplitude,
+                    max_amplitude=args.max_search_amplitude,
+                )
+                round_scores: list[dict[str, Any]] = []
+                print(
+                    f"adaptive round {round_index}/{args.adaptive_rounds} centered on {center} "
+                    f"with {len(round_candidates)} candidates",
+                    flush=True,
+                )
+                for index, candidate in enumerate(round_candidates, start=1):
+                    score = score_candidate(
+                        candidate=candidate,
+                        anti_state=anti_state,
+                        server_url=args.server_url,
+                        settle_sec=args.settle_sec,
+                        score_sec=args.score_sec,
+                        poll_sec=args.poll_sec,
+                        baseline_rms=baseline_rms,
+                        interleave_control=args.interleave_control,
+                        all_samples=all_samples,
+                        phase_prefix=f"adaptive_{round_index:02d}_{index:03d}",
+                    )
+                    candidate_scores.append(score)
+                    round_scores.append(score)
+                    if should_replace_best(score, best_score):
+                        best_score = score
+                adaptive_round_summaries.append(
+                    {
+                        "round": round_index,
+                        "center": center.__dict__,
+                        "frequency_step_hz": frequency_step,
+                        "amplitude_step": amplitude_step,
+                        "phase_step_deg": phase_step,
+                        "candidate_count": len(round_candidates),
+                        "best_after_round": best_score,
+                    }
+                )
+                frequency_step *= args.adaptive_step_decay
+                amplitude_step *= args.adaptive_step_decay
+                phase_step *= args.adaptive_step_decay
 
         if best_score is not None:
             best_candidate = Candidate(**best_score["candidate"])
@@ -317,6 +469,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "initial_phone_status": initial_status,
         "baseline_score": baseline_score,
         "candidate_scores": candidate_scores,
+        "adaptive_rounds": adaptive_round_summaries,
         "best_score": best_score,
         "final_score": final_score,
         "success_10db_for_10s": bool(
@@ -348,6 +501,16 @@ def main() -> int:
     parser.add_argument("--search-frequencies-hz", default="60,80,100")
     parser.add_argument("--search-amplitudes", default="0.03,0.06,0.09")
     parser.add_argument("--search-phases-deg", default="0,90,180,270")
+    parser.add_argument("--search-mode", choices=("grid", "adaptive"), default="grid")
+    parser.add_argument("--adaptive-rounds", type=int, default=2)
+    parser.add_argument("--adaptive-frequency-step-hz", type=float, default=10.0)
+    parser.add_argument("--adaptive-amplitude-step", type=float, default=0.03)
+    parser.add_argument("--adaptive-phase-step-deg", type=float, default=45.0)
+    parser.add_argument("--adaptive-step-decay", type=float, default=0.5)
+    parser.add_argument("--min-search-frequency-hz", type=float, default=40.0)
+    parser.add_argument("--max-search-frequency-hz", type=float, default=260.0)
+    parser.add_argument("--min-search-amplitude", type=float, default=0.0)
+    parser.add_argument("--max-search-amplitude", type=float, default=0.18)
     parser.add_argument("--settle-sec", type=float, default=0.8)
     parser.add_argument("--source-warmup-sec", type=float, default=5.0)
     parser.add_argument("--score-sec", type=float, default=1.2)
