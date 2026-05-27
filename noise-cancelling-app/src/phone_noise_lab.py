@@ -11,7 +11,10 @@ from xml.sax.saxutils import escape
 import numpy as np
 from scipy.io import wavfile
 
-from src.noise_canceller import analyze_band, rms_db
+try:
+    from src.noise_canceller import analyze_band, rms_db
+except ImportError:  # pragma: no cover - supports direct imports from ``src/`` scripts
+    from noise_canceller import analyze_band, rms_db
 
 
 @dataclass

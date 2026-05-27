@@ -20,8 +20,10 @@ import sounddevice as sd
 
 try:
     from src.phone_lab_preflight import format_preflight_result, run_phone_lab_preflight
+    from src.phone_noise_lab import summarize_phone_noise_windows
 except ImportError:  # pragma: no cover - keeps direct ``python src/noise_canceller.py --gui`` working
     from phone_lab_preflight import format_preflight_result, run_phone_lab_preflight
+    from phone_noise_lab import summarize_phone_noise_windows
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,6 +44,43 @@ def build_phone_app_launch_cmd(adb: str) -> list[str]:
         "android.intent.action.VIEW",
         "-d",
         dev_url,
+    ]
+
+
+def format_phone_tone_measurement_lines(stats: dict[str, object], frequency_hz: float) -> list[str]:
+    before = stats.get("before", {})
+    during = stats.get("during", {})
+    tone_bin = float(during.get("tone_bin_hz", frequency_hz)) if isinstance(during, dict) else float(frequency_hz)
+    tone_mag = float(during.get("tone_mag_db", 0.0)) if isinstance(during, dict) else 0.0
+    before_tone_mag = float(before.get("tone_mag_db", 0.0)) if isinstance(before, dict) else 0.0
+    tone_delta = float(stats.get("tone_mag_delta_db", tone_mag - before_tone_mag))
+    before_rms = float(stats.get("before_rms_db", 0.0))
+    during_rms = float(stats.get("during_rms_db", 0.0))
+    wideband_delta = float(stats.get("wideband_delta_db", during_rms - before_rms))
+    if tone_delta >= 25.0:
+        tone_read = "the Mac mic clearly detected the requested tone frequency"
+    elif tone_delta >= 10.0:
+        tone_read = "the Mac mic detected the tone, but not strongly"
+    elif tone_delta >= 3.0:
+        tone_read = "the tone is only barely above the room/background at that frequency"
+    else:
+        tone_read = "the Mac mic did not meaningfully detect the tone"
+
+    if wideband_delta >= 6.0:
+        loudness_read = "the overall sound level rose clearly"
+    elif wideband_delta >= 2.0:
+        loudness_read = "the overall sound level rose a little"
+    else:
+        loudness_read = "the overall sound level barely changed"
+
+    return [
+        "Measured phone tone at Mac mic: "
+        f"{float(frequency_hz):.1f} Hz request, {tone_bin:.1f} Hz measured bin, "
+        f"tone_mag={tone_mag:.1f} dBFS, tone_vs_ambient={tone_delta:.1f} dB.",
+        "Measured loudness proxy: "
+        f"during_rms={during_rms:.1f} dBFS, ambient_rms={before_rms:.1f} dBFS, "
+        f"wideband_delta={wideband_delta:.1f} dB. This is Mac-mic dBFS, not calibrated SPL.",
+        f"Human read: {tone_read}, but {loudness_read}.",
     ]
 
 
@@ -802,24 +841,76 @@ class AncLabApp(tk.Tk):
         if not self._phone_preflight_is_ready():
             self._log("Not sending play_tone because the phone app is not ready yet.")
             return
+        frequency = float(self.phone_lab_frequency.get())
+        amplitude = float(self.phone_lab_amplitude.get())
+        duration = float(self.phone_lab_duration.get())
+        sample_rate = int(self.phone_lab_sample_rate.get())
+        input_device = self._selected_device_index(self.anc_input_combo)
+        threading.Thread(
+            target=self._play_phone_tone_and_measure,
+            args=(frequency, amplitude, duration, sample_rate, input_device),
+            daemon=True,
+        ).start()
+
+    def _play_phone_tone_and_measure(
+        self,
+        frequency: float,
+        amplitude: float,
+        duration: float,
+        sample_rate: int,
+        input_device: int | None,
+    ) -> None:
+        pre_sec = 0.75
+        post_sec = 0.25
+        total_sec = pre_sec + max(0.25, float(duration)) + post_sec
+        recording = None
         try:
+            if input_device is not None:
+                self._log(
+                    "Measuring this phone tone with Mac input "
+                    f"{input_device} for {total_sec:.1f}s; dB logs will appear after the tone."
+                )
+                recording = sd.rec(
+                    int(round(total_sec * float(sample_rate))),
+                    samplerate=int(sample_rate),
+                    channels=1,
+                    dtype="float32",
+                    device=input_device,
+                )
+                time.sleep(pre_sec)
+            else:
+                self._log("No Mac input device selected; sending phone tone without loudness measurement.")
             response = self._post_phone_command(
                 {
                     "kind": "play_tone",
-                    "frequency_hz": float(self.phone_lab_frequency.get()),
-                    "amplitude": float(self.phone_lab_amplitude.get()),
-                    "duration_sec": float(self.phone_lab_duration.get()),
-                    "sample_rate": int(self.phone_lab_sample_rate.get()),
+                    "frequency_hz": frequency,
+                    "amplitude": amplitude,
+                    "duration_sec": duration,
+                    "sample_rate": sample_rate,
                 }
             )
             command = response.get("command", {})
             self._log(
                 "Phone tone started: "
-                f"{command.get('frequency_hz', self.phone_lab_frequency.get())} Hz @ "
-                f"{command.get('amplitude', self.phone_lab_amplitude.get())}"
+                f"{command.get('frequency_hz', frequency)} Hz @ "
+                f"{command.get('amplitude', amplitude)}"
             )
+            if recording is not None:
+                sd.wait()
+                stats = summarize_phone_noise_windows(
+                    recording,
+                    sample_rate=sample_rate,
+                    frequency_hz=float(command.get("frequency_hz", frequency)),
+                    pre_samples=int(round(pre_sec * float(sample_rate))),
+                    tone_samples=int(round(float(command.get("duration_sec", duration)) * float(sample_rate))),
+                    post_samples=int(round(post_sec * float(sample_rate))),
+                )
+                for line in format_phone_tone_measurement_lines(stats, float(command.get("frequency_hz", frequency))):
+                    self._log(line)
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError, ValueError) as exc:
             self._log(f"Failed to start phone tone: {exc}")
+        except Exception as exc:  # pragma: no cover - defensive hardware path
+            self._log(f"Failed to measure phone tone: {exc}")
 
     def stop_phone_tone(self) -> None:
         try:
