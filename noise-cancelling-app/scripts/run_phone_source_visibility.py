@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""Measure whether the phone can see a JBL source tone before ANC search."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import sounddevice as sd
+
+from run_phone_quiet_spot_search import (
+    Candidate,
+    SineCallback,
+    ToneState,
+    collect_score,
+    fetch_heartbeat,
+    low_frequency_estimate_from_status,
+    parse_float_list,
+)
+
+
+def run(args: argparse.Namespace) -> dict[str, Any]:
+    started_at = datetime.now(timezone.utc)
+    run_dir = Path(args.output_dir) / f"{started_at.strftime('%Y%m%d-%H%M%S')}_phone_source_visibility"
+    run_dir.mkdir(parents=True, exist_ok=True)
+
+    initial_status = fetch_heartbeat(args.server_url)
+    if initial_status.get("screen") != "phone-noise-source":
+        raise RuntimeError(f"phone is not on expected app screen: {initial_status}")
+
+    amplitudes = parse_float_list(args.source_amplitudes)
+    config = {
+        "started_utc": started_at.isoformat(),
+        "server_url": args.server_url,
+        "source_output_device": args.source_output_device,
+        "source_frequency_hz": args.source_frequency_hz,
+        "source_amplitudes": amplitudes,
+        "source_sample_rate": args.source_sample_rate,
+        "warmup_sec": args.warmup_sec,
+        "measure_sec": args.measure_sec,
+        "poll_sec": args.poll_sec,
+        "min_confidence_db": args.min_confidence_db,
+        "max_frequency_error_hz": args.max_frequency_error_hz,
+    }
+    (run_dir / "config.json").write_text(json.dumps(config, indent=2) + "\n")
+
+    source_state = ToneState(args.source_frequency_hz, 0.0, 0.0)
+    all_samples: list[dict[str, Any]] = []
+    results: list[dict[str, Any]] = []
+
+    stream = sd.OutputStream(
+        device=args.source_output_device,
+        channels=2,
+        samplerate=args.source_sample_rate,
+        dtype="float32",
+        callback=SineCallback(source_state, args.source_sample_rate),
+    )
+
+    with stream:
+        for amplitude in amplitudes:
+            candidate = Candidate(args.source_frequency_hz, amplitude, 0.0)
+            source_state.set(candidate.frequency_hz, candidate.amplitude, candidate.phase_deg)
+            print(f"source amplitude {amplitude}: warming {args.warmup_sec:.1f}s", flush=True)
+            time.sleep(args.warmup_sec)
+            warmed_status = fetch_heartbeat(args.server_url)
+            estimate = low_frequency_estimate_from_status(warmed_status)
+            score = collect_score(
+                server_url=args.server_url,
+                duration_sec=args.measure_sec,
+                poll_sec=args.poll_sec,
+                phase=f"source_{amplitude:g}",
+                candidate=candidate,
+            )
+            all_samples.extend(score.pop("samples"))
+            frequency = estimate.get("frequency_hz") if isinstance(estimate, dict) else None
+            confidence = estimate.get("confidence_db") if isinstance(estimate, dict) else None
+            frequency_error = (
+                abs(float(frequency) - args.source_frequency_hz)
+                if isinstance(frequency, (int, float))
+                else None
+            )
+            visible = (
+                isinstance(confidence, (int, float))
+                and confidence >= args.min_confidence_db
+                and isinstance(frequency_error, float)
+                and frequency_error <= args.max_frequency_error_hz
+            )
+            result = {
+                "candidate": candidate.__dict__,
+                "warmup_estimate": estimate,
+                "frequency_error_hz": frequency_error,
+                "visible": bool(visible),
+                "score": score,
+            }
+            print(
+                f"  estimate={estimate} rms={score['rms_mean_dbfs']} visible={visible}",
+                flush=True,
+            )
+            results.append(result)
+
+    source_state.set(args.source_frequency_hz, 0.0, 0.0)
+
+    samples_path = run_dir / "phone_mic_samples.jsonl"
+    with samples_path.open("w") as sample_file:
+        for sample in all_samples:
+            sample_file.write(json.dumps(sample) + "\n")
+
+    report = {
+        "run_dir": str(run_dir),
+        "config": config,
+        "initial_phone_status": initial_status,
+        "results": results,
+        "visible_amplitudes": [
+            result["candidate"]["amplitude"]
+            for result in results
+            if result["visible"]
+        ],
+        "artifacts": {
+            "config": str(run_dir / "config.json"),
+            "samples": str(samples_path),
+            "report": str(run_dir / "report.json"),
+        },
+    }
+    (run_dir / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+    print(json.dumps(report, indent=2), flush=True)
+    return report
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--server-url", default="http://127.0.0.1:8765")
+    parser.add_argument("--source-output-device", type=int, required=True)
+    parser.add_argument("--source-frequency-hz", type=float, default=80.0)
+    parser.add_argument("--source-amplitudes", default="0.04,0.06,0.08,0.10,0.12")
+    parser.add_argument("--source-sample-rate", type=int, default=44100)
+    parser.add_argument("--warmup-sec", type=float, default=8.0)
+    parser.add_argument("--measure-sec", type=float, default=3.0)
+    parser.add_argument("--poll-sec", type=float, default=0.25)
+    parser.add_argument("--min-confidence-db", type=float, default=6.0)
+    parser.add_argument("--max-frequency-error-hz", type=float, default=5.0)
+    parser.add_argument("--output-dir", default="runs/phone_source_visibility")
+    args = parser.parse_args()
+    run(args)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
