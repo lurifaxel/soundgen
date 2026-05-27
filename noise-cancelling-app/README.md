@@ -268,6 +268,17 @@ python scripts/run_phone_quiet_spot_search.py \
 
 The JBL source frequency in that command is the experiment fixture. The anti-noise search grid is centered from the phone mic's low-frequency estimate after source warmup, then candidates are scored against local source-only controls.
 
+To run the full proof suite for the target frequencies, use:
+
+```bash
+python scripts/run_phone_quiet_spot_suite.py \
+  --source-output-device 3 \
+  --anti-output-device 2 \
+  --server-url http://127.0.0.1:8765
+```
+
+The suite runs `80`, `140`, and `200 Hz`, writes one run directory per frequency, and exits successfully only if all three pass the `10 dB` for `10s` success gate.
+
 Use `--quick` when you mainly want to verify the flow or compare rough settings. Use a longer run when the result looks noisy, the phone or Mac setup is moving around, or you want a more stable read on the tone-frequency reduction.
 
 For a longer, more ear-friendly check, use `--listen`:
