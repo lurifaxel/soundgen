@@ -24,6 +24,7 @@ const LOW_FREQ_MAX_HZ = 260;
 const LOW_FREQ_STEP_HZ = 5;
 const LOW_FREQ_WINDOW_SEC = 1.0;
 const LOW_FREQ_UPDATE_MS = 500;
+const LOW_FREQ_DECIMATION = 6;
 
 function normalizeUrl(rawValue) {
   return String(rawValue || "").trim().replace(/\/+$/, "");
@@ -140,20 +141,21 @@ export default function App() {
     encoding: "float32",
     onBuffer: (buffer) => {
       const sampleRate = Number(buffer.sampleRate || 48000);
+      const analysisSampleRate = sampleRate / LOW_FREQ_DECIMATION;
       const levels = rmsDbfsFromFloat32(buffer.data);
       const frames = new Float32Array(buffer.data);
       const analysisSamples = micAnalysisSamplesRef.current;
-      for (const sample of frames) {
-        analysisSamples.push(Number(sample));
+      for (let index = 0; index < frames.length; index += LOW_FREQ_DECIMATION) {
+        analysisSamples.push(Number(frames[index]));
       }
-      const maxSamples = Math.floor(sampleRate * LOW_FREQ_WINDOW_SEC);
+      const maxSamples = Math.floor(analysisSampleRate * LOW_FREQ_WINDOW_SEC);
       if (analysisSamples.length > maxSamples) {
         analysisSamples.splice(0, analysisSamples.length - maxSamples);
       }
       let lowFrequencyEstimate = micStatusRef.current.low_frequency_estimate || null;
-      if (analysisSamples.length >= sampleRate * 0.5 && Date.now() - lastLowFrequencyUpdateRef.current > LOW_FREQ_UPDATE_MS) {
+      if (analysisSamples.length >= analysisSampleRate * 0.5 && Date.now() - lastLowFrequencyUpdateRef.current > LOW_FREQ_UPDATE_MS) {
         lastLowFrequencyUpdateRef.current = Date.now();
-        lowFrequencyEstimate = estimateLowFrequency(analysisSamples, sampleRate);
+        lowFrequencyEstimate = estimateLowFrequency(analysisSamples, analysisSampleRate);
       }
       const next = {
         ok: true,
