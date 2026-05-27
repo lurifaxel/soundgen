@@ -19,6 +19,11 @@ import {
 } from "expo-audio";
 
 const DEFAULT_SERVER_URL = process.env.EXPO_PUBLIC_PHONE_LAB_SERVER_URL || "http://127.0.0.1:8765";
+const LOW_FREQ_MIN_HZ = 40;
+const LOW_FREQ_MAX_HZ = 260;
+const LOW_FREQ_STEP_HZ = 5;
+const LOW_FREQ_WINDOW_SEC = 1.0;
+const LOW_FREQ_UPDATE_MS = 500;
 
 function normalizeUrl(rawValue) {
   return String(rawValue || "").trim().replace(/\/+$/, "");
@@ -58,6 +63,45 @@ function rmsDbfsFromFloat32(buffer) {
   };
 }
 
+function estimateLowFrequency(samples, sampleRate) {
+  if (!samples.length || !sampleRate) {
+    return null;
+  }
+  const mean = samples.reduce((sum, sample) => sum + sample, 0) / samples.length;
+  let best = { frequency_hz: 0, magnitude: 0 };
+  let second = { frequency_hz: 0, magnitude: 0 };
+  for (let frequency = LOW_FREQ_MIN_HZ; frequency <= LOW_FREQ_MAX_HZ; frequency += LOW_FREQ_STEP_HZ) {
+    let real = 0;
+    let imag = 0;
+    const angularStep = (2 * Math.PI * frequency) / sampleRate;
+    for (let index = 0; index < samples.length; index += 1) {
+      const window = 0.5 - 0.5 * Math.cos((2 * Math.PI * index) / Math.max(1, samples.length - 1));
+      const value = (samples[index] - mean) * window;
+      const angle = angularStep * index;
+      real += value * Math.cos(angle);
+      imag -= value * Math.sin(angle);
+    }
+    const magnitude = (2 * Math.sqrt(real * real + imag * imag)) / samples.length;
+    if (magnitude > best.magnitude) {
+      second = best;
+      best = { frequency_hz: frequency, magnitude };
+    } else if (magnitude > second.magnitude) {
+      second = { frequency_hz: frequency, magnitude };
+    }
+  }
+  const magnitudeDbfs = 20 * Math.log10(Math.max(best.magnitude, 1e-6));
+  const secondDbfs = 20 * Math.log10(Math.max(second.magnitude, 1e-6));
+  return {
+    frequency_hz: best.frequency_hz,
+    magnitude_dbfs: magnitudeDbfs,
+    confidence_db: magnitudeDbfs - secondDbfs,
+    min_hz: LOW_FREQ_MIN_HZ,
+    max_hz: LOW_FREQ_MAX_HZ,
+    step_hz: LOW_FREQ_STEP_HZ,
+    window_sec: samples.length / sampleRate,
+  };
+}
+
 export default function App() {
   const [serverUrl, setServerUrl] = useState(DEFAULT_SERVER_URL);
   const [serverInput, setServerInput] = useState(DEFAULT_SERVER_URL);
@@ -87,21 +131,39 @@ export default function App() {
   const playingRef = useRef(false);
   const micStatusRef = useRef(micStatus);
   const lastMicUiUpdateRef = useRef(0);
+  const micAnalysisSamplesRef = useRef([]);
+  const lastLowFrequencyUpdateRef = useRef(0);
 
   const { stream: micStream, isStreaming: micIsStreaming } = useAudioStream({
     sampleRate: 48000,
     channels: 1,
     encoding: "float32",
     onBuffer: (buffer) => {
+      const sampleRate = Number(buffer.sampleRate || 48000);
       const levels = rmsDbfsFromFloat32(buffer.data);
+      const frames = new Float32Array(buffer.data);
+      const analysisSamples = micAnalysisSamplesRef.current;
+      for (const sample of frames) {
+        analysisSamples.push(Number(sample));
+      }
+      const maxSamples = Math.floor(sampleRate * LOW_FREQ_WINDOW_SEC);
+      if (analysisSamples.length > maxSamples) {
+        analysisSamples.splice(0, analysisSamples.length - maxSamples);
+      }
+      let lowFrequencyEstimate = micStatusRef.current.low_frequency_estimate || null;
+      if (analysisSamples.length >= sampleRate * 0.5 && Date.now() - lastLowFrequencyUpdateRef.current > LOW_FREQ_UPDATE_MS) {
+        lastLowFrequencyUpdateRef.current = Date.now();
+        lowFrequencyEstimate = estimateLowFrequency(analysisSamples, sampleRate);
+      }
       const next = {
         ok: true,
         rms_dbfs: levels.rms_dbfs,
         peak_dbfs: levels.peak_dbfs,
-        sample_rate: Number(buffer.sampleRate || 48000),
+        sample_rate: sampleRate,
         updated_at_ms: Date.now(),
         detail: "Mic meter active",
         is_streaming: true,
+        low_frequency_estimate: lowFrequencyEstimate,
       };
       micStatusRef.current = next;
       if (Date.now() - lastMicUiUpdateRef.current > 250) {
@@ -431,6 +493,9 @@ export default function App() {
           <Text style={styles.commandLine}>Command log file: {String(currentState?.command_log_file || "phone_command_log.jsonl")}</Text>
           <Text style={styles.commandLine}>
             Mic meter: {micStatus.ok ? `${micStatus.rms_dbfs.toFixed(1)} dBFS RMS, peak ${micStatus.peak_dbfs.toFixed(1)} dBFS` : micStatus.detail}
+          </Text>
+          <Text style={styles.commandLine}>
+            Low freq: {micStatus.low_frequency_estimate ? `${micStatus.low_frequency_estimate.frequency_hz.toFixed(0)} Hz, ${micStatus.low_frequency_estimate.magnitude_dbfs.toFixed(1)} dBFS, confidence ${micStatus.low_frequency_estimate.confidence_db.toFixed(1)} dB` : "<warming>"}
           </Text>
           <Text style={styles.commandLine}>Mic stream: {micStatus.ok || micIsStreaming ? "streaming" : "stopped"}</Text>
         </View>

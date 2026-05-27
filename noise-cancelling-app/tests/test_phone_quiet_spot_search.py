@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import sys
+from types import SimpleNamespace
 from pathlib import Path
 
 
@@ -41,6 +42,53 @@ def test_should_replace_best_uses_reduction_db() -> None:
     assert quiet.should_replace_best({"reduction_db": 0.1}, {"reduction_db": 0.2}) is False
     assert quiet.should_replace_best({"reduction_db": 0.3}, {"reduction_db": 0.2}) is True
     assert quiet.should_replace_best({"reduction_db": None}, {"reduction_db": 0.2}) is False
+
+
+def test_resolve_search_frequencies_from_phone_estimate() -> None:
+    args = SimpleNamespace(
+        search_frequencies_hz="auto",
+        auto_frequency_half_width_hz=20.0,
+        auto_frequency_step_hz=10.0,
+        auto_frequency_min_confidence_db=1.0,
+        min_search_frequency_hz=40.0,
+        max_search_frequency_hz=260.0,
+    )
+    status = {
+        "mic_meter": {
+            "low_frequency_estimate": {
+                "frequency_hz": 82.0,
+                "confidence_db": 4.0,
+            },
+        },
+    }
+
+    assert quiet.resolve_search_frequencies(args, status) == [62.0, 72.0, 82.0, 92.0, 102.0]
+
+
+def test_resolve_search_frequencies_rejects_weak_auto_estimate() -> None:
+    args = SimpleNamespace(
+        search_frequencies_hz="auto",
+        auto_frequency_half_width_hz=20.0,
+        auto_frequency_step_hz=10.0,
+        auto_frequency_min_confidence_db=3.0,
+        min_search_frequency_hz=40.0,
+        max_search_frequency_hz=260.0,
+    )
+    status = {
+        "mic_meter": {
+            "low_frequency_estimate": {
+                "frequency_hz": 82.0,
+                "confidence_db": 1.0,
+            },
+        },
+    }
+
+    try:
+        quiet.resolve_search_frequencies(args, status)
+    except RuntimeError as exc:
+        assert "confidence" in str(exc)
+    else:
+        raise AssertionError("expected weak auto estimate to fail")
 
 
 def test_success_gate_requires_reduction_duration_and_safety() -> None:

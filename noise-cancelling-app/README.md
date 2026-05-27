@@ -246,8 +246,27 @@ That script starts the local Mac control server, tells the phone app to play a 1
 Phone app note:
 - The `mobile/phone-noise-source/` app is meant to be installed as a dev/standalone build on the phone so the local-network and cleartext HTTP settings take effect.
 - The phone app defaults to `http://127.0.0.1:8765` for the common `adb reverse` path. It now primes audio automatically on launch, so you usually only need to paste the Mac server URL if you are using Wi-Fi instead.
+- The phone app heartbeat includes phone-mic RMS/peak dBFS and a low-frequency estimate from roughly `40-260 Hz`; the quiet-spot runner can use that estimate instead of a hand-entered target frequency.
 - See [mobile/phone-noise-source/README.md](/Users/axel/Dev/soundgen/noise-cancelling-app/mobile/phone-noise-source/README.md) for the Android build prerequisites, including Android Studio, SDK paths, `adb`, and the Java runtime requirement.
 - If you are connected by USB debugging and do not want to rely on Wi-Fi, run `adb reverse tcp:8765 tcp:8765` on the Mac and use `--public-base-url http://127.0.0.1:8765` with the measurement runner.
+
+To run the JBL/MacBook/phone quiet-spot search without telling the optimizer the source tone, use phone-estimated frequency search:
+
+```bash
+python scripts/run_phone_quiet_spot_search.py \
+  --source-output-device 3 \
+  --anti-output-device 2 \
+  --server-url http://127.0.0.1:8765 \
+  --source-frequency-hz 80 \
+  --source-amplitude 0.16 \
+  --search-frequencies-hz auto \
+  --search-mode adaptive \
+  --interleave-control \
+  --final-hold-sec 10 \
+  --final-control-sec 10
+```
+
+The JBL source frequency in that command is the experiment fixture. The anti-noise search grid is centered from the phone mic's low-frequency estimate after source warmup, then candidates are scored against local source-only controls.
 
 Use `--quick` when you mainly want to verify the flow or compare rough settings. Use a longer run when the result looks noisy, the phone or Mac setup is moving around, or you want a more stable read on the tone-frequency reduction.
 

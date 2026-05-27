@@ -67,6 +67,43 @@ def parse_float_list(value: str) -> list[float]:
     return [float(part.strip()) for part in value.split(",") if part.strip()]
 
 
+def low_frequency_estimate_from_status(status: dict[str, Any]) -> dict[str, Any] | None:
+    mic_meter = status.get("mic_meter")
+    if not isinstance(mic_meter, dict):
+        return None
+    estimate = mic_meter.get("low_frequency_estimate")
+    return estimate if isinstance(estimate, dict) else None
+
+
+def resolve_search_frequencies(args: argparse.Namespace, status: dict[str, Any] | None = None) -> list[float]:
+    raw = str(args.search_frequencies_hz).strip().lower()
+    if raw != "auto":
+        return parse_float_list(args.search_frequencies_hz)
+    if status is None:
+        raise RuntimeError("--search-frequencies-hz auto requires phone mic status after source warmup")
+    estimate = low_frequency_estimate_from_status(status)
+    if not estimate:
+        raise RuntimeError("phone heartbeat did not include low_frequency_estimate for auto frequency search")
+    frequency = numeric_or_none(estimate.get("frequency_hz"))
+    confidence = numeric_or_none(estimate.get("confidence_db"))
+    if frequency is None:
+        raise RuntimeError(f"phone low_frequency_estimate missing frequency_hz: {estimate}")
+    if confidence is not None and confidence < args.auto_frequency_min_confidence_db:
+        raise RuntimeError(
+            f"phone low_frequency_estimate confidence {confidence:.2f} dB is below "
+            f"{args.auto_frequency_min_confidence_db:.2f} dB: {estimate}"
+        )
+    if args.auto_frequency_step_hz <= 0:
+        raise RuntimeError("--auto-frequency-step-hz must be positive")
+    low = clamp(frequency - args.auto_frequency_half_width_hz, args.min_search_frequency_hz, args.max_search_frequency_hz)
+    high = clamp(frequency + args.auto_frequency_half_width_hz, args.min_search_frequency_hz, args.max_search_frequency_hz)
+    count = int(math.floor((high - low) / args.auto_frequency_step_hz)) + 1
+    frequencies = [low + index * args.auto_frequency_step_hz for index in range(count)]
+    if not any(abs(candidate - frequency) < 1e-6 for candidate in frequencies):
+        frequencies.append(frequency)
+    return sorted({round(candidate, 6) for candidate in frequencies})
+
+
 def normalize_phase_deg(phase_deg: float) -> float:
     return float(phase_deg % 360.0)
 
@@ -176,8 +213,8 @@ def collect_score(
     }
 
 
-def build_candidates(args: argparse.Namespace) -> list[Candidate]:
-    frequencies = parse_float_list(args.search_frequencies_hz)
+def build_candidates(args: argparse.Namespace, status: dict[str, Any] | None = None) -> list[Candidate]:
+    frequencies = resolve_search_frequencies(args, status)
     amplitudes = parse_float_list(args.search_amplitudes)
     phases = parse_float_list(args.search_phases_deg)
     return unique_candidates([
@@ -338,9 +375,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     if mic_rms_dbfs(initial_status) is None:
         raise RuntimeError(f"phone mic meter is not ready: {initial_status}")
 
-    candidates = build_candidates(args)
     source_state = ToneState(args.source_frequency_hz, args.source_amplitude, 0.0)
-    anti_state = ToneState(candidates[0].frequency_hz if candidates else 80.0, 0.0, 0.0)
+    anti_state = ToneState(args.initial_anti_frequency_hz, 0.0, 0.0)
 
     config = {
         "started_utc": started_at.isoformat(),
@@ -351,9 +387,13 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "source_amplitude": args.source_amplitude,
         "source_sample_rate": args.source_sample_rate,
         "anti_sample_rate": args.anti_sample_rate,
-        "search_frequencies_hz": parse_float_list(args.search_frequencies_hz),
+        "search_frequencies_hz": args.search_frequencies_hz,
         "search_amplitudes": parse_float_list(args.search_amplitudes),
         "search_phases_deg": parse_float_list(args.search_phases_deg),
+        "auto_frequency_half_width_hz": args.auto_frequency_half_width_hz,
+        "auto_frequency_step_hz": args.auto_frequency_step_hz,
+        "auto_frequency_min_confidence_db": args.auto_frequency_min_confidence_db,
+        "initial_anti_frequency_hz": args.initial_anti_frequency_hz,
         "search_mode": args.search_mode,
         "adaptive_rounds": args.adaptive_rounds,
         "adaptive_frequency_step_hz": args.adaptive_frequency_step_hz,
@@ -400,9 +440,16 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     )
 
     with source_stream, anti_stream:
-        anti_state.set(candidates[0].frequency_hz if candidates else 80.0, 0.0, 0.0)
+        anti_state.set(args.initial_anti_frequency_hz, 0.0, 0.0)
         print(f"warming source for {args.source_warmup_sec:.1f}s", flush=True)
         time.sleep(args.source_warmup_sec)
+        warmed_status = fetch_heartbeat(args.server_url)
+        frequency_estimate = low_frequency_estimate_from_status(warmed_status)
+        candidates = build_candidates(args, warmed_status)
+        config["resolved_search_frequencies_hz"] = sorted({candidate.frequency_hz for candidate in candidates})
+        config["phone_low_frequency_estimate_after_warmup"] = frequency_estimate
+        (run_dir / "config.json").write_text(json.dumps(config, indent=2) + "\n")
+        anti_state.set(candidates[0].frequency_hz if candidates else args.initial_anti_frequency_hz, 0.0, 0.0)
         print("collecting source-only baseline", flush=True)
         time.sleep(args.settle_sec)
         baseline_candidate = anti_state.snapshot()
@@ -575,7 +622,11 @@ def main() -> int:
     parser.add_argument("--source-amplitude", type=float, default=0.16)
     parser.add_argument("--source-sample-rate", type=int, default=44100)
     parser.add_argument("--anti-sample-rate", type=int, default=48000)
+    parser.add_argument("--initial-anti-frequency-hz", type=float, default=80.0)
     parser.add_argument("--search-frequencies-hz", default="60,80,100")
+    parser.add_argument("--auto-frequency-half-width-hz", type=float, default=20.0)
+    parser.add_argument("--auto-frequency-step-hz", type=float, default=10.0)
+    parser.add_argument("--auto-frequency-min-confidence-db", type=float, default=0.0)
     parser.add_argument("--search-amplitudes", default="0.03,0.06,0.09")
     parser.add_argument("--search-phases-deg", default="0,90,180,270")
     parser.add_argument("--search-mode", choices=("grid", "adaptive"), default="grid")
