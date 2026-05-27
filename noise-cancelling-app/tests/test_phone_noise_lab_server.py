@@ -94,3 +94,38 @@ def test_server_exposes_state_command_log_and_artifacts(tmp_path: Path) -> None:
         server.shutdown()
         server.server_close()
         thread.join(timeout=5.0)
+
+
+def test_server_preserves_phone_mic_meter_heartbeat(tmp_path: Path) -> None:
+    server, thread = _start_server(tmp_path)
+    host, port = server.server_address
+    base_url = f"http://{host}:{port}"
+    try:
+        heartbeat = _post_json(
+            f"{base_url}/api/phone-heartbeat",
+            {
+                "screen": "phone-noise-source",
+                "connection_state": "connected",
+                "audio_primed": True,
+                "playing": False,
+                "mic_meter": {
+                    "ok": True,
+                    "rms_dbfs": -42.5,
+                    "peak_dbfs": -20.0,
+                    "sample_rate": 48000,
+                    "is_streaming": True,
+                    "detail": "Mic meter active",
+                },
+            },
+        )
+
+        assert heartbeat["status"]["mic_meter"]["ok"] is True
+        assert heartbeat["status"]["mic_meter"]["rms_dbfs"] == -42.5
+        assert heartbeat["status"]["mic_meter"]["is_streaming"] is True
+
+        readback = _read_json(f"{base_url}/api/phone-heartbeat")
+        assert readback["status"]["mic_meter"]["peak_dbfs"] == -20.0
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5.0)

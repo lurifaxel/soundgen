@@ -10,7 +10,13 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
+import {
+  requestRecordingPermissionsAsync,
+  setAudioModeAsync,
+  useAudioPlayer,
+  useAudioPlayerStatus,
+  useAudioStream,
+} from "expo-audio";
 
 const DEFAULT_SERVER_URL = process.env.EXPO_PUBLIC_PHONE_LAB_SERVER_URL || "http://127.0.0.1:8765";
 
@@ -33,6 +39,25 @@ function formatTimestamp(value) {
   }).format(value);
 }
 
+function rmsDbfsFromFloat32(buffer) {
+  const frames = new Float32Array(buffer);
+  if (!frames.length) {
+    return { rms_dbfs: -120, peak_dbfs: -120 };
+  }
+  let sumSquares = 0;
+  let peak = 0;
+  for (const sample of frames) {
+    const value = Number(sample);
+    sumSquares += value * value;
+    peak = Math.max(peak, Math.abs(value));
+  }
+  const rms = Math.sqrt(sumSquares / frames.length);
+  return {
+    rms_dbfs: 20 * Math.log10(Math.max(rms, 1e-6)),
+    peak_dbfs: 20 * Math.log10(Math.max(peak, 1e-6)),
+  };
+}
+
 export default function App() {
   const [serverUrl, setServerUrl] = useState(DEFAULT_SERVER_URL);
   const [serverInput, setServerInput] = useState(DEFAULT_SERVER_URL);
@@ -44,6 +69,14 @@ export default function App() {
   const [lastError, setLastError] = useState("");
   const [lastStateRefreshAt, setLastStateRefreshAt] = useState(null);
   const [lastCommandChangeAt, setLastCommandChangeAt] = useState(null);
+  const [micStatus, setMicStatus] = useState({
+    ok: false,
+    rms_dbfs: -120,
+    peak_dbfs: -120,
+    sample_rate: 48000,
+    updated_at_ms: null,
+    detail: "Mic meter starting...",
+  });
 
   const player = useAudioPlayer(null);
   const playerStatus = useAudioPlayerStatus(player);
@@ -52,6 +85,31 @@ export default function App() {
   const audioPrimedRef = useRef(false);
   const audioPrimePromiseRef = useRef(null);
   const playingRef = useRef(false);
+  const micStatusRef = useRef(micStatus);
+  const lastMicUiUpdateRef = useRef(0);
+
+  const { stream: micStream, isStreaming: micIsStreaming } = useAudioStream({
+    sampleRate: 48000,
+    channels: 1,
+    encoding: "float32",
+    onBuffer: (buffer) => {
+      const levels = rmsDbfsFromFloat32(buffer.data);
+      const next = {
+        ok: true,
+        rms_dbfs: levels.rms_dbfs,
+        peak_dbfs: levels.peak_dbfs,
+        sample_rate: Number(buffer.sampleRate || 48000),
+        updated_at_ms: Date.now(),
+        detail: "Mic meter active",
+        is_streaming: true,
+      };
+      micStatusRef.current = next;
+      if (Date.now() - lastMicUiUpdateRef.current > 250) {
+        lastMicUiUpdateRef.current = Date.now();
+        setMicStatus(next);
+      }
+    },
+  });
 
   useEffect(() => {
     setPlaying(Boolean(playerStatus?.playing));
@@ -81,6 +139,10 @@ export default function App() {
           server_url: url,
           revision: Number(state?.revision ?? -1),
           current_command_kind: state?.current_command?.kind || "unknown",
+          mic_meter: {
+            ...micStatusRef.current,
+            is_streaming: Boolean(micStatusRef.current.ok),
+          },
         }),
       });
     } catch {
@@ -128,6 +190,7 @@ export default function App() {
       try {
         setConnectionDetail(auto ? "Priming audio automatically..." : "Priming audio...");
         await setAudioModeAsync({
+          allowsRecording: true,
           playsInSilentMode: true,
           shouldPlayInBackground: false,
           interruptionMode: "doNotMix",
@@ -163,6 +226,61 @@ export default function App() {
   useEffect(() => {
     void primeAudio(true).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function startMicMeter() {
+      try {
+        const permission = await requestRecordingPermissionsAsync();
+        if (!permission.granted) {
+          const next = {
+            ok: false,
+            rms_dbfs: -120,
+            peak_dbfs: -120,
+            sample_rate: 48000,
+            updated_at_ms: Date.now(),
+            detail: "Microphone permission denied",
+            is_streaming: false,
+          };
+          micStatusRef.current = next;
+          setMicStatus(next);
+          return;
+        }
+        await setAudioModeAsync({
+          allowsRecording: true,
+          playsInSilentMode: true,
+          shouldPlayInBackground: false,
+          interruptionMode: "mixWithOthers",
+        });
+        if (!cancelled) {
+          await micStream.start();
+        }
+      } catch (error) {
+        const next = {
+          ok: false,
+          rms_dbfs: -120,
+          peak_dbfs: -120,
+          sample_rate: 48000,
+          updated_at_ms: Date.now(),
+          detail: `Mic meter failed: ${String(error?.message || error)}`,
+          is_streaming: false,
+        };
+        micStatusRef.current = next;
+        setMicStatus(next);
+      }
+    }
+
+    void startMicMeter();
+    return () => {
+      cancelled = true;
+      try {
+        micStream.stop();
+      } catch {
+        // Stream may already be stopped during hot reload.
+      }
+    };
+  }, [micStream]);
 
   async function refreshState(url) {
     try {
@@ -311,6 +429,10 @@ export default function App() {
           <Text style={styles.commandLine}>Last sync: {formatTimestamp(lastStateRefreshAt)}</Text>
           <Text style={styles.commandLine}>Server base URL: {String(currentState?.base_url || serverUrl)}</Text>
           <Text style={styles.commandLine}>Command log file: {String(currentState?.command_log_file || "phone_command_log.jsonl")}</Text>
+          <Text style={styles.commandLine}>
+            Mic meter: {micStatus.ok ? `${micStatus.rms_dbfs.toFixed(1)} dBFS RMS, peak ${micStatus.peak_dbfs.toFixed(1)} dBFS` : micStatus.detail}
+          </Text>
+          <Text style={styles.commandLine}>Mic stream: {micStatus.ok || micIsStreaming ? "streaming" : "stopped"}</Text>
         </View>
       </ScrollView>
     </SafeAreaView>

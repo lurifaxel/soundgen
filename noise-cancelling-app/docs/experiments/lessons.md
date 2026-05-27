@@ -15,6 +15,9 @@ This is the short, reusable memory for experiment work. Keep it to durable findi
 - The GUI should treat `adb reverse`, Metro readiness, phone server health, foreground `MainActivity`, and phone heartbeat as one startup contract; any missing piece can look like an audio failure.
 - Mic metrics are useful for confirming the pipeline, but they do not directly equal human loudness.
 - Python modules used by both scripts and package-style imports need dual-mode imports or a repo-root `sys.path` setup; direct commands such as `python src/noise_canceller.py --gui` do not automatically make `src.*` package imports available.
+- Android phone mic dBFS is relative to the phone audio pipeline, not room SPL. Use deltas, not absolute values, as the experiment metric.
+- The LG H870 phone mic telemetry can see an 80 Hz JBL Flip 5 tone clearly at the current setup: `+37.6 dB` RMS mean vs pre-tone baseline on 2026-05-27.
+- Phone mic telemetry/AGC can lag after a tone starts or stops. Future ANC scoring should include a settle delay after each playback or anti-noise change.
 - A tone auto-lock controller can lock onto room hum around `60-108 Hz` if it starts when the target tone is absent; the analysis window has to overlap a real tone window, or the lock needs a stronger hum-rejection gate.
 - Using the phone server's exact `play_tone` WAV as the reference signal can achieve a real feedforward win on the LG_H870, but only if the controller starts first and waits for the live command.
 - The same phone-reference feedforward strategy generalized from 120 Hz to 1000 Hz and still cleared the 6 dB target, so the reference-source approach is worth carrying forward as a real candidate instead of a one-tone trick.
