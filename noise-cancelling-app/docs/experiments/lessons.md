@@ -20,6 +20,7 @@ Some items below are from older LG_H870 phone-tone or phone-reference experiment
 - The older LG_H870 phone-tone setup could see an 80 Hz JBL Flip 5 tone clearly when the source path was healthy: `+37.6 dB` RMS mean vs pre-tone baseline on 2026-05-27.
 - For the JBL Flip 5 quiet-spot setup specifically, source visibility is the gating issue: the current physical path does not reliably present an 80 Hz source to the phone across runs.
 - The current JBL/MacBook/phone geometry is not sufficient for the target as tested so far. The 80 Hz authority gap and source-visibility sweeps both say more cancellation search on this exact setup is not worth time.
+- For the narrowed `140 Hz` goal, the current setup can work: the quiet-spot search produced a `7.43 dB` reduction for `10 s` on 2026-05-27 with `140 Hz`, `0.105` amplitude, and `22.5 deg` phase.
 - Phone mic telemetry/AGC can lag after a tone starts or stops. Future ANC scoring should include a settle delay after each playback or anti-noise change.
 - Phone-feedback quiet-spot scoring needs a warm source-only baseline; otherwise the baseline can include startup ramp from about `-49` to `-20 dBFS` and make later candidates look falsely worse.
 - A single warmed source baseline still drifts over a long phone-feedback candidate sweep; compare each candidate to a nearby source-only control instead of one global baseline.
