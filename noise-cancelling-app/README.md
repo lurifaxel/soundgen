@@ -279,6 +279,17 @@ python scripts/run_phone_quiet_spot_suite.py \
 
 The suite runs `80`, `140`, and `200 Hz`, writes one run directory per frequency, and exits successfully only if all three pass the `10 dB` for `10s` success gate.
 
+Before a long quiet-spot search, check whether the MacBook speaker has enough acoustic authority at the phone mic compared with the JBL source:
+
+```bash
+python scripts/run_phone_source_authority.py \
+  --source-output-device 3 \
+  --anti-output-device 2 \
+  --server-url http://127.0.0.1:8765
+```
+
+This measures ambient, JBL-only, and MacBook-only levels at `80`, `140`, and `200 Hz`. If MacBook-only is much lower than JBL-only at the phone, change placement or output routing before running the proof suite.
+
 Use `--quick` when you mainly want to verify the flow or compare rough settings. Use a longer run when the result looks noisy, the phone or Mac setup is moving around, or you want a more stable read on the tone-frequency reduction.
 
 For a longer, more ear-friendly check, use `--listen`:
