@@ -1,6 +1,7 @@
 # Experiment Learnings
 
 This is the short, reusable memory for experiment work. Keep it to durable findings, not per-run notes.
+Some items below are from older LG_H870 phone-tone or phone-reference experiments, not the JBL Flip 5 quiet-spot setup. Keep setup context attached to each bullet.
 
 ## Current Learnings
 
@@ -16,7 +17,9 @@ This is the short, reusable memory for experiment work. Keep it to durable findi
 - Mic metrics are useful for confirming the pipeline, but they do not directly equal human loudness.
 - Python modules used by both scripts and package-style imports need dual-mode imports or a repo-root `sys.path` setup; direct commands such as `python src/noise_canceller.py --gui` do not automatically make `src.*` package imports available.
 - Android phone mic dBFS is relative to the phone audio pipeline, not room SPL. Use deltas, not absolute values, as the experiment metric.
-- The LG H870 phone mic telemetry can see an 80 Hz JBL Flip 5 tone clearly at the current setup: `+37.6 dB` RMS mean vs pre-tone baseline on 2026-05-27.
+- The older LG_H870 phone-tone setup could see an 80 Hz JBL Flip 5 tone clearly when the source path was healthy: `+37.6 dB` RMS mean vs pre-tone baseline on 2026-05-27.
+- For the JBL Flip 5 quiet-spot setup specifically, source visibility is the gating issue: the current physical path does not reliably present an 80 Hz source to the phone across runs.
+- The current JBL/MacBook/phone geometry is not sufficient for the target as tested so far. The 80 Hz authority gap and source-visibility sweeps both say more cancellation search on this exact setup is not worth time.
 - Phone mic telemetry/AGC can lag after a tone starts or stops. Future ANC scoring should include a settle delay after each playback or anti-noise change.
 - Phone-feedback quiet-spot scoring needs a warm source-only baseline; otherwise the baseline can include startup ramp from about `-49` to `-20 dBFS` and make later candidates look falsely worse.
 - A single warmed source baseline still drifts over a long phone-feedback candidate sweep; compare each candidate to a nearby source-only control instead of one global baseline.
@@ -36,6 +39,8 @@ This is the short, reusable memory for experiment work. Keep it to durable findi
 - The experimental tone-seeded/path-aware branch did not improve the result and regressed badly; treat that detour as discarded unless there is a new reason to revisit it.
 
 ## 1000 Hz Reference Band
+
+This section is about the older LG_H870 phone-tone/reference setup, not the JBL Flip 5 quiet-spot setup.
 
 These are rough, device-specific `tone_mag_delta_db` ballparks for the LG_H870 setup, not calibrated SPL.
 
