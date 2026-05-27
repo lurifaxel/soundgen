@@ -261,6 +261,56 @@ def should_replace_best(score: dict[str, Any], best_score: dict[str, Any] | None
     return best_score is None or float(score["reduction_db"]) > float(best_score["reduction_db"])
 
 
+def candidate_key(candidate: Candidate) -> tuple[float, float, float]:
+    return (
+        round(candidate.frequency_hz, 6),
+        round(candidate.amplitude, 6),
+        round(normalize_phase_deg(candidate.phase_deg), 6),
+    )
+
+
+def top_unique_scores(scores: list[dict[str, Any]], count: int) -> list[dict[str, Any]]:
+    ranked = sorted(
+        [score for score in scores if score.get("reduction_db") is not None],
+        key=lambda score: float(score["reduction_db"]),
+        reverse=True,
+    )
+    selected: list[dict[str, Any]] = []
+    seen: set[tuple[float, float, float]] = set()
+    for score in ranked:
+        key = candidate_key(candidate_from_score(score))
+        if key in seen:
+            continue
+        seen.add(key)
+        selected.append(score)
+        if len(selected) >= count:
+            break
+    return selected
+
+
+def summarize_confirmation(candidate: Candidate, scores: list[dict[str, Any]]) -> dict[str, Any]:
+    reductions = [
+        float(score["reduction_db"])
+        for score in scores
+        if isinstance(score.get("reduction_db"), (int, float))
+    ]
+    rms_values = [
+        float(score["rms_mean_dbfs"])
+        for score in scores
+        if isinstance(score.get("rms_mean_dbfs"), (int, float))
+    ]
+    return {
+        "candidate": candidate.__dict__,
+        "repeat_count": len(scores),
+        "valid_reduction_count": len(reductions),
+        "reduction_mean_db": float(np.mean(reductions)) if reductions else None,
+        "reduction_min_db": float(np.min(reductions)) if reductions else None,
+        "reduction_max_db": float(np.max(reductions)) if reductions else None,
+        "rms_mean_dbfs": float(np.mean(rms_values)) if rms_values else None,
+        "scores": scores,
+    }
+
+
 def evaluate_success_gate(
     final_score: dict[str, Any] | None,
     *,
@@ -410,6 +460,9 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "baseline_sec": args.baseline_sec,
         "final_hold_sec": args.final_hold_sec,
         "final_control_sec": args.final_control_sec,
+        "confirmation_candidates": args.confirmation_candidates,
+        "confirmation_repeats": args.confirmation_repeats,
+        "confirmation_score_sec": args.confirmation_score_sec,
         "target_reduction_db": args.target_reduction_db,
         "required_success_sec": args.required_success_sec,
         "max_instant_worsening_db": args.max_instant_worsening_db,
@@ -536,8 +589,57 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 amplitude_step *= args.adaptive_step_decay
                 phase_step *= args.adaptive_step_decay
 
-        if best_score is not None:
+        confirmation_summaries: list[dict[str, Any]] = []
+        confirmed_best_summary: dict[str, Any] | None = None
+        if best_score is not None and args.confirmation_candidates > 0 and args.confirmation_repeats > 0:
+            confirmation_candidates = top_unique_scores(candidate_scores, args.confirmation_candidates)
+            print(
+                f"confirming top {len(confirmation_candidates)} candidates "
+                f"with {args.confirmation_repeats} repeats",
+                flush=True,
+            )
+            for candidate_index, seed_score in enumerate(confirmation_candidates, start=1):
+                candidate = candidate_from_score(seed_score)
+                repeated_scores: list[dict[str, Any]] = []
+                for repeat_index in range(1, args.confirmation_repeats + 1):
+                    score = score_candidate(
+                        candidate=candidate,
+                        anti_state=anti_state,
+                        server_url=args.server_url,
+                        settle_sec=args.settle_sec,
+                        score_sec=args.confirmation_score_sec,
+                        poll_sec=args.poll_sec,
+                        baseline_rms=baseline_rms,
+                        interleave_control=args.interleave_control,
+                        all_samples=all_samples,
+                        phase_prefix=f"confirm_{candidate_index:02d}_{repeat_index:02d}",
+                    )
+                    repeated_scores.append(score)
+                summary = summarize_confirmation(candidate, repeated_scores)
+                confirmation_summaries.append(summary)
+                print(
+                    "  confirmed "
+                    f"{candidate} mean={summary['reduction_mean_db']} "
+                    f"min={summary['reduction_min_db']} dB",
+                    flush=True,
+                )
+                if (
+                    summary.get("reduction_mean_db") is not None
+                    and (
+                        confirmed_best_summary is None
+                        or float(summary["reduction_mean_db"]) > float(confirmed_best_summary["reduction_mean_db"])
+                    )
+                ):
+                    confirmed_best_summary = summary
+
+        if confirmed_best_summary is not None:
+            best_candidate = Candidate(**confirmed_best_summary["candidate"])
+        elif best_score is not None:
             best_candidate = Candidate(**best_score["candidate"])
+        else:
+            best_candidate = None
+
+        if best_candidate is not None:
             final_control_score = None
             if args.interleave_control:
                 anti_state.set(best_candidate.frequency_hz, 0.0, best_candidate.phase_deg)
@@ -599,6 +701,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "candidate_scores": candidate_scores,
         "adaptive_rounds": adaptive_round_summaries,
         "best_score": best_score,
+        "confirmation_summaries": confirmation_summaries,
+        "confirmed_best_summary": confirmed_best_summary,
         "final_score": final_score,
         "success_gate": success_gate,
         "success_10db_for_10s": bool(success_gate["ok"]),
@@ -626,7 +730,7 @@ def main() -> int:
     parser.add_argument("--search-frequencies-hz", default="60,80,100")
     parser.add_argument("--auto-frequency-half-width-hz", type=float, default=20.0)
     parser.add_argument("--auto-frequency-step-hz", type=float, default=10.0)
-    parser.add_argument("--auto-frequency-min-confidence-db", type=float, default=0.0)
+    parser.add_argument("--auto-frequency-min-confidence-db", type=float, default=6.0)
     parser.add_argument("--search-amplitudes", default="0.03,0.06,0.09")
     parser.add_argument("--search-phases-deg", default="0,90,180,270")
     parser.add_argument("--search-mode", choices=("grid", "adaptive"), default="grid")
@@ -640,11 +744,14 @@ def main() -> int:
     parser.add_argument("--min-search-amplitude", type=float, default=0.0)
     parser.add_argument("--max-search-amplitude", type=float, default=0.18)
     parser.add_argument("--settle-sec", type=float, default=0.8)
-    parser.add_argument("--source-warmup-sec", type=float, default=5.0)
+    parser.add_argument("--source-warmup-sec", type=float, default=10.0)
     parser.add_argument("--score-sec", type=float, default=1.2)
     parser.add_argument("--baseline-sec", type=float, default=2.0)
     parser.add_argument("--final-hold-sec", type=float, default=4.0)
     parser.add_argument("--final-control-sec", type=float, default=0.0)
+    parser.add_argument("--confirmation-candidates", type=int, default=3)
+    parser.add_argument("--confirmation-repeats", type=int, default=2)
+    parser.add_argument("--confirmation-score-sec", type=float, default=2.0)
     parser.add_argument("--target-reduction-db", type=float, default=10.0)
     parser.add_argument("--required-success-sec", type=float, default=10.0)
     parser.add_argument("--max-instant-worsening-db", type=float, default=1.0)

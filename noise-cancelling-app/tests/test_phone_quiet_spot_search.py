@@ -44,6 +44,40 @@ def test_should_replace_best_uses_reduction_db() -> None:
     assert quiet.should_replace_best({"reduction_db": None}, {"reduction_db": 0.2}) is False
 
 
+def test_top_unique_scores_keeps_best_per_candidate() -> None:
+    scores = [
+        {"candidate": {"frequency_hz": 80.0, "amplitude": 0.09, "phase_deg": 0.0}, "reduction_db": 2.0},
+        {"candidate": {"frequency_hz": 80.0, "amplitude": 0.09, "phase_deg": 360.0}, "reduction_db": 8.0},
+        {"candidate": {"frequency_hz": 75.0, "amplitude": 0.09, "phase_deg": 0.0}, "reduction_db": 4.0},
+        {"candidate": {"frequency_hz": 90.0, "amplitude": 0.09, "phase_deg": 0.0}, "reduction_db": None},
+    ]
+
+    selected = quiet.top_unique_scores(scores, 2)
+
+    assert [score["reduction_db"] for score in selected] == [8.0, 4.0]
+
+
+def test_summarize_confirmation_uses_valid_reductions() -> None:
+    candidate = quiet.Candidate(frequency_hz=80.0, amplitude=0.09, phase_deg=0.0)
+
+    summary = quiet.summarize_confirmation(
+        candidate,
+        [
+            {"reduction_db": 1.0, "rms_mean_dbfs": -30.0},
+            {"reduction_db": 3.0, "rms_mean_dbfs": -32.0},
+            {"reduction_db": None, "rms_mean_dbfs": None},
+        ],
+    )
+
+    assert summary["candidate"] == candidate.__dict__
+    assert summary["repeat_count"] == 3
+    assert summary["valid_reduction_count"] == 2
+    assert summary["reduction_mean_db"] == 2.0
+    assert summary["reduction_min_db"] == 1.0
+    assert summary["reduction_max_db"] == 3.0
+    assert summary["rms_mean_dbfs"] == -31.0
+
+
 def test_resolve_search_frequencies_from_phone_estimate() -> None:
     args = SimpleNamespace(
         search_frequencies_hz="auto",
