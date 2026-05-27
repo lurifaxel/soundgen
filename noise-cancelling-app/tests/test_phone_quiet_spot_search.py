@@ -41,3 +41,49 @@ def test_should_replace_best_uses_reduction_db() -> None:
     assert quiet.should_replace_best({"reduction_db": 0.1}, {"reduction_db": 0.2}) is False
     assert quiet.should_replace_best({"reduction_db": 0.3}, {"reduction_db": 0.2}) is True
     assert quiet.should_replace_best({"reduction_db": None}, {"reduction_db": 0.2}) is False
+
+
+def test_success_gate_requires_reduction_duration_and_safety() -> None:
+    final_score = {
+        "duration_sec": 10.0,
+        "reduction_db": 10.5,
+        "rms_max_dbfs": -30.0,
+        "peak_max_dbfs": -12.0,
+        "local_control_score": {
+            "rms_max_dbfs": -28.0,
+        },
+    }
+
+    result = quiet.evaluate_success_gate(
+        final_score,
+        target_reduction_db=10.0,
+        required_duration_sec=10.0,
+        max_instant_worsening_db=1.0,
+        max_peak_dbfs=-3.0,
+    )
+
+    assert result["ok"] is True
+    assert result["failed_checks"] == []
+
+
+def test_success_gate_rejects_loud_or_short_candidate() -> None:
+    final_score = {
+        "duration_sec": 4.0,
+        "reduction_db": 10.5,
+        "rms_max_dbfs": -20.0,
+        "peak_max_dbfs": -1.0,
+        "local_control_score": {
+            "rms_max_dbfs": -28.0,
+        },
+    }
+
+    result = quiet.evaluate_success_gate(
+        final_score,
+        target_reduction_db=10.0,
+        required_duration_sec=10.0,
+        max_instant_worsening_db=1.0,
+        max_peak_dbfs=-3.0,
+    )
+
+    assert result["ok"] is False
+    assert result["failed_checks"] == ["duration", "instant_worsening", "peak"]

@@ -118,6 +118,10 @@ def mean_dbfs(values: list[float]) -> float | None:
     return float(np.mean(values)) if values else None
 
 
+def numeric_or_none(value: Any) -> float | None:
+    return float(value) if isinstance(value, (int, float)) else None
+
+
 def collect_score(
     *,
     server_url: str,
@@ -129,21 +133,27 @@ def collect_score(
     started = time.monotonic()
     samples: list[dict[str, Any]] = []
     rms_values: list[float] = []
+    peak_values: list[float] = []
     while time.monotonic() - started < duration_sec:
         elapsed = time.monotonic() - started
         try:
             status = fetch_heartbeat(server_url)
             rms = mic_rms_dbfs(status)
+            mic_meter = status.get("mic_meter")
+            peak = numeric_or_none(mic_meter.get("peak_dbfs")) if isinstance(mic_meter, dict) else None
             sample = {
                 "phase": phase,
                 "elapsed_sec": elapsed,
                 "candidate": candidate.__dict__,
                 "rms_dbfs": rms,
-                "mic_meter": status.get("mic_meter"),
+                "peak_dbfs": peak,
+                "mic_meter": mic_meter,
                 "phone_updated_utc": status.get("updated_utc"),
             }
             if rms is not None:
                 rms_values.append(rms)
+            if peak is not None:
+                peak_values.append(peak)
         except Exception as exc:  # noqa: BLE001 - tolerate short heartbeat misses.
             sample = {
                 "phase": phase,
@@ -157,9 +167,11 @@ def collect_score(
         "phase": phase,
         "candidate": candidate.__dict__,
         "sample_count": len(samples),
+        "duration_sec": duration_sec,
         "rms_mean_dbfs": mean_dbfs(rms_values),
         "rms_min_dbfs": float(np.min(rms_values)) if rms_values else None,
         "rms_max_dbfs": float(np.max(rms_values)) if rms_values else None,
+        "peak_max_dbfs": float(np.max(peak_values)) if peak_values else None,
         "samples": samples,
     }
 
@@ -210,6 +222,61 @@ def should_replace_best(score: dict[str, Any], best_score: dict[str, Any] | None
     if score.get("reduction_db") is None:
         return False
     return best_score is None or float(score["reduction_db"]) > float(best_score["reduction_db"])
+
+
+def evaluate_success_gate(
+    final_score: dict[str, Any] | None,
+    *,
+    target_reduction_db: float,
+    required_duration_sec: float,
+    max_instant_worsening_db: float,
+    max_peak_dbfs: float,
+) -> dict[str, Any]:
+    if final_score is None:
+        return {
+            "ok": False,
+            "reason": "missing final score",
+        }
+    control = final_score.get("local_control_score")
+    reduction = numeric_or_none(final_score.get("reduction_db"))
+    duration = numeric_or_none(final_score.get("duration_sec"))
+    candidate_rms_max = numeric_or_none(final_score.get("rms_max_dbfs"))
+    candidate_peak_max = numeric_or_none(final_score.get("peak_max_dbfs"))
+    control_rms_max = numeric_or_none(control.get("rms_max_dbfs")) if isinstance(control, dict) else None
+
+    reduction_ok = reduction is not None and reduction >= target_reduction_db
+    duration_ok = duration is not None and duration >= required_duration_sec
+    instant_worsening_ok = (
+        candidate_rms_max is not None
+        and control_rms_max is not None
+        and candidate_rms_max <= control_rms_max + max_instant_worsening_db
+    )
+    peak_ok = candidate_peak_max is None or candidate_peak_max <= max_peak_dbfs
+    ok = bool(reduction_ok and duration_ok and instant_worsening_ok and peak_ok)
+
+    failed_checks = [
+        name
+        for name, passed in (
+            ("reduction", reduction_ok),
+            ("duration", duration_ok),
+            ("instant_worsening", instant_worsening_ok),
+            ("peak", peak_ok),
+        )
+        if not passed
+    ]
+    return {
+        "ok": ok,
+        "failed_checks": failed_checks,
+        "target_reduction_db": target_reduction_db,
+        "required_duration_sec": required_duration_sec,
+        "max_instant_worsening_db": max_instant_worsening_db,
+        "max_peak_dbfs": max_peak_dbfs,
+        "reduction_db": reduction,
+        "duration_sec": duration,
+        "candidate_rms_max_dbfs": candidate_rms_max,
+        "control_rms_max_dbfs": control_rms_max,
+        "candidate_peak_max_dbfs": candidate_peak_max,
+    }
 
 
 def score_candidate(
@@ -302,6 +369,11 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "score_sec": args.score_sec,
         "baseline_sec": args.baseline_sec,
         "final_hold_sec": args.final_hold_sec,
+        "final_control_sec": args.final_control_sec,
+        "target_reduction_db": args.target_reduction_db,
+        "required_success_sec": args.required_success_sec,
+        "max_instant_worsening_db": args.max_instant_worsening_db,
+        "max_peak_dbfs": args.max_peak_dbfs,
         "poll_sec": args.poll_sec,
         "interleave_control": args.interleave_control,
         "algorithm_note": "Optimizer only scores candidate anti-tones from phone RMS; it does not read the source fixture frequency.",
@@ -424,9 +496,10 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 anti_state.set(best_candidate.frequency_hz, 0.0, best_candidate.phase_deg)
                 print(f"collecting final source-only control for {best_candidate}", flush=True)
                 time.sleep(args.settle_sec)
+                final_control_sec = args.final_control_sec if args.final_control_sec > 0 else args.final_hold_sec
                 final_control_score = collect_score(
                     server_url=args.server_url,
-                    duration_sec=args.score_sec,
+                    duration_sec=final_control_sec,
                     poll_sec=args.poll_sec,
                     phase="final_control",
                     candidate=anti_state.snapshot(),
@@ -458,6 +531,14 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             anti_state.set(80.0, 0.0, 0.0)
             final_score = None
 
+        success_gate = evaluate_success_gate(
+            final_score,
+            target_reduction_db=args.target_reduction_db,
+            required_duration_sec=args.required_success_sec,
+            max_instant_worsening_db=args.max_instant_worsening_db,
+            max_peak_dbfs=args.max_peak_dbfs,
+        )
+
     samples_path = run_dir / "phone_mic_samples.jsonl"
     with samples_path.open("w") as sample_file:
         for sample in all_samples:
@@ -472,12 +553,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "adaptive_rounds": adaptive_round_summaries,
         "best_score": best_score,
         "final_score": final_score,
-        "success_10db_for_10s": bool(
-            final_score
-            and final_score.get("reduction_db") is not None
-            and float(final_score["reduction_db"]) >= 10.0
-            and args.final_hold_sec >= 10.0
-        ),
+        "success_gate": success_gate,
+        "success_10db_for_10s": bool(success_gate["ok"]),
         "artifacts": {
             "config": str(run_dir / "config.json"),
             "samples": str(samples_path),
@@ -516,6 +593,11 @@ def main() -> int:
     parser.add_argument("--score-sec", type=float, default=1.2)
     parser.add_argument("--baseline-sec", type=float, default=2.0)
     parser.add_argument("--final-hold-sec", type=float, default=4.0)
+    parser.add_argument("--final-control-sec", type=float, default=0.0)
+    parser.add_argument("--target-reduction-db", type=float, default=10.0)
+    parser.add_argument("--required-success-sec", type=float, default=10.0)
+    parser.add_argument("--max-instant-worsening-db", type=float, default=1.0)
+    parser.add_argument("--max-peak-dbfs", type=float, default=-3.0)
     parser.add_argument("--poll-sec", type=float, default=0.25)
     parser.add_argument("--interleave-control", action="store_true")
     parser.add_argument("--output-dir", default="runs/phone_quiet_spot_search")
