@@ -28,6 +28,8 @@ When to stop, rerun, or abandon the idea.
 - Signal type
 - Control path
 - Important parameters
+- Source settings: include JBL device, JBL physical volume if known, and `--source-amplitude` or equivalent generated source level.
+- Anti-noise settings: include Mac output device, Mac system volume, and anti-noise amplitude range.
 - Commit hash
 - Hardware check: explicitly verify which machine/device chain is being used (for example Mac vs RPi, and whether the phone/USB/adb path is actually connected) before running.
 
