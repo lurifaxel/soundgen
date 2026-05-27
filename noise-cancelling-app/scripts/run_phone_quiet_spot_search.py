@@ -177,6 +177,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "baseline_sec": args.baseline_sec,
         "final_hold_sec": args.final_hold_sec,
         "poll_sec": args.poll_sec,
+        "interleave_control": args.interleave_control,
         "algorithm_note": "Optimizer only scores candidate anti-tones from phone RMS; it does not read the source fixture frequency.",
     }
     (run_dir / "config.json").write_text(json.dumps(config, indent=2) + "\n")
@@ -219,6 +220,20 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         print(f"baseline rms={baseline_rms}", flush=True)
 
         for index, candidate in enumerate(candidates, start=1):
+            local_control_score = None
+            if args.interleave_control:
+                anti_state.set(candidate.frequency_hz, 0.0, candidate.phase_deg)
+                print(f"candidate {index}/{len(candidates)} local source-only control", flush=True)
+                time.sleep(args.settle_sec)
+                local_control_score = collect_score(
+                    server_url=args.server_url,
+                    duration_sec=args.score_sec,
+                    poll_sec=args.poll_sec,
+                    phase="candidate_control",
+                    candidate=anti_state.snapshot(),
+                )
+                all_samples.extend(local_control_score.pop("samples"))
+
             anti_state.set(candidate.frequency_hz, candidate.amplitude, candidate.phase_deg)
             print(f"candidate {index}/{len(candidates)} {candidate}", flush=True)
             time.sleep(args.settle_sec)
@@ -230,8 +245,14 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 candidate=candidate,
             )
             all_samples.extend(score.pop("samples"))
-            if isinstance(baseline_rms, (int, float)) and isinstance(score["rms_mean_dbfs"], (int, float)):
-                score["reduction_db"] = baseline_rms - score["rms_mean_dbfs"]
+            control_rms = (
+                local_control_score["rms_mean_dbfs"]
+                if local_control_score is not None
+                else baseline_rms
+            )
+            score["local_control_score"] = local_control_score
+            if isinstance(control_rms, (int, float)) and isinstance(score["rms_mean_dbfs"], (int, float)):
+                score["reduction_db"] = control_rms - score["rms_mean_dbfs"]
             else:
                 score["reduction_db"] = None
             candidate_scores.append(score)
@@ -246,6 +267,20 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
 
         if best_score is not None:
             best_candidate = Candidate(**best_score["candidate"])
+            final_control_score = None
+            if args.interleave_control:
+                anti_state.set(best_candidate.frequency_hz, 0.0, best_candidate.phase_deg)
+                print(f"collecting final source-only control for {best_candidate}", flush=True)
+                time.sleep(args.settle_sec)
+                final_control_score = collect_score(
+                    server_url=args.server_url,
+                    duration_sec=args.score_sec,
+                    poll_sec=args.poll_sec,
+                    phase="final_control",
+                    candidate=anti_state.snapshot(),
+                )
+                all_samples.extend(final_control_score.pop("samples"))
+
             anti_state.set(best_candidate.frequency_hz, best_candidate.amplitude, best_candidate.phase_deg)
             print(f"holding best candidate {best_candidate}", flush=True)
             time.sleep(args.settle_sec)
@@ -257,8 +292,14 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 candidate=best_candidate,
             )
             all_samples.extend(final_score.pop("samples"))
-            if isinstance(baseline_rms, (int, float)) and isinstance(final_score["rms_mean_dbfs"], (int, float)):
-                final_score["reduction_db"] = baseline_rms - final_score["rms_mean_dbfs"]
+            final_control_rms = (
+                final_control_score["rms_mean_dbfs"]
+                if final_control_score is not None
+                else baseline_rms
+            )
+            final_score["local_control_score"] = final_control_score
+            if isinstance(final_control_rms, (int, float)) and isinstance(final_score["rms_mean_dbfs"], (int, float)):
+                final_score["reduction_db"] = final_control_rms - final_score["rms_mean_dbfs"]
             else:
                 final_score["reduction_db"] = None
         else:
@@ -313,6 +354,7 @@ def main() -> int:
     parser.add_argument("--baseline-sec", type=float, default=2.0)
     parser.add_argument("--final-hold-sec", type=float, default=4.0)
     parser.add_argument("--poll-sec", type=float, default=0.25)
+    parser.add_argument("--interleave-control", action="store_true")
     parser.add_argument("--output-dir", default="runs/phone_quiet_spot_search")
     args = parser.parse_args()
     run(args)

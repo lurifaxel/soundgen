@@ -20,6 +20,7 @@ This is the short, reusable memory for experiment work. Keep it to durable findi
 - Phone mic telemetry/AGC can lag after a tone starts or stops. Future ANC scoring should include a settle delay after each playback or anti-noise change.
 - Phone-feedback quiet-spot scoring needs a warm source-only baseline; otherwise the baseline can include startup ramp from about `-49` to `-20 dBFS` and make later candidates look falsely worse.
 - A single warmed source baseline still drifts over a long phone-feedback candidate sweep; compare each candidate to a nearby source-only control instead of one global baseline.
+- With interleaved controls, the first JBL/MacBook/phone 80 Hz grid only produced about `0.15 dB` best local reduction, so the previous sub-1 dB gains were mostly scoring drift rather than useful cancellation.
 - A tone auto-lock controller can lock onto room hum around `60-108 Hz` if it starts when the target tone is absent; the analysis window has to overlap a real tone window, or the lock needs a stronger hum-rejection gate.
 - Using the phone server's exact `play_tone` WAV as the reference signal can achieve a real feedforward win on the LG_H870, but only if the controller starts first and waits for the live command.
 - The same phone-reference feedforward strategy generalized from 120 Hz to 1000 Hz and still cleared the 6 dB target, so the reference-source approach is worth carrying forward as a real candidate instead of a one-tone trick.
