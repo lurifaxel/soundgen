@@ -1,6 +1,7 @@
 # Current Understanding: <topic>
 
 Use this as the living summary of what the experiment program has established.
+Snapshots should use the same dated filename style as experiments: `YYYY-MM-DD_HH-MM_<readable-slug>.md` in UTC, timestamp first.
 
 ## Snapshot
 - Status: `active` | `paused` | `blocked` | `needs-geometry-change`
