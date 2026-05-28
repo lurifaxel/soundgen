@@ -288,6 +288,26 @@ python scripts/run_phone_quiet_spot_search.py \
 
 The JBL source frequency in that command is the experiment fixture. The anti-noise search grid is centered from the phone mic's low-frequency estimate after source warmup, then candidates are scored against local source-only controls.
 
+If you have already measured the speaker-to-phone secondary path, you can seed the quiet-spot search with it:
+
+```bash
+python scripts/run_phone_quiet_spot_search.py \
+  --source-output-device 3 \
+  --anti-output-device 2 \
+  --server-url http://127.0.0.1:8765 \
+  --source-frequency-hz 140 \
+  --source-amplitude 0.16 \
+  --search-frequencies-hz auto \
+  --search-mode adaptive \
+  --interleave-control \
+  --secondary-path-ir runs/<timestamp>/secondary_path_ir.npy \
+  --secondary-path-report runs/<timestamp>/secondary_path_report.json \
+  --final-hold-sec 10 \
+  --final-control-sec 10
+```
+
+That keeps the same phone-guided search, but starts from a phase/amplitude seed derived from the measured secondary path instead of a blind anti-tone guess.
+
 To run the full proof suite for the target frequencies, use:
 
 ```bash

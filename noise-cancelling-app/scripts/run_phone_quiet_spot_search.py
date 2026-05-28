@@ -30,6 +30,7 @@ from src.phone_noise_lab import (
     post_phone_command,
     wait_for_phone_mic_meter_ready,
 )
+from src.noise_canceller import derive_path_aware_tone_seed, load_secondary_path_ir
 
 
 @dataclass(frozen=True)
@@ -175,6 +176,25 @@ def numeric_or_none(value: Any) -> float | None:
     return float(value) if isinstance(value, (int, float)) else None
 
 
+def load_secondary_path_report(path: str | None) -> dict[str, Any]:
+    if not path:
+        return {}
+    report_path = Path(path)
+    if not report_path.exists():
+        return {}
+    try:
+        with report_path.open("r", encoding="utf-8") as handle:
+            report = json.load(handle)
+    except Exception:
+        return {}
+    if isinstance(report, dict):
+        secondary_path = report.get("secondary_path")
+        if isinstance(secondary_path, dict):
+            return secondary_path
+        return report
+    return {}
+
+
 def collect_score(
     *,
     server_url: str,
@@ -265,6 +285,45 @@ def build_candidates(args: argparse.Namespace, status: dict[str, Any] | None = N
         Candidate(frequency_hz=frequency, amplitude=amplitude, phase_deg=phase)
         for frequency, amplitude, phase in itertools.product(frequencies, amplitudes, phases)
     ])
+
+
+def build_calibration_seed_candidate(
+    args: argparse.Namespace,
+    *,
+    search_frequencies: list[float],
+) -> tuple[Candidate | None, dict[str, Any] | None]:
+    if not args.secondary_path_ir:
+        return None, None
+    _, secondary_path_meta = load_secondary_path_ir(args.secondary_path_ir)
+    secondary_path_meta = dict(secondary_path_meta)
+    secondary_path_meta.update(load_secondary_path_report(args.secondary_path_report))
+
+    if search_frequencies:
+        seed_frequency = min(search_frequencies, key=lambda candidate: abs(candidate - args.source_frequency_hz))
+    else:
+        seed_frequency = float(args.source_frequency_hz)
+
+    seed = derive_path_aware_tone_seed(
+        secondary_path_meta,
+        sample_rate=args.anti_sample_rate,
+        frequency_hz=seed_frequency,
+        default_anti_phase_deg=180.0,
+        default_anti_amplitude=args.max_search_amplitude,
+    )
+    candidate = Candidate(
+        frequency_hz=float(seed_frequency),
+        amplitude=float(seed["anti_amplitude"]),
+        phase_deg=float(seed["anti_phase_deg"]),
+    )
+    calibration = {
+        "secondary_path_ir": args.secondary_path_ir,
+        "secondary_path_report": args.secondary_path_report,
+        "seed_candidate": candidate.__dict__,
+        "seed_metadata": seed,
+        "source_frequency_hz": float(args.source_frequency_hz),
+        "anti_sample_rate": int(args.anti_sample_rate),
+    }
+    return candidate, calibration
 
 
 def build_refinement_candidates(
@@ -564,7 +623,9 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "max_peak_dbfs": args.max_peak_dbfs,
         "poll_sec": args.poll_sec,
         "interleave_control": args.interleave_control,
-        "algorithm_note": "Optimizer only scores candidate anti-tones from phone RMS; it does not read the source fixture frequency.",
+        "secondary_path_ir": args.secondary_path_ir,
+        "secondary_path_report": args.secondary_path_report,
+        "algorithm_note": "Optimizer scores candidate anti-tones from phone RMS plus low-frequency telemetry; it does not read the source fixture frequency.",
     }
     (run_dir / "config.json").write_text(json.dumps(config, indent=2) + "\n")
 
@@ -601,10 +662,20 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             warmed_status = fetch_heartbeat(args.server_url)
             frequency_estimate = low_frequency_estimate_from_status(warmed_status)
             candidates = build_candidates(args, warmed_status)
+            calibration_candidate, calibration = build_calibration_seed_candidate(
+                args,
+                search_frequencies=sorted({candidate.frequency_hz for candidate in candidates}),
+            )
+            if calibration_candidate is not None:
+                candidates = unique_candidates([calibration_candidate] + candidates)
+                config["secondary_path_calibration"] = calibration
             config["resolved_search_frequencies_hz"] = sorted({candidate.frequency_hz for candidate in candidates})
             config["phone_low_frequency_estimate_after_warmup"] = frequency_estimate
             (run_dir / "config.json").write_text(json.dumps(config, indent=2) + "\n")
-            anti_state.set(candidates[0].frequency_hz if candidates else args.initial_anti_frequency_hz, 0.0, 0.0)
+            if calibration_candidate is not None:
+                anti_state.set(calibration_candidate.frequency_hz, 0.0, calibration_candidate.phase_deg)
+            else:
+                anti_state.set(candidates[0].frequency_hz if candidates else args.initial_anti_frequency_hz, 0.0, 0.0)
             print("collecting source-only baseline", flush=True)
             time.sleep(args.settle_sec)
             baseline_candidate = anti_state.snapshot()
@@ -841,6 +912,8 @@ def main() -> int:
     parser.add_argument("--search-amplitudes", default="0.03,0.06,0.09")
     parser.add_argument("--search-phases-deg", default="0,90,180,270")
     parser.add_argument("--search-mode", choices=("grid", "adaptive"), default="grid")
+    parser.add_argument("--secondary-path-ir", default=None)
+    parser.add_argument("--secondary-path-report", default=None)
     parser.add_argument("--adaptive-rounds", type=int, default=2)
     parser.add_argument("--adaptive-frequency-step-hz", type=float, default=10.0)
     parser.add_argument("--adaptive-amplitude-step", type=float, default=0.03)
