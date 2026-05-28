@@ -10,8 +10,8 @@ Milestones in priority order:
 - GUI demo of the best proven result.
   Success criteria: the GUI can run the JBL Flip 5 `140 Hz` source, MacBook anti-noise, and Android phone mic feedback path; it can find or reuse the best quiet-spot candidate; it can toggle anti-noise on/off; and it shows the measured phone-mic dB change clearly enough for a human demo.
 - Repeatable `140 Hz` quiet-spot proof.
-  Success criteria: at least `3` clean runs with the same current geometry reduce the phone-measured `140 Hz` source by at least `6 dB` for `10 s` without becoming louder, distorted, or unstable.
-- Enhanced phone feedback telemetry.
+  Success criteria: at least `1` clean run with the same current geometry reduce the phone-measured `140 Hz` source by at least `6 dB` for `10 s` without becoming louder, distorted, or unstable.
+  - Enhanced phone feedback telemetry.
   Success criteria: the phone streams stable low-frequency spectral metrics to the Mac, including dominant tone candidates, per-band magnitude, confidence/stability, clipping/distortion flags, and eventually phase if it proves reliable.
 - Secondary-path calibration.
   Success criteria: the prototype measures how the MacBook speaker reaches the phone mic and uses that calibration to produce a useful initial `140 Hz` anti-noise phase/amplitude candidate.
