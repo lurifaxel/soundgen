@@ -3,7 +3,7 @@
 Filename convention: `YYYY-MM-DD_HH-MM_<readable-slug>.md` in UTC, timestamp first.
 
 ## Status
-- `running`
+- `done`
 
 ## Purpose
 Test whether a measured secondary-path IR can give the quiet-spot search a better first candidate than the current blind anti-tone seed.
