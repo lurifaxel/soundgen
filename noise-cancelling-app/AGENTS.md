@@ -8,3 +8,5 @@ Before starting the GUI, the phone app, or any experiment run, make sure the run
 
 Before starting or changing an experiment, create or update a brief markdown note under `docs/experiments/` using the standard template. Keep it short, and include at least: purpose, hypothesis, setup, procedure, success criteria, artifacts, results, conclusion, and next step. After the run, update the same note with the actual outcome and the artifact paths.
 Name experiment notes as `YYYY-MM-DD_HH-MM_<readable-slug>.md` using the experiment start time in UTC, with the timestamp first and the human-readable slug after it.
+
+Whenever the active goal changes materially, or the current goal is completed, aborted, or deemed impossible, create or update a dated goal snapshot under `docs/experiments/` using the same filename style: `YYYY-MM-DD_HH-MM_<readable-slug>.md`. The goal snapshot must record the current active goal, the previous goal, and the previous goal's status (`completed`, `aborted`, or `impossible` / `blocked` as appropriate). Keep the goal snapshot short and aligned with the experiment timeline so it is easy to see which runs led to a goal change.
