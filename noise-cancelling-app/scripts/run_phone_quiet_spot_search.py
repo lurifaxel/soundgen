@@ -10,6 +10,7 @@ import math
 import threading
 import time
 import urllib.request
+import sys
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -17,6 +18,10 @@ from typing import Any
 
 import numpy as np
 import sounddevice as sd
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 from src.phone_noise_lab import (
     build_mic_meter_command,
@@ -154,6 +159,14 @@ def mic_rms_dbfs(status: dict[str, Any]) -> float | None:
     return float(value) if isinstance(value, (int, float)) else None
 
 
+def low_frequency_telemetry(status: dict[str, Any]) -> dict[str, Any] | None:
+    mic_meter = status.get("mic_meter")
+    if not isinstance(mic_meter, dict) or not mic_meter.get("ok"):
+        return None
+    telemetry = mic_meter.get("low_frequency_telemetry")
+    return telemetry if isinstance(telemetry, dict) else None
+
+
 def mean_dbfs(values: list[float]) -> float | None:
     return float(np.mean(values)) if values else None
 
@@ -174,13 +187,22 @@ def collect_score(
     samples: list[dict[str, Any]] = []
     rms_values: list[float] = []
     peak_values: list[float] = []
+    tone_mag_values: list[float] = []
+    tone_confidence_values: list[float] = []
+    tone_stability_values: list[float] = []
+    clipping_count = 0
     while time.monotonic() - started < duration_sec:
         elapsed = time.monotonic() - started
         try:
             status = fetch_heartbeat(server_url)
             rms = mic_rms_dbfs(status)
             mic_meter = status.get("mic_meter")
+            telemetry = low_frequency_telemetry(status)
             peak = numeric_or_none(mic_meter.get("peak_dbfs")) if isinstance(mic_meter, dict) else None
+            tone_mag = numeric_or_none(telemetry.get("magnitude_dbfs")) if isinstance(telemetry, dict) else None
+            tone_confidence = numeric_or_none(telemetry.get("confidence_db")) if isinstance(telemetry, dict) else None
+            tone_stability = numeric_or_none(telemetry.get("stability", {}).get("stability_score")) if isinstance(telemetry, dict) and isinstance(telemetry.get("stability"), dict) else None
+            clipping = bool(telemetry.get("clipping", {}).get("detected")) if isinstance(telemetry, dict) else False
             sample = {
                 "phase": phase,
                 "elapsed_sec": elapsed,
@@ -188,12 +210,25 @@ def collect_score(
                 "rms_dbfs": rms,
                 "peak_dbfs": peak,
                 "mic_meter": mic_meter,
+                "low_frequency_telemetry": telemetry,
+                "tone_mag_dbfs": tone_mag,
+                "tone_confidence_db": tone_confidence,
+                "tone_stability_score": tone_stability,
+                "tone_clipping": clipping,
                 "phone_updated_utc": status.get("updated_utc"),
             }
             if rms is not None:
                 rms_values.append(rms)
             if peak is not None:
                 peak_values.append(peak)
+            if tone_mag is not None:
+                tone_mag_values.append(tone_mag)
+            if tone_confidence is not None:
+                tone_confidence_values.append(tone_confidence)
+            if tone_stability is not None:
+                tone_stability_values.append(tone_stability)
+            if clipping:
+                clipping_count += 1
         except Exception as exc:  # noqa: BLE001 - tolerate short heartbeat misses.
             sample = {
                 "phase": phase,
@@ -212,6 +247,12 @@ def collect_score(
         "rms_min_dbfs": float(np.min(rms_values)) if rms_values else None,
         "rms_max_dbfs": float(np.max(rms_values)) if rms_values else None,
         "peak_max_dbfs": float(np.max(peak_values)) if peak_values else None,
+        "tone_mag_mean_dbfs": mean_dbfs(tone_mag_values),
+        "tone_mag_min_dbfs": float(np.min(tone_mag_values)) if tone_mag_values else None,
+        "tone_mag_max_dbfs": float(np.max(tone_mag_values)) if tone_mag_values else None,
+        "tone_confidence_mean_db": mean_dbfs(tone_confidence_values),
+        "tone_stability_mean": mean_dbfs(tone_stability_values),
+        "tone_clipping_fraction": (clipping_count / len(samples)) if samples else None,
         "samples": samples,
     }
 
@@ -259,9 +300,11 @@ def candidate_from_score(score: dict[str, Any]) -> Candidate:
 
 
 def should_replace_best(score: dict[str, Any], best_score: dict[str, Any] | None) -> bool:
-    if score.get("reduction_db") is None:
+    priority = numeric_or_none(score.get("priority_score"))
+    if priority is None:
         return False
-    return best_score is None or float(score["reduction_db"]) > float(best_score["reduction_db"])
+    best_priority = numeric_or_none(best_score.get("priority_score")) if best_score is not None else None
+    return best_score is None or best_priority is None or priority > best_priority
 
 
 def candidate_key(candidate: Candidate) -> tuple[float, float, float]:
@@ -274,8 +317,8 @@ def candidate_key(candidate: Candidate) -> tuple[float, float, float]:
 
 def top_unique_scores(scores: list[dict[str, Any]], count: int) -> list[dict[str, Any]]:
     ranked = sorted(
-        [score for score in scores if score.get("reduction_db") is not None],
-        key=lambda score: float(score["reduction_db"]),
+        [score for score in scores if score.get("priority_score") is not None],
+        key=lambda score: float(score["priority_score"]),
         reverse=True,
     )
     selected: list[dict[str, Any]] = []
@@ -297,6 +340,16 @@ def summarize_confirmation(candidate: Candidate, scores: list[dict[str, Any]]) -
         for score in scores
         if isinstance(score.get("reduction_db"), (int, float))
     ]
+    tone_reductions = [
+        float(score["tone_reduction_db"])
+        for score in scores
+        if isinstance(score.get("tone_reduction_db"), (int, float))
+    ]
+    priorities = [
+        float(score["priority_score"])
+        for score in scores
+        if isinstance(score.get("priority_score"), (int, float))
+    ]
     rms_values = [
         float(score["rms_mean_dbfs"])
         for score in scores
@@ -309,6 +362,10 @@ def summarize_confirmation(candidate: Candidate, scores: list[dict[str, Any]]) -
         "reduction_mean_db": float(np.mean(reductions)) if reductions else None,
         "reduction_min_db": float(np.min(reductions)) if reductions else None,
         "reduction_max_db": float(np.max(reductions)) if reductions else None,
+        "tone_reduction_mean_db": float(np.mean(tone_reductions)) if tone_reductions else None,
+        "tone_reduction_min_db": float(np.min(tone_reductions)) if tone_reductions else None,
+        "tone_reduction_max_db": float(np.max(tone_reductions)) if tone_reductions else None,
+        "priority_mean": float(np.mean(priorities)) if priorities else None,
         "rms_mean_dbfs": float(np.mean(rms_values)) if rms_values else None,
         "scores": scores,
     }
@@ -378,6 +435,7 @@ def score_candidate(
     score_sec: float,
     poll_sec: float,
     baseline_rms: float | None,
+    baseline_tone_mag: float | None,
     interleave_control: bool,
     all_samples: list[dict[str, Any]],
     phase_prefix: str,
@@ -413,7 +471,40 @@ def score_candidate(
         score["reduction_db"] = control_rms - score["rms_mean_dbfs"]
     else:
         score["reduction_db"] = None
+    control_tone_mag = (
+        local_control_score["tone_mag_mean_dbfs"]
+        if local_control_score is not None
+        else baseline_tone_mag
+    )
+    if isinstance(control_tone_mag, (int, float)) and isinstance(score["tone_mag_mean_dbfs"], (int, float)):
+        score["tone_reduction_db"] = control_tone_mag - score["tone_mag_mean_dbfs"]
+    else:
+        score["tone_reduction_db"] = None
+    telemetry = {
+        "tone_mag_mean_dbfs": score.get("tone_mag_mean_dbfs"),
+        "tone_confidence_mean_db": score.get("tone_confidence_mean_db"),
+        "tone_stability_mean": score.get("tone_stability_mean"),
+        "tone_clipping_fraction": score.get("tone_clipping_fraction"),
+    }
+    score["phone_telemetry"] = telemetry
+    priority_score = score["tone_reduction_db"] if score["tone_reduction_db"] is not None else score["reduction_db"]
+    if isinstance(priority_score, (int, float)):
+        stability = numeric_or_none(score.get("tone_stability_mean"))
+        confidence = numeric_or_none(score.get("tone_confidence_mean_db"))
+        clipping_fraction = numeric_or_none(score.get("tone_clipping_fraction"))
+        if stability is not None:
+            priority_score -= max(0.0, 0.5 - stability) * 2.0
+        if confidence is not None:
+            priority_score += min(confidence, 4.0) * 0.1
+        if clipping_fraction is not None:
+            priority_score -= clipping_fraction * 4.0
+    score["priority_score"] = priority_score
     print(f"  rms={score['rms_mean_dbfs']} reduction={score['reduction_db']} dB", flush=True)
+    print(
+        f"  tone_mag={score['tone_mag_mean_dbfs']} tone_reduction={score['tone_reduction_db']} "
+        f"priority={score['priority_score']}",
+        flush=True,
+    )
     return score
 
 
@@ -534,13 +625,14 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                     anti_state=anti_state,
                     server_url=args.server_url,
                     settle_sec=args.settle_sec,
-                    score_sec=args.score_sec,
-                    poll_sec=args.poll_sec,
-                    baseline_rms=baseline_rms,
-                    interleave_control=args.interleave_control,
-                    all_samples=all_samples,
-                    phase_prefix=f"grid_{index:03d}",
-                )
+                score_sec=args.score_sec,
+                poll_sec=args.poll_sec,
+                baseline_rms=baseline_rms,
+                baseline_tone_mag=baseline_score["tone_mag_mean_dbfs"],
+                interleave_control=args.interleave_control,
+                all_samples=all_samples,
+                phase_prefix=f"grid_{index:03d}",
+            )
                 candidate_scores.append(score)
                 if should_replace_best(score, best_score):
                     best_score = score
@@ -576,6 +668,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                             score_sec=args.score_sec,
                             poll_sec=args.poll_sec,
                             baseline_rms=baseline_rms,
+                            baseline_tone_mag=baseline_score["tone_mag_mean_dbfs"],
                             interleave_control=args.interleave_control,
                             all_samples=all_samples,
                             phase_prefix=f"adaptive_{round_index:02d}_{index:03d}",
@@ -618,6 +711,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                             score_sec=args.confirmation_score_sec,
                             poll_sec=args.poll_sec,
                             baseline_rms=baseline_rms,
+                            baseline_tone_mag=baseline_score["tone_mag_mean_dbfs"],
                             interleave_control=args.interleave_control,
                             all_samples=all_samples,
                             phase_prefix=f"confirm_{candidate_index:02d}_{repeat_index:02d}",
@@ -632,10 +726,10 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                         flush=True,
                     )
                     if (
-                        summary.get("reduction_mean_db") is not None
+                        summary.get("priority_mean") is not None
                         and (
                             confirmed_best_summary is None
-                            or float(summary["reduction_mean_db"]) > float(confirmed_best_summary["reduction_mean_db"])
+                            or float(summary["priority_mean"]) > float(confirmed_best_summary["priority_mean"])
                         )
                     ):
                         confirmed_best_summary = summary

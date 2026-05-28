@@ -6,11 +6,16 @@ from __future__ import annotations
 import argparse
 import json
 import time
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import sounddevice as sd
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 from run_phone_quiet_spot_search import Candidate, SineCallback, ToneState, collect_score, mic_rms_dbfs, parse_float_list
 from src.phone_noise_lab import build_mic_meter_command, post_phone_command, wait_for_phone_mic_meter_ready

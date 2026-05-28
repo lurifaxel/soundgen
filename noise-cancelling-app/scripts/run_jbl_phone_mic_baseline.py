@@ -7,6 +7,7 @@ import argparse
 import json
 import math
 import time
+import sys
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -14,6 +15,10 @@ from typing import Any
 
 import numpy as np
 import sounddevice as sd
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 from src.phone_noise_lab import (
     build_mic_meter_command,
