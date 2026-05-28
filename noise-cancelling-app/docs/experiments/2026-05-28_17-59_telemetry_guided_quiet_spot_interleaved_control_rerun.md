@@ -1,7 +1,5 @@
 # Experiment: Telemetry-guided quiet-spot rerun with interleaved control
 
-Filename convention: `YYYY-MM-DD_HH-MM_<readable-slug>.md` in UTC, timestamp first.
-
 ## Status
 - `done`
 

@@ -1,6 +1,6 @@
 # Noise Cancelling POC
 
-Ideal outcome: Mac and Smartphone apps that activate noise cancelling and meaningfully reduces noise levels for the user.
+Ideal outcome: Mac and Android app that uses noise cancelling to meaningfully reduces noise levels for the user whilst at their computer.
 
 Important workflow point:
 - Work on improving the noise cancelling mechanism must be quantifiable and repeatable so that agents can work on improving it on their own. Inspiration from [OpenAI Codex Iterate on Difficult Problems-article](https://developers.openai.com/codex/use-cases/iterate-on-difficult-problems).

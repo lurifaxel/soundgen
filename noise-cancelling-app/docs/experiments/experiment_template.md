@@ -1,9 +1,9 @@
 # Experiment: <name>
 
-Filename convention: `YYYY-MM-DD_HH-MM_<readable-slug>.md` in UTC, timestamp first.
-
 ## Status
 - `planned` | `running` | `done` | `failed`
+- Start time: YYYY-MM-DD:HH-MM-SS
+- End time:   YYYY-MM-DD:HH-MM-SS
 
 ## Purpose
 What this is trying to learn.
