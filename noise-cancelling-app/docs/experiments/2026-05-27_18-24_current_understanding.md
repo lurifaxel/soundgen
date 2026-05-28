@@ -157,3 +157,37 @@ The current search is a conservative black-box search: try candidate anti-tones,
      Refine amplitude and phase from that initial guess until the phone reading improves.
   4. Extremum-seeking
      Keep making small adjustments to stay near the quietest point as timing/geometry drifts.
+
+
+But it should not be a crude manual switch. It should probably work per frequency band:
+
+  - 80-250 Hz: actively cancel if the system has authority.
+  - Stable bins: use precise phase/amplitude tone control.
+  - Wider bands: use adaptive filtering or band-energy optimization.
+  - Frequencies where the speaker cannot help: leave alone.
+  - If measurements show it is making things louder: immediately reduce or disable that band.
+
+So the ideal architecture is:
+
+  1. Listen / classify
+      - What frequencies dominate?
+      - Are they stable?
+      - Is the noise tonal, broadband, or transient?
+      - Does the anti-speaker have enough authority at those frequencies?
+  2. Pick controller per band
+      - Tone-bin controller for stable tones.
+      - Multi-tone controller for fan/hum harmonics.
+      - Adaptive filter for broader predictable noise.
+      - No-op for noise we cannot safely improve.
+  3. Continuously verify
+      - Measure whether the quiet spot is actually quieter.
+      - Track drift.
+      - Back off if it gets worse.
+  4. Use calibration
+      - Secondary-path calibration tells the system how the anti-speaker reaches the mic/
+        listener.
+      - That makes the first guess much better and adaptation faster.
+
+  Our current 140 Hz proof is one small slice of that ideal: stable single-frequency low-
+  frequency cancellation. The next serious step is to turn that slice from “search until it
+  works” into “detect, initialize from calibration, adapt, and stay locked.”
