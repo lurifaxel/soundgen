@@ -6,6 +6,7 @@
     "expo": "~56.0.4",
     "expo-audio": "~56.0.10",
     "expo-build-properties": "~56.0.14",
+    "expo-dev-client": "^56.0.16",
     "expo-status-bar": "~56.0.4",
     "react": "19.2.3",
     "react-native": "0.85.3"
@@ -14,7 +15,7 @@
     "node": "^20.19.4 || ^22.13.0 || ^24.3.0 || >=25.0.0"
   },
   "scripts": {
-    "start": "expo start",
+    "start": "expo start --dev-client",
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web"

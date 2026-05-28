@@ -31,10 +31,12 @@ NOISE_GENERATOR = ROOT / "src" / "noise_generator.py"
 NOISE_CANCELLER = ROOT / "src" / "noise_canceller.py"
 PHONE_APP_DIR = ROOT / "mobile" / "phone-noise-source"
 PHONE_METRO_PROJECT_URL = "http://127.0.0.1:8081"
+QUIET_SPOT_RUN_DIR = ROOT / "runs" / "phone_quiet_spot_search"
 
 
 def build_phone_app_launch_cmd(adb: str) -> list[str]:
-    dev_url = "phonenoisesource://expo-development-client/?url=" + quote(PHONE_METRO_PROJECT_URL, safe="")
+    metro_bundle_url = "exp://127.0.0.1:8081"
+    dev_url = "phonenoisesource://expo-development-client/?url=" + quote(metro_bundle_url, safe="")
     return [
         adb,
         "shell",
@@ -107,6 +109,7 @@ class AncLabApp(tk.Tk):
         self.minsize(1180, 820)
 
         self._processes: dict[str, ProcessHandle] = {}
+        self._process_meta: dict[str, dict[str, object]] = {}
         self._log_queue: queue.Queue[str] = queue.Queue()
         self._device_entries: list[tuple[int, str]] = []
 
@@ -114,6 +117,7 @@ class AncLabApp(tk.Tk):
         self._build_vars()
         self._build_layout()
         self._refresh_devices()
+        self.load_quiet_spot_preset()
         self.after(300, self._auto_start_phone_demo)
         self.after(100, self._pump_logs)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
@@ -155,6 +159,13 @@ class AncLabApp(tk.Tk):
         self.phone_lab_amplitude = tk.DoubleVar(value=0.2)
         self.phone_lab_duration = tk.DoubleVar(value=10.0)
         self.phone_lab_sample_rate = tk.IntVar(value=48000)
+        self.quiet_spot_source_output = tk.StringVar()
+        self.quiet_spot_anti_output = tk.StringVar()
+        self.quiet_spot_source_frequency = tk.DoubleVar(value=140.0)
+        self.quiet_spot_source_amplitude = tk.DoubleVar(value=0.16)
+        self.quiet_spot_target_reduction = tk.DoubleVar(value=6.0)
+        self.quiet_spot_required_sec = tk.DoubleVar(value=10.0)
+        self.quiet_spot_status = tk.StringVar(value="Quiet-spot demo not started.")
 
         self.anc_input = tk.StringVar()
         self.anc_output = tk.StringVar()
@@ -218,6 +229,7 @@ class AncLabApp(tk.Tk):
 
         self._build_device_card(left)
         self._build_phone_lab_card(left)
+        self._build_quiet_spot_card(left)
         self._build_generator_card(left)
         self._build_anc_card(left)
 
@@ -323,6 +335,42 @@ class AncLabApp(tk.Tk):
         btn_row2.pack(fill="x", pady=(6, 0))
         ttk.Button(btn_row2, text="Stop tone", command=self.stop_phone_tone).pack(side="left", expand=True, fill="x", padx=(0, 6))
         ttk.Button(btn_row2, text="Stop phone server", command=self.stop_phone_server).pack(side="left", expand=True, fill="x")
+
+    def _build_quiet_spot_card(self, parent: tk.Widget) -> None:
+        card = self._card(parent, "Quiet-spot demo")
+        ttk.Label(
+            card,
+            text="Run or reload the proven JBL Flip 5 + MacBook Pro Speakers + Android phone mic demo from one place.",
+            wraplength=360,
+        ).pack(anchor="w", pady=(0, 8))
+
+        source_row = ttk.Frame(card)
+        source_row.pack(fill="x", pady=(0, 4))
+        ttk.Label(source_row, text="Source output").pack(side="left")
+        self.quiet_spot_source_combo = ttk.Combobox(source_row, textvariable=self.quiet_spot_source_output, state="readonly", width=24)
+        self.quiet_spot_source_combo.pack(side="right", fill="x", expand=True, padx=(8, 0))
+
+        anti_row = ttk.Frame(card)
+        anti_row.pack(fill="x", pady=(0, 4))
+        ttk.Label(anti_row, text="Anti output").pack(side="left")
+        self.quiet_spot_anti_combo = ttk.Combobox(anti_row, textvariable=self.quiet_spot_anti_output, state="readonly", width=24)
+        self.quiet_spot_anti_combo.pack(side="right", fill="x", expand=True, padx=(8, 0))
+
+        self._slider(card, "Source frequency (Hz)", self.quiet_spot_source_frequency, 80.0, 300.0, 1.0)
+        self._slider(card, "Source amplitude", self.quiet_spot_source_amplitude, 0.0, 1.0, 0.01)
+        self._slider(card, "Success threshold (dB)", self.quiet_spot_target_reduction, 0.0, 12.0, 0.1, precision=1)
+        self._slider(card, "Success duration (sec)", self.quiet_spot_required_sec, 1.0, 30.0, 1.0)
+        ttk.Label(card, textvariable=self.quiet_spot_status, wraplength=360).pack(anchor="w", pady=(6, 6))
+
+        btn_row = ttk.Frame(card)
+        btn_row.pack(fill="x")
+        ttk.Button(btn_row, text="Load 140 Hz preset", command=self.load_quiet_spot_preset).pack(side="left", expand=True, fill="x", padx=(0, 6))
+        ttk.Button(btn_row, text="Run quiet-spot demo", command=self.run_quiet_spot_demo).pack(side="left", expand=True, fill="x")
+        btn_row2 = ttk.Frame(card)
+        btn_row2.pack(fill="x", pady=(6, 0))
+        ttk.Button(btn_row2, text="Replay best candidate", command=self.replay_best_quiet_spot_candidate).pack(side="left", expand=True, fill="x", padx=(0, 6))
+        ttk.Button(btn_row2, text="Stop demo", command=self.stop_quiet_spot_demo).pack(side="left", expand=True, fill="x", padx=(0, 6))
+        ttk.Button(btn_row2, text="Open report dir", command=self.open_quiet_spot_report_dir).pack(side="left", expand=True, fill="x")
 
     def _build_anc_card(self, parent: tk.Widget) -> None:
         card = self._card(parent, "Noise cancelling")
@@ -472,6 +520,10 @@ class AncLabApp(tk.Tk):
         self.device_combo["values"] = labels
         self.anc_input_combo["values"] = labels
         self.anc_output_combo["values"] = labels
+        if hasattr(self, "quiet_spot_source_combo"):
+            self.quiet_spot_source_combo["values"] = labels
+        if hasattr(self, "quiet_spot_anti_combo"):
+            self.quiet_spot_anti_combo["values"] = labels
 
         default_in = sd.default.device[0]
         default_out = sd.default.device[1]
@@ -483,14 +535,39 @@ class AncLabApp(tk.Tk):
             self._set_combobox_by_index(self.device_combo, default_out)
             self._set_combobox_by_index(self.anc_output_combo, default_out)
             self._set_combobox_by_index(self.anc_input_combo, default_in)
+            self._set_quiet_spot_device_defaults()
             self._sync_device_selection()
         self._log(f"Loaded {len(self._device_entries)} audio devices.")
 
     def _set_combobox_by_index(self, combo: ttk.Combobox, index: int) -> None:
+        if index < 0:
+            return
         for device_index, label in self._device_entries:
             if device_index == index:
                 combo.set(label)
                 return
+
+    def _find_device_index_by_hint(self, *needles: str) -> int:
+        lowered_needles = [needle.lower() for needle in needles if needle]
+        for index, label in self._device_entries:
+            lowered_label = label.lower()
+            if all(needle in lowered_label for needle in lowered_needles):
+                return index
+        return -1
+
+    def _set_quiet_spot_device_defaults(self) -> None:
+        source_index = self._find_device_index_by_hint("jbl", "flip")
+        anti_index = self._find_device_index_by_hint("macbook", "pro speakers")
+        self.quiet_spot_source_output.set("")
+        self.quiet_spot_anti_output.set("")
+        if source_index >= 0:
+            self._set_combobox_by_index(self.quiet_spot_source_combo, source_index)
+        if anti_index >= 0:
+            self._set_combobox_by_index(self.quiet_spot_anti_combo, anti_index)
+        if source_index < 0 and anti_index >= 0:
+            self.quiet_spot_status.set(
+                "JBL Flip 5 is not visible to macOS right now. Reconnect it before running the best-result quiet-spot demo."
+            )
 
     def _selected_device_index(self, combo: ttk.Combobox) -> int | None:
         label = combo.get()
@@ -589,6 +666,7 @@ class AncLabApp(tk.Tk):
     def stop_all(self) -> None:
         self.stop_noise()
         self.stop_anc()
+        self.stop_quiet_spot_demo()
         self.stop_phone_tone()
         self.stop_phone_server()
 
@@ -616,6 +694,7 @@ class AncLabApp(tk.Tk):
             cwd=str(cwd),
         )
         self._processes[key] = ProcessHandle(name=label, process=process, log_prefix=label)
+        self._process_meta[key] = {"cwd": str(cwd), "cmd": cmd}
         threading.Thread(target=self._drain_process, args=(key,), daemon=True).start()
         self._set_status()
 
@@ -920,22 +999,217 @@ class AncLabApp(tk.Tk):
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError, ValueError) as exc:
             self._log(f"Failed to stop phone tone: {exc}")
 
-    def _auto_start_phone_demo(self) -> None:
-        if self.anc_mode.get() != "phone_reference":
-            return
+    def _prepare_phone_demo(self) -> bool:
         self._ensure_adb_reverse(8081)
         if not self.start_phone_server():
             self._log("Phone demo is not ready because the phone server could not be started.")
-            return
+            return False
         self._clear_phone_tone_state()
         self._start_phone_metro()
         if not self._wait_for_phone_metro():
             self._log("Phone Metro did not become ready; the phone app may stay on the launcher.")
         self._launch_phone_app()
+        return self._wait_for_phone_preflight()
+
+    def _auto_start_phone_demo(self) -> None:
+        if self.anc_mode.get() != "phone_reference":
+            return
+        if not self._prepare_phone_demo():
+            return
         if self._wait_for_phone_preflight():
             self._log("Phone demo prepared. Use Play tone or Start ANC.")
         else:
             self._log("Phone demo is not ready. Check the phone screen and Metro log before Play tone or Start ANC.")
+
+    def _quiet_spot_demo_cmd(self, candidate: dict[str, object] | None = None) -> tuple[list[str], Path]:
+        source_idx = self._selected_device_index(self.quiet_spot_source_combo)
+        anti_idx = self._selected_device_index(self.quiet_spot_anti_combo)
+        if source_idx is None or anti_idx is None:
+            raise RuntimeError("quiet-spot demo needs both source and anti output devices selected")
+        server_url = self.phone_lab_public_url.get().strip().rstrip("/") or "http://127.0.0.1:8765"
+        self.phone_lab_public_url.set(server_url)
+        run_dir = QUIET_SPOT_RUN_DIR
+        if candidate is None:
+            search_frequency = "auto"
+            search_amplitudes = None
+            search_phases = None
+            search_mode = "adaptive"
+            confirmation_candidates = "3"
+            confirmation_repeats = "2"
+        else:
+            search_frequency = str(float(candidate.get("frequency_hz", self.quiet_spot_source_frequency.get())))
+            search_amplitudes = str(float(candidate.get("amplitude", self.quiet_spot_source_amplitude.get())))
+            search_phases = str(float(candidate.get("phase_deg", 0.0)))
+            search_mode = "grid"
+            confirmation_candidates = "1"
+            confirmation_repeats = "2"
+        cmd = [
+            sys.executable,
+            str(ROOT / "scripts" / "run_phone_quiet_spot_search.py"),
+            "--source-output-device",
+            str(source_idx),
+            "--anti-output-device",
+            str(anti_idx),
+            "--server-url",
+            server_url,
+            "--source-frequency-hz",
+            str(float(self.quiet_spot_source_frequency.get())),
+            "--source-amplitude",
+            str(float(self.quiet_spot_source_amplitude.get())),
+            "--search-frequencies-hz",
+            search_frequency,
+            "--search-mode",
+            search_mode,
+            "--interleave-control",
+            "--confirmation-candidates",
+            confirmation_candidates,
+            "--confirmation-repeats",
+            confirmation_repeats,
+            "--confirmation-score-sec",
+            "2.0",
+            "--final-hold-sec",
+            "10",
+            "--final-control-sec",
+            "10",
+            "--target-reduction-db",
+            str(float(self.quiet_spot_target_reduction.get())),
+            "--required-success-sec",
+            str(float(self.quiet_spot_required_sec.get())),
+            "--output-dir",
+            str(run_dir),
+        ]
+        if search_amplitudes is not None:
+            cmd.extend(["--search-amplitudes", search_amplitudes])
+        if search_phases is not None:
+            cmd.extend(["--search-phases-deg", search_phases])
+        return cmd, run_dir
+
+    def load_quiet_spot_preset(self) -> None:
+        self.quiet_spot_source_frequency.set(140.0)
+        self.quiet_spot_source_amplitude.set(0.16)
+        self.quiet_spot_target_reduction.set(6.0)
+        self.quiet_spot_required_sec.set(10.0)
+        self.phone_lab_public_url.set(self.phone_lab_public_url.get().strip().rstrip("/") or "http://127.0.0.1:8765")
+        self._set_quiet_spot_device_defaults()
+        if self._selected_device_index(self.quiet_spot_source_combo) is None:
+            self.quiet_spot_status.set(
+                "Loaded the 140 Hz demo preset, but the JBL Flip 5 source is missing. Reconnect it to run the best-result demo."
+            )
+        else:
+            self.quiet_spot_status.set("Loaded the 140 Hz demo preset. Run the quiet-spot demo when the phone path is ready.")
+
+    def run_quiet_spot_demo(self) -> None:
+        handle = self._processes.get("quiet_spot_demo")
+        if handle is not None and handle.process.poll() is None:
+            self._log("quiet spot demo already running.")
+            return
+        if not self._prepare_phone_demo():
+            self.quiet_spot_status.set("Phone path is not ready yet; quiet-spot demo not started.")
+            return
+        try:
+            cmd, run_dir = self._quiet_spot_demo_cmd()
+        except Exception as exc:
+            self._log(f"Cannot start quiet spot demo: {exc}")
+            self.quiet_spot_status.set(f"Quiet-spot demo not started: {exc}")
+            return
+        self.quiet_spot_status.set(f"Running quiet-spot demo. Artifacts will go to {run_dir}.")
+        self._start_process("quiet_spot_demo", cmd, "quiet spot demo")
+
+    def replay_best_quiet_spot_candidate(self) -> None:
+        handle = self._processes.get("quiet_spot_demo")
+        if handle is not None and handle.process.poll() is None:
+            self._log("quiet spot demo already running.")
+            return
+        report_path = self._latest_quiet_spot_report()
+        if report_path is None:
+            self._log("No prior quiet-spot report found; running the full demo instead.")
+            self.run_quiet_spot_demo()
+            return
+        try:
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+        except Exception as exc:
+            self._log(f"Could not read the prior quiet-spot report: {exc}")
+            self.run_quiet_spot_demo()
+            return
+        candidate = None
+        confirmed = report.get("confirmed_best_summary", {})
+        if isinstance(confirmed, dict) and isinstance(confirmed.get("candidate"), dict):
+            candidate = confirmed["candidate"]
+        elif isinstance(report.get("best_score"), dict) and isinstance(report["best_score"].get("candidate"), dict):
+            candidate = report["best_score"]["candidate"]
+        if not isinstance(candidate, dict):
+            self._log("Prior quiet-spot report did not include a candidate; running the full demo instead.")
+            self.run_quiet_spot_demo()
+            return
+        if not self._prepare_phone_demo():
+            self.quiet_spot_status.set("Phone path is not ready yet; quiet-spot replay not started.")
+            return
+        try:
+            cmd, run_dir = self._quiet_spot_demo_cmd(candidate)
+        except Exception as exc:
+            self._log(f"Cannot replay quiet spot candidate: {exc}")
+            self.quiet_spot_status.set(f"Quiet-spot replay not started: {exc}")
+            return
+        candidate_text = (
+            f"{float(candidate.get('frequency_hz', 0.0)):.1f} Hz, "
+            f"amp {float(candidate.get('amplitude', 0.0)):.3f}, "
+            f"phase {float(candidate.get('phase_deg', 0.0)):.1f} deg"
+        )
+        self.quiet_spot_status.set(f"Replaying best candidate {candidate_text}. Artifacts will go to {run_dir}.")
+        self._start_process("quiet_spot_demo", cmd, "quiet spot demo")
+
+    def stop_quiet_spot_demo(self) -> None:
+        self._stop_process("quiet_spot_demo")
+
+    def open_quiet_spot_report_dir(self) -> None:
+        QUIET_SPOT_RUN_DIR.mkdir(parents=True, exist_ok=True)
+        try:
+            subprocess.run(["open", str(QUIET_SPOT_RUN_DIR)], check=False)
+            self._log(f"Opened quiet spot report dir: {QUIET_SPOT_RUN_DIR}")
+        except Exception as exc:  # pragma: no cover - UI convenience only
+            self._log(f"Could not open quiet spot report dir: {exc}")
+
+    def _latest_quiet_spot_report(self) -> Path | None:
+        if not QUIET_SPOT_RUN_DIR.exists():
+            return None
+        reports = sorted(QUIET_SPOT_RUN_DIR.glob("*/report.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+        return reports[0] if reports else None
+
+    def _log_quiet_spot_report_summary(self, report_path: Path | None = None) -> None:
+        report_path = report_path or self._latest_quiet_spot_report()
+        if report_path is None or not report_path.exists():
+            self._log("Quiet-spot demo finished, but no report.json was found.")
+            return
+        try:
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+        except Exception as exc:
+            self._log(f"Quiet-spot report could not be read: {exc}")
+            return
+        final_score = report.get("final_score", {})
+        confirmed = report.get("confirmed_best_summary", {})
+        reduction = final_score.get("reduction_db")
+        duration = final_score.get("duration_sec")
+        gate = report.get("success_gate", {})
+        candidate = confirmed.get("candidate") if isinstance(confirmed, dict) else None
+        if isinstance(candidate, dict):
+            candidate_text = (
+                f"{float(candidate.get('frequency_hz', 0.0)):.1f} Hz, "
+                f"amp {float(candidate.get('amplitude', 0.0)):.3f}, "
+                f"phase {float(candidate.get('phase_deg', 0.0)):.1f} deg"
+            )
+        else:
+            candidate_text = "unknown candidate"
+        if isinstance(reduction, (int, float)) and isinstance(duration, (int, float)):
+            self.quiet_spot_status.set(
+                f"Last demo: {candidate_text}, reduction {float(reduction):.2f} dB for {float(duration):.1f}s, gate ok={bool(gate.get('ok'))}."
+            )
+        else:
+            self.quiet_spot_status.set(f"Last demo complete. Report: {report_path}")
+        self._log(f"Quiet-spot demo report: {report_path}")
+        self._log(
+            "Quiet-spot demo result: "
+            f"candidate={candidate_text}, reduction_db={reduction}, duration_sec={duration}, gate={gate}"
+        )
 
     def _phone_preflight_result(self):
         return run_phone_lab_preflight(
@@ -1009,6 +1283,8 @@ class AncLabApp(tk.Tk):
             self._log(f"[{handle.log_prefix}] {line.rstrip()}")
         handle.process.wait()
         self._log(f"{handle.name} exited with code {handle.process.returncode}.")
+        if key == "quiet_spot_demo":
+            self.after(0, self._log_quiet_spot_report_summary)
         self.after(0, self._set_status)
 
     def _pump_logs(self) -> None:
