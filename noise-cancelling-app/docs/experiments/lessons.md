@@ -17,6 +17,7 @@ Some items below are from older LG_H870 phone-tone or phone-reference experiment
 - Mic metrics are useful for confirming the pipeline, but they do not directly equal human loudness.
 - Python modules used by both scripts and package-style imports need dual-mode imports or a repo-root `sys.path` setup; direct commands such as `python src/noise_canceller.py --gui` do not automatically make `src.*` package imports available.
 - Android phone mic dBFS is relative to the phone audio pipeline, not room SPL. Use deltas, not absolute values, as the experiment metric.
+- The phone telemetry path can expose richer low-frequency fields (`low_frequency_telemetry`, band levels, clipping, stability), but the Mac will only see them after the phone server is restarted on the updated code; a stale server can reject new command kinds and hide the new fields entirely.
 - Quiet-spot replay candidates are geometry-specific: if the Mac, JBL Flip 5, or phone move, a previously good `140 Hz / amp / phase` tuple can stop working or become worse than control. Treat replay as a convenience only when the setup has not moved.
 - In the current JBL/MacBook/LG_H870 placement, a fixed `140 Hz` search can complete without finding any reduction over source-only control; treat that as a calibration/geometry problem, not just a stale-candidate problem.
 - On the LG_H870 dev-client build, the phone app stays stable when the mic meter is not started at launch; keep the mic-stream path opt-in until it is revalidated on-device.

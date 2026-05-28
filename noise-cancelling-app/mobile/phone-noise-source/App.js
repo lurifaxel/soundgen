@@ -24,6 +24,12 @@ const LOW_FREQ_STEP_HZ = 5;
 const LOW_FREQ_WINDOW_SEC = 1.0;
 const LOW_FREQ_UPDATE_MS = 500;
 const LOW_FREQ_DECIMATION = 6;
+const LOW_FREQ_BANDS = [
+  { name: "40-80", low_hz: 40, high_hz: 80 },
+  { name: "80-120", low_hz: 80, high_hz: 120 },
+  { name: "120-180", low_hz: 120, high_hz: 180 },
+  { name: "180-260", low_hz: 180, high_hz: 260 },
+];
 
 function normalizeUrl(rawValue) {
   return String(rawValue || "").trim().replace(/\/+$/, "");
@@ -63,13 +69,53 @@ function rmsDbfsFromFloat32(buffer) {
   };
 }
 
-function estimateLowFrequency(samples, sampleRate) {
+function clamp01(value) {
+  return Math.max(0, Math.min(1, Number(value)));
+}
+
+function topCandidatesByMagnitude(candidates, count = 3) {
+  return [...candidates]
+    .sort((a, b) => b.magnitude_dbfs - a.magnitude_dbfs)
+    .slice(0, count)
+    .map((candidate) => ({
+      frequency_hz: candidate.frequency_hz,
+      magnitude_dbfs: candidate.magnitude_dbfs,
+    }));
+}
+
+function computeStability(history) {
+  if (!history.length) {
+    return null;
+  }
+  if (history.length < 3) {
+    return {
+      ok: false,
+      stability_score: 0,
+      frequency_span_hz: null,
+      magnitude_span_db: null,
+      sample_count: history.length,
+    };
+  }
+  const frequencies = history.map((entry) => entry.frequency_hz);
+  const magnitudes = history.map((entry) => entry.magnitude_dbfs);
+  const frequency_span_hz = Math.max(...frequencies) - Math.min(...frequencies);
+  const magnitude_span_db = Math.max(...magnitudes) - Math.min(...magnitudes);
+  const stability_score = clamp01(1 - frequency_span_hz / 20 - magnitude_span_db / 6);
+  return {
+    ok: stability_score >= 0.5,
+    stability_score,
+    frequency_span_hz,
+    magnitude_span_db,
+    sample_count: history.length,
+  };
+}
+
+function estimateLowFrequencyTelemetry(samples, sampleRate) {
   if (!samples.length || !sampleRate) {
     return null;
   }
   const mean = samples.reduce((sum, sample) => sum + sample, 0) / samples.length;
-  let best = { frequency_hz: 0, magnitude: 0 };
-  let second = { frequency_hz: 0, magnitude: 0 };
+  const candidates = [];
   for (let frequency = LOW_FREQ_MIN_HZ; frequency <= LOW_FREQ_MAX_HZ; frequency += LOW_FREQ_STEP_HZ) {
     let real = 0;
     let imag = 0;
@@ -82,23 +128,47 @@ function estimateLowFrequency(samples, sampleRate) {
       imag -= value * Math.sin(angle);
     }
     const magnitude = (2 * Math.sqrt(real * real + imag * imag)) / samples.length;
-    if (magnitude > best.magnitude) {
-      second = best;
-      best = { frequency_hz: frequency, magnitude };
-    } else if (magnitude > second.magnitude) {
-      second = { frequency_hz: frequency, magnitude };
-    }
+    candidates.push({
+      frequency_hz: frequency,
+      magnitude,
+      magnitude_dbfs: 20 * Math.log10(Math.max(magnitude, 1e-6)),
+    });
   }
-  const magnitudeDbfs = 20 * Math.log10(Math.max(best.magnitude, 1e-6));
-  const secondDbfs = 20 * Math.log10(Math.max(second.magnitude, 1e-6));
+  const ranked = [...candidates].sort((a, b) => b.magnitude_dbfs - a.magnitude_dbfs);
+  const best = ranked[0] || { frequency_hz: 0, magnitude_dbfs: -120 };
+  const second = ranked[1] || { frequency_hz: 0, magnitude_dbfs: -120 };
+  const bandLevels = LOW_FREQ_BANDS.map((band) => {
+    const bandCandidates = candidates.filter(
+      (candidate) => candidate.frequency_hz >= band.low_hz && candidate.frequency_hz <= band.high_hz,
+    );
+    const bandBest = bandCandidates.length
+      ? [...bandCandidates].sort((a, b) => b.magnitude_dbfs - a.magnitude_dbfs)[0]
+      : null;
+    return {
+      name: band.name,
+      low_hz: band.low_hz,
+      high_hz: band.high_hz,
+      magnitude_dbfs: bandBest ? bandBest.magnitude_dbfs : -120,
+      frequency_hz: bandBest ? bandBest.frequency_hz : null,
+    };
+  });
+  const peak = Math.max(...samples.map((sample) => Math.abs(sample)));
+  const clipped = peak >= 0.98;
   return {
     frequency_hz: best.frequency_hz,
-    magnitude_dbfs: magnitudeDbfs,
-    confidence_db: magnitudeDbfs - secondDbfs,
+    magnitude_dbfs: best.magnitude_dbfs,
+    confidence_db: best.magnitude_dbfs - second.magnitude_dbfs,
     min_hz: LOW_FREQ_MIN_HZ,
     max_hz: LOW_FREQ_MAX_HZ,
     step_hz: LOW_FREQ_STEP_HZ,
     window_sec: samples.length / sampleRate,
+    top_candidates: topCandidatesByMagnitude(ranked, 3),
+    band_levels: bandLevels,
+    clipping: {
+      detected: clipped,
+      peak_ratio: peak,
+      peak_dbfs: 20 * Math.log10(Math.max(peak, 1e-6)),
+    },
   };
 }
 
@@ -117,6 +187,7 @@ function MicMeterPanel({ onStatus }) {
   const micStatusRef = useRef(localStatus);
   const micAnalysisSamplesRef = useRef([]);
   const lastLowFrequencyUpdateRef = useRef(0);
+  const lowFrequencyHistoryRef = useRef([]);
 
   const { stream: micStream } = useAudioStream({
     sampleRate: 48000,
@@ -135,13 +206,29 @@ function MicMeterPanel({ onStatus }) {
       if (analysisSamples.length > maxSamples) {
         analysisSamples.splice(0, analysisSamples.length - maxSamples);
       }
-      let lowFrequencyEstimate = micStatusRef.current.low_frequency_estimate || null;
+      let lowFrequencyTelemetry = micStatusRef.current.low_frequency_telemetry || null;
       if (
         analysisSamples.length >= analysisSampleRate * 0.5 &&
         Date.now() - lastLowFrequencyUpdateRef.current > LOW_FREQ_UPDATE_MS
       ) {
         lastLowFrequencyUpdateRef.current = Date.now();
-        lowFrequencyEstimate = estimateLowFrequency(analysisSamples, analysisSampleRate);
+        const lowFrequencyEstimate = estimateLowFrequencyTelemetry(analysisSamples, analysisSampleRate);
+        if (lowFrequencyEstimate) {
+          const history = lowFrequencyHistoryRef.current;
+          history.push({
+            frequency_hz: lowFrequencyEstimate.frequency_hz,
+            magnitude_dbfs: lowFrequencyEstimate.magnitude_dbfs,
+            confidence_db: lowFrequencyEstimate.confidence_db,
+          });
+          while (history.length > 4) {
+            history.shift();
+          }
+          lowFrequencyTelemetry = {
+            ...lowFrequencyEstimate,
+            stability: computeStability(history),
+            updated_at_ms: Date.now(),
+          };
+        }
       }
       const next = {
         ok: true,
@@ -151,7 +238,12 @@ function MicMeterPanel({ onStatus }) {
         updated_at_ms: Date.now(),
         detail: "Mic meter active",
         is_streaming: true,
-        low_frequency_estimate: lowFrequencyEstimate,
+        low_frequency_estimate: lowFrequencyTelemetry ? {
+          frequency_hz: lowFrequencyTelemetry.frequency_hz,
+          magnitude_dbfs: lowFrequencyTelemetry.magnitude_dbfs,
+          confidence_db: lowFrequencyTelemetry.confidence_db,
+        } : null,
+        low_frequency_telemetry: lowFrequencyTelemetry,
       };
       micStatusRef.current = next;
       if (Date.now() - lastMicUiUpdateRef.current > 250) {
@@ -314,6 +406,8 @@ export default function App() {
           mic_meter: {
             ...micStatusRef.current,
             is_streaming: Boolean(micStatusRef.current.ok),
+            low_frequency_estimate: micStatusRef.current.low_frequency_estimate || null,
+            low_frequency_telemetry: micStatusRef.current.low_frequency_telemetry || null,
           },
         }),
       });
