@@ -3,7 +3,7 @@
 Filename convention: `YYYY-MM-DD_HH-MM_<readable-slug>.md` in UTC, timestamp first.
 
 ## Status
-- `planned`
+- `running`
 
 ## Purpose
 Test whether a measured secondary-path IR can give the quiet-spot search a better first candidate than the current blind anti-tone seed.
@@ -34,7 +34,31 @@ Stop if the calibration does not improve the best candidate, or if it makes the 
 - Hardware check: verify the phone app is on `phone-noise-source`, mic meter is ready, JBL is connected, and the Mac sees the JBL and the MacBook anti-noise device before running
 
 ## Run Command
-Expected command, after the calibration path is confirmed:
+Diagnostic:
+
+```bash
+./.venv/bin/python scripts/run_phone_source_authority.py \
+  --source-output-device 3 \
+  --anti-output-device 2 \
+  --server-url http://127.0.0.1:8765 \
+  --frequencies-hz 140 \
+  --source-amplitude 0.16 \
+  --anti-amplitudes 0.03,0.06,0.09
+```
+
+Calibration probe:
+
+```bash
+./.venv/bin/python src/noise_canceller.py \
+  --mode secondary_path_probe \
+  --input-device 1 \
+  --output-device 2 \
+  --secondary-path-probe-type chirp \
+  --secondary-path-probe-duration 1.5 \
+  --secondary-path-probe-amplitude 0.08
+```
+
+Quiet-spot run:
 
 ```bash
 ./.venv/bin/python scripts/run_phone_quiet_spot_search.py \
@@ -70,16 +94,35 @@ The calibration seed does not improve the quiet spot, which would mean the curre
 - `runs/.../secondary_path_report.json`
 
 ## Results
-Pending.
+The prerequisite diagnostic passed:
+- the JBL source was visible at the phone mic on `140 Hz`
+- the Mac anti-noise path also had clear authority at the phone mic
+- the phone heartbeat stayed healthy and reported the low-frequency telemetry we need
+
+The calibration probe succeeded and produced a fresh secondary-path IR:
+- `runs/20260528-200942/secondary_path_ir.npy`
+- `runs/20260528-200942/secondary_path_report.json`
+
+The calibration-seeded quiet-spot search did improve exploration, but it did not produce a passing result:
+- baseline source-only control at the start of the run: `-26.04 dBFS`
+- best confirmed candidate: `150 Hz / 0.06 / 0°`
+- best confirmed candidate mean reduction over its confirmation repeats: `1.21 dB`
+- final 10-second hold reduction: `-2.04 dB` versus local source-only control
+- success gate: failed on `reduction` and `instant_worsening`
+
+The search did briefly find multi-dB local reductions in the adaptive sweep, including a `140 Hz / 0.09 / 270°` candidate with roughly `6.9 dB` reduction on one pass, but that did not survive confirmation or the final hold.
 
 ## Decision
-- `repeat`
+- `tune`
 
 ## Conclusion
-Pending.
+The new calibration seed is useful as an exploration aid, but it is not enough to make the current geometry reliably reach the `6 dB for 10 s` goal.
+
+The data now suggests that we need either a better calibration model, a better geometry, or a controller that can hold the right phase/amplitude more stably once it lands.
 
 ## Next Step
-Run the calibration-seeded quiet-spot search and compare it to the previous telemetry-guided best candidate.
+Rerun from a better seeded start or improve the calibration/hold logic so the candidate that briefly wins the adaptive sweep can survive confirmation and the final 10-second hold.
 
 ## Notes
 This is additive to the existing diagnostics. The secondary-path probe is a prerequisite for this run, not a replacement for the phone and device-state checks.
+The run also showed that `140 Hz` remains the right neighborhood, but the current seed derivation and current geometry are not enough to make the result durable.
