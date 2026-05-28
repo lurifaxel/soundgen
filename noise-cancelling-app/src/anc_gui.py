@@ -36,7 +36,7 @@ QUIET_SPOT_RUN_DIR = ROOT / "runs" / "phone_quiet_spot_search"
 
 def build_phone_app_launch_cmd(adb: str) -> list[str]:
     metro_bundle_url = "exp://127.0.0.1:8081"
-    dev_url = "phonenoisesource://expo-development-client/?url=" + quote(metro_bundle_url, safe="")
+    dev_url = "exp+phone-noise-source://expo-development-client/?url=" + quote(metro_bundle_url, safe="")
     return [
         adb,
         "shell",
@@ -1084,6 +1084,41 @@ class AncLabApp(tk.Tk):
             cmd.extend(["--search-phases-deg", search_phases])
         return cmd, run_dir
 
+    def _quiet_spot_geometry_snapshot(self) -> dict[str, object]:
+        return {
+            "source_output_device": self._selected_device_index(self.quiet_spot_source_combo),
+            "anti_output_device": self._selected_device_index(self.quiet_spot_anti_combo),
+            "source_fixture_frequency_hz": float(self.quiet_spot_source_frequency.get()),
+            "source_amplitude": float(self.quiet_spot_source_amplitude.get()),
+            "target_reduction_db": float(self.quiet_spot_target_reduction.get()),
+            "required_success_sec": float(self.quiet_spot_required_sec.get()),
+        }
+
+    def _quiet_spot_geometry_matches_report(self, report: dict[str, object]) -> bool:
+        config = report.get("config", {})
+        if not isinstance(config, dict):
+            return False
+        current = self._quiet_spot_geometry_snapshot()
+        keys = [
+            "source_output_device",
+            "anti_output_device",
+            "source_fixture_frequency_hz",
+            "source_amplitude",
+            "target_reduction_db",
+            "required_success_sec",
+        ]
+        for key in keys:
+            current_value = current.get(key)
+            report_value = config.get(key)
+            if current_value is None or report_value is None:
+                return False
+            if isinstance(current_value, float) or isinstance(report_value, float):
+                if abs(float(current_value) - float(report_value)) > 1e-6:
+                    return False
+            elif current_value != report_value:
+                return False
+        return True
+
     def load_quiet_spot_preset(self) -> None:
         self.quiet_spot_source_frequency.set(140.0)
         self.quiet_spot_source_amplitude.set(0.16)
@@ -1139,6 +1174,13 @@ class AncLabApp(tk.Tk):
             candidate = report["best_score"]["candidate"]
         if not isinstance(candidate, dict):
             self._log("Prior quiet-spot report did not include a candidate; running the full demo instead.")
+            self.run_quiet_spot_demo()
+            return
+        if not self._quiet_spot_geometry_matches_report(report):
+            self._log(
+                "Prior quiet-spot report was recorded under a different geometry or source setting; "
+                "running the full demo instead of replaying a stale candidate."
+            )
             self.run_quiet_spot_demo()
             return
         if not self._prepare_phone_demo():

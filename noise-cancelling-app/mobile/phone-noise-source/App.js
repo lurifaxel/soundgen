@@ -14,7 +14,6 @@ import {
   requestRecordingPermissionsAsync,
   setAudioModeAsync,
   useAudioPlayer,
-  useAudioPlayerStatus,
   useAudioStream,
 } from "expo-audio";
 
@@ -103,39 +102,23 @@ function estimateLowFrequency(samples, sampleRate) {
   };
 }
 
-export default function App() {
-  const [serverUrl, setServerUrl] = useState(DEFAULT_SERVER_URL);
-  const [serverInput, setServerInput] = useState(DEFAULT_SERVER_URL);
-  const [connectionState, setConnectionState] = useState("idle");
-  const [connectionDetail, setConnectionDetail] = useState("Set the Mac server URL and press Connect. Audio primes automatically.");
-  const [currentState, setCurrentState] = useState(null);
-  const [audioPrimed, setAudioPrimed] = useState(false);
-  const [playing, setPlaying] = useState(false);
-  const [lastError, setLastError] = useState("");
-  const [lastStateRefreshAt, setLastStateRefreshAt] = useState(null);
-  const [lastCommandChangeAt, setLastCommandChangeAt] = useState(null);
-  const [micStatus, setMicStatus] = useState({
+function MicMeterPanel({ onStatus }) {
+  const [localStatus, setLocalStatus] = useState({
     ok: false,
     rms_dbfs: -120,
     peak_dbfs: -120,
     sample_rate: 48000,
     updated_at_ms: null,
-    detail: "Mic meter starting...",
+    detail: "Starting mic meter...",
   });
-
-  const player = useAudioPlayer(null);
-  const playerStatus = useAudioPlayerStatus(player);
-  const activeCommandIdRef = useRef(null);
-  const lastSeenRevisionRef = useRef(-1);
-  const audioPrimedRef = useRef(false);
-  const audioPrimePromiseRef = useRef(null);
-  const playingRef = useRef(false);
-  const micStatusRef = useRef(micStatus);
+  const [starting, setStarting] = useState(true);
+  const [streaming, setStreaming] = useState(false);
   const lastMicUiUpdateRef = useRef(0);
+  const micStatusRef = useRef(localStatus);
   const micAnalysisSamplesRef = useRef([]);
   const lastLowFrequencyUpdateRef = useRef(0);
 
-  const { stream: micStream, isStreaming: micIsStreaming } = useAudioStream({
+  const { stream: micStream } = useAudioStream({
     sampleRate: 48000,
     channels: 1,
     encoding: "float32",
@@ -153,7 +136,10 @@ export default function App() {
         analysisSamples.splice(0, analysisSamples.length - maxSamples);
       }
       let lowFrequencyEstimate = micStatusRef.current.low_frequency_estimate || null;
-      if (analysisSamples.length >= analysisSampleRate * 0.5 && Date.now() - lastLowFrequencyUpdateRef.current > LOW_FREQ_UPDATE_MS) {
+      if (
+        analysisSamples.length >= analysisSampleRate * 0.5 &&
+        Date.now() - lastLowFrequencyUpdateRef.current > LOW_FREQ_UPDATE_MS
+      ) {
         lastLowFrequencyUpdateRef.current = Date.now();
         lowFrequencyEstimate = estimateLowFrequency(analysisSamples, analysisSampleRate);
       }
@@ -170,14 +156,136 @@ export default function App() {
       micStatusRef.current = next;
       if (Date.now() - lastMicUiUpdateRef.current > 250) {
         lastMicUiUpdateRef.current = Date.now();
-        setMicStatus(next);
+        setLocalStatus(next);
+        onStatus(next);
       }
     },
   });
 
   useEffect(() => {
-    setPlaying(Boolean(playerStatus?.playing));
-  }, [playerStatus?.playing]);
+    let cancelled = false;
+
+    async function startMicMeter() {
+      try {
+        const permission = await requestRecordingPermissionsAsync();
+        if (!permission.granted) {
+          const next = {
+            ok: false,
+            rms_dbfs: -120,
+            peak_dbfs: -120,
+            sample_rate: 48000,
+            updated_at_ms: Date.now(),
+            detail: "Microphone permission denied",
+            is_streaming: false,
+          };
+          micStatusRef.current = next;
+          setLocalStatus(next);
+          onStatus(next);
+          setStarting(false);
+          return;
+        }
+
+        await setAudioModeAsync({
+          allowsRecording: true,
+          playsInSilentMode: true,
+          shouldPlayInBackground: false,
+          interruptionMode: "mixWithOthers",
+        });
+        if (!cancelled) {
+          await micStream.start();
+          setStreaming(true);
+          const warmup = {
+            ok: true,
+            rms_dbfs: -120,
+            peak_dbfs: -120,
+            sample_rate: 48000,
+            updated_at_ms: Date.now(),
+            detail: "Mic meter warming up...",
+            is_streaming: true,
+          };
+          micStatusRef.current = warmup;
+          setLocalStatus(warmup);
+          onStatus(warmup);
+        }
+      } catch (error) {
+        const next = {
+          ok: false,
+          rms_dbfs: -120,
+          peak_dbfs: -120,
+          sample_rate: 48000,
+          updated_at_ms: Date.now(),
+          detail: `Mic meter failed: ${String(error?.message || error)}`,
+          is_streaming: false,
+        };
+        micStatusRef.current = next;
+        setLocalStatus(next);
+        onStatus(next);
+      } finally {
+        if (!cancelled) {
+          setStarting(false);
+        }
+      }
+    }
+
+    void startMicMeter();
+    return () => {
+      cancelled = true;
+      try {
+        micStream.stop();
+      } catch {
+        // Stream may already be stopped during hot reload.
+      }
+    };
+  }, [micStream, onStatus]);
+
+  return (
+    <View style={styles.micMeterPanel}>
+      <View style={styles.rowBetween}>
+        <Text style={styles.commandLine}>Mic meter: {localStatus.detail}</Text>
+        <Text style={styles.commandLine}>{starting ? "starting" : streaming ? "streaming" : "idle"}</Text>
+      </View>
+      <Text style={styles.commandLine}>
+        Low freq: {localStatus.low_frequency_estimate ? `${localStatus.low_frequency_estimate.frequency_hz.toFixed(0)} Hz, ${localStatus.low_frequency_estimate.magnitude_dbfs.toFixed(1)} dBFS, confidence ${localStatus.low_frequency_estimate.confidence_db.toFixed(1)} dB` : "<warming>"}
+      </Text>
+      <Text style={styles.commandLine}>
+        Mic stream: {localStatus.ok ? "streaming" : "stopped"}
+      </Text>
+    </View>
+  );
+}
+
+export default function App() {
+  const [serverUrl, setServerUrl] = useState(DEFAULT_SERVER_URL);
+  const [serverInput, setServerInput] = useState(DEFAULT_SERVER_URL);
+  const [connectionState, setConnectionState] = useState("idle");
+  const [connectionDetail, setConnectionDetail] = useState("Set the Mac server URL and press Connect. Audio primes automatically.");
+  const [currentState, setCurrentState] = useState(null);
+  const [audioPrimed, setAudioPrimed] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [lastError, setLastError] = useState("");
+  const [lastStateRefreshAt, setLastStateRefreshAt] = useState(null);
+  const [lastCommandChangeAt, setLastCommandChangeAt] = useState(null);
+  const [micStatus, setMicStatus] = useState({
+    ok: false,
+    rms_dbfs: -120,
+    peak_dbfs: -120,
+    sample_rate: 48000,
+    updated_at_ms: null,
+    detail: "Mic meter disabled while we stabilize the phone app.",
+  });
+  const [micMeterEnabled, setMicMeterEnabled] = useState(false);
+
+  const player = useAudioPlayer(null);
+  const activeCommandIdRef = useRef(null);
+  const lastSeenRevisionRef = useRef(-1);
+  const audioPrimedRef = useRef(false);
+  const audioPrimePromiseRef = useRef(null);
+  const playingRef = useRef(false);
+  const micStatusRef = useRef(micStatus);
+
+  useEffect(() => {
+    micStatusRef.current = micStatus;
+  }, [micStatus]);
 
   async function stopPlayback() {
     activeCommandIdRef.current = null;
@@ -287,64 +395,18 @@ export default function App() {
     return primePromise;
   }
 
+  function setMicMeterFromCommand(enabled) {
+    setMicMeterEnabled(Boolean(enabled));
+    setConnectionDetail(
+      enabled
+        ? "Mic meter enabled from the Mac control path."
+        : "Mic meter disabled from the Mac control path.",
+    );
+  }
+
   useEffect(() => {
     void primeAudio(true).catch(() => {});
   }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    async function startMicMeter() {
-      try {
-        const permission = await requestRecordingPermissionsAsync();
-        if (!permission.granted) {
-          const next = {
-            ok: false,
-            rms_dbfs: -120,
-            peak_dbfs: -120,
-            sample_rate: 48000,
-            updated_at_ms: Date.now(),
-            detail: "Microphone permission denied",
-            is_streaming: false,
-          };
-          micStatusRef.current = next;
-          setMicStatus(next);
-          return;
-        }
-        await setAudioModeAsync({
-          allowsRecording: true,
-          playsInSilentMode: true,
-          shouldPlayInBackground: false,
-          interruptionMode: "mixWithOthers",
-        });
-        if (!cancelled) {
-          await micStream.start();
-        }
-      } catch (error) {
-        const next = {
-          ok: false,
-          rms_dbfs: -120,
-          peak_dbfs: -120,
-          sample_rate: 48000,
-          updated_at_ms: Date.now(),
-          detail: `Mic meter failed: ${String(error?.message || error)}`,
-          is_streaming: false,
-        };
-        micStatusRef.current = next;
-        setMicStatus(next);
-      }
-    }
-
-    void startMicMeter();
-    return () => {
-      cancelled = true;
-      try {
-        micStream.stop();
-      } catch {
-        // Stream may already be stopped during hot reload.
-      }
-    };
-  }, [micStream]);
 
   async function refreshState(url) {
     try {
@@ -370,6 +432,10 @@ export default function App() {
         setLastCommandChangeAt(new Date());
         if (isPlayToneCommand(state.current_command)) {
           await playCommand(state.current_command);
+        } else if (state.current_command?.kind === "enable_mic_meter") {
+          setMicMeterFromCommand(true);
+        } else if (state.current_command?.kind === "disable_mic_meter") {
+          setMicMeterFromCommand(false);
         } else if (state.current_command?.kind === "stop") {
           await stopPlayback();
           setConnectionDetail("Received stop command from Mac.");
@@ -465,6 +531,17 @@ export default function App() {
           </Text>
           <Text style={styles.detailText}>{connectionDetail}</Text>
           {lastError ? <Text style={styles.errorText}>{lastError}</Text> : null}
+          <Pressable
+            onPress={() => setMicMeterEnabled((current) => !current)}
+            style={({ pressed }) => [styles.secondaryButton, pressed && styles.buttonPressed, styles.micToggleButton]}
+          >
+            <Text style={styles.secondaryButtonText}>
+              {micMeterEnabled ? "Disable mic meter" : "Enable mic meter"}
+            </Text>
+          </Pressable>
+          <Text style={styles.detailText}>
+            {micMeterEnabled ? "Mic meter is on. The phone mic telemetry is live below." : "Mic meter stays off until you enable it for diagnostics."}
+          </Text>
         </View>
 
         <View style={styles.card}>
@@ -494,12 +571,9 @@ export default function App() {
           <Text style={styles.commandLine}>Server base URL: {String(currentState?.base_url || serverUrl)}</Text>
           <Text style={styles.commandLine}>Command log file: {String(currentState?.command_log_file || "phone_command_log.jsonl")}</Text>
           <Text style={styles.commandLine}>
-            Mic meter: {micStatus.ok ? `${micStatus.rms_dbfs.toFixed(1)} dBFS RMS, peak ${micStatus.peak_dbfs.toFixed(1)} dBFS` : micStatus.detail}
+            Mic meter: {micStatus.detail}
           </Text>
-          <Text style={styles.commandLine}>
-            Low freq: {micStatus.low_frequency_estimate ? `${micStatus.low_frequency_estimate.frequency_hz.toFixed(0)} Hz, ${micStatus.low_frequency_estimate.magnitude_dbfs.toFixed(1)} dBFS, confidence ${micStatus.low_frequency_estimate.confidence_db.toFixed(1)} dB` : "<warming>"}
-          </Text>
-          <Text style={styles.commandLine}>Mic stream: {micStatus.ok || micIsStreaming ? "streaming" : "stopped"}</Text>
+          {micMeterEnabled ? <MicMeterPanel onStatus={setMicStatus} /> : null}
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -600,6 +674,13 @@ const styles = StyleSheet.create({
     color: "#f4f1e8",
     fontSize: 15,
     fontWeight: "700",
+  },
+  micToggleButton: {
+    alignSelf: "flex-start",
+  },
+  micMeterPanel: {
+    marginTop: 6,
+    gap: 8,
   },
   statusText: {
     color: "#d2dfd9",

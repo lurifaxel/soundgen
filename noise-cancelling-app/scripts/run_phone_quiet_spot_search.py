@@ -18,6 +18,14 @@ from typing import Any
 import numpy as np
 import sounddevice as sd
 
+from src.phone_noise_lab import (
+    build_mic_meter_command,
+    fetch_phone_heartbeat,
+    phone_mic_meter_is_ready,
+    post_phone_command,
+    wait_for_phone_mic_meter_ready,
+)
+
 
 @dataclass(frozen=True)
 class Candidate:
@@ -135,12 +143,7 @@ def unique_candidates(candidates: list[Candidate]) -> list[Candidate]:
 
 
 def fetch_heartbeat(server_url: str, timeout_sec: float = 1.0) -> dict[str, Any]:
-    url = server_url.rstrip("/") + "/api/phone-heartbeat"
-    with urllib.request.urlopen(url, timeout=timeout_sec) as response:
-        payload = json.loads(response.read().decode("utf-8"))
-    if not payload.get("ok"):
-        raise RuntimeError(f"phone heartbeat was not ok: {payload}")
-    return payload["status"]
+    return fetch_phone_heartbeat(server_url, timeout_sec=timeout_sec)
 
 
 def mic_rms_dbfs(status: dict[str, Any]) -> float | None:
@@ -419,10 +422,11 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     run_dir = Path(args.output_dir) / f"{started_at.strftime('%Y%m%d-%H%M%S')}_phone_quiet_spot_search"
     run_dir.mkdir(parents=True, exist_ok=True)
 
-    initial_status = fetch_heartbeat(args.server_url)
+    post_phone_command(args.server_url, build_mic_meter_command(True))
+    initial_status = wait_for_phone_mic_meter_ready(args.server_url)
     if initial_status.get("screen") != "phone-noise-source":
         raise RuntimeError(f"phone is not on expected app screen: {initial_status}")
-    if mic_rms_dbfs(initial_status) is None:
+    if not phone_mic_meter_is_ready(initial_status):
         raise RuntimeError(f"phone mic meter is not ready: {initial_status}")
 
     source_state = ToneState(args.source_frequency_hz, args.source_amplitude, 0.0)
@@ -476,6 +480,12 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     all_samples: list[dict[str, Any]] = []
     candidate_scores: list[dict[str, Any]] = []
     best_score: dict[str, Any] | None = None
+    baseline_score: dict[str, Any] | None = None
+    final_score: dict[str, Any] | None = None
+    success_gate: dict[str, Any] | None = None
+    adaptive_round_summaries: list[dict[str, Any]] = []
+    confirmation_summaries: list[dict[str, Any]] = []
+    confirmed_best_summary: dict[str, Any] | None = None
 
     source_stream = sd.OutputStream(
         device=args.source_output_device,
@@ -492,201 +502,204 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         callback=SineCallback(anti_state, args.anti_sample_rate),
     )
 
-    with source_stream, anti_stream:
-        anti_state.set(args.initial_anti_frequency_hz, 0.0, 0.0)
-        print(f"warming source for {args.source_warmup_sec:.1f}s", flush=True)
-        time.sleep(args.source_warmup_sec)
-        warmed_status = fetch_heartbeat(args.server_url)
-        frequency_estimate = low_frequency_estimate_from_status(warmed_status)
-        candidates = build_candidates(args, warmed_status)
-        config["resolved_search_frequencies_hz"] = sorted({candidate.frequency_hz for candidate in candidates})
-        config["phone_low_frequency_estimate_after_warmup"] = frequency_estimate
-        (run_dir / "config.json").write_text(json.dumps(config, indent=2) + "\n")
-        anti_state.set(candidates[0].frequency_hz if candidates else args.initial_anti_frequency_hz, 0.0, 0.0)
-        print("collecting source-only baseline", flush=True)
-        time.sleep(args.settle_sec)
-        baseline_candidate = anti_state.snapshot()
-        baseline_score = collect_score(
-            server_url=args.server_url,
-            duration_sec=args.baseline_sec,
-            poll_sec=args.poll_sec,
-            phase="baseline",
-            candidate=baseline_candidate,
-        )
-        all_samples.extend(baseline_score.pop("samples"))
-        baseline_rms = baseline_score["rms_mean_dbfs"]
-        print(f"baseline rms={baseline_rms}", flush=True)
-
-        for index, candidate in enumerate(candidates, start=1):
-            score = score_candidate(
-                candidate=candidate,
-                anti_state=anti_state,
-                server_url=args.server_url,
-                settle_sec=args.settle_sec,
-                score_sec=args.score_sec,
-                poll_sec=args.poll_sec,
-                baseline_rms=baseline_rms,
-                interleave_control=args.interleave_control,
-                all_samples=all_samples,
-                phase_prefix=f"grid_{index:03d}",
-            )
-            candidate_scores.append(score)
-            if should_replace_best(score, best_score):
-                best_score = score
-
-        adaptive_round_summaries: list[dict[str, Any]] = []
-        frequency_step = float(args.adaptive_frequency_step_hz)
-        amplitude_step = float(args.adaptive_amplitude_step)
-        phase_step = float(args.adaptive_phase_step_deg)
-        if args.search_mode == "adaptive" and best_score is not None:
-            for round_index in range(1, args.adaptive_rounds + 1):
-                center = candidate_from_score(best_score)
-                round_candidates = build_refinement_candidates(
-                    center,
-                    frequency_step_hz=frequency_step,
-                    amplitude_step=amplitude_step,
-                    phase_step_deg=phase_step,
-                    min_frequency_hz=args.min_search_frequency_hz,
-                    max_frequency_hz=args.max_search_frequency_hz,
-                    min_amplitude=args.min_search_amplitude,
-                    max_amplitude=args.max_search_amplitude,
-                )
-                round_scores: list[dict[str, Any]] = []
-                print(
-                    f"adaptive round {round_index}/{args.adaptive_rounds} centered on {center} "
-                    f"with {len(round_candidates)} candidates",
-                    flush=True,
-                )
-                for index, candidate in enumerate(round_candidates, start=1):
-                    score = score_candidate(
-                        candidate=candidate,
-                        anti_state=anti_state,
-                        server_url=args.server_url,
-                        settle_sec=args.settle_sec,
-                        score_sec=args.score_sec,
-                        poll_sec=args.poll_sec,
-                        baseline_rms=baseline_rms,
-                        interleave_control=args.interleave_control,
-                        all_samples=all_samples,
-                        phase_prefix=f"adaptive_{round_index:02d}_{index:03d}",
-                    )
-                    candidate_scores.append(score)
-                    round_scores.append(score)
-                    if should_replace_best(score, best_score):
-                        best_score = score
-                adaptive_round_summaries.append(
-                    {
-                        "round": round_index,
-                        "center": center.__dict__,
-                        "frequency_step_hz": frequency_step,
-                        "amplitude_step": amplitude_step,
-                        "phase_step_deg": phase_step,
-                        "candidate_count": len(round_candidates),
-                        "best_after_round": best_score,
-                    }
-                )
-                frequency_step *= args.adaptive_step_decay
-                amplitude_step *= args.adaptive_step_decay
-                phase_step *= args.adaptive_step_decay
-
-        confirmation_summaries: list[dict[str, Any]] = []
-        confirmed_best_summary: dict[str, Any] | None = None
-        if best_score is not None and args.confirmation_candidates > 0 and args.confirmation_repeats > 0:
-            confirmation_candidates = top_unique_scores(candidate_scores, args.confirmation_candidates)
-            print(
-                f"confirming top {len(confirmation_candidates)} candidates "
-                f"with {args.confirmation_repeats} repeats",
-                flush=True,
-            )
-            for candidate_index, seed_score in enumerate(confirmation_candidates, start=1):
-                candidate = candidate_from_score(seed_score)
-                repeated_scores: list[dict[str, Any]] = []
-                for repeat_index in range(1, args.confirmation_repeats + 1):
-                    score = score_candidate(
-                        candidate=candidate,
-                        anti_state=anti_state,
-                        server_url=args.server_url,
-                        settle_sec=args.settle_sec,
-                        score_sec=args.confirmation_score_sec,
-                        poll_sec=args.poll_sec,
-                        baseline_rms=baseline_rms,
-                        interleave_control=args.interleave_control,
-                        all_samples=all_samples,
-                        phase_prefix=f"confirm_{candidate_index:02d}_{repeat_index:02d}",
-                    )
-                    repeated_scores.append(score)
-                summary = summarize_confirmation(candidate, repeated_scores)
-                confirmation_summaries.append(summary)
-                print(
-                    "  confirmed "
-                    f"{candidate} mean={summary['reduction_mean_db']} "
-                    f"min={summary['reduction_min_db']} dB",
-                    flush=True,
-                )
-                if (
-                    summary.get("reduction_mean_db") is not None
-                    and (
-                        confirmed_best_summary is None
-                        or float(summary["reduction_mean_db"]) > float(confirmed_best_summary["reduction_mean_db"])
-                    )
-                ):
-                    confirmed_best_summary = summary
-
-        if confirmed_best_summary is not None:
-            best_candidate = Candidate(**confirmed_best_summary["candidate"])
-        elif best_score is not None:
-            best_candidate = Candidate(**best_score["candidate"])
-        else:
-            best_candidate = None
-
-        if best_candidate is not None:
-            final_control_score = None
-            if args.interleave_control:
-                anti_state.set(best_candidate.frequency_hz, 0.0, best_candidate.phase_deg)
-                print(f"collecting final source-only control for {best_candidate}", flush=True)
-                time.sleep(args.settle_sec)
-                final_control_sec = args.final_control_sec if args.final_control_sec > 0 else args.final_hold_sec
-                final_control_score = collect_score(
-                    server_url=args.server_url,
-                    duration_sec=final_control_sec,
-                    poll_sec=args.poll_sec,
-                    phase="final_control",
-                    candidate=anti_state.snapshot(),
-                )
-                all_samples.extend(final_control_score.pop("samples"))
-
-            anti_state.set(best_candidate.frequency_hz, best_candidate.amplitude, best_candidate.phase_deg)
-            print(f"holding best candidate {best_candidate}", flush=True)
+    try:
+        with source_stream, anti_stream:
+            anti_state.set(args.initial_anti_frequency_hz, 0.0, 0.0)
+            print(f"warming source for {args.source_warmup_sec:.1f}s", flush=True)
+            time.sleep(args.source_warmup_sec)
+            warmed_status = fetch_heartbeat(args.server_url)
+            frequency_estimate = low_frequency_estimate_from_status(warmed_status)
+            candidates = build_candidates(args, warmed_status)
+            config["resolved_search_frequencies_hz"] = sorted({candidate.frequency_hz for candidate in candidates})
+            config["phone_low_frequency_estimate_after_warmup"] = frequency_estimate
+            (run_dir / "config.json").write_text(json.dumps(config, indent=2) + "\n")
+            anti_state.set(candidates[0].frequency_hz if candidates else args.initial_anti_frequency_hz, 0.0, 0.0)
+            print("collecting source-only baseline", flush=True)
             time.sleep(args.settle_sec)
-            final_score = collect_score(
+            baseline_candidate = anti_state.snapshot()
+            baseline_score = collect_score(
                 server_url=args.server_url,
-                duration_sec=args.final_hold_sec,
+                duration_sec=args.baseline_sec,
                 poll_sec=args.poll_sec,
-                phase="final_hold",
-                candidate=best_candidate,
+                phase="baseline",
+                candidate=baseline_candidate,
             )
-            all_samples.extend(final_score.pop("samples"))
-            final_control_rms = (
-                final_control_score["rms_mean_dbfs"]
-                if final_control_score is not None
-                else baseline_rms
-            )
-            final_score["local_control_score"] = final_control_score
-            if isinstance(final_control_rms, (int, float)) and isinstance(final_score["rms_mean_dbfs"], (int, float)):
-                final_score["reduction_db"] = final_control_rms - final_score["rms_mean_dbfs"]
-            else:
-                final_score["reduction_db"] = None
-        else:
-            anti_state.set(80.0, 0.0, 0.0)
-            final_score = None
+            all_samples.extend(baseline_score.pop("samples"))
+            baseline_rms = baseline_score["rms_mean_dbfs"]
+            print(f"baseline rms={baseline_rms}", flush=True)
 
-        success_gate = evaluate_success_gate(
-            final_score,
-            target_reduction_db=args.target_reduction_db,
-            required_duration_sec=args.required_success_sec,
-            max_instant_worsening_db=args.max_instant_worsening_db,
-            max_peak_dbfs=args.max_peak_dbfs,
-        )
+            for index, candidate in enumerate(candidates, start=1):
+                score = score_candidate(
+                    candidate=candidate,
+                    anti_state=anti_state,
+                    server_url=args.server_url,
+                    settle_sec=args.settle_sec,
+                    score_sec=args.score_sec,
+                    poll_sec=args.poll_sec,
+                    baseline_rms=baseline_rms,
+                    interleave_control=args.interleave_control,
+                    all_samples=all_samples,
+                    phase_prefix=f"grid_{index:03d}",
+                )
+                candidate_scores.append(score)
+                if should_replace_best(score, best_score):
+                    best_score = score
+
+            frequency_step = float(args.adaptive_frequency_step_hz)
+            amplitude_step = float(args.adaptive_amplitude_step)
+            phase_step = float(args.adaptive_phase_step_deg)
+            if args.search_mode == "adaptive" and best_score is not None:
+                for round_index in range(1, args.adaptive_rounds + 1):
+                    center = candidate_from_score(best_score)
+                    round_candidates = build_refinement_candidates(
+                        center,
+                        frequency_step_hz=frequency_step,
+                        amplitude_step=amplitude_step,
+                        phase_step_deg=phase_step,
+                        min_frequency_hz=args.min_search_frequency_hz,
+                        max_frequency_hz=args.max_search_frequency_hz,
+                        min_amplitude=args.min_search_amplitude,
+                        max_amplitude=args.max_search_amplitude,
+                    )
+                    round_scores: list[dict[str, Any]] = []
+                    print(
+                        f"adaptive round {round_index}/{args.adaptive_rounds} centered on {center} "
+                        f"with {len(round_candidates)} candidates",
+                        flush=True,
+                    )
+                    for index, candidate in enumerate(round_candidates, start=1):
+                        score = score_candidate(
+                            candidate=candidate,
+                            anti_state=anti_state,
+                            server_url=args.server_url,
+                            settle_sec=args.settle_sec,
+                            score_sec=args.score_sec,
+                            poll_sec=args.poll_sec,
+                            baseline_rms=baseline_rms,
+                            interleave_control=args.interleave_control,
+                            all_samples=all_samples,
+                            phase_prefix=f"adaptive_{round_index:02d}_{index:03d}",
+                        )
+                        candidate_scores.append(score)
+                        round_scores.append(score)
+                        if should_replace_best(score, best_score):
+                            best_score = score
+                    adaptive_round_summaries.append(
+                        {
+                            "round": round_index,
+                            "center": center.__dict__,
+                            "frequency_step_hz": frequency_step,
+                            "amplitude_step": amplitude_step,
+                            "phase_step_deg": phase_step,
+                            "candidate_count": len(round_candidates),
+                            "best_after_round": best_score,
+                        }
+                    )
+                    frequency_step *= args.adaptive_step_decay
+                    amplitude_step *= args.adaptive_step_decay
+                    phase_step *= args.adaptive_step_decay
+
+            if best_score is not None and args.confirmation_candidates > 0 and args.confirmation_repeats > 0:
+                confirmation_candidates = top_unique_scores(candidate_scores, args.confirmation_candidates)
+                print(
+                    f"confirming top {len(confirmation_candidates)} candidates "
+                    f"with {args.confirmation_repeats} repeats",
+                    flush=True,
+                )
+                for candidate_index, seed_score in enumerate(confirmation_candidates, start=1):
+                    candidate = candidate_from_score(seed_score)
+                    repeated_scores: list[dict[str, Any]] = []
+                    for repeat_index in range(1, args.confirmation_repeats + 1):
+                        score = score_candidate(
+                            candidate=candidate,
+                            anti_state=anti_state,
+                            server_url=args.server_url,
+                            settle_sec=args.settle_sec,
+                            score_sec=args.confirmation_score_sec,
+                            poll_sec=args.poll_sec,
+                            baseline_rms=baseline_rms,
+                            interleave_control=args.interleave_control,
+                            all_samples=all_samples,
+                            phase_prefix=f"confirm_{candidate_index:02d}_{repeat_index:02d}",
+                        )
+                        repeated_scores.append(score)
+                    summary = summarize_confirmation(candidate, repeated_scores)
+                    confirmation_summaries.append(summary)
+                    print(
+                        "  confirmed "
+                        f"{candidate} mean={summary['reduction_mean_db']} "
+                        f"min={summary['reduction_min_db']} dB",
+                        flush=True,
+                    )
+                    if (
+                        summary.get("reduction_mean_db") is not None
+                        and (
+                            confirmed_best_summary is None
+                            or float(summary["reduction_mean_db"]) > float(confirmed_best_summary["reduction_mean_db"])
+                        )
+                    ):
+                        confirmed_best_summary = summary
+
+            if confirmed_best_summary is not None:
+                best_candidate = Candidate(**confirmed_best_summary["candidate"])
+            elif best_score is not None:
+                best_candidate = Candidate(**best_score["candidate"])
+            else:
+                best_candidate = None
+
+            if best_candidate is not None:
+                final_control_score = None
+                if args.interleave_control:
+                    anti_state.set(best_candidate.frequency_hz, 0.0, best_candidate.phase_deg)
+                    print(f"collecting final source-only control for {best_candidate}", flush=True)
+                    time.sleep(args.settle_sec)
+                    final_control_sec = args.final_control_sec if args.final_control_sec > 0 else args.final_hold_sec
+                    final_control_score = collect_score(
+                        server_url=args.server_url,
+                        duration_sec=final_control_sec,
+                        poll_sec=args.poll_sec,
+                        phase="final_control",
+                        candidate=anti_state.snapshot(),
+                    )
+                    all_samples.extend(final_control_score.pop("samples"))
+
+                anti_state.set(best_candidate.frequency_hz, best_candidate.amplitude, best_candidate.phase_deg)
+                print(f"holding best candidate {best_candidate}", flush=True)
+                time.sleep(args.settle_sec)
+                final_score = collect_score(
+                    server_url=args.server_url,
+                    duration_sec=args.final_hold_sec,
+                    poll_sec=args.poll_sec,
+                    phase="final_hold",
+                    candidate=best_candidate,
+                )
+                all_samples.extend(final_score.pop("samples"))
+                final_control_rms = (
+                    final_control_score["rms_mean_dbfs"]
+                    if final_control_score is not None
+                    else baseline_rms
+                )
+                final_score["local_control_score"] = final_control_score
+                if isinstance(final_control_rms, (int, float)) and isinstance(final_score["rms_mean_dbfs"], (int, float)):
+                    final_score["reduction_db"] = final_control_rms - final_score["rms_mean_dbfs"]
+                else:
+                    final_score["reduction_db"] = None
+            else:
+                anti_state.set(80.0, 0.0, 0.0)
+                final_score = None
+
+            success_gate = evaluate_success_gate(
+                final_score,
+                target_reduction_db=args.target_reduction_db,
+                required_duration_sec=args.required_success_sec,
+                max_instant_worsening_db=args.max_instant_worsening_db,
+                max_peak_dbfs=args.max_peak_dbfs,
+            )
+    finally:
+        try:
+            post_phone_command(args.server_url, build_mic_meter_command(False))
+        except Exception as exc:  # noqa: BLE001 - best-effort cleanup only.
+            print(f"failed to disable phone mic meter during cleanup: {exc}", flush=True)
 
     samples_path = run_dir / "phone_mic_samples.jsonl"
     with samples_path.open("w") as sample_file:

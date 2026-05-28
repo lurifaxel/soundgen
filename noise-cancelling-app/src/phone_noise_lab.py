@@ -6,6 +6,7 @@ import time
 import uuid
 from dataclasses import asdict, dataclass
 from pathlib import Path
+import urllib.request
 from xml.sax.saxutils import escape
 
 import numpy as np
@@ -139,6 +140,61 @@ def build_stop_command() -> dict[str, object]:
         "kind": "stop",
         "created_utc": utc_timestamp(),
     }
+
+
+def build_mic_meter_command(enabled: bool) -> dict[str, object]:
+    kind = "enable_mic_meter" if enabled else "disable_mic_meter"
+    return {
+        "command_id": make_command_id("mic_meter"),
+        "kind": kind,
+        "enabled": bool(enabled),
+        "created_utc": utc_timestamp(),
+    }
+
+
+def post_phone_command(server_url: str, payload: dict[str, object], timeout_sec: float = 10.0) -> dict[str, object]:
+    data = json.dumps(payload).encode("utf-8")
+    request = urllib.request.Request(
+        f"{server_url.rstrip('/')}/api/command",
+        data=data,
+        method="POST",
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(request, timeout=timeout_sec) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def fetch_phone_heartbeat(server_url: str, timeout_sec: float = 1.0) -> dict[str, object]:
+    with urllib.request.urlopen(f"{server_url.rstrip('/')}/api/phone-heartbeat", timeout=timeout_sec) as response:
+        payload = json.loads(response.read().decode("utf-8"))
+    if not payload.get("ok"):
+        raise RuntimeError(f"phone heartbeat was not ok: {payload}")
+    status = payload.get("status")
+    if not isinstance(status, dict):
+        raise RuntimeError(f"unexpected phone heartbeat payload: {payload!r}")
+    return status
+
+
+def phone_mic_meter_is_ready(status: dict[str, object]) -> bool:
+    mic_meter = status.get("mic_meter")
+    return isinstance(mic_meter, dict) and bool(mic_meter.get("ok"))
+
+
+def wait_for_phone_mic_meter_ready(
+    server_url: str,
+    *,
+    timeout_sec: float = 15.0,
+    poll_sec: float = 0.25,
+) -> dict[str, object]:
+    deadline = time.time() + float(timeout_sec)
+    last_status: dict[str, object] | None = None
+    while time.time() < deadline:
+        status = fetch_phone_heartbeat(server_url, timeout_sec=min(2.0, poll_sec * 4.0))
+        last_status = status
+        if phone_mic_meter_is_ready(status):
+            return status
+        time.sleep(poll_sec)
+    raise RuntimeError(f"phone mic meter did not become ready before timeout: {last_status}")
 
 
 def summarize_phone_noise_windows(

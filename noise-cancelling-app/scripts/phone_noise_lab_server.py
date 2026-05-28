@@ -15,7 +15,14 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from src.phone_noise_lab import build_phone_tone_command, build_stop_command, guess_public_base_url, utc_timestamp, write_json
+from src.phone_noise_lab import (
+    build_mic_meter_command,
+    build_phone_tone_command,
+    build_stop_command,
+    guess_public_base_url,
+    utc_timestamp,
+    write_json,
+)
 
 
 def parse_args() -> argparse.Namespace:
@@ -101,6 +108,10 @@ class PhoneNoiseLabState:
             )
         elif kind == "stop":
             command = build_stop_command()
+        elif kind == "enable_mic_meter":
+            command = build_mic_meter_command(True)
+        elif kind == "disable_mic_meter":
+            command = build_mic_meter_command(False)
         else:
             raise ValueError(f"unsupported command kind: {kind!r}")
 

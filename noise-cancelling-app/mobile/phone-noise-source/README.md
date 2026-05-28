@@ -61,6 +61,16 @@ Then run the Mac script with:
 
 In that mode, the app should already default to `http://127.0.0.1:8765`; keep it if it is already there, or paste it once if you are using an older build.
 
+If you want to trigger phone-side controls from code instead of tapping the app, use the helper script:
+
+```bash
+python scripts/phone_noise_lab_control.py --enable-mic-meter
+python scripts/phone_noise_lab_control.py --disable-mic-meter
+python scripts/phone_noise_lab_control.py --stop
+```
+
+Those commands go through the same `/api/command` path the app already polls, so they do not require UI automation.
+
 The Mac measurement runner writes a `run_manifest.json` alongside the normal artifacts so the run directory is self-describing during debugging.
 
 The tone source loops until the Mac sends `stop`, so a short stream ending should not be treated as the normal completion path.

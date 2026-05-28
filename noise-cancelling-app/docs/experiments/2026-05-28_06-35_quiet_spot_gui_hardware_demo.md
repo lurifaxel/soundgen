@@ -59,14 +59,27 @@ The GUI path is wired but the runtime phone server or app state prevents the run
 - The Play Protect install prompt briefly interrupted the reinstall and had to be dismissed on the phone before the app could launch.
 - The quiet-spot GUI preset now warns explicitly when the JBL Flip 5 is not visible to macOS, instead of failing with an empty source selection.
 - macOS audio device enumeration currently shows only the built-in MacBook devices and virtual adapters; the JBL Flip 5 is not present in the Mac audio device list right now.
+- The JBL Flip 5 was later reconnected and appeared as a Bluetooth-connected output device in macOS audio.
+- The GUI replay path started successfully with the JBL Flip 5 source and MacBook Pro Speakers anti-noise pair.
+- The fresh replay run wrote `runs/phone_quiet_spot_search/20260528-162928_phone_quiet_spot_search/report.json`.
+- The fresh replay run did not reproduce a quiet spot: the final report shows `reduction_db = -23.09 dB`, meaning the anti-noise candidate was louder than the control baseline on this pass.
+- The replay used the previously saved winner from the earlier geometry, not a fresh search.
+- Because the Mac, JBL Flip 5, and phone had moved, the old `140 Hz / 0.105 / 22.5°` candidate no longer lined up with the current secondary path.
+- The GUI now checks the current quiet-spot geometry against the saved report before replaying; if the source/anti device pair or source settings changed, it falls back to a fresh search instead of reusing the stale candidate.
+- The phone app later showed a redbox when the mic stream was started automatically during startup; the app now launches cleanly again with the mic meter held back until explicitly enabled for diagnostics.
 
 ## Decision
 - `repeat`
 
 ## Conclusion
+- The GUI demo path is now operational again, and the phone-side prerequisites can be brought back to ready state.
+- The currently replayed `140 Hz` candidate is not a valid human-demo win under the present conditions, so it should not be treated as the proven result.
+- The old quiet-spot result is geometry-dependent and should be treated as tied to the earlier placement, not as a reusable answer after movement.
+- The replay path now encodes that lesson: it refuses to reuse stale geometry automatically.
+- The phone app startup path is stable again, but the mic meter should be treated as opt-in until we revalidate the stream path on this device/build.
 
 ## Next Step
-Reconnect or reselect the JBL Flip 5 so it appears in the Mac audio device list, then rerun the quiet-spot demo and capture the resulting report.
+Rerun or refresh the quiet-spot search from the GUI to look for a better candidate under the current geometry, or re-examine the earlier positive report if the baseline has drifted.
 
 ## Notes
 This is the real hardware verification for the GUI milestone.

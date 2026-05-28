@@ -7,7 +7,6 @@ import argparse
 import json
 import math
 import time
-import urllib.request
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -15,6 +14,13 @@ from typing import Any
 
 import numpy as np
 import sounddevice as sd
+
+from src.phone_noise_lab import (
+    build_mic_meter_command,
+    fetch_phone_heartbeat,
+    post_phone_command,
+    wait_for_phone_mic_meter_ready,
+)
 
 
 @dataclass
@@ -30,12 +36,7 @@ def utc_stamp() -> str:
 
 
 def fetch_heartbeat(server_url: str, timeout_sec: float = 1.0) -> dict[str, Any]:
-    url = server_url.rstrip("/") + "/api/phone-heartbeat"
-    with urllib.request.urlopen(url, timeout=timeout_sec) as response:
-        payload = json.loads(response.read().decode("utf-8"))
-    if not payload.get("ok"):
-        raise RuntimeError(f"phone heartbeat was not ok: {payload}")
-    return payload["status"]
+    return fetch_phone_heartbeat(server_url, timeout_sec=timeout_sec)
 
 
 def phase_for_elapsed(elapsed: float, pre_sec: float, tone_sec: float) -> str:
@@ -81,6 +82,13 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     run_dir = Path(args.output_dir) / f"{started_at.strftime('%Y%m%d-%H%M%S')}_{int(args.frequency_hz)}hz_jbl_phone_baseline"
     run_dir.mkdir(parents=True, exist_ok=True)
 
+    post_phone_command(args.server_url, build_mic_meter_command(True))
+    initial_status = wait_for_phone_mic_meter_ready(args.server_url)
+    if initial_status.get("screen") != "phone-noise-source":
+        raise RuntimeError(f"phone is not on expected screen: {initial_status}")
+    if initial_status.get("connection_state") != "connected":
+        raise RuntimeError(f"phone is not connected: {initial_status}")
+
     config = {
         "started_utc": started_at.isoformat(),
         "server_url": args.server_url,
@@ -95,60 +103,59 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     }
     (run_dir / "config.json").write_text(json.dumps(config, indent=2) + "\n")
 
-    initial_status = fetch_heartbeat(args.server_url)
-    if initial_status.get("screen") != "phone-noise-source":
-        raise RuntimeError(f"phone is not on expected screen: {initial_status}")
-    mic_meter = initial_status.get("mic_meter")
-    if not isinstance(mic_meter, dict) or not mic_meter.get("ok"):
-        raise RuntimeError(f"phone mic meter is not ready: {initial_status}")
-
     total_sec = args.pre_sec + args.tone_sec + args.post_sec
     tone = generate_tone(args.frequency_hz, args.amplitude, args.tone_sec, args.sample_rate)
     samples: list[dict[str, Any]] = []
 
-    start_monotonic = time.monotonic()
     playback_started = False
     playback_done = False
-    while True:
-        elapsed = time.monotonic() - start_monotonic
-        if elapsed >= args.pre_sec and not playback_started:
-            sd.play(tone, samplerate=args.sample_rate, device=args.output_device, blocking=False)
-            playback_started = True
-        if playback_started and elapsed >= args.pre_sec + args.tone_sec:
-            sd.stop()
-            playback_done = True
-        if elapsed > total_sec:
-            break
+    try:
+        start_monotonic = time.monotonic()
+        while True:
+            elapsed = time.monotonic() - start_monotonic
+            if elapsed >= args.pre_sec and not playback_started:
+                sd.play(tone, samplerate=args.sample_rate, device=args.output_device, blocking=False)
+                playback_started = True
+            if playback_started and elapsed >= args.pre_sec + args.tone_sec:
+                sd.stop()
+                playback_done = True
+            if elapsed > total_sec:
+                break
 
-        try:
-            status = fetch_heartbeat(args.server_url)
-            sample = {
-                "elapsed_sec": elapsed,
-                "phase": phase_for_elapsed(elapsed, args.pre_sec, args.tone_sec),
-                "screen": status.get("screen"),
-                "connection_state": status.get("connection_state"),
-                "mic_meter": status.get("mic_meter"),
-                "phone_updated_utc": status.get("updated_utc"),
-            }
-            samples.append(sample)
-            print(
-                f"{sample['phase']:>4} {elapsed:5.2f}s "
-                f"rms={sample['mic_meter'].get('rms_dbfs') if isinstance(sample['mic_meter'], dict) else None} "
-                f"peak={sample['mic_meter'].get('peak_dbfs') if isinstance(sample['mic_meter'], dict) else None}",
-                flush=True,
-            )
-        except Exception as exc:  # noqa: BLE001 - keep collecting after transient heartbeat misses.
-            samples.append(
-                {
+            try:
+                status = fetch_heartbeat(args.server_url)
+                sample = {
                     "elapsed_sec": elapsed,
                     "phase": phase_for_elapsed(elapsed, args.pre_sec, args.tone_sec),
-                    "error": str(exc),
+                    "screen": status.get("screen"),
+                    "connection_state": status.get("connection_state"),
+                    "mic_meter": status.get("mic_meter"),
+                    "phone_updated_utc": status.get("updated_utc"),
                 }
-            )
-            print(f"heartbeat error at {elapsed:.2f}s: {exc}", flush=True)
+                samples.append(sample)
+                print(
+                    f"{sample['phase']:>4} {elapsed:5.2f}s "
+                    f"rms={sample['mic_meter'].get('rms_dbfs') if isinstance(sample['mic_meter'], dict) else None} "
+                    f"peak={sample['mic_meter'].get('peak_dbfs') if isinstance(sample['mic_meter'], dict) else None}",
+                    flush=True,
+                )
+            except Exception as exc:  # noqa: BLE001 - keep collecting after transient heartbeat misses.
+                samples.append(
+                    {
+                        "elapsed_sec": elapsed,
+                        "phase": phase_for_elapsed(elapsed, args.pre_sec, args.tone_sec),
+                        "error": str(exc),
+                    }
+                )
+                print(f"heartbeat error at {elapsed:.2f}s: {exc}", flush=True)
 
-        time.sleep(args.poll_sec)
-    sd.stop()
+            time.sleep(args.poll_sec)
+    finally:
+        sd.stop()
+        try:
+            post_phone_command(args.server_url, build_mic_meter_command(False))
+        except Exception as exc:  # noqa: BLE001 - best-effort cleanup only.
+            print(f"failed to disable phone mic meter during cleanup: {exc}", flush=True)
 
     samples_path = run_dir / "phone_mic_samples.jsonl"
     with samples_path.open("w") as sample_file:

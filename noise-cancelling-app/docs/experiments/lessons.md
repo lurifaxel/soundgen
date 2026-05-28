@@ -17,6 +17,9 @@ Some items below are from older LG_H870 phone-tone or phone-reference experiment
 - Mic metrics are useful for confirming the pipeline, but they do not directly equal human loudness.
 - Python modules used by both scripts and package-style imports need dual-mode imports or a repo-root `sys.path` setup; direct commands such as `python src/noise_canceller.py --gui` do not automatically make `src.*` package imports available.
 - Android phone mic dBFS is relative to the phone audio pipeline, not room SPL. Use deltas, not absolute values, as the experiment metric.
+- Quiet-spot replay candidates are geometry-specific: if the Mac, JBL Flip 5, or phone move, a previously good `140 Hz / amp / phase` tuple can stop working or become worse than control. Treat replay as a convenience only when the setup has not moved.
+- In the current JBL/MacBook/LG_H870 placement, a fixed `140 Hz` search can complete without finding any reduction over source-only control; treat that as a calibration/geometry problem, not just a stale-candidate problem.
+- On the LG_H870 dev-client build, the phone app stays stable when the mic meter is not started at launch; keep the mic-stream path opt-in until it is revalidated on-device.
 - The older LG_H870 phone-tone setup could see an 80 Hz JBL Flip 5 tone clearly when the source path was healthy: `+37.6 dB` RMS mean vs pre-tone baseline on 2026-05-27.
 - For the JBL Flip 5 quiet-spot setup specifically, source visibility is the gating issue: the current physical path does not reliably present an 80 Hz source to the phone across runs.
 - The current JBL/MacBook/phone geometry is not sufficient for the target as tested so far. The 80 Hz authority gap and source-visibility sweeps both say more cancellation search on this exact setup is not worth time.
