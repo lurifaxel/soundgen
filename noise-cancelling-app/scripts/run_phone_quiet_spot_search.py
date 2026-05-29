@@ -359,11 +359,29 @@ def candidate_from_score(score: dict[str, Any]) -> Candidate:
 
 
 def should_replace_best(score: dict[str, Any], best_score: dict[str, Any] | None) -> bool:
-    priority = numeric_or_none(score.get("priority_score"))
-    if priority is None:
+    reduction = numeric_or_none(score.get("reduction_db"))
+    if reduction is None:
         return False
-    best_priority = numeric_or_none(best_score.get("priority_score")) if best_score is not None else None
-    return best_score is None or best_priority is None or priority > best_priority
+    best_reduction = numeric_or_none(best_score.get("reduction_db")) if best_score is not None else None
+    if best_score is None or best_reduction is None:
+        return True
+    if reduction > best_reduction + 1e-9:
+        return True
+    if reduction < best_reduction - 1e-9:
+        return False
+    tone_reduction = numeric_or_none(score.get("tone_reduction_db"))
+    best_tone_reduction = numeric_or_none(best_score.get("tone_reduction_db"))
+    if tone_reduction is None:
+        return False
+    if best_tone_reduction is None:
+        return True
+    if tone_reduction > best_tone_reduction + 1e-9:
+        return True
+    if tone_reduction < best_tone_reduction - 1e-9:
+        return False
+    priority = numeric_or_none(score.get("priority_score"))
+    best_priority = numeric_or_none(best_score.get("priority_score"))
+    return priority is not None and (best_priority is None or priority > best_priority)
 
 
 def candidate_key(candidate: Candidate) -> tuple[float, float, float]:
@@ -388,8 +406,12 @@ def objective_score(score: dict[str, Any]) -> float | None:
 
 def top_unique_scores(scores: list[dict[str, Any]], count: int) -> list[dict[str, Any]]:
     ranked = sorted(
-        [score for score in scores if score.get("priority_score") is not None],
-        key=lambda score: float(score["priority_score"]),
+        [score for score in scores if score.get("reduction_db") is not None],
+        key=lambda score: (
+            float(score["reduction_db"]),
+            float(score["tone_reduction_db"]) if score.get("tone_reduction_db") is not None else float("-inf"),
+            float(score["priority_score"]) if score.get("priority_score") is not None else float("-inf"),
+        ),
         reverse=True,
     )
     selected: list[dict[str, Any]] = []
@@ -437,6 +459,7 @@ def summarize_confirmation(candidate: Candidate, scores: list[dict[str, Any]]) -
         "tone_reduction_min_db": float(np.min(tone_reductions)) if tone_reductions else None,
         "tone_reduction_max_db": float(np.max(tone_reductions)) if tone_reductions else None,
         "priority_mean": float(np.mean(priorities)) if priorities else None,
+        "score_mean": float(np.mean(reductions)) if reductions else None,
         "rms_mean_dbfs": float(np.mean(rms_values)) if rms_values else None,
         "scores": scores,
     }
@@ -494,6 +517,83 @@ def evaluate_success_gate(
         "candidate_rms_max_dbfs": candidate_rms_max,
         "control_rms_max_dbfs": control_rms_max,
         "candidate_peak_max_dbfs": candidate_peak_max,
+    }
+
+
+def combine_hold_segments(segments: list[dict[str, Any]]) -> dict[str, Any]:
+    if not segments:
+        return {}
+    total_duration = sum(float(segment["duration_sec"]) for segment in segments)
+    if total_duration <= 0:
+        total_duration = float(len(segments))
+    candidate_rms_mean = sum(float(segment["candidate"]["rms_mean_dbfs"]) * float(segment["duration_sec"]) for segment in segments) / total_duration
+    control_rms_mean = sum(float(segment["control"]["rms_mean_dbfs"]) * float(segment["duration_sec"]) for segment in segments) / total_duration
+    candidate_tone_mean = sum(float(segment["candidate"]["tone_mag_mean_dbfs"]) * float(segment["duration_sec"]) for segment in segments) / total_duration
+    control_tone_mean = sum(float(segment["control"]["tone_mag_mean_dbfs"]) * float(segment["duration_sec"]) for segment in segments) / total_duration
+    candidate_rms_max = max(float(segment["candidate"]["rms_max_dbfs"]) for segment in segments)
+    control_rms_max = max(float(segment["control"]["rms_max_dbfs"]) for segment in segments)
+    candidate_peak_max = max(float(segment["candidate"]["peak_max_dbfs"]) for segment in segments)
+    control_tone_max = max(float(segment["control"]["tone_mag_max_dbfs"]) for segment in segments)
+    candidate_tone_max = max(float(segment["candidate"]["tone_mag_max_dbfs"]) for segment in segments)
+    return {
+        "phase": "final_hold",
+        "candidate": segments[-1]["candidate"]["candidate"],
+        "sample_count": sum(int(segment["candidate"]["sample_count"]) for segment in segments),
+        "duration_sec": total_duration,
+        "rms_mean_dbfs": candidate_rms_mean,
+        "rms_min_dbfs": min(float(segment["candidate"]["rms_min_dbfs"]) for segment in segments),
+        "rms_max_dbfs": candidate_rms_max,
+        "peak_max_dbfs": candidate_peak_max,
+        "tone_mag_mean_dbfs": candidate_tone_mean,
+        "tone_mag_min_dbfs": min(float(segment["candidate"]["tone_mag_min_dbfs"]) for segment in segments),
+        "tone_mag_max_dbfs": candidate_tone_max,
+        "tone_confidence_mean_db": float(np.mean([
+            float(segment["candidate"]["tone_confidence_mean_db"])
+            for segment in segments
+            if segment["candidate"].get("tone_confidence_mean_db") is not None
+        ])) if any(segment["candidate"].get("tone_confidence_mean_db") is not None for segment in segments) else None,
+        "tone_stability_mean": float(np.mean([
+            float(segment["candidate"]["tone_stability_mean"])
+            for segment in segments
+            if segment["candidate"].get("tone_stability_mean") is not None
+        ])) if any(segment["candidate"].get("tone_stability_mean") is not None for segment in segments) else None,
+        "tone_clipping_fraction": float(np.mean([
+            float(segment["candidate"]["tone_clipping_fraction"])
+            for segment in segments
+            if segment["candidate"].get("tone_clipping_fraction") is not None
+        ])) if any(segment["candidate"].get("tone_clipping_fraction") is not None for segment in segments) else None,
+        "local_control_score": {
+            "phase": "final_control",
+            "candidate": segments[-1]["control"]["candidate"],
+            "sample_count": sum(int(segment["control"]["sample_count"]) for segment in segments),
+            "duration_sec": total_duration,
+            "rms_mean_dbfs": control_rms_mean,
+            "rms_min_dbfs": min(float(segment["control"]["rms_min_dbfs"]) for segment in segments),
+            "rms_max_dbfs": control_rms_max,
+            "peak_max_dbfs": max(float(segment["control"]["peak_max_dbfs"]) for segment in segments),
+            "tone_mag_mean_dbfs": control_tone_mean,
+            "tone_mag_min_dbfs": min(float(segment["control"]["tone_mag_min_dbfs"]) for segment in segments),
+            "tone_mag_max_dbfs": control_tone_max,
+            "tone_confidence_mean_db": float(np.mean([
+                float(segment["control"]["tone_confidence_mean_db"])
+                for segment in segments
+                if segment["control"].get("tone_confidence_mean_db") is not None
+            ])) if any(segment["control"].get("tone_confidence_mean_db") is not None for segment in segments) else None,
+            "tone_stability_mean": float(np.mean([
+                float(segment["control"]["tone_stability_mean"])
+                for segment in segments
+                if segment["control"].get("tone_stability_mean") is not None
+            ])) if any(segment["control"].get("tone_stability_mean") is not None for segment in segments) else None,
+            "tone_clipping_fraction": float(np.mean([
+                float(segment["control"]["tone_clipping_fraction"])
+                for segment in segments
+                if segment["control"].get("tone_clipping_fraction") is not None
+            ])) if any(segment["control"].get("tone_clipping_fraction") is not None for segment in segments) else None,
+        },
+        "reduction_db": control_rms_mean - candidate_rms_mean,
+        "tone_reduction_db": control_tone_mean - candidate_tone_mean,
+        "segment_count": len(segments),
+        "segment_summary": segments,
     }
 
 
@@ -790,6 +890,9 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "required_success_sec": args.required_success_sec,
         "max_instant_worsening_db": args.max_instant_worsening_db,
         "max_peak_dbfs": args.max_peak_dbfs,
+        "final_hold_lock_sec": args.final_hold_lock_sec,
+        "final_hold_lock_amplitude_step": args.final_hold_lock_amplitude_step,
+        "final_hold_lock_phase_step_deg": args.final_hold_lock_phase_step_deg,
         "poll_sec": args.poll_sec,
         "interleave_control": args.interleave_control,
         "secondary_path_ir": args.secondary_path_ir,
@@ -1000,10 +1103,10 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                         flush=True,
                     )
                     if (
-                        summary.get("priority_mean") is not None
+                        summary.get("reduction_mean_db") is not None
                         and (
                             confirmed_best_summary is None
-                            or float(summary["priority_mean"]) > float(confirmed_best_summary["priority_mean"])
+                            or float(summary["reduction_mean_db"]) > float(confirmed_best_summary["reduction_mean_db"])
                         )
                     ):
                         confirmed_best_summary = summary
@@ -1016,42 +1119,81 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 best_candidate = None
 
             if best_candidate is not None:
-                final_control_score = None
-                if args.interleave_control:
-                    anti_state.set(best_candidate.frequency_hz, 0.0, best_candidate.phase_deg)
-                    print(f"collecting final source-only control for {best_candidate}", flush=True)
-                    time.sleep(args.settle_sec)
-                    final_control_sec = args.final_control_sec if args.final_control_sec > 0 else args.final_hold_sec
-                    final_control_score = collect_score(
-                        server_url=args.server_url,
-                        duration_sec=final_control_sec,
-                        poll_sec=args.poll_sec,
-                        phase="final_control",
-                        candidate=anti_state.snapshot(),
-                    )
-                    all_samples.extend(final_control_score.pop("samples"))
+                hold_segments: list[dict[str, Any]] = []
+                current_hold_candidate = best_candidate
+                remaining_hold_sec = float(args.final_hold_sec)
+                first_hold_sec = min(float(args.final_hold_lock_sec), remaining_hold_sec)
 
-                anti_state.set(best_candidate.frequency_hz, best_candidate.amplitude, best_candidate.phase_deg)
-                print(f"holding best candidate {best_candidate}", flush=True)
-                time.sleep(args.settle_sec)
-                final_score = collect_score(
-                    server_url=args.server_url,
-                    duration_sec=args.final_hold_sec,
-                    poll_sec=args.poll_sec,
-                    phase="final_hold",
-                    candidate=best_candidate,
-                )
-                all_samples.extend(final_score.pop("samples"))
-                final_control_rms = (
-                    final_control_score["rms_mean_dbfs"]
-                    if final_control_score is not None
-                    else baseline_rms
-                )
-                final_score["local_control_score"] = final_control_score
-                if isinstance(final_control_rms, (int, float)) and isinstance(final_score["rms_mean_dbfs"], (int, float)):
-                    final_score["reduction_db"] = final_control_rms - final_score["rms_mean_dbfs"]
-                else:
-                    final_score["reduction_db"] = None
+                def collect_hold_segment(segment_index: int, candidate: Candidate, duration_sec: float) -> dict[str, Any]:
+                    control_score = None
+                    if args.interleave_control:
+                        anti_state.set(candidate.frequency_hz, 0.0, candidate.phase_deg)
+                        print(f"collecting final source-only control for {candidate} [segment {segment_index}]", flush=True)
+                        time.sleep(args.settle_sec)
+                        control_score = collect_score(
+                            server_url=args.server_url,
+                            duration_sec=duration_sec,
+                            poll_sec=args.poll_sec,
+                            phase=f"final_control_{segment_index:02d}",
+                            candidate=anti_state.snapshot(),
+                        )
+                        all_samples.extend(control_score.pop("samples"))
+
+                    anti_state.set(candidate.frequency_hz, candidate.amplitude, candidate.phase_deg)
+                    print(f"holding best candidate {candidate} [segment {segment_index}]", flush=True)
+                    time.sleep(args.settle_sec)
+                    candidate_score = collect_score(
+                        server_url=args.server_url,
+                        duration_sec=duration_sec,
+                        poll_sec=args.poll_sec,
+                        phase=f"final_hold_{segment_index:02d}",
+                        candidate=candidate,
+                    )
+                    all_samples.extend(candidate_score.pop("samples"))
+                    return {
+                        "segment_index": segment_index,
+                        "duration_sec": duration_sec,
+                        "candidate": candidate_score,
+                        "control": control_score,
+                    }
+
+                if first_hold_sec > 0:
+                    hold_segments.append(collect_hold_segment(1, current_hold_candidate, first_hold_sec))
+                    remaining_hold_sec -= first_hold_sec
+
+                if remaining_hold_sec > 0:
+                    refined_best_score = None
+                    _, refined_best_score, refined_candidate = run_spsa_search(
+                        center=current_hold_candidate,
+                        spsa_rounds=1,
+                        amplitude_step=args.final_hold_lock_amplitude_step,
+                        phase_step_deg=args.final_hold_lock_phase_step_deg,
+                        move_fraction=0.5,
+                        amplitude_decay=1.0,
+                        phase_decay=1.0,
+                        min_frequency_hz=args.min_search_frequency_hz,
+                        max_frequency_hz=args.max_search_frequency_hz,
+                        min_amplitude=args.min_search_amplitude,
+                        max_amplitude=args.max_search_amplitude,
+                        anti_state=anti_state,
+                        server_url=args.server_url,
+                        settle_sec=args.settle_sec,
+                        score_sec=args.confirmation_score_sec,
+                        poll_sec=args.poll_sec,
+                        baseline_rms=baseline_rms,
+                        baseline_tone_mag=baseline_score["tone_mag_mean_dbfs"],
+                        interleave_control=args.interleave_control,
+                        all_samples=all_samples,
+                        phase_prefix="final_lock",
+                        rng=np.random.default_rng(args.spsa_seed + 1),
+                    )
+                    if refined_best_score is not None:
+                        current_hold_candidate = Candidate(**refined_best_score["candidate"])
+                    else:
+                        current_hold_candidate = refined_candidate
+                    hold_segments.append(collect_hold_segment(2, current_hold_candidate, remaining_hold_sec))
+
+                final_score = combine_hold_segments(hold_segments)
             else:
                 anti_state.set(80.0, 0.0, 0.0)
                 final_score = None
@@ -1146,6 +1288,9 @@ def main() -> int:
     parser.add_argument("--required-success-sec", type=float, default=10.0)
     parser.add_argument("--max-instant-worsening-db", type=float, default=1.0)
     parser.add_argument("--max-peak-dbfs", type=float, default=-3.0)
+    parser.add_argument("--final-hold-lock-sec", type=float, default=5.0)
+    parser.add_argument("--final-hold-lock-amplitude-step", type=float, default=0.006)
+    parser.add_argument("--final-hold-lock-phase-step-deg", type=float, default=6.0)
     parser.add_argument("--poll-sec", type=float, default=0.25)
     parser.add_argument("--interleave-control", action="store_true")
     parser.add_argument("--output-dir", default="runs/phone_quiet_spot_search")
