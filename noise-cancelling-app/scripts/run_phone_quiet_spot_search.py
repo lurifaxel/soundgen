@@ -374,6 +374,18 @@ def candidate_key(candidate: Candidate) -> tuple[float, float, float]:
     )
 
 
+def signed_phase_delta_deg(current_phase_deg: float, target_phase_deg: float) -> float:
+    return ((float(target_phase_deg) - float(current_phase_deg) + 180.0) % 360.0) - 180.0
+
+
+def objective_score(score: dict[str, Any]) -> float | None:
+    for key in ("priority_score", "tone_reduction_db", "reduction_db"):
+        value = numeric_or_none(score.get(key))
+        if value is not None:
+            return value
+    return None
+
+
 def top_unique_scores(scores: list[dict[str, Any]], count: int) -> list[dict[str, Any]]:
     ranked = sorted(
         [score for score in scores if score.get("priority_score") is not None],
@@ -567,6 +579,156 @@ def score_candidate(
     return score
 
 
+def run_spsa_search(
+    *,
+    center: Candidate,
+    spsa_rounds: int,
+    amplitude_step: float,
+    phase_step_deg: float,
+    move_fraction: float,
+    amplitude_decay: float,
+    phase_decay: float,
+    min_frequency_hz: float,
+    max_frequency_hz: float,
+    min_amplitude: float,
+    max_amplitude: float,
+    anti_state: ToneState,
+    server_url: str,
+    settle_sec: float,
+    score_sec: float,
+    poll_sec: float,
+    baseline_rms: float | None,
+    baseline_tone_mag: float | None,
+    interleave_control: bool,
+    all_samples: list[dict[str, Any]],
+    phase_prefix: str,
+    rng: np.random.Generator,
+) -> tuple[list[dict[str, Any]], dict[str, Any] | None, Candidate]:
+    round_summaries: list[dict[str, Any]] = []
+    best_score: dict[str, Any] | None = None
+    current = center
+    current_amp_step = float(amplitude_step)
+    current_phase_step = float(phase_step_deg)
+
+    for round_index in range(1, spsa_rounds + 1):
+        amp_sign = 1.0 if rng.integers(0, 2) == 0 else -1.0
+        phase_sign = 1.0 if rng.integers(0, 2) == 0 else -1.0
+        plus_candidate = Candidate(
+            frequency_hz=clamp(current.frequency_hz, min_frequency_hz, max_frequency_hz),
+            amplitude=clamp(current.amplitude + current_amp_step * amp_sign, min_amplitude, max_amplitude),
+            phase_deg=normalize_phase_deg(current.phase_deg + current_phase_step * phase_sign),
+        )
+        minus_candidate = Candidate(
+            frequency_hz=clamp(current.frequency_hz, min_frequency_hz, max_frequency_hz),
+            amplitude=clamp(current.amplitude - current_amp_step * amp_sign, min_amplitude, max_amplitude),
+            phase_deg=normalize_phase_deg(current.phase_deg - current_phase_step * phase_sign),
+        )
+        print(
+            f"spsa round {round_index}/{spsa_rounds} centered on {current} "
+            f"with perturbations amp={current_amp_step:.4f}, phase={current_phase_step:.1f} deg",
+            flush=True,
+        )
+        plus_score = score_candidate(
+            candidate=plus_candidate,
+            anti_state=anti_state,
+            server_url=server_url,
+            settle_sec=settle_sec,
+            score_sec=score_sec,
+            poll_sec=poll_sec,
+            baseline_rms=baseline_rms,
+            baseline_tone_mag=baseline_tone_mag,
+            interleave_control=interleave_control,
+            all_samples=all_samples,
+            phase_prefix=f"{phase_prefix}_{round_index:02d}_plus",
+        )
+        minus_score = score_candidate(
+            candidate=minus_candidate,
+            anti_state=anti_state,
+            server_url=server_url,
+            settle_sec=settle_sec,
+            score_sec=score_sec,
+            poll_sec=poll_sec,
+            baseline_rms=baseline_rms,
+            baseline_tone_mag=baseline_tone_mag,
+            interleave_control=interleave_control,
+            all_samples=all_samples,
+            phase_prefix=f"{phase_prefix}_{round_index:02d}_minus",
+        )
+        amp_gradient = None
+        phase_gradient = None
+        plus_objective = objective_score(plus_score)
+        minus_objective = objective_score(minus_score)
+        if plus_objective is not None and minus_objective is not None:
+            amp_delta = plus_candidate.amplitude - minus_candidate.amplitude
+            phase_delta = signed_phase_delta_deg(minus_candidate.phase_deg, plus_candidate.phase_deg)
+            if abs(amp_delta) > 1e-9:
+                amp_gradient = (plus_objective - minus_objective) / amp_delta
+            if abs(phase_delta) > 1e-9:
+                phase_gradient = (plus_objective - minus_objective) / phase_delta
+        for score in (plus_score, minus_score):
+            if should_replace_best(score, best_score):
+                best_score = score
+        chosen_amp = current.amplitude
+        chosen_phase = current.phase_deg
+        if amp_gradient is not None:
+            chosen_amp = clamp(
+                current.amplitude + (current_amp_step * move_fraction if amp_gradient >= 0.0 else -current_amp_step * move_fraction),
+                min_amplitude,
+                max_amplitude,
+            )
+        if phase_gradient is not None:
+            chosen_phase = normalize_phase_deg(
+                current.phase_deg + (current_phase_step * move_fraction if phase_gradient >= 0.0 else -current_phase_step * move_fraction)
+            )
+        current = Candidate(
+            frequency_hz=clamp(current.frequency_hz, min_frequency_hz, max_frequency_hz),
+            amplitude=chosen_amp,
+            phase_deg=chosen_phase,
+        )
+        round_summaries.append(
+            {
+                "round": round_index,
+                "center": center.__dict__ if round_index == 1 else round_summaries[-1]["next_center"],
+                "plus_candidate": plus_candidate.__dict__,
+                "plus_score": plus_score,
+                "minus_candidate": minus_candidate.__dict__,
+                "minus_score": minus_score,
+                "amp_gradient": amp_gradient,
+                "phase_gradient": phase_gradient,
+                "next_center": current.__dict__,
+                "current_amp_step": current_amp_step,
+                "current_phase_step_deg": current_phase_step,
+            }
+        )
+        current_amp_step *= amplitude_decay
+        current_phase_step *= phase_decay
+
+    final_center_score = score_candidate(
+        candidate=current,
+        anti_state=anti_state,
+        server_url=server_url,
+        settle_sec=settle_sec,
+        score_sec=score_sec,
+        poll_sec=poll_sec,
+        baseline_rms=baseline_rms,
+        baseline_tone_mag=baseline_tone_mag,
+        interleave_control=interleave_control,
+        all_samples=all_samples,
+        phase_prefix=f"{phase_prefix}_final_center",
+    )
+    if should_replace_best(final_center_score, best_score):
+        best_score = final_center_score
+    round_summaries.append(
+        {
+            "round": spsa_rounds + 1,
+            "center": current.__dict__,
+            "final_center_score": final_center_score,
+            "note": "final center evaluation after SPSA iterations",
+        }
+    )
+    return round_summaries, best_score, current
+
+
 def run(args: argparse.Namespace) -> dict[str, Any]:
     started_at = datetime.now(timezone.utc)
     run_dir = Path(args.output_dir) / f"{started_at.strftime('%Y%m%d-%H%M%S')}_phone_quiet_spot_search"
@@ -599,6 +761,13 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "auto_frequency_min_confidence_db": args.auto_frequency_min_confidence_db,
         "initial_anti_frequency_hz": args.initial_anti_frequency_hz,
         "search_mode": args.search_mode,
+        "spsa_rounds": args.spsa_rounds,
+        "spsa_amplitude_step": args.spsa_amplitude_step,
+        "spsa_phase_step_deg": args.spsa_phase_step_deg,
+        "spsa_move_fraction": args.spsa_move_fraction,
+        "spsa_amplitude_decay": args.spsa_amplitude_decay,
+        "spsa_phase_decay": args.spsa_phase_decay,
+        "spsa_seed": args.spsa_seed,
         "adaptive_rounds": args.adaptive_rounds,
         "adaptive_frequency_step_hz": args.adaptive_frequency_step_hz,
         "adaptive_amplitude_step": args.adaptive_amplitude_step,
@@ -690,78 +859,112 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             baseline_rms = baseline_score["rms_mean_dbfs"]
             print(f"baseline rms={baseline_rms}", flush=True)
 
-            for index, candidate in enumerate(candidates, start=1):
-                score = score_candidate(
-                    candidate=candidate,
+            if args.search_mode == "spsa":
+                current_candidate = calibration_candidate or (candidates[0] if candidates else None)
+                if current_candidate is None:
+                    raise RuntimeError("SPSA search requires at least one seed candidate")
+                print(f"starting SPSA from {current_candidate}", flush=True)
+                rng = np.random.default_rng(args.spsa_seed)
+                spsa_round_summaries, best_score, current_candidate = run_spsa_search(
+                    center=current_candidate,
+                    spsa_rounds=args.spsa_rounds,
+                    amplitude_step=args.spsa_amplitude_step,
+                    phase_step_deg=args.spsa_phase_step_deg,
+                    move_fraction=args.spsa_move_fraction,
+                    amplitude_decay=args.spsa_amplitude_decay,
+                    phase_decay=args.spsa_phase_decay,
+                    min_frequency_hz=args.min_search_frequency_hz,
+                    max_frequency_hz=args.max_search_frequency_hz,
+                    min_amplitude=args.min_search_amplitude,
+                    max_amplitude=args.max_search_amplitude,
                     anti_state=anti_state,
                     server_url=args.server_url,
                     settle_sec=args.settle_sec,
-                score_sec=args.score_sec,
-                poll_sec=args.poll_sec,
-                baseline_rms=baseline_rms,
-                baseline_tone_mag=baseline_score["tone_mag_mean_dbfs"],
-                interleave_control=args.interleave_control,
-                all_samples=all_samples,
-                phase_prefix=f"grid_{index:03d}",
-            )
-                candidate_scores.append(score)
-                if should_replace_best(score, best_score):
-                    best_score = score
+                    score_sec=args.score_sec,
+                    poll_sec=args.poll_sec,
+                    baseline_rms=baseline_rms,
+                    baseline_tone_mag=baseline_score["tone_mag_mean_dbfs"],
+                    interleave_control=args.interleave_control,
+                    all_samples=all_samples,
+                    phase_prefix="spsa",
+                    rng=rng,
+                )
+                adaptive_round_summaries.extend(spsa_round_summaries)
+                if best_score is not None:
+                    candidate_scores.append(best_score)
+            else:
+                for index, candidate in enumerate(candidates, start=1):
+                    score = score_candidate(
+                        candidate=candidate,
+                        anti_state=anti_state,
+                        server_url=args.server_url,
+                        settle_sec=args.settle_sec,
+                        score_sec=args.score_sec,
+                        poll_sec=args.poll_sec,
+                        baseline_rms=baseline_rms,
+                        baseline_tone_mag=baseline_score["tone_mag_mean_dbfs"],
+                        interleave_control=args.interleave_control,
+                        all_samples=all_samples,
+                        phase_prefix=f"grid_{index:03d}",
+                    )
+                    candidate_scores.append(score)
+                    if should_replace_best(score, best_score):
+                        best_score = score
 
-            frequency_step = float(args.adaptive_frequency_step_hz)
-            amplitude_step = float(args.adaptive_amplitude_step)
-            phase_step = float(args.adaptive_phase_step_deg)
-            if args.search_mode == "adaptive" and best_score is not None:
-                for round_index in range(1, args.adaptive_rounds + 1):
-                    center = candidate_from_score(best_score)
-                    round_candidates = build_refinement_candidates(
-                        center,
-                        frequency_step_hz=frequency_step,
-                        amplitude_step=amplitude_step,
-                        phase_step_deg=phase_step,
-                        min_frequency_hz=args.min_search_frequency_hz,
-                        max_frequency_hz=args.max_search_frequency_hz,
-                        min_amplitude=args.min_search_amplitude,
-                        max_amplitude=args.max_search_amplitude,
-                    )
-                    round_scores: list[dict[str, Any]] = []
-                    print(
-                        f"adaptive round {round_index}/{args.adaptive_rounds} centered on {center} "
-                        f"with {len(round_candidates)} candidates",
-                        flush=True,
-                    )
-                    for index, candidate in enumerate(round_candidates, start=1):
-                        score = score_candidate(
-                            candidate=candidate,
-                            anti_state=anti_state,
-                            server_url=args.server_url,
-                            settle_sec=args.settle_sec,
-                            score_sec=args.score_sec,
-                            poll_sec=args.poll_sec,
-                            baseline_rms=baseline_rms,
-                            baseline_tone_mag=baseline_score["tone_mag_mean_dbfs"],
-                            interleave_control=args.interleave_control,
-                            all_samples=all_samples,
-                            phase_prefix=f"adaptive_{round_index:02d}_{index:03d}",
+                frequency_step = float(args.adaptive_frequency_step_hz)
+                amplitude_step = float(args.adaptive_amplitude_step)
+                phase_step = float(args.adaptive_phase_step_deg)
+                if args.search_mode == "adaptive" and best_score is not None:
+                    for round_index in range(1, args.adaptive_rounds + 1):
+                        center = candidate_from_score(best_score)
+                        round_candidates = build_refinement_candidates(
+                            center,
+                            frequency_step_hz=frequency_step,
+                            amplitude_step=amplitude_step,
+                            phase_step_deg=phase_step,
+                            min_frequency_hz=args.min_search_frequency_hz,
+                            max_frequency_hz=args.max_search_frequency_hz,
+                            min_amplitude=args.min_search_amplitude,
+                            max_amplitude=args.max_search_amplitude,
                         )
-                        candidate_scores.append(score)
-                        round_scores.append(score)
-                        if should_replace_best(score, best_score):
-                            best_score = score
-                    adaptive_round_summaries.append(
-                        {
-                            "round": round_index,
-                            "center": center.__dict__,
-                            "frequency_step_hz": frequency_step,
-                            "amplitude_step": amplitude_step,
-                            "phase_step_deg": phase_step,
-                            "candidate_count": len(round_candidates),
-                            "best_after_round": best_score,
-                        }
-                    )
-                    frequency_step *= args.adaptive_step_decay
-                    amplitude_step *= args.adaptive_step_decay
-                    phase_step *= args.adaptive_step_decay
+                        round_scores: list[dict[str, Any]] = []
+                        print(
+                            f"adaptive round {round_index}/{args.adaptive_rounds} centered on {center} "
+                            f"with {len(round_candidates)} candidates",
+                            flush=True,
+                        )
+                        for index, candidate in enumerate(round_candidates, start=1):
+                            score = score_candidate(
+                                candidate=candidate,
+                                anti_state=anti_state,
+                                server_url=args.server_url,
+                                settle_sec=args.settle_sec,
+                                score_sec=args.score_sec,
+                                poll_sec=args.poll_sec,
+                                baseline_rms=baseline_rms,
+                                baseline_tone_mag=baseline_score["tone_mag_mean_dbfs"],
+                                interleave_control=args.interleave_control,
+                                all_samples=all_samples,
+                                phase_prefix=f"adaptive_{round_index:02d}_{index:03d}",
+                            )
+                            candidate_scores.append(score)
+                            round_scores.append(score)
+                            if should_replace_best(score, best_score):
+                                best_score = score
+                        adaptive_round_summaries.append(
+                            {
+                                "round": round_index,
+                                "center": center.__dict__,
+                                "frequency_step_hz": frequency_step,
+                                "amplitude_step": amplitude_step,
+                                "phase_step_deg": phase_step,
+                                "candidate_count": len(round_candidates),
+                                "best_after_round": best_score,
+                            }
+                        )
+                        frequency_step *= args.adaptive_step_decay
+                        amplitude_step *= args.adaptive_step_decay
+                        phase_step *= args.adaptive_step_decay
 
             if best_score is not None and args.confirmation_candidates > 0 and args.confirmation_repeats > 0:
                 confirmation_candidates = top_unique_scores(candidate_scores, args.confirmation_candidates)
@@ -911,9 +1114,16 @@ def main() -> int:
     parser.add_argument("--auto-frequency-min-confidence-db", type=float, default=6.0)
     parser.add_argument("--search-amplitudes", default="0.03,0.06,0.09")
     parser.add_argument("--search-phases-deg", default="0,90,180,270")
-    parser.add_argument("--search-mode", choices=("grid", "adaptive"), default="grid")
+    parser.add_argument("--search-mode", choices=("grid", "adaptive", "spsa"), default="grid")
     parser.add_argument("--secondary-path-ir", default=None)
     parser.add_argument("--secondary-path-report", default=None)
+    parser.add_argument("--spsa-rounds", type=int, default=4)
+    parser.add_argument("--spsa-amplitude-step", type=float, default=0.02)
+    parser.add_argument("--spsa-phase-step-deg", type=float, default=30.0)
+    parser.add_argument("--spsa-move-fraction", type=float, default=0.5)
+    parser.add_argument("--spsa-amplitude-decay", type=float, default=0.75)
+    parser.add_argument("--spsa-phase-decay", type=float, default=0.75)
+    parser.add_argument("--spsa-seed", type=int, default=0)
     parser.add_argument("--adaptive-rounds", type=int, default=2)
     parser.add_argument("--adaptive-frequency-step-hz", type=float, default=10.0)
     parser.add_argument("--adaptive-amplitude-step", type=float, default=0.03)
