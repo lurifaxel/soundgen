@@ -30,6 +30,7 @@ Some items below are from older LG_H870 phone-tone or phone-reference experiment
 - The same tighter SPSA schedule failed hard on a `10 s` hold (`-5.99 dB` versus control), so short-hold success does not automatically transfer to long-hold stability. The current bottleneck is staying locked, not just finding a good candidate.
 - Switching the SPSA winner selection to favor actual reduction first was directionally better, but it still did not salvage the `10 s` hold. Selection quality matters, but it is not the whole long-hold problem.
 - A two-stage mid-hold relock did not rescue the `10 s` hold either. Hold-lock variants alone are not worth more optimizer time on this geometry.
+- Breaking the `10 s` hold into repeated `2 s` chunks with relock between each chunk still only produced about `1 dB` of final reduction. More frequent checkpointing alone is not enough to hold the quiet spot in this geometry.
 - On the LG_H870 dev-client build, the phone app stays stable when the mic meter is not started at launch; keep the mic-stream path opt-in until it is revalidated on-device.
 - The older LG_H870 phone-tone setup could see an 80 Hz JBL Flip 5 tone clearly when the source path was healthy: `+37.6 dB` RMS mean vs pre-tone baseline on 2026-05-27.
 - For the JBL Flip 5 quiet-spot setup specifically, source visibility is the gating issue: the current physical path does not reliably present an 80 Hz source to the phone across runs.

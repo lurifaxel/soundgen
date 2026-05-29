@@ -882,6 +882,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "score_sec": args.score_sec,
         "baseline_sec": args.baseline_sec,
         "final_hold_sec": args.final_hold_sec,
+        "final_hold_segment_sec": args.final_hold_segment_sec,
         "final_control_sec": args.final_control_sec,
         "confirmation_candidates": args.confirmation_candidates,
         "confirmation_repeats": args.confirmation_repeats,
@@ -1122,7 +1123,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 hold_segments: list[dict[str, Any]] = []
                 current_hold_candidate = best_candidate
                 remaining_hold_sec = float(args.final_hold_sec)
-                first_hold_sec = min(float(args.final_hold_lock_sec), remaining_hold_sec)
+                hold_segment_sec = max(0.0, float(args.final_hold_segment_sec))
 
                 def collect_hold_segment(segment_index: int, candidate: Candidate, duration_sec: float) -> dict[str, Any]:
                     control_score = None
@@ -1157,11 +1158,14 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                         "control": control_score,
                     }
 
-                if first_hold_sec > 0:
-                    hold_segments.append(collect_hold_segment(1, current_hold_candidate, first_hold_sec))
-                    remaining_hold_sec -= first_hold_sec
-
-                if remaining_hold_sec > 0:
+                segment_index = 1
+                while remaining_hold_sec > 0.0:
+                    segment_sec = remaining_hold_sec if hold_segment_sec <= 0.0 else min(hold_segment_sec, remaining_hold_sec)
+                    hold_segments.append(collect_hold_segment(segment_index, current_hold_candidate, segment_sec))
+                    remaining_hold_sec -= segment_sec
+                    segment_index += 1
+                    if remaining_hold_sec <= 0.0:
+                        break
                     refined_best_score = None
                     _, refined_best_score, refined_candidate = run_spsa_search(
                         center=current_hold_candidate,
@@ -1184,14 +1188,13 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                         baseline_tone_mag=baseline_score["tone_mag_mean_dbfs"],
                         interleave_control=args.interleave_control,
                         all_samples=all_samples,
-                        phase_prefix="final_lock",
-                        rng=np.random.default_rng(args.spsa_seed + 1),
+                        phase_prefix=f"final_lock_{segment_index:02d}",
+                        rng=np.random.default_rng(args.spsa_seed + segment_index),
                     )
-                    if refined_best_score is not None:
+                    if refined_best_score is not None and refined_best_score.get("candidate") is not None:
                         current_hold_candidate = Candidate(**refined_best_score["candidate"])
                     else:
                         current_hold_candidate = refined_candidate
-                    hold_segments.append(collect_hold_segment(2, current_hold_candidate, remaining_hold_sec))
 
                 final_score = combine_hold_segments(hold_segments)
             else:
@@ -1281,6 +1284,7 @@ def main() -> int:
     parser.add_argument("--baseline-sec", type=float, default=2.0)
     parser.add_argument("--final-hold-sec", type=float, default=4.0)
     parser.add_argument("--final-control-sec", type=float, default=0.0)
+    parser.add_argument("--final-hold-segment-sec", type=float, default=2.0)
     parser.add_argument("--confirmation-candidates", type=int, default=3)
     parser.add_argument("--confirmation-repeats", type=int, default=2)
     parser.add_argument("--confirmation-score-sec", type=float, default=2.0)
