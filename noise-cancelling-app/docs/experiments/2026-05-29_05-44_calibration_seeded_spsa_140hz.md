@@ -1,9 +1,9 @@
 # Experiment: calibration-seeded SPSA for 140 Hz
 
 ## Status
-- `running`
+- `done`
 - Start time: 2026-05-29:05-44-00
-- End time:   TBD
+- End time:   2026-05-29:05-51-59
 
 ## Purpose
 Test whether a calibration-seeded SPSA loop can improve the 140 Hz quiet spot faster than the current grid/refinement search.
