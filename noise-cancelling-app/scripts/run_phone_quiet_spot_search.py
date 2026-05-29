@@ -906,6 +906,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "confirmation_candidates": args.confirmation_candidates,
         "confirmation_repeats": args.confirmation_repeats,
         "confirmation_score_sec": args.confirmation_score_sec,
+        "final_hold_relock_score_sec": args.final_hold_relock_score_sec,
         "target_reduction_db": args.target_reduction_db,
         "required_success_sec": args.required_success_sec,
         "max_instant_worsening_db": args.max_instant_worsening_db,
@@ -1105,7 +1106,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                             anti_state=anti_state,
                             server_url=args.server_url,
                             settle_sec=args.settle_sec,
-                            score_sec=args.confirmation_score_sec,
+                            score_sec=args.final_hold_relock_score_sec,
                             poll_sec=args.poll_sec,
                             baseline_rms=baseline_rms,
                             baseline_tone_mag=baseline_score["tone_mag_mean_dbfs"],
@@ -1343,6 +1344,7 @@ def main() -> int:
     parser.add_argument("--confirmation-candidates", type=int, default=3)
     parser.add_argument("--confirmation-repeats", type=int, default=2)
     parser.add_argument("--confirmation-score-sec", type=float, default=2.0)
+    parser.add_argument("--final-hold-relock-score-sec", type=float, default=1.0)
     parser.add_argument("--target-reduction-db", type=float, default=10.0)
     parser.add_argument("--required-success-sec", type=float, default=10.0)
     parser.add_argument("--max-instant-worsening-db", type=float, default=1.0)
