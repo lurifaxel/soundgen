@@ -128,10 +128,12 @@ function estimateLowFrequencyTelemetry(samples, sampleRate) {
       imag -= value * Math.sin(angle);
     }
     const magnitude = (2 * Math.sqrt(real * real + imag * imag)) / samples.length;
+    const phase_deg = ((Math.atan2(imag, real) * 180) / Math.PI + 360) % 360;
     candidates.push({
       frequency_hz: frequency,
       magnitude,
       magnitude_dbfs: 20 * Math.log10(Math.max(magnitude, 1e-6)),
+      phase_deg,
     });
   }
   const ranked = [...candidates].sort((a, b) => b.magnitude_dbfs - a.magnitude_dbfs);
@@ -150,6 +152,7 @@ function estimateLowFrequencyTelemetry(samples, sampleRate) {
       high_hz: band.high_hz,
       magnitude_dbfs: bandBest ? bandBest.magnitude_dbfs : -120,
       frequency_hz: bandBest ? bandBest.frequency_hz : null,
+      phase_deg: bandBest ? bandBest.phase_deg : null,
     };
   });
   const peak = Math.max(...samples.map((sample) => Math.abs(sample)));
@@ -157,6 +160,7 @@ function estimateLowFrequencyTelemetry(samples, sampleRate) {
   return {
     frequency_hz: best.frequency_hz,
     magnitude_dbfs: best.magnitude_dbfs,
+    phase_deg: best.phase_deg,
     confidence_db: best.magnitude_dbfs - second.magnitude_dbfs,
     min_hz: LOW_FREQ_MIN_HZ,
     max_hz: LOW_FREQ_MAX_HZ,
@@ -242,6 +246,7 @@ function MicMeterPanel({ onStatus }) {
           frequency_hz: lowFrequencyTelemetry.frequency_hz,
           magnitude_dbfs: lowFrequencyTelemetry.magnitude_dbfs,
           confidence_db: lowFrequencyTelemetry.confidence_db,
+          phase_deg: lowFrequencyTelemetry.phase_deg,
         } : null,
         low_frequency_telemetry: lowFrequencyTelemetry,
       };

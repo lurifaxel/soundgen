@@ -172,6 +172,17 @@ def mean_dbfs(values: list[float]) -> float | None:
     return float(np.mean(values)) if values else None
 
 
+def circular_mean_deg(values: list[float]) -> float | None:
+    if not values:
+        return None
+    radians = np.deg2rad(np.asarray(values, dtype=np.float64))
+    real = float(np.mean(np.cos(radians)))
+    imag = float(np.mean(np.sin(radians)))
+    if abs(real) < 1e-12 and abs(imag) < 1e-12:
+        return None
+    return normalize_phase_deg(float(np.degrees(np.arctan2(imag, real))))
+
+
 def numeric_or_none(value: Any) -> float | None:
     return float(value) if isinstance(value, (int, float)) else None
 
@@ -210,6 +221,7 @@ def collect_score(
     tone_mag_values: list[float] = []
     tone_confidence_values: list[float] = []
     tone_stability_values: list[float] = []
+    tone_phase_values: list[float] = []
     clipping_count = 0
     while time.monotonic() - started < duration_sec:
         elapsed = time.monotonic() - started
@@ -221,6 +233,7 @@ def collect_score(
             peak = numeric_or_none(mic_meter.get("peak_dbfs")) if isinstance(mic_meter, dict) else None
             tone_mag = numeric_or_none(telemetry.get("magnitude_dbfs")) if isinstance(telemetry, dict) else None
             tone_confidence = numeric_or_none(telemetry.get("confidence_db")) if isinstance(telemetry, dict) else None
+            tone_phase = numeric_or_none(telemetry.get("phase_deg")) if isinstance(telemetry, dict) else None
             tone_stability = numeric_or_none(telemetry.get("stability", {}).get("stability_score")) if isinstance(telemetry, dict) and isinstance(telemetry.get("stability"), dict) else None
             clipping = bool(telemetry.get("clipping", {}).get("detected")) if isinstance(telemetry, dict) else False
             sample = {
@@ -233,6 +246,7 @@ def collect_score(
                 "low_frequency_telemetry": telemetry,
                 "tone_mag_dbfs": tone_mag,
                 "tone_confidence_db": tone_confidence,
+                "tone_phase_deg": tone_phase,
                 "tone_stability_score": tone_stability,
                 "tone_clipping": clipping,
                 "phone_updated_utc": status.get("updated_utc"),
@@ -245,6 +259,8 @@ def collect_score(
                 tone_mag_values.append(tone_mag)
             if tone_confidence is not None:
                 tone_confidence_values.append(tone_confidence)
+            if tone_phase is not None:
+                tone_phase_values.append(tone_phase)
             if tone_stability is not None:
                 tone_stability_values.append(tone_stability)
             if clipping:
@@ -271,6 +287,7 @@ def collect_score(
         "tone_mag_min_dbfs": float(np.min(tone_mag_values)) if tone_mag_values else None,
         "tone_mag_max_dbfs": float(np.max(tone_mag_values)) if tone_mag_values else None,
         "tone_confidence_mean_db": mean_dbfs(tone_confidence_values),
+        "tone_phase_mean_deg": circular_mean_deg(tone_phase_values),
         "tone_stability_mean": mean_dbfs(tone_stability_values),
         "tone_clipping_fraction": (clipping_count / len(samples)) if samples else None,
         "samples": samples,
@@ -654,6 +671,7 @@ def score_candidate(
     telemetry = {
         "tone_mag_mean_dbfs": score.get("tone_mag_mean_dbfs"),
         "tone_confidence_mean_db": score.get("tone_confidence_mean_db"),
+        "tone_phase_mean_deg": score.get("tone_phase_mean_deg"),
         "tone_stability_mean": score.get("tone_stability_mean"),
         "tone_clipping_fraction": score.get("tone_clipping_fraction"),
     }
@@ -1120,13 +1138,25 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             else:
                 best_candidate = None
 
+            if confirmed_best_summary is not None and best_score is not None:
+                best_reduction = numeric_or_none(best_score.get("reduction_db"))
+                confirmed_reduction = numeric_or_none(confirmed_best_summary.get("reduction_mean_db"))
+                if (
+                    best_reduction is not None
+                    and confirmed_reduction is not None
+                    and best_reduction > confirmed_reduction + 1.0
+                ):
+                    best_candidate = Candidate(**best_score["candidate"])
+
             if best_candidate is not None:
                 hold_segments: list[dict[str, Any]] = []
                 current_hold_candidate = best_candidate
                 remaining_hold_sec = float(args.final_hold_sec)
                 hold_segment_sec = max(0.0, float(args.final_hold_segment_sec))
+                hold_phase_bias_deg: float | None = None
 
                 def collect_hold_segment(segment_index: int, candidate: Candidate, duration_sec: float) -> dict[str, Any]:
+                    nonlocal hold_phase_bias_deg
                     control_score = None
                     if args.interleave_control:
                         anti_state.set(candidate.frequency_hz, 0.0, candidate.phase_deg)
@@ -1140,6 +1170,26 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                             candidate=anti_state.snapshot(),
                         )
                         all_samples.extend(control_score.pop("samples"))
+
+                    control_phase_deg = numeric_or_none(control_score.get("tone_phase_mean_deg")) if control_score is not None else None
+                    if control_phase_deg is not None:
+                        phase_bias_deg = hold_phase_bias_deg
+                        if phase_bias_deg is None:
+                            phase_bias_deg = signed_phase_delta_deg(
+                                control_phase_deg + 180.0,
+                                candidate.phase_deg,
+                            )
+                            hold_phase_bias_deg = phase_bias_deg
+                        candidate = Candidate(
+                            frequency_hz=candidate.frequency_hz,
+                            amplitude=candidate.amplitude,
+                            phase_deg=normalize_phase_deg(control_phase_deg + 180.0 + float(phase_bias_deg)),
+                        )
+                        print(
+                            f"phase-locking segment {segment_index} to source phase {control_phase_deg:.1f}° "
+                            f"with bias {float(phase_bias_deg):.1f}° -> {candidate.phase_deg:.1f}°",
+                            flush=True,
+                        )
 
                     anti_state.set(candidate.frequency_hz, candidate.amplitude, candidate.phase_deg)
                     print(f"holding best candidate {candidate} [segment {segment_index}]", flush=True)
@@ -1167,35 +1217,36 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                     segment_index += 1
                     if remaining_hold_sec <= 0.0:
                         break
-                    refined_best_score = None
-                    _, refined_best_score, refined_candidate = run_spsa_search(
-                        center=current_hold_candidate,
-                        spsa_rounds=args.final_hold_relock_rounds,
-                        amplitude_step=args.final_hold_lock_amplitude_step,
-                        phase_step_deg=args.final_hold_lock_phase_step_deg,
-                        move_fraction=0.5,
-                        amplitude_decay=1.0,
-                        phase_decay=1.0,
-                        min_frequency_hz=args.min_search_frequency_hz,
-                        max_frequency_hz=args.max_search_frequency_hz,
-                        min_amplitude=args.min_search_amplitude,
-                        max_amplitude=args.max_search_amplitude,
-                        anti_state=anti_state,
-                        server_url=args.server_url,
-                        settle_sec=args.settle_sec,
-                        score_sec=args.confirmation_score_sec,
-                        poll_sec=args.poll_sec,
-                        baseline_rms=baseline_rms,
-                        baseline_tone_mag=baseline_score["tone_mag_mean_dbfs"],
-                        interleave_control=args.interleave_control,
-                        all_samples=all_samples,
-                        phase_prefix=f"final_lock_{segment_index:02d}",
-                        rng=np.random.default_rng(args.spsa_seed + segment_index),
-                    )
-                    if refined_best_score is not None and refined_best_score.get("candidate") is not None:
-                        current_hold_candidate = Candidate(**refined_best_score["candidate"])
-                    else:
-                        current_hold_candidate = refined_candidate
+                    if hold_phase_bias_deg is None and args.final_hold_relock_rounds > 0:
+                        refined_best_score = None
+                        _, refined_best_score, refined_candidate = run_spsa_search(
+                            center=current_hold_candidate,
+                            spsa_rounds=args.final_hold_relock_rounds,
+                            amplitude_step=args.final_hold_lock_amplitude_step,
+                            phase_step_deg=args.final_hold_lock_phase_step_deg,
+                            move_fraction=0.5,
+                            amplitude_decay=1.0,
+                            phase_decay=1.0,
+                            min_frequency_hz=args.min_search_frequency_hz,
+                            max_frequency_hz=args.max_search_frequency_hz,
+                            min_amplitude=args.min_search_amplitude,
+                            max_amplitude=args.max_search_amplitude,
+                            anti_state=anti_state,
+                            server_url=args.server_url,
+                            settle_sec=args.settle_sec,
+                            score_sec=args.confirmation_score_sec,
+                            poll_sec=args.poll_sec,
+                            baseline_rms=baseline_rms,
+                            baseline_tone_mag=baseline_score["tone_mag_mean_dbfs"],
+                            interleave_control=args.interleave_control,
+                            all_samples=all_samples,
+                            phase_prefix=f"final_lock_{segment_index:02d}",
+                            rng=np.random.default_rng(args.spsa_seed + segment_index),
+                        )
+                        if refined_best_score is not None and refined_best_score.get("candidate") is not None:
+                            current_hold_candidate = Candidate(**refined_best_score["candidate"])
+                        else:
+                            current_hold_candidate = refined_candidate
 
                 final_score = combine_hold_segments(hold_segments)
             else:
