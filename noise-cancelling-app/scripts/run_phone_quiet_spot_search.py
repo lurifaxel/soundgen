@@ -1206,6 +1206,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                     best_hold_tone_reduction = numeric_or_none(confirmed_best_summary.get("tone_reduction_mean_db"))
                 else:
                     best_hold_tone_reduction = numeric_or_none(best_score.get("tone_reduction_db")) if best_score is not None else None
+                current_hold_tone_reduction = best_hold_tone_reduction
                 remaining_hold_sec = float(args.final_hold_sec)
                 hold_segment_sec = max(0.0, float(args.final_hold_segment_sec))
                 hold_phase_bias_deg: float | None = None
@@ -1285,6 +1286,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                         control_tone = numeric_or_none(hold_segment["control"].get("tone_mag_mean_dbfs"))
                         if candidate_tone is not None and control_tone is not None:
                             segment_tone_reduction = control_tone - candidate_tone
+                    if segment_tone_reduction is not None:
+                        current_hold_tone_reduction = segment_tone_reduction
                     if (
                         segment_tone_reduction is not None
                         and (
@@ -1332,15 +1335,15 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                             and refined_best_score.get("candidate") is not None
                             and refined_tone_reduction is not None
                             and (
-                                best_hold_tone_reduction is None
-                                or refined_tone_reduction > best_hold_tone_reduction + 1e-9
+                                current_hold_tone_reduction is None
+                                or refined_tone_reduction > current_hold_tone_reduction + 1e-9
                             )
                         ):
                             current_hold_candidate = Candidate(**refined_best_score["candidate"])
-                            best_hold_candidate = current_hold_candidate
-                            best_hold_tone_reduction = refined_tone_reduction
-                        else:
-                            current_hold_candidate = best_hold_candidate
+                            current_hold_tone_reduction = refined_tone_reduction
+                            if best_hold_tone_reduction is None or refined_tone_reduction > best_hold_tone_reduction + 1e-9:
+                                best_hold_candidate = current_hold_candidate
+                                best_hold_tone_reduction = refined_tone_reduction
 
                 final_score = combine_hold_segments(hold_segments)
             else:
