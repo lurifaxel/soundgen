@@ -544,26 +544,73 @@ def combine_hold_segments(segments: list[dict[str, Any]]) -> dict[str, Any]:
     total_duration = sum(float(segment["duration_sec"]) for segment in segments)
     if total_duration <= 0:
         total_duration = float(len(segments))
-    candidate_rms_mean = sum(float(segment["candidate"]["rms_mean_dbfs"]) * float(segment["duration_sec"]) for segment in segments) / total_duration
-    control_rms_mean = sum(float(segment["control"]["rms_mean_dbfs"]) * float(segment["duration_sec"]) for segment in segments) / total_duration
-    candidate_tone_mean = sum(float(segment["candidate"]["tone_mag_mean_dbfs"]) * float(segment["duration_sec"]) for segment in segments) / total_duration
-    control_tone_mean = sum(float(segment["control"]["tone_mag_mean_dbfs"]) * float(segment["duration_sec"]) for segment in segments) / total_duration
-    candidate_rms_max = max(float(segment["candidate"]["rms_max_dbfs"]) for segment in segments)
-    control_rms_max = max(float(segment["control"]["rms_max_dbfs"]) for segment in segments)
-    candidate_peak_max = max(float(segment["candidate"]["peak_max_dbfs"]) for segment in segments)
-    control_tone_max = max(float(segment["control"]["tone_mag_max_dbfs"]) for segment in segments)
-    candidate_tone_max = max(float(segment["candidate"]["tone_mag_max_dbfs"]) for segment in segments)
+    def weighted_mean(path: tuple[str, ...]) -> float | None:
+        total = 0.0
+        weight = 0.0
+        for segment in segments:
+            value: Any = segment
+            for key in path:
+                if not isinstance(value, dict):
+                    value = None
+                    break
+                value = value.get(key)
+            numeric_value = numeric_or_none(value)
+            if numeric_value is None:
+                continue
+            duration = float(segment["duration_sec"])
+            total += numeric_value * duration
+            weight += duration
+        return total / weight if weight > 0 else None
+
+    def numeric_values(path: tuple[str, ...]) -> list[float]:
+        values: list[float] = []
+        for segment in segments:
+            value: Any = segment
+            for key in path:
+                if not isinstance(value, dict):
+                    value = None
+                    break
+                value = value.get(key)
+            numeric_value = numeric_or_none(value)
+            if numeric_value is not None:
+                values.append(numeric_value)
+        return values
+
+    candidate_rms_mean = weighted_mean(("candidate", "rms_mean_dbfs"))
+    control_rms_mean = weighted_mean(("control", "rms_mean_dbfs"))
+    candidate_tone_mean = weighted_mean(("candidate", "tone_mag_mean_dbfs"))
+    control_tone_mean = weighted_mean(("control", "tone_mag_mean_dbfs"))
+    candidate_rms_max_values = numeric_values(("candidate", "rms_max_dbfs"))
+    control_rms_max_values = numeric_values(("control", "rms_max_dbfs"))
+    candidate_rms_min_values = numeric_values(("candidate", "rms_min_dbfs"))
+    control_rms_min_values = numeric_values(("control", "rms_min_dbfs"))
+    candidate_peak_max_values = numeric_values(("candidate", "peak_max_dbfs"))
+    control_peak_max_values = numeric_values(("control", "peak_max_dbfs"))
+    candidate_tone_min_values = numeric_values(("candidate", "tone_mag_min_dbfs"))
+    control_tone_min_values = numeric_values(("control", "tone_mag_min_dbfs"))
+    control_tone_max_values = numeric_values(("control", "tone_mag_max_dbfs"))
+    candidate_tone_max_values = numeric_values(("candidate", "tone_mag_max_dbfs"))
+    candidate_rms_max = max(candidate_rms_max_values) if candidate_rms_max_values else None
+    control_rms_max = max(control_rms_max_values) if control_rms_max_values else None
+    candidate_rms_min = min(candidate_rms_min_values) if candidate_rms_min_values else None
+    control_rms_min = min(control_rms_min_values) if control_rms_min_values else None
+    candidate_peak_max = max(candidate_peak_max_values) if candidate_peak_max_values else None
+    control_peak_max = max(control_peak_max_values) if control_peak_max_values else None
+    candidate_tone_min = min(candidate_tone_min_values) if candidate_tone_min_values else None
+    control_tone_min = min(control_tone_min_values) if control_tone_min_values else None
+    control_tone_max = max(control_tone_max_values) if control_tone_max_values else None
+    candidate_tone_max = max(candidate_tone_max_values) if candidate_tone_max_values else None
     return {
         "phase": "final_hold",
         "candidate": segments[-1]["candidate"]["candidate"],
         "sample_count": sum(int(segment["candidate"]["sample_count"]) for segment in segments),
         "duration_sec": total_duration,
         "rms_mean_dbfs": candidate_rms_mean,
-        "rms_min_dbfs": min(float(segment["candidate"]["rms_min_dbfs"]) for segment in segments),
+        "rms_min_dbfs": candidate_rms_min,
         "rms_max_dbfs": candidate_rms_max,
         "peak_max_dbfs": candidate_peak_max,
         "tone_mag_mean_dbfs": candidate_tone_mean,
-        "tone_mag_min_dbfs": min(float(segment["candidate"]["tone_mag_min_dbfs"]) for segment in segments),
+        "tone_mag_min_dbfs": candidate_tone_min,
         "tone_mag_max_dbfs": candidate_tone_max,
         "tone_confidence_mean_db": float(np.mean([
             float(segment["candidate"]["tone_confidence_mean_db"])
@@ -586,11 +633,11 @@ def combine_hold_segments(segments: list[dict[str, Any]]) -> dict[str, Any]:
             "sample_count": sum(int(segment["control"]["sample_count"]) for segment in segments),
             "duration_sec": total_duration,
             "rms_mean_dbfs": control_rms_mean,
-            "rms_min_dbfs": min(float(segment["control"]["rms_min_dbfs"]) for segment in segments),
+            "rms_min_dbfs": control_rms_min,
             "rms_max_dbfs": control_rms_max,
-            "peak_max_dbfs": max(float(segment["control"]["peak_max_dbfs"]) for segment in segments),
+            "peak_max_dbfs": control_peak_max,
             "tone_mag_mean_dbfs": control_tone_mean,
-            "tone_mag_min_dbfs": min(float(segment["control"]["tone_mag_min_dbfs"]) for segment in segments),
+            "tone_mag_min_dbfs": control_tone_min,
             "tone_mag_max_dbfs": control_tone_max,
             "tone_confidence_mean_db": float(np.mean([
                 float(segment["control"]["tone_confidence_mean_db"])
@@ -608,8 +655,8 @@ def combine_hold_segments(segments: list[dict[str, Any]]) -> dict[str, Any]:
                 if segment["control"].get("tone_clipping_fraction") is not None
             ])) if any(segment["control"].get("tone_clipping_fraction") is not None for segment in segments) else None,
         },
-        "reduction_db": control_rms_mean - candidate_rms_mean,
-        "tone_reduction_db": control_tone_mean - candidate_tone_mean,
+        "reduction_db": control_rms_mean - candidate_rms_mean if control_rms_mean is not None and candidate_rms_mean is not None else None,
+        "tone_reduction_db": control_tone_mean - candidate_tone_mean if control_tone_mean is not None and candidate_tone_mean is not None else None,
         "segment_count": len(segments),
         "segment_summary": segments,
     }
@@ -1153,6 +1200,11 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             if best_candidate is not None:
                 hold_segments: list[dict[str, Any]] = []
                 current_hold_candidate = best_candidate
+                best_hold_candidate = best_candidate
+                if confirmed_best_summary is not None:
+                    best_hold_tone_reduction = numeric_or_none(confirmed_best_summary.get("tone_reduction_mean_db"))
+                else:
+                    best_hold_tone_reduction = numeric_or_none(best_score.get("tone_reduction_db")) if best_score is not None else None
                 remaining_hold_sec = float(args.final_hold_sec)
                 hold_segment_sec = max(0.0, float(args.final_hold_segment_sec))
                 hold_phase_bias_deg: float | None = None
@@ -1216,7 +1268,27 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 segment_index = 1
                 while remaining_hold_sec > 0.0:
                     segment_sec = remaining_hold_sec if hold_segment_sec <= 0.0 else min(hold_segment_sec, remaining_hold_sec)
-                    hold_segments.append(collect_hold_segment(segment_index, current_hold_candidate, segment_sec))
+                    hold_segment = collect_hold_segment(segment_index, current_hold_candidate, segment_sec)
+                    hold_segments.append(hold_segment)
+                    segment_candidate = hold_segment["candidate"].get("candidate")
+                    segment_control = hold_segment["control"].get("candidate") if hold_segment.get("control") is not None else None
+                    segment_tone_reduction = None
+                    if isinstance(segment_candidate, dict) and isinstance(segment_control, dict):
+                        candidate_tone = numeric_or_none(hold_segment["candidate"].get("tone_mag_mean_dbfs"))
+                        control_tone = numeric_or_none(hold_segment["control"].get("tone_mag_mean_dbfs"))
+                        if candidate_tone is not None and control_tone is not None:
+                            segment_tone_reduction = control_tone - candidate_tone
+                    if (
+                        segment_tone_reduction is not None
+                        and (
+                            best_hold_tone_reduction is None
+                            or segment_tone_reduction > best_hold_tone_reduction + 1e-9
+                        )
+                        and isinstance(segment_candidate, dict)
+                    ):
+                        best_hold_tone_reduction = segment_tone_reduction
+                        best_hold_candidate = Candidate(**segment_candidate)
+                        current_hold_candidate = best_hold_candidate
                     remaining_hold_sec -= segment_sec
                     segment_index += 1
                     if remaining_hold_sec <= 0.0:
@@ -1247,10 +1319,21 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                             phase_prefix=f"final_lock_{segment_index:02d}",
                             rng=np.random.default_rng(args.spsa_seed + segment_index),
                         )
-                        if refined_best_score is not None and refined_best_score.get("candidate") is not None:
+                        refined_tone_reduction = numeric_or_none(refined_best_score.get("tone_reduction_db")) if refined_best_score is not None else None
+                        if (
+                            refined_best_score is not None
+                            and refined_best_score.get("candidate") is not None
+                            and refined_tone_reduction is not None
+                            and (
+                                best_hold_tone_reduction is None
+                                or refined_tone_reduction > best_hold_tone_reduction + 1e-9
+                            )
+                        ):
                             current_hold_candidate = Candidate(**refined_best_score["candidate"])
+                            best_hold_candidate = current_hold_candidate
+                            best_hold_tone_reduction = refined_tone_reduction
                         else:
-                            current_hold_candidate = refined_candidate
+                            current_hold_candidate = best_hold_candidate
 
                 final_score = combine_hold_segments(hold_segments)
             else:
