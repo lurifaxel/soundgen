@@ -1173,13 +1173,15 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
 
                     control_phase_deg = numeric_or_none(control_score.get("tone_phase_mean_deg")) if control_score is not None else None
                     if control_phase_deg is not None:
+                        measured_phase_bias_deg = signed_phase_delta_deg(
+                            control_phase_deg + 180.0,
+                            candidate.phase_deg,
+                        )
+                        if hold_phase_bias_deg is None:
+                            hold_phase_bias_deg = measured_phase_bias_deg
+                        else:
+                            hold_phase_bias_deg = circular_mean_deg([hold_phase_bias_deg, measured_phase_bias_deg])
                         phase_bias_deg = hold_phase_bias_deg
-                        if phase_bias_deg is None:
-                            phase_bias_deg = signed_phase_delta_deg(
-                                control_phase_deg + 180.0,
-                                candidate.phase_deg,
-                            )
-                            hold_phase_bias_deg = phase_bias_deg
                         candidate = Candidate(
                             frequency_hz=candidate.frequency_hz,
                             amplitude=candidate.amplitude,
@@ -1217,7 +1219,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                     segment_index += 1
                     if remaining_hold_sec <= 0.0:
                         break
-                    if hold_phase_bias_deg is None and args.final_hold_relock_rounds > 0:
+                    if args.final_hold_relock_rounds > 0:
                         refined_best_score = None
                         _, refined_best_score, refined_candidate = run_spsa_search(
                             center=current_hold_candidate,
