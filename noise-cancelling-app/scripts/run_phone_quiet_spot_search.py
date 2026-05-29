@@ -883,6 +883,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "baseline_sec": args.baseline_sec,
         "final_hold_sec": args.final_hold_sec,
         "final_hold_segment_sec": args.final_hold_segment_sec,
+        "final_hold_relock_rounds": args.final_hold_relock_rounds,
         "final_control_sec": args.final_control_sec,
         "confirmation_candidates": args.confirmation_candidates,
         "confirmation_repeats": args.confirmation_repeats,
@@ -1169,7 +1170,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                     refined_best_score = None
                     _, refined_best_score, refined_candidate = run_spsa_search(
                         center=current_hold_candidate,
-                        spsa_rounds=1,
+                        spsa_rounds=args.final_hold_relock_rounds,
                         amplitude_step=args.final_hold_lock_amplitude_step,
                         phase_step_deg=args.final_hold_lock_phase_step_deg,
                         move_fraction=0.5,
@@ -1283,8 +1284,9 @@ def main() -> int:
     parser.add_argument("--score-sec", type=float, default=1.2)
     parser.add_argument("--baseline-sec", type=float, default=2.0)
     parser.add_argument("--final-hold-sec", type=float, default=4.0)
+    parser.add_argument("--final-hold-segment-sec", type=float, default=1.0)
+    parser.add_argument("--final-hold-relock-rounds", type=int, default=2)
     parser.add_argument("--final-control-sec", type=float, default=0.0)
-    parser.add_argument("--final-hold-segment-sec", type=float, default=2.0)
     parser.add_argument("--confirmation-candidates", type=int, default=3)
     parser.add_argument("--confirmation-repeats", type=int, default=2)
     parser.add_argument("--confirmation-score-sec", type=float, default=2.0)
