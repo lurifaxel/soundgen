@@ -5,6 +5,11 @@
 - Start time: YYYY-MM-DD:HH-MM-SS
 - End time:   YYYY-MM-DD:HH-MM-SS
 
+Approximate time spent on different stages in the experiment, e.g. diagnostics, waiting for phone GUI, etc. as seen in session transcripts.
+
+- phase 1: x min y s
+- phase 2: x min y s
+
 ## Purpose
 What this is trying to learn.
 

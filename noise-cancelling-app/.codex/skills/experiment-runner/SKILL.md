@@ -19,7 +19,7 @@ Use this when a repo task is an experiment, measurement, or test run.
 8. If the result is surprising or borderline, rerun the baseline before changing anything else.
 9. If the state is unexpected, stop and inspect before rerunning.
 10. If a finding seems durable, add it to `docs/experiments/lessons.md`; keep the skill generic.
-11. Consider the speed, accuracy and overall quality of the test harness, as used by the experiment. If you see a clear way to improve it, add a note with the recommendation.
+11. Consider the speed, accuracy and overall quality of the test harness, as used by the experiment. If you see a clear way to improve it, add a note with the recommendation, and if obviously usefule, implement it.
 
 ## Rules
 
