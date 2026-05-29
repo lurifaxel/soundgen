@@ -83,6 +83,13 @@ pip install -r requirements.txt
 
 If you want Codex to run the tone tests against the actual audio hardware devices, start it with `-s danger-full-access -a on-request` so it can access the Mac audio devices used by the input/output tone path.
 
+To follow Codex agent output remotely from another shell, stream the session JSONL and filter assistant messages with timestamps:
+
+```bash
+tail -F /Users/axel/.codex/sessions/2026/05/22/rollout-2026-05-22T13-55-22-019e4f8a-4469-7130-95f5-1ffdd590df83.jsonl \
+  | jq -r 'select(.type=="response_item" and .payload.type=="message" and .payload.role=="assistant") | "\(.timestamp) \(.payload.content | map(.text // \"\") | join(\"\"))"'
+```
+
 ## Usage
 
 Launch the desktop control panel:
