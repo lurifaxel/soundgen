@@ -376,6 +376,15 @@ def candidate_from_score(score: dict[str, Any]) -> Candidate:
 
 
 def should_replace_best(score: dict[str, Any], best_score: dict[str, Any] | None) -> bool:
+    tone_reduction = numeric_or_none(score.get("tone_reduction_db"))
+    best_tone_reduction = numeric_or_none(best_score.get("tone_reduction_db")) if best_score is not None else None
+    if tone_reduction is not None and best_tone_reduction is not None:
+        if tone_reduction > best_tone_reduction + 1e-9:
+            return True
+        if tone_reduction < best_tone_reduction - 1e-9:
+            return False
+    elif tone_reduction is not None:
+        return best_score is None
     reduction = numeric_or_none(score.get("reduction_db"))
     if reduction is None:
         return False
@@ -385,16 +394,6 @@ def should_replace_best(score: dict[str, Any], best_score: dict[str, Any] | None
     if reduction > best_reduction + 1e-9:
         return True
     if reduction < best_reduction - 1e-9:
-        return False
-    tone_reduction = numeric_or_none(score.get("tone_reduction_db"))
-    best_tone_reduction = numeric_or_none(best_score.get("tone_reduction_db"))
-    if tone_reduction is None:
-        return False
-    if best_tone_reduction is None:
-        return True
-    if tone_reduction > best_tone_reduction + 1e-9:
-        return True
-    if tone_reduction < best_tone_reduction - 1e-9:
         return False
     priority = numeric_or_none(score.get("priority_score"))
     best_priority = numeric_or_none(best_score.get("priority_score"))
@@ -423,10 +422,10 @@ def objective_score(score: dict[str, Any]) -> float | None:
 
 def top_unique_scores(scores: list[dict[str, Any]], count: int) -> list[dict[str, Any]]:
     ranked = sorted(
-        [score for score in scores if score.get("reduction_db") is not None],
+        [score for score in scores if score.get("tone_reduction_db") is not None or score.get("reduction_db") is not None],
         key=lambda score: (
-            float(score["reduction_db"]),
-            float(score["tone_reduction_db"]) if score.get("tone_reduction_db") is not None else float("-inf"),
+            float(score["tone_reduction_db"]) if score.get("tone_reduction_db") is not None else float(score.get("reduction_db", float("-inf"))),
+            float(score["reduction_db"]) if score.get("reduction_db") is not None else float("-inf"),
             float(score["priority_score"]) if score.get("priority_score") is not None else float("-inf"),
         ),
         reverse=True,
@@ -496,7 +495,8 @@ def evaluate_success_gate(
             "reason": "missing final score",
         }
     control = final_score.get("local_control_score")
-    reduction = numeric_or_none(final_score.get("reduction_db"))
+    tone_reduction = numeric_or_none(final_score.get("tone_reduction_db"))
+    reduction = tone_reduction if tone_reduction is not None else numeric_or_none(final_score.get("reduction_db"))
     duration = numeric_or_none(final_score.get("duration_sec"))
     candidate_rms_max = numeric_or_none(final_score.get("rms_max_dbfs"))
     candidate_peak_max = numeric_or_none(final_score.get("peak_max_dbfs"))
@@ -530,6 +530,7 @@ def evaluate_success_gate(
         "max_instant_worsening_db": max_instant_worsening_db,
         "max_peak_dbfs": max_peak_dbfs,
         "reduction_db": reduction,
+        "tone_reduction_db": tone_reduction,
         "duration_sec": duration,
         "candidate_rms_max_dbfs": candidate_rms_max,
         "control_rms_max_dbfs": control_rms_max,
@@ -1124,10 +1125,10 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                         flush=True,
                     )
                     if (
-                        summary.get("reduction_mean_db") is not None
+                        summary.get("tone_reduction_mean_db") is not None
                         and (
                             confirmed_best_summary is None
-                            or float(summary["reduction_mean_db"]) > float(confirmed_best_summary["reduction_mean_db"])
+                            or float(summary["tone_reduction_mean_db"]) > float(confirmed_best_summary["tone_reduction_mean_db"])
                         )
                     ):
                         confirmed_best_summary = summary
@@ -1140,8 +1141,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 best_candidate = None
 
             if confirmed_best_summary is not None and best_score is not None:
-                best_reduction = numeric_or_none(best_score.get("reduction_db"))
-                confirmed_reduction = numeric_or_none(confirmed_best_summary.get("reduction_mean_db"))
+                best_reduction = numeric_or_none(best_score.get("tone_reduction_db"))
+                confirmed_reduction = numeric_or_none(confirmed_best_summary.get("tone_reduction_mean_db"))
                 if (
                     best_reduction is not None
                     and confirmed_reduction is not None
