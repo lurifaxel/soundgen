@@ -962,6 +962,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "final_hold_lock_sec": args.final_hold_lock_sec,
         "final_hold_lock_amplitude_step": args.final_hold_lock_amplitude_step,
         "final_hold_lock_phase_step_deg": args.final_hold_lock_phase_step_deg,
+        "final_hold_freeze_phase": args.final_hold_freeze_phase,
         "poll_sec": args.poll_sec,
         "interleave_control": args.interleave_control,
         "secondary_path_ir": args.secondary_path_ir,
@@ -1226,7 +1227,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                         all_samples.extend(control_score.pop("samples"))
 
                     control_phase_deg = numeric_or_none(control_score.get("tone_phase_mean_deg")) if control_score is not None else None
-                    if control_phase_deg is not None:
+                    if control_phase_deg is not None and not args.final_hold_freeze_phase:
                         measured_phase_bias_deg = signed_phase_delta_deg(
                             control_phase_deg + 180.0,
                             candidate.phase_deg,
@@ -1244,6 +1245,12 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                         print(
                             f"phase-locking segment {segment_index} to source phase {control_phase_deg:.1f}° "
                             f"with bias {float(phase_bias_deg):.1f}° -> {candidate.phase_deg:.1f}°",
+                            flush=True,
+                        )
+                    elif control_phase_deg is not None and args.final_hold_freeze_phase:
+                        print(
+                            f"phase freeze active for segment {segment_index}; keeping {candidate.phase_deg:.1f}° "
+                            f"while source phase measured {control_phase_deg:.1f}°",
                             flush=True,
                         )
 
@@ -1299,7 +1306,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                             center=current_hold_candidate,
                             spsa_rounds=args.final_hold_relock_rounds,
                             amplitude_step=args.final_hold_lock_amplitude_step,
-                            phase_step_deg=args.final_hold_lock_phase_step_deg,
+                            phase_step_deg=0.0 if args.final_hold_freeze_phase else args.final_hold_lock_phase_step_deg,
                             move_fraction=0.5,
                             amplitude_decay=1.0,
                             phase_decay=1.0,
@@ -1436,6 +1443,7 @@ def main() -> int:
     parser.add_argument("--final-hold-lock-sec", type=float, default=5.0)
     parser.add_argument("--final-hold-lock-amplitude-step", type=float, default=0.006)
     parser.add_argument("--final-hold-lock-phase-step-deg", type=float, default=6.0)
+    parser.add_argument("--final-hold-freeze-phase", action="store_true")
     parser.add_argument("--poll-sec", type=float, default=0.25)
     parser.add_argument("--interleave-control", action="store_true")
     parser.add_argument("--output-dir", default="runs/phone_quiet_spot_search")
