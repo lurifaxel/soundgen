@@ -17,7 +17,9 @@ Some items below are from older LG_H870 phone-tone or phone-reference experiment
 - Mic metrics are useful for confirming the pipeline, but they do not directly equal human loudness.
 - Python modules used by both scripts and package-style imports need dual-mode imports or a repo-root `sys.path` setup; direct commands such as `python src/noise_canceller.py --gui` do not automatically make `src.*` package imports available.
 - Android phone mic dBFS is relative to the phone audio pipeline, not room SPL. Use deltas, not absolute values, as the experiment metric.
+- If the shell does not have `adb` on `PATH`, use the Android SDK binary path directly for recovery work; device access can still be healthy even when the shell path is not.
 - The phone telemetry path can expose richer low-frequency fields (`low_frequency_telemetry`, band levels, clipping, stability), but the Mac will only see them after the phone server is restarted on the updated code; a stale server can reject new command kinds and hide the new fields entirely.
+- After restarting the phone server, the mic meter may need a fresh enable command before the heartbeat resumes streaming live samples; an initial `unknown`/stale state does not always mean the phone is broken.
 - Telemetry-guided quiet-spot ranking is better than RMS-only ranking, but in the current JBL/MacBook/LG_H870 geometry it still only reached about `0.6 dB` reduction for a `140 Hz` 10-second hold, so search tuning alone is not enough yet.
 - When scripts live under `scripts/` and import `src.*`, they need a repo-root `sys.path` bootstrap for direct invocation from the repo root; otherwise the experiment command fails before the run starts.
 - Quiet-spot replay candidates are geometry-specific: if the Mac, JBL Flip 5, or phone move, a previously good `140 Hz / amp / phase` tuple can stop working or become worse than control. Treat replay as a convenience only when the setup has not moved.
