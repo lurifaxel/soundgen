@@ -2,6 +2,7 @@ using UnityEditor;
 using UnityEngine;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 
 namespace AudioVariation.Editor
 {
@@ -15,10 +16,43 @@ namespace AudioVariation.Editor
         private int seed = 42;
         private string outputSubDir = "GeneratedVariations";
 
+        // Evaluation State
+        private bool showEvaluation = false;
+        private string evaluationPath = "";
+        private List<string> variationPaths = new List<string>();
+        private int currentIndex = -1;
+        private bool autoPlay = false;
+        private float playInterval = 1.0f;
+        private double lastPlayTime = 0;
+
         [MenuItem("Window/Audio/Variation Generator")]
         public static void ShowWindow()
         {
             GetWindow<VariationGeneratorWindow>("Variation Generator");
+        }
+
+        private void OnEnable()
+        {
+            EditorApplication.update += OnUpdate;
+        }
+
+        private void OnDisable()
+        {
+            EditorApplication.update -= OnUpdate;
+        }
+
+        private void OnUpdate()
+        {
+            if (autoPlay && currentIndex != -1)
+            {
+                if (EditorApplication.timeSinceStartup - lastPlayTime > playInterval)
+                {
+                    if (!EditorAudioUtil.IsClipPlaying())
+                    {
+                        NextVariation();
+                    }
+                }
+            }
         }
 
         private void OnGUI()
@@ -64,6 +98,150 @@ namespace AudioVariation.Editor
             {
                 Generate();
             }
+
+            EditorGUILayout.Space();
+            DrawEvaluationUI();
+        }
+
+        private void DrawEvaluationUI()
+        {
+            showEvaluation = EditorGUILayout.Foldout(showEvaluation, "Review & Evaluation", true);
+            if (showEvaluation)
+            {
+                EditorGUILayout.BeginHorizontal();
+                evaluationPath = EditorGUILayout.TextField("Review Folder", evaluationPath);
+                if (GUILayout.Button("...", GUILayout.Width(30)))
+                {
+                    string path = EditorUtility.OpenFolderPanel("Select Variation Folder", "Assets", "");
+                    if (!string.IsNullOrEmpty(path))
+                    {
+                        if (path.StartsWith(Application.dataPath))
+                        {
+                            evaluationPath = "Assets" + path.Substring(Application.dataPath.Length);
+                            LoadVariations();
+                        }
+                        else
+                        {
+                            EditorUtility.DisplayDialog("Error", "Folder must be inside the project Assets.", "OK");
+                        }
+                    }
+                }
+                if (GUILayout.Button("Load", GUILayout.Width(50))) LoadVariations();
+                EditorGUILayout.EndHorizontal();
+
+                if (variationPaths.Count > 0)
+                {
+                    EditorGUILayout.Space();
+                    GUILayout.BeginVertical(EditorStyles.helpBox);
+                    string currentName = currentIndex != -1 ? Path.GetFileName(variationPaths[currentIndex]) : "None";
+                    GUILayout.Label($"Playing [{currentIndex + 1}/{variationPaths.Count}]: {currentName}", EditorStyles.miniBoldLabel);
+
+                    GUILayout.BeginHorizontal();
+                    if (GUILayout.Button("Prev")) PrevVariation();
+                    if (GUILayout.Button("Play")) PlayCurrent();
+                    if (GUILayout.Button("Stop")) StopPlayback();
+                    if (GUILayout.Button("Next")) NextVariation();
+                    GUILayout.EndHorizontal();
+
+                    GUILayout.BeginHorizontal();
+                    autoPlay = EditorGUILayout.Toggle("Auto-play Loop", autoPlay);
+                    playInterval = EditorGUILayout.Slider("Interval (sec)", playInterval, 0.1f, 5.0f);
+                    GUILayout.EndHorizontal();
+
+                    if (GUILayout.Button("DELETE CURRENT VARIATION", GUILayout.Height(25)))
+                    {
+                        DeleteCurrent();
+                    }
+                    GUILayout.EndVertical();
+
+                    EditorGUILayout.Space();
+                    GUILayout.Label("Variation List", EditorStyles.boldLabel);
+                    for (int i = 0; i < variationPaths.Count; i++)
+                    {
+                        GUILayout.BeginHorizontal();
+                        if (currentIndex == i) GUILayout.Label("▶", GUILayout.Width(15));
+                        else GUILayout.Label(" ", GUILayout.Width(15));
+
+                        if (GUILayout.Button(Path.GetFileName(variationPaths[i]), EditorStyles.label))
+                        {
+                            currentIndex = i;
+                            PlayCurrent();
+                        }
+                        if (GUILayout.Button("X", GUILayout.Width(20)))
+                        {
+                            DeleteVariationAt(i);
+                        }
+                        GUILayout.EndHorizontal();
+                    }
+                }
+            }
+        }
+
+        private void LoadVariations()
+        {
+            if (string.IsNullOrEmpty(evaluationPath)) return;
+            string fullPath = Path.GetFullPath(evaluationPath);
+            if (!Directory.Exists(fullPath)) return;
+
+            variationPaths = Directory.GetFiles(fullPath, "*.wav")
+                .OrderBy(f => f)
+                .Select(f => "Assets" + f.Substring(Application.dataPath.Length))
+                .ToList();
+
+            if (variationPaths.Count > 0) currentIndex = 0;
+            else currentIndex = -1;
+        }
+
+        private void PlayCurrent()
+        {
+            if (currentIndex < 0 || currentIndex >= variationPaths.Count) return;
+
+            StopPlayback();
+            AudioClip clip = AssetDatabase.LoadAssetAtPath<AudioClip>(variationPaths[currentIndex]);
+            if (clip != null)
+            {
+                EditorAudioUtil.PlayClip(clip);
+                lastPlayTime = EditorApplication.timeSinceStartup;
+            }
+        }
+
+        private void StopPlayback()
+        {
+            EditorAudioUtil.StopAllClips();
+        }
+
+        private void NextVariation()
+        {
+            if (variationPaths.Count == 0) return;
+            currentIndex = (currentIndex + 1) % variationPaths.Count;
+            PlayCurrent();
+        }
+
+        private void PrevVariation()
+        {
+            if (variationPaths.Count == 0) return;
+            currentIndex = (currentIndex - 1 + variationPaths.Count) % variationPaths.Count;
+            PlayCurrent();
+        }
+
+        private void DeleteCurrent()
+        {
+            if (currentIndex < 0 || currentIndex >= variationPaths.Count) return;
+            DeleteVariationAt(currentIndex);
+        }
+
+        private void DeleteVariationAt(int index)
+        {
+            if (index < 0 || index >= variationPaths.Count) return;
+
+            string path = variationPaths[index];
+            if (EditorUtility.DisplayDialog("Delete Variation", $"Are you sure you want to delete {Path.GetFileName(path)}?", "Delete", "Cancel"))
+            {
+                AssetDatabase.DeleteAsset(path);
+                variationPaths.RemoveAt(index);
+                if (currentIndex >= variationPaths.Count) currentIndex = variationPaths.Count - 1;
+                if (currentIndex >= 0) PlayCurrent();
+            }
         }
 
         private void Generate()
@@ -99,6 +277,9 @@ namespace AudioVariation.Editor
                     if (success)
                     {
                         AssetDatabase.Refresh();
+                        evaluationPath = "Assets/" + outputSubDir + "/" + packName;
+                        LoadVariations();
+                        showEvaluation = true;
                         EditorUtility.DisplayDialog("Success", $"Generated variation pack in {outputSubDir}/{packName}", "OK");
                     }
                     else
