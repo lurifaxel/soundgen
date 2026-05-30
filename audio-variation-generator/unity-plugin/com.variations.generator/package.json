@@ -1,0 +1,11 @@
+{
+  "name": "com.variations.generator",
+  "version": "0.1.0",
+  "displayName": "Audio Variation Generator",
+  "description": "Generate high-quality audio variations for game assets using Python-based DSP algorithms.",
+  "unity": "2021.3",
+  "author": {
+    "name": "SoundGen Team"
+  },
+  "dependencies": {}
+}
