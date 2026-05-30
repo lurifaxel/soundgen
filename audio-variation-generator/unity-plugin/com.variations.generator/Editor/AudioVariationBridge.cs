@@ -10,6 +10,14 @@ namespace AudioVariation.Editor
 {
     public static class AudioVariationBridge
     {
+        private const string PrefsKey = "AudioVariation_PythonScriptPath";
+
+        public static string PythonScriptPath
+        {
+            get => EditorPrefs.GetString(PrefsKey, Path.GetFullPath("audio-variation-generator/audio_variation_baker/cli.py"));
+            set => EditorPrefs.SetString(PrefsKey, value);
+        }
+
         public static string GetPythonExecutable()
         {
             // Simple heuristic to find python
@@ -48,14 +56,12 @@ namespace AudioVariation.Editor
             Action<bool, string> onComplete)
         {
             string pythonExe = GetPythonExecutable();
-
-            // Assume the CLI script is located relative to the Unity project root or package
-            string scriptPath = Path.GetFullPath("audio-variation-generator/audio_variation_baker/cli.py");
+            string scriptPath = PythonScriptPath;
 
             if (!File.Exists(scriptPath))
             {
-                Debug.LogError($"Python script not found at {scriptPath}");
-                onComplete?.Invoke(false, "CLI script missing.");
+                Debug.LogError($"Python script not found at {scriptPath}. Please set the correct path in the Variation Generator window.");
+                onComplete?.Invoke(false, $"CLI script missing at {scriptPath}");
                 return;
             }
 
@@ -70,7 +76,9 @@ namespace AudioVariation.Editor
             args.Add("--out"); args.Add($"\"{outputDir}\"");
 
             string fullArgs = string.Join(" ", args);
-            Debug.Log($"Executing: {pythonExe} {fullArgs}");
+
+            // Assume engine is in the same directory as the script
+            string engineDir = Path.GetDirectoryName(Path.GetDirectoryName(scriptPath));
 
             ProcessStartInfo psi = new ProcessStartInfo
             {
@@ -80,7 +88,7 @@ namespace AudioVariation.Editor
                 RedirectStandardError = true,
                 UseShellExecute = false,
                 CreateNoWindow = true,
-                EnvironmentVariables = { ["PYTHONPATH"] = Path.GetFullPath("audio-variation-generator") }
+                EnvironmentVariables = { ["PYTHONPATH"] = engineDir }
             };
 
             Process process = new Process { StartInfo = psi };

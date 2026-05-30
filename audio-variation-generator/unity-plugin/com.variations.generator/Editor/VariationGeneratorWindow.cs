@@ -23,6 +23,17 @@ namespace AudioVariation.Editor
 
         private void OnGUI()
         {
+            GUILayout.Label("Python Configuration", EditorStyles.boldLabel);
+            EditorGUILayout.BeginHorizontal();
+            AudioVariationBridge.PythonScriptPath = EditorGUILayout.TextField("CLI Script Path", AudioVariationBridge.PythonScriptPath);
+            if (GUILayout.Button("...", GUILayout.Width(30)))
+            {
+                string path = EditorUtility.OpenFilePanel("Select cli.py", "", "py");
+                if (!string.IsNullOrEmpty(path)) AudioVariationBridge.PythonScriptPath = path;
+            }
+            EditorGUILayout.EndHorizontal();
+
+            EditorGUILayout.Space();
             GUILayout.Label("Source WAV Files", EditorStyles.boldLabel);
             for (int i = 0; i < sourceFiles.Count; i++)
             {

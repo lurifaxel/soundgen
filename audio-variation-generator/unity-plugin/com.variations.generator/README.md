@@ -1,24 +1,64 @@
 # Audio Variation Generator Unity Plugin
 
-This plugin allows you to generate high-quality audio variations directly from the Unity Editor using the SoundGen Python engine.
+A Unity Editor extension that bridges the SoundGen Python engine into your game development workflow.
 
-## Prerequisites
+## Features
+- **Editor Window**: Generate variation packs without leaving Unity.
+- **Python Bridge**: Automatically calls the backend CLI logic.
+- **Smart Importer**: Syncs generated folders into `VariationPack` ScriptableObjects.
+- **Lightweight Runtime**: The generated assets are standard `AudioClip`s, requiring no Python dependencies at game runtime.
 
-- Python 3.11+
-- Required Python libraries: `numpy`, `scipy`, `soundfile`, `librosa`, `pedalboard`, `audiomentations`.
-- Run `pip install -r audio-variation-generator/requirements.txt` from the project root.
+## Installation
 
-## Usage
+### Prerequisites
+1. **Python 3.11+** must be installed on your system.
+2. Install the engine dependencies:
+   ```bash
+   pip install -r audio-variation-generator/requirements.txt
+   ```
 
-1. Open the generator window via **Window > Audio > Variation Generator**.
-2. Add your source WAV files.
-3. Configure the settings (Pack Name, Amount, Seed).
+### Via Unity Package Manager
+1. Open Unity's **Package Manager**.
+2. Click the **+** button and select **Add package from disk...**.
+3. Select the `package.json` file in `audio-variation-generator/unity-plugin/com.variations.generator/`.
+
+## Getting Started
+
+### 1. Generating Variations
+1. Open the generator via **Window > Audio > Variation Generator**.
+2. Drag and drop your source WAV files into the list.
+3. Set your **Pack Name** and **Variation Amount**.
 4. Click **Generate Variation Pack**.
-5. Once generated, right-click the output folder in the Project view and select **Create > Audio > Sync Variation Pack from Folder** to create a `VariationPack` asset.
+5. The files will be generated in `Assets/GeneratedVariations/[PackName]`.
 
-## Architecture
+### 2. Creating a VariationPack Asset
+1. In the Project window, navigate to your generated folder.
+2. Right-click the folder and select **Create > Audio > Sync Variation Pack from Folder**.
+3. A `.asset` file will be created. This ScriptableObject contains references to all generated clips.
 
-- **Python Engine**: Handles the heavy lifting of DSP and variation generation.
-- **C# Bridge**: Executes the Python CLI and captures output.
-- **Editor UI**: Provides a user-friendly interface for sound designers.
-- **ScriptableObjects**: Stores metadata and links to generated audio clips for easy use in game code.
+### 3. Using in Code
+```csharp
+public AudioVariation.Runtime.VariationPack footstepPack;
+public AudioSource source;
+
+void PlayFootstep() {
+    source.PlayOneShot(footstepPack.GetRandomVariation());
+}
+```
+
+## Publishing to the Unity Asset Store
+
+To publish this plugin as a product:
+
+1. **Prepare the Package**: Ensure all files are inside the `com.variations.generator` folder.
+2. **Asset Store Tools**: Download and import the [Asset Store Tools](https://assetstore.unity.com/packages/tools/utilities/asset-store-tools-115) into a temporary Unity project.
+3. **Publisher Portal**:
+   - Register as a publisher on the [Unity Publisher Portal](https://publisher.unity.com/).
+   - Create a new "Draft" package.
+4. **Upload**:
+   - In Unity, use the **Asset Store Tools > Package Validator** to check for issues.
+   - Use the **Package Uploader** to upload the `com.variations.generator` folder to your draft.
+5. **Review**: Submit for review via the Publisher Portal. Ensure you mention that the plugin requires a local Python installation as a dependency.
+
+## License
+MIT
