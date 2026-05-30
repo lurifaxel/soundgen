@@ -1,0 +1,7 @@
+numpy
+scipy
+soundfile
+gradio
+librosa
+pedalboard
+audiomentations
