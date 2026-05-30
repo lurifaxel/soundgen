@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from anc_profiles import choose_controller_profile
+from padasip_controller import PadasipConfig, PadasipController
 
 
 @dataclass
@@ -28,6 +29,7 @@ class SimConfig:
     secondary_path_taps: int = 24
     secondary_decay: float = 0.88
     controller_mode: str = "adaptive"
+    controller_algorithm: str = "builtin"
     tone_hz: float = 120.0
     tone_amplitude: float = 0.08
     tone_phase: float = 0.0
@@ -262,6 +264,17 @@ def simulate_nlms_anc(cfg: SimConfig) -> dict:
     speaker_hist = np.zeros(sec_len, dtype=np.float32)
     experience_speaker_hist = np.zeros(exp_len, dtype=np.float32)
 
+    use_padasip = cfg.controller_algorithm.lower() in ["padasip_nlms", "padasip_rls", "padasip_ap"]
+    if use_padasip:
+        padasip_alg = cfg.controller_algorithm.lower().replace("padasip_", "")
+        controller = PadasipController(PadasipConfig(
+            algorithm=padasip_alg,
+            filter_len=cfg.filter_len,
+            step_size=cfg.step_size,
+            output_limit=cfg.output_limit
+        ))
+        filtered_ref_hist = np.zeros(cfg.filter_len, dtype=np.float32)
+
     for i in range(total_n):
         ref_hist[1:] = ref_hist[:-1]
         ref_hist[0] = ref[i]
@@ -277,8 +290,13 @@ def simulate_nlms_anc(cfg: SimConfig) -> dict:
                 cfg.tone_amplitude
                 * np.sin((2.0 * np.pi * cfg.tone_hz * i / cfg.sample_rate) + cfg.tone_phase)
             )
+        elif use_padasip:
+            # We don't easily do path-aware filtering with the standard padasip wrapper here
+            # without more complex FxLMS logic, so we use it as a standard feedforward/feedback filter
+            y, _ = controller.step(float(ref[i]), None) # predict only
         else:
             y = float(np.dot(w, x_vec))
+
         y = float(np.clip(y, -cfg.output_limit, cfg.output_limit))
         speaker_out[i] = y
 
@@ -296,11 +314,25 @@ def simulate_nlms_anc(cfg: SimConfig) -> dict:
         control_error[i] = control_e
         experience_error[i] = experience_e
 
-        norm = float(np.dot(filtered_hist, filtered_hist) + 1e-9)
-        if cfg.controller_mode == "adaptive" and i < active_n:
-            w = (1.0 - cfg.leak) * w - (cfg.step_size / norm) * control_e * filtered_hist
-        elif cfg.controller_mode == "adaptive":
-            w = (1.0 - cfg.leak) * w
+        if use_padasip:
+            if i < active_n:
+                # Filtered-x logic for padasip simulation
+                # Maintain history of filtered reference
+                filtered_u = float(np.dot(h_sec, ref_hist[:sec_len]))
+                filtered_ref_hist[1:] = filtered_ref_hist[:-1]
+                filtered_ref_hist[0] = filtered_u
+
+                # Manual adaptation to match simulated control loop
+                # padasip: d = error_value + y_hat
+                y_hat = -y
+                d = float(control_e) + y_hat
+                controller.filter.adapt(d, filtered_ref_hist.astype(np.float64))
+        else:
+            norm = float(np.dot(filtered_hist, filtered_hist) + 1e-9)
+            if cfg.controller_mode == "adaptive" and i < active_n:
+                w = (1.0 - cfg.leak) * w - (cfg.step_size / norm) * control_e * filtered_hist
+            elif cfg.controller_mode == "adaptive":
+                w = (1.0 - cfg.leak) * w
 
     features, profile = choose_controller_profile(ref, cfg.sample_rate)
     active_window = max(cfg.sample_rate // 2, active_n // 6 if active_n else cfg.sample_rate // 2)
@@ -310,8 +342,14 @@ def simulate_nlms_anc(cfg: SimConfig) -> dict:
     experience_post = experience_error[max(0, active_n - active_window):active_n]
     control_reduction = _rms_db(baseline) - _rms_db(control_post)
     experience_reduction = _rms_db(baseline) - _rms_db(experience_post)
-    final_weight_rms = float(np.sqrt(np.mean(np.square(w)) + 1e-12))
-    peak_weight_rms = float(np.max(np.abs(w)) + 1e-12)
+
+    if use_padasip:
+        final_weight_rms = controller.weight_rms()
+        peak_weight_rms = float(np.max(np.abs(controller.filter.w)) + 1e-12)
+    else:
+        final_weight_rms = float(np.sqrt(np.mean(np.square(w)) + 1e-12))
+        peak_weight_rms = float(np.max(np.abs(w)) + 1e-12)
+
     clipping_count = int(np.sum(np.abs(speaker_out[:active_n]) >= (cfg.output_limit - 1e-8)))
     saturation_ratio = float(clipping_count / max(1, active_n))
     peak_output_dbfs = _peak_dbfs(speaker_out[:active_n])

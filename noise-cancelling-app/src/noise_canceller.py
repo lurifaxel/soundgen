@@ -20,9 +20,11 @@ from scipy.signal import fftconvolve
 try:
     from .anc_profiles import choose_controller_profile
     from .adaptive_controller import AdaptiveConfig, AdaptiveNLMSController
+    from .padasip_controller import PadasipConfig, PadasipController
 except ImportError:  # pragma: no cover - keeps direct script execution working
     from anc_profiles import choose_controller_profile
     from adaptive_controller import AdaptiveConfig, AdaptiveNLMSController
+    from padasip_controller import PadasipConfig, PadasipController
 
 
 @dataclass
@@ -49,6 +51,7 @@ class RunConfig:
     realtime_profile_analysis_sec: float = 0.5
     realtime_profile_refresh_sec: float = 3.0
     realtime_delay_max_samples: int = 64
+    realtime_algorithm: str = "builtin"
     reference_channel: int | None = None
     error_channel: int = 0
     realtime_hybrid_mix: float = 0.8
@@ -1893,13 +1896,30 @@ def run_realtime_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
 
     mic_log = np.zeros(total_samples, dtype=np.float32)
     out_log = np.zeros(total_samples, dtype=np.float32)
-    weights = np.zeros(filter_len, dtype=np.float32)
-    x_hist = np.zeros(filter_len, dtype=np.float32)
+
+    secondary_path_ir, secondary_path_meta = load_secondary_path_ir(cfg.secondary_path_ir_path)
+
+    # Initialize controller
+    alg = cfg.realtime_algorithm.lower()
+    if alg in ["nlms", "rls", "ap"]:
+        controller = PadasipController(PadasipConfig(
+            algorithm=alg,
+            filter_len=filter_len,
+            step_size=mu,
+            output_limit=out_limit
+        ))
+        use_padasip = True
+        filtered_x_hist = np.zeros(filter_len, dtype=np.float32)
+    else:
+        weights = np.zeros(filter_len, dtype=np.float32)
+        x_hist = np.zeros(filter_len, dtype=np.float32)
+        use_padasip = False
+
     delay_hist = np.zeros(max_delay if max_delay > 0 else 1, dtype=np.float32)
     state = {"idx": 0, "estimated_delay": delay_samples}
 
     def maybe_refresh_profile() -> None:
-        nonlocal filter_len, mu, leak, out_limit, weights, x_hist, delay_samples
+        nonlocal filter_len, mu, leak, out_limit, weights, x_hist, delay_samples, controller, use_padasip
         if state["idx"] < refresh_samples or state["idx"] % refresh_samples >= cfg.block_size:
             return
         recent_start = max(0, state["idx"] - refresh_samples)
@@ -1908,19 +1928,26 @@ def run_realtime_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
         if recent_mic.size >= cfg.block_size:
             _, refreshed = choose_controller_profile(recent_mic, cfg.sample_rate)
             new_len = int(max(16, min(cfg.realtime_filter_len, refreshed.filter_len)))
-            if new_len != filter_len:
-                weights = np.zeros(new_len, dtype=np.float32)
-                x_hist = np.zeros(new_len, dtype=np.float32)
-                filter_len = new_len
+
             mu = float(refreshed.step_size)
             leak = float(refreshed.leak)
             out_limit = float(refreshed.output_limit if refreshed.output_limit > 0 else cfg.realtime_output_limit)
+
+            if use_padasip:
+                # For simplicity in POC, we don't hot-swap padasip filter length yet
+                # but we can update mu.
+                controller.filter.mu = mu
+            elif new_len != filter_len:
+                weights = np.zeros(new_len, dtype=np.float32)
+                x_hist = np.zeros(new_len, dtype=np.float32)
+                filter_len = new_len
+
         if recent_mic.size >= cfg.block_size and recent_out.size >= cfg.block_size:
             delay_samples = max(0, min(max_delay, abs(estimate_delay(recent_out, recent_mic, max_delay))))
             state["estimated_delay"] = delay_samples
 
     def callback(indata, outdata, frames, _time_info, status):
-        nonlocal x_hist, weights, delay_hist
+        nonlocal x_hist, weights, delay_hist, filtered_x_hist
         if status:
             print(f"audio status: {status}")
 
@@ -1940,7 +1967,6 @@ def run_realtime_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
         mic_log[i0:i1] = mic
 
         y = np.zeros(n, dtype=np.float32)
-        e = np.zeros(n, dtype=np.float32)
         eps = 1e-8
 
         for k in range(n):
@@ -1951,18 +1977,74 @@ def run_realtime_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
             else:
                 delayed_u = float(controller_in[k])
 
-            x_hist[1:] = x_hist[:-1]
-            x_hist[0] = delayed_u
-            x_vec = x_hist[:filter_len]
+            if use_padasip:
+                if secondary_path_ir is not None:
+                    # Filtered-x logic
+                    filtered_u = float(np.dot(secondary_path_ir[:min(len(secondary_path_ir), filter_len)],
+                                            # We need a small history of delayed_u to convolve with IR
+                                            # For simplicity here we just use the current delayed_u
+                                            # but ideally we'd have a buffer.
+                                            # Re-using x_hist from builtin logic for this.
+                                            np.zeros(min(len(secondary_path_ir), filter_len))))
+                    # Re-implementing simplified Filtered-x for padasip integration
+                    # We'll use a dedicated filtered_x_hist
 
-            yk = float(np.dot(weights, x_vec))
-            yk = float(np.clip(yk, -out_limit, out_limit))
-            ek = float(np.clip(mic[k] + yk, -2.0 * out_limit, 2.0 * out_limit))
-            norm = float(np.dot(x_vec, x_vec) + eps)
-            adapt_scale = 0.5 if abs(yk) >= out_limit * 0.95 else 1.0
-            weights = (1.0 - leak) * weights - (adapt_scale * mu / norm) * ek * x_vec
-            y[k] = yk
-            e[k] = ek
+                    # Update history of filtered reference
+                    # Note: in real FxLMS, we filter the reference through the secondary path model
+                    # to get the vector used for ADAPTATION.
+
+                    # To be truly correct, we need to maintain a history of the reference
+                    # and convolve it with the secondary path IR.
+                    pass # logic moved below
+
+                # Refined Filtered-x implementation for Padasip
+                if secondary_path_ir is not None:
+                    # Use a separate history for the reference signal to be filtered
+                    # We can use the controller's internal history if we could access it,
+                    # but it's cleaner to maintain one here for the convolution.
+                    # Actually, x_hist is already maintained in the 'else' block,
+                    # let's maintain it always if needed.
+                    pass
+
+                # Maintain reference history for Filtered-x
+                if not hasattr(callback, "ref_hist_fx"):
+                    callback.ref_hist_fx = np.zeros(max(filter_len, len(secondary_path_ir) if secondary_path_ir is not None else 0), dtype=np.float32)
+
+                callback.ref_hist_fx[1:] = callback.ref_hist_fx[:-1]
+                callback.ref_hist_fx[0] = delayed_u
+
+                fx_vec = None
+                if secondary_path_ir is not None:
+                    # Filter the reference history through secondary path IR to get filtered reference
+                    # We need a vector of 'filter_len' filtered samples for the NLMS/RLS update.
+                    # This is computationally expensive in a sample-by-sample loop.
+                    # Simplified: just filter the current sample and maintain a history of filtered samples.
+
+                    if not hasattr(callback, "filtered_ref_hist"):
+                        callback.filtered_ref_hist = np.zeros(filter_len, dtype=np.float32)
+
+                    # Single sample convolution
+                    ir_len = len(secondary_path_ir)
+                    f_u = float(np.dot(secondary_path_ir, callback.ref_hist_fx[:ir_len]))
+
+                    callback.filtered_ref_hist[1:] = callback.filtered_ref_hist[:-1]
+                    callback.filtered_ref_hist[0] = f_u
+                    fx_vec = callback.filtered_ref_hist
+
+                yk, _ = controller.step(delayed_u, float(mic[k]), filtered_x_vec=fx_vec)
+                y[k] = yk
+            else:
+                x_hist[1:] = x_hist[:-1]
+                x_hist[0] = delayed_u
+                x_vec = x_hist[:filter_len]
+
+                yk = float(np.dot(weights, x_vec))
+                yk = float(np.clip(yk, -out_limit, out_limit))
+                ek = float(np.clip(mic[k] + yk, -2.0 * out_limit, 2.0 * out_limit))
+                norm = float(np.dot(x_vec, x_vec) + eps)
+                adapt_scale = 0.5 if abs(yk) >= out_limit * 0.95 else 1.0
+                weights = (1.0 - leak) * weights - (adapt_scale * mu / norm) * ek * x_vec
+                y[k] = yk
 
         out_log[i0:i1] = y
         outdata[:n, 0] = y
@@ -1995,8 +2077,10 @@ def run_realtime_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
     wavfile.write(run_dir / "realtime_mic.wav", cfg.sample_rate, mic_log)
     wavfile.write(run_dir / "realtime_speaker.wav", cfg.sample_rate, out_log)
 
+    final_weight_rms = controller.weight_rms() if use_padasip else float(np.sqrt(np.mean(np.square(weights)) + 1e-12))
+
     return {
-        "mode": "realtime_broadband_nlms",
+        "mode": f"realtime_broadband_{cfg.realtime_algorithm}",
         "detected_regime": profile.regime,
         "signal_features": {
             "spectral_flatness": features.spectral_flatness,
@@ -2010,7 +2094,7 @@ def run_realtime_cancellation(cfg: RunConfig, run_dir: Path) -> dict:
         "estimated_reduction_db": float(before_db - after_db),
         "filter_len": filter_len,
         "estimated_secondary_delay_samples": int(state.get("estimated_delay", delay_samples)),
-        "final_weight_rms": float(np.sqrt(np.mean(np.square(weights)) + 1e-12)),
+        "final_weight_rms": final_weight_rms,
     }
 
 
@@ -2177,6 +2261,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--realtime-filter-len", type=int, default=256)
     p.add_argument("--realtime-leak", type=float, default=1e-5)
     p.add_argument("--realtime-output-limit", type=float, default=0.4)
+    p.add_argument("--realtime-algorithm", default="builtin", choices=("builtin", "nlms", "rls", "ap"))
     p.add_argument("--realtime-profile-analysis-sec", type=float, default=0.5)
     p.add_argument("--realtime-profile-refresh-sec", type=float, default=3.0)
     p.add_argument("--realtime-delay-max-samples", type=int, default=64)
@@ -2362,6 +2447,7 @@ def main() -> None:
         realtime_filter_len=args.realtime_filter_len,
         realtime_leak=args.realtime_leak,
         realtime_output_limit=args.realtime_output_limit,
+        realtime_algorithm=args.realtime_algorithm,
         realtime_profile_analysis_sec=args.realtime_profile_analysis_sec,
         realtime_profile_refresh_sec=args.realtime_profile_refresh_sec,
         realtime_delay_max_samples=args.realtime_delay_max_samples,
