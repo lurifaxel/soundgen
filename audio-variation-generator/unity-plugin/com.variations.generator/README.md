@@ -48,17 +48,7 @@ void PlayFootstep() {
 
 ## Publishing to the Unity Asset Store
 
-To publish this plugin as a product:
-
-1. **Prepare the Package**: Ensure all files are inside the `com.variations.generator` folder.
-2. **Asset Store Tools**: Download and import the [Asset Store Tools](https://assetstore.unity.com/packages/tools/utilities/asset-store-tools-115) into a temporary Unity project.
-3. **Publisher Portal**:
-   - Register as a publisher on the [Unity Publisher Portal](https://publisher.unity.com/).
-   - Create a new "Draft" package.
-4. **Upload**:
-   - In Unity, use the **Asset Store Tools > Package Validator** to check for issues.
-   - Use the **Package Uploader** to upload the `com.variations.generator` folder to your draft.
-5. **Review**: Submit for review via the Publisher Portal. Ensure you mention that the plugin requires a local Python installation as a dependency.
+If you intend to publish this plugin or a project using it to the Unity Marketplace, please refer to the detailed [Publishing & Marketing Guide](../../PUBLISHING.md) for account setup, package preparation, and professional listing templates.
 
 ## License
 MIT
