@@ -8,6 +8,9 @@ namespace AudioVariation.Editor
 {
     public class VariationGeneratorWindow : EditorWindow
     {
+        private enum Mode { LocalFiles, RemoteText }
+        private Mode currentMode = Mode.LocalFiles;
+
         private List<Object> sourceFiles = new List<Object>();
         private string packName = "VariationPack";
         private string category = "auto";
@@ -15,6 +18,12 @@ namespace AudioVariation.Editor
         private float amount = 0.35f;
         private int seed = 42;
         private string outputSubDir = "GeneratedVariations";
+
+        // Remote Settings
+        private string remotePrompt = "";
+        private float remoteDuration = 0f;
+        private float remoteInfluence = 0.3f;
+        private bool showAdvancedRemote = false;
 
         // Evaluation State
         private bool showEvaluation = false;
@@ -68,6 +77,40 @@ namespace AudioVariation.Editor
             EditorGUILayout.EndHorizontal();
 
             EditorGUILayout.Space();
+            currentMode = (Mode)GUILayout.Toolbar((int)currentMode, new string[] { "Local Files", "Generate from Text" });
+
+            EditorGUILayout.Space();
+            if (currentMode == Mode.LocalFiles)
+            {
+                DrawLocalFilesUI();
+            }
+            else
+            {
+                DrawRemoteTextUI();
+            }
+
+            EditorGUILayout.Space();
+            GUILayout.Label("General Settings", EditorStyles.boldLabel);
+            packName = EditorGUILayout.TextField("Pack Name", packName);
+            category = EditorGUILayout.TextField("Category", category);
+            numOutputs = EditorGUILayout.IntSlider("Number of Variations", numOutputs, 1, 100);
+            amount = EditorGUILayout.Slider("Variation Amount", amount, 0f, 1f);
+            seed = EditorGUILayout.IntField("Seed", seed);
+            outputSubDir = EditorGUILayout.TextField("Output Folder (relative to Assets)", outputSubDir);
+
+            EditorGUILayout.Space();
+            string btnLabel = currentMode == Mode.LocalFiles ? "Generate Variation Pack" : "Generate Remote & variations";
+            if (GUILayout.Button(btnLabel, GUILayout.Height(40)))
+            {
+                Generate();
+            }
+
+            EditorGUILayout.Space();
+            DrawEvaluationUI();
+        }
+
+        private void DrawLocalFilesUI()
+        {
             GUILayout.Label("Source Audio Files (WAV, MP3, OGG, FLAC)", EditorStyles.boldLabel);
             for (int i = 0; i < sourceFiles.Count; i++)
             {
@@ -83,24 +126,19 @@ namespace AudioVariation.Editor
             {
                 sourceFiles.Add(null);
             }
+        }
 
-            EditorGUILayout.Space();
-            GUILayout.Label("Settings", EditorStyles.boldLabel);
-            packName = EditorGUILayout.TextField("Pack Name", packName);
-            category = EditorGUILayout.TextField("Category", category);
-            numOutputs = EditorGUILayout.IntSlider("Number of Variations", numOutputs, 1, 100);
-            amount = EditorGUILayout.Slider("Variation Amount", amount, 0f, 1f);
-            seed = EditorGUILayout.IntField("Seed", seed);
-            outputSubDir = EditorGUILayout.TextField("Output Folder (relative to Assets)", outputSubDir);
+        private void DrawRemoteTextUI()
+        {
+            GUILayout.Label("Text Prompt", EditorStyles.boldLabel);
+            remotePrompt = EditorGUILayout.TextField("Prompt", remotePrompt);
 
-            EditorGUILayout.Space();
-            if (GUILayout.Button("Generate Variation Pack", GUILayout.Height(40)))
+            showAdvancedRemote = EditorGUILayout.Foldout(showAdvancedRemote, "Advanced Settings", true);
+            if (showAdvancedRemote)
             {
-                Generate();
+                remoteDuration = EditorGUILayout.Slider("Duration (0=auto)", remoteDuration, 0f, 30f);
+                remoteInfluence = EditorGUILayout.Slider("Prompt Influence", remoteInfluence, 0f, 1f);
             }
-
-            EditorGUILayout.Space();
-            DrawEvaluationUI();
         }
 
         private void DrawEvaluationUI()
@@ -186,7 +224,7 @@ namespace AudioVariation.Editor
             string[] extensions = { "*.wav", "*.mp3", "*.ogg", "*.flac" };
             variationPaths = extensions.SelectMany(ext => Directory.GetFiles(fullPath, ext))
                 .OrderBy(f => f)
-                .Select(f => "Assets" + f.Substring(Application.dataPath.Length))
+                .Select(f => "Assets" + f.Substring(Application.dataPath.Length).Replace("\\", "/"))
                 .ToList();
 
             if (variationPaths.Count > 0) currentIndex = 0;
@@ -248,19 +286,30 @@ namespace AudioVariation.Editor
         private void Generate()
         {
             List<string> paths = new List<string>();
-            foreach (var asset in sourceFiles)
+            if (currentMode == Mode.LocalFiles)
             {
-                if (asset != null)
+                foreach (var asset in sourceFiles)
                 {
-                    string path = AssetDatabase.GetAssetPath(asset);
-                    paths.Add(Path.GetFullPath(path));
+                    if (asset != null)
+                    {
+                        string path = AssetDatabase.GetAssetPath(asset);
+                        paths.Add(Path.GetFullPath(path));
+                    }
+                }
+
+                if (paths.Count == 0)
+                {
+                    EditorUtility.DisplayDialog("Error", "Please add at least one source audio file.", "OK");
+                    return;
                 }
             }
-
-            if (paths.Count == 0)
+            else
             {
-                EditorUtility.DisplayDialog("Error", "Please add at least one source audio file.", "OK");
-                return;
+                if (string.IsNullOrEmpty(remotePrompt))
+                {
+                    EditorUtility.DisplayDialog("Error", "Please enter a prompt for remote generation.", "OK");
+                    return;
+                }
             }
 
             string exportDir = Path.Combine(Application.dataPath, outputSubDir, packName);
@@ -273,6 +322,9 @@ namespace AudioVariation.Editor
                 amount,
                 seed,
                 exportDir,
+                currentMode == Mode.RemoteText ? remotePrompt : null,
+                remoteDuration,
+                remoteInfluence,
                 (success, msg) =>
                 {
                     if (success)

@@ -5,3 +5,5 @@ gradio
 librosa
 pedalboard
 audiomentations
+elevenlabs
+python-dotenv

@@ -53,6 +53,9 @@ namespace AudioVariation.Editor
             float amount,
             int seed,
             string outputDir,
+            string remotePrompt,
+            float remoteDuration,
+            float remoteInfluence,
             Action<bool, string> onComplete)
         {
             string pythonExe = GetPythonExecutable();
@@ -67,13 +70,28 @@ namespace AudioVariation.Editor
 
             List<string> args = new List<string>();
             args.Add(scriptPath);
-            foreach (var path in inputPaths) args.Add($"\"{path}\"");
+
+            if (inputPaths != null && inputPaths.Length > 0)
+            {
+                foreach (var path in inputPaths) args.Add($"\"{path}\"");
+            }
+
             args.Add("--pack-name"); args.Add($"\"{packName}\"");
             args.Add("--category"); args.Add(category);
             args.Add("--num"); args.Add(numOutputs.ToString());
             args.Add("--amount"); args.Add(amount.ToString("F2"));
             args.Add("--seed"); args.Add(seed.ToString());
             args.Add("--out"); args.Add($"\"{outputDir}\"");
+
+            if (!string.IsNullOrEmpty(remotePrompt))
+            {
+                args.Add("--remote-prompt"); args.Add($"\"{remotePrompt}\"");
+                if (remoteDuration > 0)
+                {
+                    args.Add("--remote-duration"); args.Add(remoteDuration.ToString("F1"));
+                }
+                args.Add("--remote-influence"); args.Add(remoteInfluence.ToString("F2"));
+            }
 
             string fullArgs = string.Join(" ", args);
 
