@@ -37,6 +37,11 @@ def generate_pack(
     attempts = 0
     max_attempts = num_outputs * 5
 
+    # Determine extension from first input if possible, default to .wav
+    ext = Path(input_paths[0]).suffix if input_paths else ".wav"
+    if ext.lower() not in [".wav", ".mp3", ".ogg", ".flac"]:
+        ext = ".wav"
+
     while len(variations_to_export) < num_outputs and attempts < max_attempts:
         attempts += 1
         source_idx = random.randint(0, len(sources) - 1)
@@ -48,7 +53,7 @@ def generate_pack(
         candidate = apply_variations(source_data, sample_rate, variation_amount, var_seed)
 
         if check_quality(source_data, candidate, sample_rate):
-            filename = f"{pack_name}_var_{len(variations_to_export) + 1:03d}.wav"
+            filename = f"{pack_name}_var_{len(variations_to_export) + 1:03d}{ext}"
             variations_to_export.append((candidate, filename))
 
             # Record metadata for this variation

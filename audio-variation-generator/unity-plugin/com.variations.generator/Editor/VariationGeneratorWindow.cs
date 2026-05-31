@@ -8,7 +8,7 @@ namespace AudioVariation.Editor
 {
     public class VariationGeneratorWindow : EditorWindow
     {
-        private List<DefaultAsset> sourceFiles = new List<DefaultAsset>();
+        private List<Object> sourceFiles = new List<Object>();
         private string packName = "VariationPack";
         private string category = "auto";
         private int numOutputs = 20;
@@ -68,11 +68,11 @@ namespace AudioVariation.Editor
             EditorGUILayout.EndHorizontal();
 
             EditorGUILayout.Space();
-            GUILayout.Label("Source WAV Files", EditorStyles.boldLabel);
+            GUILayout.Label("Source Audio Files (WAV, MP3, OGG, FLAC)", EditorStyles.boldLabel);
             for (int i = 0; i < sourceFiles.Count; i++)
             {
                 GUILayout.BeginHorizontal();
-                sourceFiles[i] = (DefaultAsset)EditorGUILayout.ObjectField(sourceFiles[i], typeof(DefaultAsset), false);
+                sourceFiles[i] = EditorGUILayout.ObjectField(sourceFiles[i], typeof(Object), false);
                 if (GUILayout.Button("X", GUILayout.Width(20)))
                 {
                     sourceFiles.RemoveAt(i);
@@ -183,7 +183,8 @@ namespace AudioVariation.Editor
             string fullPath = Path.GetFullPath(evaluationPath);
             if (!Directory.Exists(fullPath)) return;
 
-            variationPaths = Directory.GetFiles(fullPath, "*.wav")
+            string[] extensions = { "*.wav", "*.mp3", "*.ogg", "*.flac" };
+            variationPaths = extensions.SelectMany(ext => Directory.GetFiles(fullPath, ext))
                 .OrderBy(f => f)
                 .Select(f => "Assets" + f.Substring(Application.dataPath.Length))
                 .ToList();
@@ -258,7 +259,7 @@ namespace AudioVariation.Editor
 
             if (paths.Count == 0)
             {
-                EditorUtility.DisplayDialog("Error", "Please add at least one source WAV file.", "OK");
+                EditorUtility.DisplayDialog("Error", "Please add at least one source audio file.", "OK");
                 return;
             }
 

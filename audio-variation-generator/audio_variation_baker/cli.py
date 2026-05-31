@@ -1,17 +1,11 @@
 import argparse
 import sys
 import glob
-
-from pathlib import Path
-
-if __package__ is None or __package__ == "":
-    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
 from audio_variation_baker.variation_engine.pipeline import generate_pack
 
 def main():
     parser = argparse.ArgumentParser(description="Audio Variation Generator CLI")
-    parser.add_argument("inputs", nargs="+", help="Input WAV files (supports glob)")
+    parser.add_argument("inputs", nargs="+", help="Input audio files (WAV, MP3, OGG, FLAC) - supports glob")
     parser.add_argument("--pack-name", required=True, help="Name of the variation pack")
     parser.add_argument("--category", default="auto", help="Category of sounds")
     parser.add_argument("--num", type=int, default=20, help="Number of variations to generate")

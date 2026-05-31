@@ -1,13 +1,8 @@
 import gradio as gr
 import os
-import shutil
-import sys
 import tempfile
+import shutil
 from pathlib import Path
-
-if __package__ is None or __package__ == "":
-    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
 from audio_variation_baker.variation_engine.pipeline import generate_pack
 
 def run_generation(files, pack_name, category, num_outputs, amount, seed):
@@ -65,4 +60,4 @@ with gr.Blocks(title="Audio Variation Generator") as demo:
     )
 
 if __name__ == "__main__":
-    demo.launch(server_port=int(os.getenv("GRADIO_SERVER_PORT", "7860")))
+    demo.launch()
