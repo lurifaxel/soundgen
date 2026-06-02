@@ -600,10 +600,16 @@ def combine_hold_segments(segments: list[dict[str, Any]]) -> dict[str, Any]:
     control_tone_min = min(control_tone_min_values) if control_tone_min_values else None
     control_tone_max = max(control_tone_max_values) if control_tone_max_values else None
     candidate_tone_max = max(candidate_tone_max_values) if candidate_tone_max_values else None
+    def segment_payload(segment: dict[str, Any], key: str) -> dict[str, Any]:
+        value = segment.get(key)
+        return value if isinstance(value, dict) else {}
+
+    last_candidate = segment_payload(segments[-1], "candidate")
+    last_control = segment_payload(segments[-1], "control") or last_candidate
     return {
         "phase": "final_hold",
-        "candidate": segments[-1]["candidate"]["candidate"],
-        "sample_count": sum(int(segment["candidate"]["sample_count"]) for segment in segments),
+        "candidate": last_candidate.get("candidate"),
+        "sample_count": sum(int(segment_payload(segment, "candidate").get("sample_count", 0) or 0) for segment in segments),
         "duration_sec": total_duration,
         "rms_mean_dbfs": candidate_rms_mean,
         "rms_min_dbfs": candidate_rms_min,
@@ -613,24 +619,24 @@ def combine_hold_segments(segments: list[dict[str, Any]]) -> dict[str, Any]:
         "tone_mag_min_dbfs": candidate_tone_min,
         "tone_mag_max_dbfs": candidate_tone_max,
         "tone_confidence_mean_db": float(np.mean([
-            float(segment["candidate"]["tone_confidence_mean_db"])
+            float(segment_payload(segment, "candidate").get("tone_confidence_mean_db"))
             for segment in segments
-            if segment["candidate"].get("tone_confidence_mean_db") is not None
-        ])) if any(segment["candidate"].get("tone_confidence_mean_db") is not None for segment in segments) else None,
+            if segment_payload(segment, "candidate").get("tone_confidence_mean_db") is not None
+        ])) if any(segment_payload(segment, "candidate").get("tone_confidence_mean_db") is not None for segment in segments) else None,
         "tone_stability_mean": float(np.mean([
-            float(segment["candidate"]["tone_stability_mean"])
+            float(segment_payload(segment, "candidate").get("tone_stability_mean"))
             for segment in segments
-            if segment["candidate"].get("tone_stability_mean") is not None
-        ])) if any(segment["candidate"].get("tone_stability_mean") is not None for segment in segments) else None,
+            if segment_payload(segment, "candidate").get("tone_stability_mean") is not None
+        ])) if any(segment_payload(segment, "candidate").get("tone_stability_mean") is not None for segment in segments) else None,
         "tone_clipping_fraction": float(np.mean([
-            float(segment["candidate"]["tone_clipping_fraction"])
+            float(segment_payload(segment, "candidate").get("tone_clipping_fraction"))
             for segment in segments
-            if segment["candidate"].get("tone_clipping_fraction") is not None
-        ])) if any(segment["candidate"].get("tone_clipping_fraction") is not None for segment in segments) else None,
+            if segment_payload(segment, "candidate").get("tone_clipping_fraction") is not None
+        ])) if any(segment_payload(segment, "candidate").get("tone_clipping_fraction") is not None for segment in segments) else None,
         "local_control_score": {
             "phase": "final_control",
-            "candidate": segments[-1]["control"]["candidate"],
-            "sample_count": sum(int(segment["control"]["sample_count"]) for segment in segments),
+            "candidate": last_control.get("candidate"),
+            "sample_count": sum(int(segment_payload(segment, "control").get("sample_count", 0) or 0) for segment in segments),
             "duration_sec": total_duration,
             "rms_mean_dbfs": control_rms_mean,
             "rms_min_dbfs": control_rms_min,
@@ -640,20 +646,20 @@ def combine_hold_segments(segments: list[dict[str, Any]]) -> dict[str, Any]:
             "tone_mag_min_dbfs": control_tone_min,
             "tone_mag_max_dbfs": control_tone_max,
             "tone_confidence_mean_db": float(np.mean([
-                float(segment["control"]["tone_confidence_mean_db"])
+                float(segment_payload(segment, "control").get("tone_confidence_mean_db"))
                 for segment in segments
-                if segment["control"].get("tone_confidence_mean_db") is not None
-            ])) if any(segment["control"].get("tone_confidence_mean_db") is not None for segment in segments) else None,
+                if segment_payload(segment, "control").get("tone_confidence_mean_db") is not None
+            ])) if any(segment_payload(segment, "control").get("tone_confidence_mean_db") is not None for segment in segments) else None,
             "tone_stability_mean": float(np.mean([
-                float(segment["control"]["tone_stability_mean"])
+                float(segment_payload(segment, "control").get("tone_stability_mean"))
                 for segment in segments
-                if segment["control"].get("tone_stability_mean") is not None
-            ])) if any(segment["control"].get("tone_stability_mean") is not None for segment in segments) else None,
+                if segment_payload(segment, "control").get("tone_stability_mean") is not None
+            ])) if any(segment_payload(segment, "control").get("tone_stability_mean") is not None for segment in segments) else None,
             "tone_clipping_fraction": float(np.mean([
-                float(segment["control"]["tone_clipping_fraction"])
+                float(segment_payload(segment, "control").get("tone_clipping_fraction"))
                 for segment in segments
-                if segment["control"].get("tone_clipping_fraction") is not None
-            ])) if any(segment["control"].get("tone_clipping_fraction") is not None for segment in segments) else None,
+                if segment_payload(segment, "control").get("tone_clipping_fraction") is not None
+            ])) if any(segment_payload(segment, "control").get("tone_clipping_fraction") is not None for segment in segments) else None,
         },
         "reduction_db": control_rms_mean - candidate_rms_mean if control_rms_mean is not None and candidate_rms_mean is not None else None,
         "tone_reduction_db": control_tone_mean - candidate_tone_mean if control_tone_mean is not None and candidate_tone_mean is not None else None,
