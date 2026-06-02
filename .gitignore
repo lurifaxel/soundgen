@@ -1,0 +1,43 @@
+# Python
+__pycache__/
+.env
+*.pyc
+*.pyo
+*.pyd
+.venv/
+env/
+dist/
+build/
+*.egg-info/
+
+# Audio Generator Artifacts
+audio-variation-generator/exports/*
+!audio-variation-generator/exports/.gitkeep
+
+# OS specific
+.DS_Store
+Thumbs.db
+
+# Unity specific (standard for plugins)
+[Ll]ibrary/
+[Tt]emp/
+[Oo]bj/
+[Bb]uild/
+[Ll]ogs/
+[Uu]serSettings/
+*.csproj
+*.sln
+*.suo
+*.tmp
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.opendb
+*.IDB
+*.VC.db
+
+# Unity Assets
+*.unitypackage
