@@ -64,6 +64,9 @@ Some items below are from older LG_H870 phone-tone or phone-reference experiment
 - The same phone-reference feedforward strategy generalized from 120 Hz to 1000 Hz and still cleared the 6 dB target, so the reference-source approach is worth carrying forward as a real candidate instead of a one-tone trick.
 - The restored generic phone-reference controller also cleared 1050 Hz, so the 1000 Hz success was not an exact one-off and the simpler generic feedforward path is the version to keep.
 - The experimental tone-seeded/path-aware branch did not improve the result and regressed badly; treat that detour as discarded unless there is a new reason to revisit it.
+- In the current benchmark scenario sets, the simulation-capable realtime family does not separate cleanly except that `padasip_rls` is clearly the worst; `builtin`, `padasip_nlms`, and `padasip_ap` cluster together. Use simulation as a coarse filter, not a final ranking.
+- The short realtime hardware sweep on the Mac mic/speaker pair only completes reliably at a short `2 s` / `44100 Hz` configuration. At that setting, `builtin` is the least bad, `nlms` is much worse, `rls` is unstable, and `ap` is also poor. Do not spend more optimizer time on realtime `rls` for this path.
+- The path-aware tone benchmark on the Mac tone path beats hill-climb, but both still amplify the tone instead of cancelling it. Treat path-aware tone as a diagnostic branch, not as the current quiet-spot solution.
 
 ## 1000 Hz Reference Band
 
