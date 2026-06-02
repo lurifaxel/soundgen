@@ -16,7 +16,7 @@ _reload_requested = "--reload" in sys.argv or os.getenv("AUDIO_VARIATION_RELOAD"
 if _reload_requested:
     repo_root = Path(__file__).resolve().parents[1]
     os.environ.setdefault("GRADIO_WATCH_DIRS", str(repo_root))
-    os.environ.setdefault("GRADIO_WATCH_MODULE_NAME", "__main__")
+    os.environ.setdefault("GRADIO_WATCH_MODULE_NAME", "audio_variation_baker.app")
     os.environ.setdefault("GRADIO_WATCH_DEMO_PATH", str(Path(__file__).resolve()))
     os.environ.setdefault("GRADIO_WATCH_DEMO_NAME", "demo")
     os.environ.setdefault("GRADIO_HOT_RELOAD", "true")
@@ -24,6 +24,11 @@ if _reload_requested:
 
 import gradio as gr
 
+from audio_variation_baker.editor_assets import EDITOR_HEAD, EDITOR_HTML
+from audio_variation_baker.variation_engine.editing import (
+    apply_editor_state,
+    path_to_gradio_url,
+)
 from audio_variation_baker.variation_engine.pipeline import generate_pack
 from audio_variation_baker.variation_engine.remote_gen import (
     generate_remote_sfx,
@@ -63,19 +68,20 @@ def _extract_file_path(file) -> str | None:
 def select_uploaded_source(file, source_name):
     source_path = _extract_file_path(file)
     if not source_path:
-        return "Please upload an audio file.", None, None, gr.update(interactive=False)
+        return "Please upload an audio file.", None, None, gr.update(interactive=False), gr.update(interactive=False)
 
     return (
         f'Selected source: {Path(source_path).name} as "{source_name or "untitled"}"',
+        path_to_gradio_url(source_path),
         source_path,
-        source_path,
+        gr.update(interactive=True),
         gr.update(interactive=True),
     )
 
 
 def generate_remote_source(prompt, duration, influence, loop, model_id, output_format, api_key, source_name):
     if not prompt:
-        return "Please enter a prompt.", None, None, gr.update(interactive=False)
+        return "Please enter a prompt.", None, None, gr.update(interactive=False), gr.update(interactive=False)
 
     output_dir = tempfile.mkdtemp(prefix="audio_var_")
 
@@ -92,9 +98,28 @@ def generate_remote_source(prompt, duration, influence, loop, model_id, output_f
         source_label = (source_name or "untitled").strip() or "untitled"
         source_path = _write_remote_source(result, source_label, output_dir)
         summary = f'Generated source audio for "{source_label}".'
-        return summary, source_path, source_path, gr.update(interactive=True)
+        return summary, path_to_gradio_url(source_path), source_path, gr.update(interactive=True), gr.update(interactive=True)
     except Exception as e:
-        return f"Error: {e}", None, None, gr.update(interactive=False)
+        return f"Error: {e}", None, None, gr.update(interactive=False), gr.update(interactive=False)
+
+
+def apply_source_edit(source_path, source_name, editor_state_json):
+    if not source_path:
+        return "Please select or generate a source sound first.", None, None, gr.update(interactive=False), gr.update(interactive=False)
+
+    try:
+        edited_path, state = apply_editor_state(
+            source_path=source_path,
+            source_name=source_name,
+            editor_state_json=editor_state_json,
+        )
+        summary = (
+            f"Applied edit: trim {state['trim_start']:.2f}s - {state['trim_end']:.2f}s, "
+            f"volume {state['volume']:.2f}x."
+        )
+        return summary, path_to_gradio_url(edited_path), edited_path, gr.update(interactive=True), gr.update(interactive=True)
+    except Exception as e:
+        return f"Error: {e}", None, None, gr.update(interactive=False), gr.update(interactive=False)
 
 
 def generate_variations(source_path, pack_name, category, num_outputs, amount, seed):
@@ -159,17 +184,20 @@ with gr.Blocks(title="Audio Variation Generator") as demo:
                                 remote_loop = gr.Checkbox(value=False, label="Loop")
                                 remote_model_id = gr.Textbox(value="eleven_text_to_sound_v2", label="Model ID")
                                 remote_output_format = gr.Textbox(value="mp3_44100_128", label="Output Format")
-                            remote_api_key = gr.Textbox(
-                                value="",
-                                label="ElevenLabs API Key",
-                                placeholder="Optional. Falls back to ELEVENLABS_API_KEY.",
-                                type="password",
-                            )
+                                remote_api_key = gr.Textbox(
+                                    value="",
+                                    label="ElevenLabs API Key",
+                                    placeholder="Optional. Falls back to ELEVENLABS_API_KEY.",
+                                    type="password",
+                                )
 
                 with gr.Column(scale=6):
-                    source_audio = gr.Audio(label="Source Sound", type="filepath")
+                    gr.HTML(EDITOR_HTML)
                     source_status = gr.Textbox(label="Status")
+                    source_url_box = gr.Textbox(visible=False, elem_id="source-url-box")
+                    editor_state_box = gr.Textbox(visible=False)
                     source_current_label = gr.Textbox(label="Current Source", interactive=False)
+                    source_apply_btn = gr.Button("Apply Edit to Source", interactive=False)
 
         with gr.Tab("2. Variations"):
             with gr.Row():
@@ -190,7 +218,7 @@ with gr.Blocks(title="Audio Variation Generator") as demo:
     upload_select_btn.click(
         fn=select_uploaded_source,
         inputs=[input_file, source_name],
-        outputs=[source_status, source_audio, selected_source, generate_btn],
+        outputs=[source_status, source_url_box, selected_source, source_apply_btn, generate_btn],
     )
 
     remote_generate_source_btn.click(
@@ -205,7 +233,7 @@ with gr.Blocks(title="Audio Variation Generator") as demo:
             remote_api_key,
             source_name,
         ],
-        outputs=[source_status, source_audio, selected_source, generate_btn],
+        outputs=[source_status, source_url_box, selected_source, source_apply_btn, generate_btn],
     )
 
     def _sync_source_ui(source_path):
@@ -217,6 +245,19 @@ with gr.Blocks(title="Audio Variation Generator") as demo:
         fn=_sync_source_ui,
         inputs=[selected_source],
         outputs=[source_current_label],
+    )
+
+    source_apply_btn.click(
+        fn=apply_source_edit,
+        inputs=[selected_source, source_name, editor_state_box],
+        outputs=[source_status, source_url_box, selected_source, source_apply_btn, generate_btn],
+        js="""
+        (source_path, source_name, editor_state_json) => {
+            const editor = window.__soundEditor;
+            const editorState = editor && editor.ready && editor.getState ? editor.getState() : { trim_start: 0, trim_end: 0, volume: 1 };
+            return [source_path, source_name, JSON.stringify(editorState || editor_state_json || {})];
+        }
+        """,
     )
 
     generate_btn.click(
@@ -232,4 +273,4 @@ with gr.Blocks(title="Audio Variation Generator") as demo:
     )
 
 if __name__ == "__main__":
-    demo.launch(debug=_reload_requested, show_error=_reload_requested)
+    demo.launch(head=EDITOR_HEAD, debug=_reload_requested, show_error=_reload_requested)
