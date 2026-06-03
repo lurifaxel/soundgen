@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+"""Run a phone/Mac demo experiment end to end and print a concise final verdict.
+
+This wrapper is meant to reduce manual supervision:
+
+1. deterministically prepare the phone/Mac testbed
+2. run a standard authority diagnostic
+3. run one experiment command to completion
+4. print a short summary from the resulting report.json
+
+The underlying experiment command still owns its own report and artifacts.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+PREPARE_SCRIPT = ROOT / "scripts" / "prepare_phone_testbed.py"
+AUTHORITY_SCRIPT = ROOT / "scripts" / "run_phone_source_authority.py"
+PREPARE_RUN_ROOT = ROOT / "runs" / "phone_testbed_setup"
+
+
+def latest_run_dir(base_dir: Path) -> Path:
+    candidates = [path for path in base_dir.iterdir() if path.is_dir()]
+    if not candidates:
+        raise FileNotFoundError(f"no run subdirectory found under {base_dir}")
+    candidates.sort(key=lambda path: path.stat().st_mtime, reverse=True)
+    return candidates[0]
+
+
+def parse_float_list(value: str) -> list[float]:
+    return [float(part.strip()) for part in value.split(",") if part.strip()]
+
+
+def run_command(cmd: list[str], *, label: str) -> None:
+    print(f"[{label}] {' '.join(cmd)}", flush=True)
+    subprocess.run(cmd, check=True)
+
+
+def load_json(path: Path) -> dict[str, Any]:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def summarize_report(report: dict[str, Any], *, run_dir: Path) -> dict[str, Any]:
+    success_gate = report.get("success_gate") if isinstance(report.get("success_gate"), dict) else {}
+    final_score = report.get("final_score") if isinstance(report.get("final_score"), dict) else {}
+    best_score = report.get("best_score") if isinstance(report.get("best_score"), dict) else {}
+    summary = {
+        "run_dir": str(run_dir),
+        "report": str(run_dir / "report.json"),
+        "ok": bool(success_gate.get("ok")) if success_gate else None,
+        "final_reduction_db": final_score.get("reduction_db"),
+        "best_reduction_db": best_score.get("reduction_db"),
+        "best_candidate": best_score.get("candidate"),
+        "success_gate": success_gate,
+    }
+    if "tone_reduction_db" in final_score:
+        summary["final_tone_reduction_db"] = final_score.get("tone_reduction_db")
+    if "tone_reduction_db" in best_score:
+        summary["best_tone_reduction_db"] = best_score.get("tone_reduction_db")
+    if "all_have_authority" in report:
+        summary["all_have_authority"] = report.get("all_have_authority")
+    return summary
+
+
+def summarize_setup(report: dict[str, Any], *, run_dir: Path) -> dict[str, Any]:
+    steps = report.get("steps") if isinstance(report.get("steps"), list) else []
+    ok = bool(report.get("ok"))
+    return {
+        "run_dir": str(run_dir),
+        "report": str(run_dir / "setup_report.json"),
+        "ok": ok,
+        "steps": steps,
+    }
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--server-url", default="http://127.0.0.1:8765")
+    parser.add_argument("--run-dir-root", default="runs/phone_quiet_spot_search")
+    parser.add_argument("--report-name", default="report.json")
+    parser.add_argument("--source-output-device", type=int, required=True)
+    parser.add_argument("--anti-output-device", type=int, required=True)
+    parser.add_argument("--diagnostic-frequencies-hz", default="140")
+    parser.add_argument("--diagnostic-source-amplitude", type=float, default=1.0)
+    parser.add_argument("--diagnostic-anti-amplitudes", default="0.03,0.06,0.09,0.12,0.18")
+    parser.add_argument("--skip-prepare", action="store_true")
+    parser.add_argument("--skip-diagnostic", action="store_true")
+    parser.add_argument("--summary-file", default=None)
+    parser.add_argument("command", nargs=argparse.REMAINDER)
+    return parser.parse_args()
+
+
+def main() -> int:
+    args = parse_args()
+    started_at = datetime.now(timezone.utc)
+    wrapper_root = Path(args.run_dir_root)
+    summary_file = Path(args.summary_file) if args.summary_file else wrapper_root / f"{started_at.strftime('%Y%m%d-%H%M%S')}_phone_experiment_summary.json"
+
+    if not args.command:
+        raise SystemExit("missing experiment command; pass it after `--`")
+    command = list(args.command)
+    if command and command[0] == "--":
+        command = command[1:]
+    if not command:
+        raise SystemExit("missing experiment command; pass it after `--`")
+
+    prep_summary: dict[str, Any] | None = None
+    diag_summary: dict[str, Any] | None = None
+
+    if not args.skip_prepare:
+        run_command([sys.executable, str(PREPARE_SCRIPT)], label="prepare")
+        prep_run_dir = latest_run_dir(PREPARE_RUN_ROOT)
+        prep_report_path = prep_run_dir / "setup_report.json"
+        if not prep_report_path.exists():
+            raise FileNotFoundError(f"missing setup_report.json in {prep_run_dir}")
+        prep_summary = summarize_setup(load_json(prep_report_path), run_dir=prep_run_dir)
+        if not prep_summary.get("ok"):
+            raise SystemExit(f"hardware prep failed: {json.dumps(prep_summary, indent=2)}")
+
+    if not args.skip_diagnostic:
+        diagnostic_cmd = [
+            sys.executable,
+            str(AUTHORITY_SCRIPT),
+            "--server-url",
+            args.server_url,
+            "--source-output-device",
+            str(args.source_output_device),
+            "--anti-output-device",
+            str(args.anti_output_device),
+            "--frequencies-hz",
+            args.diagnostic_frequencies_hz,
+            "--source-amplitude",
+            str(args.diagnostic_source_amplitude),
+            "--anti-amplitudes",
+            args.diagnostic_anti_amplitudes,
+        ]
+        run_command(diagnostic_cmd, label="diagnostic")
+        diag_run_dir = latest_run_dir(ROOT / "runs" / "phone_source_authority")
+        diag_report = load_json(diag_run_dir / "report.json")
+        diag_summary = summarize_report(diag_report, run_dir=diag_run_dir)
+        if not diag_summary.get("all_have_authority", True):
+            raise SystemExit(f"hardware diagnostic failed: {json.dumps(diag_summary, indent=2)}")
+
+    run_command(command, label="experiment")
+
+    run_dir = latest_run_dir(wrapper_root)
+    report_path = run_dir / args.report_name
+    if not report_path.exists():
+        raise FileNotFoundError(f"missing {args.report_name} in {run_dir}")
+    report = load_json(report_path)
+    experiment_summary = summarize_report(report, run_dir=run_dir)
+
+    wrapper_summary = {
+        "started_utc": started_at.isoformat(),
+        "prepare": prep_summary,
+        "diagnostic": diag_summary,
+        "experiment": experiment_summary,
+        "command": command,
+    }
+    summary_file.parent.mkdir(parents=True, exist_ok=True)
+    summary_file.write_text(json.dumps(wrapper_summary, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(wrapper_summary, indent=2), flush=True)
+    print(
+        "final:",
+        f"ok={experiment_summary.get('ok')}",
+        f"final_tone_reduction_db={experiment_summary.get('final_tone_reduction_db')}",
+        f"best_tone_reduction_db={experiment_summary.get('best_tone_reduction_db')}",
+        f"run_dir={run_dir}",
+        flush=True,
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
