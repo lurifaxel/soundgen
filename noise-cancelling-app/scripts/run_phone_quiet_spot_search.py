@@ -29,6 +29,7 @@ from src.phone_noise_lab import (
     fetch_phone_heartbeat,
     phone_mic_meter_is_ready,
     post_phone_command,
+    resolve_sounddevice_output_device_spec,
     wait_for_phone_mic_meter_ready,
 )
 from src.noise_canceller import derive_path_aware_tone_seed, load_secondary_path_ir
@@ -454,7 +455,11 @@ def run_source_visibility_self_calibration(
     calibration_root.mkdir(parents=True, exist_ok=True)
     visibility_script = ROOT / "scripts" / "run_phone_source_visibility.py"
     visibility_amplitudes = parse_float_list(
-        getattr(args, "calibration_source_amplitudes", "0.00,0.01,0.02,0.04,0.06,0.08,0.10,0.12,0.16")
+        getattr(
+            args,
+            "calibration_source_amplitudes",
+            "0.00,0.01,0.02,0.04,0.06,0.08",
+        )
     )
     visibility_cmd = [
         sys.executable,
@@ -1400,6 +1405,21 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     run_dir = Path(args.output_dir) / f"{started_at.strftime('%Y%m%d-%H%M%S')}_phone_quiet_spot_search"
     run_dir.mkdir(parents=True, exist_ok=True)
 
+    source_device_index, source_device_name = resolve_sounddevice_output_device_spec(
+        args.source_output_device,
+        role="source",
+    )
+    anti_device_index, anti_device_name = resolve_sounddevice_output_device_spec(
+        args.anti_output_device,
+        role="anti",
+    )
+    if source_device_index == anti_device_index:
+        raise RuntimeError(
+            "source and anti output devices resolve to the same physical output; "
+            f"source={args.source_output_device!r}->{source_device_index}:{source_device_name}, "
+            f"anti={args.anti_output_device!r}->{anti_device_index}:{anti_device_name}"
+        )
+
     post_phone_command(args.server_url, build_mic_meter_command(True))
     initial_status = wait_for_phone_mic_meter_ready(args.server_url)
     if initial_status.get("screen") != "phone-noise-source":
@@ -1436,8 +1456,13 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     config = {
         "started_utc": started_at.isoformat(),
         "server_url": args.server_url,
-        "source_output_device": args.source_output_device,
-        "anti_output_device": args.anti_output_device,
+        "source_output_device": source_device_index,
+        "source_output_device_spec": str(args.source_output_device),
+        "source_output_device_name": source_device_name,
+        "anti_output_device": anti_device_index,
+        "anti_output_device_spec": str(args.anti_output_device),
+        "anti_output_device_name": anti_device_name,
+        "same_output_device": source_device_index == anti_device_index,
         "source_fixture_frequency_hz": args.source_frequency_hz,
         "source_amplitude": args.source_amplitude,
         "requested_source_amplitude": selected_source_amplitude,
@@ -2078,13 +2103,13 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server-url", default="http://127.0.0.1:8765")
-    parser.add_argument("--source-output-device", type=int, required=True)
-    parser.add_argument("--anti-output-device", type=int, required=True)
+    parser.add_argument("--source-output-device", required=True)
+    parser.add_argument("--anti-output-device", required=True)
     parser.add_argument("--source-frequency-hz", type=float, default=80.0)
-    parser.add_argument("--source-amplitude", type=float, default=0.16)
+    parser.add_argument("--source-amplitude", type=float, default=0.08)
     parser.add_argument(
         "--calibration-source-amplitudes",
-        default="0.00,0.01,0.02,0.04,0.06,0.08,0.10,0.12,0.16",
+        default="0.00,0.01,0.02,0.04,0.06,0.08",
         help="Ascending source amplitudes used by the built-in source visibility calibration.",
     )
     parser.add_argument("--source-variance-mode", choices=("none", "freq_drift", "amp_mod", "phase_drift", "both"), default="none")

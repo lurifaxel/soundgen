@@ -1,3 +1,12 @@
+## Working Philosophy
+
+- Prefer deterministic, repeatable workflows over interactive or ad hoc ones.
+- Optimize for automatable setup, bounded runs, and concise post-run artifacts.
+- Make the happy path as easy and predictable as possible so experiments cost fewer tokens and require less supervision.
+- If a task can be turned into a one-shot command, wrapper, or checklist step, do that before relying on manual oversight.
+- Keep experiment inputs, outputs, and calibration data explicit so future runs can be reproduced without guesswork.
+- When a procedure is still noisy or manual, improve the harness or note the limitation rather than compensating with more supervision.
+
 Keep the ideal outcome, workflow directive and milestones at the top of the README.md top of mind at all times. If plans or proposals that aren't aligned with those items surface, ask the user if they have changed their mind and if the README.md file should be updated accordingly before starting the work.
 
 Before starting the GUI, the phone app, or any experiment run, make sure the runtime prerequisites are already in place. Use the README prerequisite sections as the source of truth and do not guess. The concrete checklist lives in `README.md` under `Prerequisites` and in `mobile/phone-noise-source/README.md` under `Prerequisites` and `Android build prerequisites`:

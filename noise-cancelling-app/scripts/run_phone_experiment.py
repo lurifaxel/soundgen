@@ -26,6 +26,11 @@ PREPARE_SCRIPT = ROOT / "scripts" / "prepare_phone_testbed.py"
 AUTHORITY_SCRIPT = ROOT / "scripts" / "run_phone_source_authority.py"
 PREPARE_RUN_ROOT = ROOT / "runs" / "phone_testbed_setup"
 
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from src.phone_noise_lab import resolve_sounddevice_output_device_spec
+
 
 def latest_run_dir(base_dir: Path) -> Path:
     candidates = [path for path in base_dir.iterdir() if path.is_dir()]
@@ -98,6 +103,9 @@ def summarize_report(report: dict[str, Any], *, run_dir: Path) -> dict[str, Any]
             "anti_delta_db": report.get("anti_delta_db"),
             "source_visible": report.get("source_visible"),
             "anti_visible": report.get("anti_visible"),
+            "source_output_device_name": report.get("config", {}).get("source_output_device_name"),
+            "anti_output_device_name": report.get("config", {}).get("anti_output_device_name"),
+            "same_output_device": report.get("config", {}).get("same_output_device"),
             "segments": report.get("segments"),
             "all_have_authority": report.get("all_have_authority"),
         }
@@ -154,6 +162,31 @@ def summarize_command(command: list[str]) -> dict[str, Any]:
     }
 
 
+def normalize_experiment_command(command: list[str], *, source_amplitude: float) -> list[str]:
+    if len(command) < 2:
+        return command
+    script_name = Path(command[1]).name
+    if script_name != "run_phone_quiet_spot_search.py":
+        return command
+
+    normalized = list(command)
+    source_flag = "--source-amplitude"
+    source_value = f"{source_amplitude:g}"
+    try:
+        source_index = normalized.index(source_flag)
+    except ValueError:
+        normalized[2:2] = [source_flag, source_value]
+    else:
+        if source_index + 1 < len(normalized):
+            normalized[source_index + 1] = source_value
+        else:
+            normalized.append(source_value)
+
+    if "--skip-source-calibration" not in normalized:
+        normalized[2:2] = ["--skip-source-calibration"]
+    return normalized
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server-url", default="http://127.0.0.1:8765")
@@ -163,10 +196,10 @@ def parse_args() -> argparse.Namespace:
         help="Root directory where the wrapped experiment writes its run subdirectory.",
     )
     parser.add_argument("--report-name", default="report.json")
-    parser.add_argument("--source-output-device", type=int, required=True)
-    parser.add_argument("--anti-output-device", type=int, required=True)
+    parser.add_argument("--source-output-device", required=True)
+    parser.add_argument("--anti-output-device", required=True)
     parser.add_argument("--diagnostic-frequencies-hz", default="140")
-    parser.add_argument("--diagnostic-source-amplitude", type=float, default=0.4)
+    parser.add_argument("--diagnostic-source-amplitude", type=float, default=0.08)
     parser.add_argument("--diagnostic-anti-amplitude", type=float, default=0.024)
     parser.add_argument("--diagnostic-settle-sec", type=float, default=0.25)
     parser.add_argument("--diagnostic-segment-sec", type=float, default=2.0)
@@ -192,9 +225,27 @@ def main() -> int:
         command = command[1:]
     if not command:
         raise SystemExit("missing experiment command; pass it after `--`")
+    command = normalize_experiment_command(command, source_amplitude=args.diagnostic_source_amplitude)
+
+    source_output_device_index, source_output_device_name = resolve_sounddevice_output_device_spec(
+        args.source_output_device,
+        role="source",
+    )
+    anti_output_device_index, anti_output_device_name = resolve_sounddevice_output_device_spec(
+        args.anti_output_device,
+        role="anti",
+    )
+    same_output_device = source_output_device_index == anti_output_device_index
+    if same_output_device:
+        raise SystemExit(
+            "source and anti output devices resolve to the same physical output; "
+            f"source={args.source_output_device!r}->{source_output_device_index}:{source_output_device_name}, "
+            f"anti={args.anti_output_device!r}->{anti_output_device_index}:{anti_output_device_name}"
+        )
 
     prep_summary: dict[str, Any] | None = None
     diag_summary: dict[str, Any] | None = None
+    diag_report: dict[str, Any] = {}
 
     if not args.skip_prepare:
         run_command([sys.executable, str(PREPARE_SCRIPT)], label="prepare", verbose=args.verbose)
@@ -207,6 +258,13 @@ def main() -> int:
             raise SystemExit(f"hardware prep failed: {json.dumps(prep_summary, indent=2)}")
 
     if not args.skip_diagnostic:
+        print(
+            "[diagnostic-route]",
+            f"source={args.source_output_device}:{source_output_device_name or 'unknown'}",
+            f"anti={args.anti_output_device}:{anti_output_device_name or 'unknown'}",
+            f"same_output_device={same_output_device}",
+            flush=True,
+        )
         diagnostic_cmd = [
             sys.executable,
             str(AUTHORITY_SCRIPT),
@@ -258,7 +316,12 @@ def main() -> int:
         "diagnostic_artifacts": diag_report.get("artifacts") if diag_report.get("mode") == "health_diagnostic" else None,
         "wrapper_parameters": {
             "source_output_device": args.source_output_device,
+            "source_output_device_index": source_output_device_index,
+            "source_output_device_name": source_output_device_name,
             "anti_output_device": args.anti_output_device,
+            "anti_output_device_index": anti_output_device_index,
+            "anti_output_device_name": anti_output_device_name,
+            "same_output_device": same_output_device,
             "diagnostic_frequencies_hz": parse_float_list(args.diagnostic_frequencies_hz),
             "diagnostic_source_amplitude": args.diagnostic_source_amplitude,
             "diagnostic_anti_amplitude": args.diagnostic_anti_amplitude,
@@ -276,6 +339,8 @@ def main() -> int:
         f"ok={experiment_summary.get('ok')}",
         f"final_tone_reduction_db={experiment_summary.get('final_tone_reduction_db')}",
         f"best_tone_reduction_db={experiment_summary.get('best_tone_reduction_db')}",
+        f"source_device={source_output_device_name or args.source_output_device}",
+        f"anti_device={anti_output_device_name or args.anti_output_device}",
         f"run_dir={run_dir}",
         f"setup_report={wrapper_summary.get('setup_report')}",
         f"summary={summary_file}",

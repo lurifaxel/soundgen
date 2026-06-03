@@ -47,6 +47,64 @@ def utc_timestamp() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
+def resolve_sounddevice_output_device_spec(device_spec: int | str, *, role: str) -> tuple[int, str]:
+    """Resolve a sounddevice output device from an index or device name.
+
+    The lookup prefers an exact case-insensitive name match, then a substring
+    match, then a numeric index if the spec parses as one.
+    """
+
+    try:
+        import sounddevice as sd
+    except Exception as exc:  # pragma: no cover - environment/bootstrap failure
+        raise RuntimeError(f"sounddevice is required to resolve {role} output device") from exc
+
+    if isinstance(device_spec, int):
+        device = sd.query_devices(int(device_spec))
+        if int(device.get("max_output_channels", 0) or 0) <= 0:
+            raise RuntimeError(f"{role} output device {device_spec} does not provide output channels")
+        return int(device_spec), str(device.get("name") or f"device {device_spec}")
+
+    spec = str(device_spec).strip()
+    if not spec:
+        raise RuntimeError(f"{role} output device spec is empty")
+
+    if spec.isdigit() or (spec.startswith("-") and spec[1:].isdigit()):
+        index = int(spec)
+        device = sd.query_devices(index)
+        if int(device.get("max_output_channels", 0) or 0) <= 0:
+            raise RuntimeError(f"{role} output device {device_spec} does not provide output channels")
+        return index, str(device.get("name") or f"device {index}")
+
+    try:
+        devices = sd.query_devices()
+    except Exception as exc:  # pragma: no cover - environment/bootstrap failure
+        raise RuntimeError(f"cannot list sound devices to resolve {role} output device {device_spec!r}") from exc
+
+    spec_lower = spec.lower()
+    fallback: tuple[int, str] | None = None
+    for index, device in enumerate(devices):
+        if int(device.get("max_output_channels", 0) or 0) <= 0:
+            continue
+        name = str(device.get("name") or "")
+        name_lower = name.lower()
+        if fallback is None:
+            fallback = (index, name)
+        if name_lower == spec_lower:
+            return index, name
+    for index, device in enumerate(devices):
+        if int(device.get("max_output_channels", 0) or 0) <= 0:
+            continue
+        name = str(device.get("name") or "")
+        if spec_lower in name.lower():
+            return index, name
+    if fallback is not None:
+        raise RuntimeError(
+            f"could not resolve {role} output device {device_spec!r}; available output devices were queried but no exact or substring match was found"
+        )
+    raise RuntimeError(f"could not resolve {role} output device {device_spec!r}; no output-capable devices were available")
+
+
 def make_command_id(prefix: str = "cmd") -> str:
     stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
     return f"{prefix}_{stamp}_{uuid.uuid4().hex[:8]}"

@@ -11,6 +11,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from src.phone_noise_lab import resolve_sounddevice_output_device_spec
+
 
 def parse_float_list(value: str) -> list[float]:
     return [float(part.strip()) for part in value.split(",") if part.strip()]
@@ -129,8 +135,8 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--frequencies-hz", default="80,140,200")
     parser.add_argument("--server-url", default="http://127.0.0.1:8765")
-    parser.add_argument("--source-output-device", type=int, required=True)
-    parser.add_argument("--anti-output-device", type=int, required=True)
+    parser.add_argument("--source-output-device", required=True)
+    parser.add_argument("--anti-output-device", required=True)
     parser.add_argument("--source-amplitude", type=float, default=0.16)
     parser.add_argument("--source-sample-rate", type=int, default=44100)
     parser.add_argument("--anti-sample-rate", type=int, default=48000)
@@ -167,6 +173,20 @@ def main() -> int:
     started_at = datetime.now(timezone.utc)
     suite_dir = Path(args.output_dir) / started_at.strftime("%Y%m%d-%H%M%S_phone_quiet_spot_suite")
     suite_dir.mkdir(parents=True, exist_ok=True)
+    source_device_index, source_device_name = resolve_sounddevice_output_device_spec(
+        args.source_output_device,
+        role="source",
+    )
+    anti_device_index, anti_device_name = resolve_sounddevice_output_device_spec(
+        args.anti_output_device,
+        role="anti",
+    )
+    if source_device_index == anti_device_index:
+        raise SystemExit(
+            "source and anti output devices resolve to the same physical output; "
+            f"source={args.source_output_device!r}->{source_device_index}:{source_device_name}, "
+            f"anti={args.anti_output_device!r}->{anti_device_index}:{anti_device_name}"
+        )
     frequencies = parse_float_list(args.frequencies_hz)
     trials: list[dict[str, Any]] = []
 

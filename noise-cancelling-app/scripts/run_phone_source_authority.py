@@ -21,7 +21,13 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from run_phone_quiet_spot_search import Candidate, SineCallback, ToneState, collect_score, mic_rms_dbfs, parse_float_list
-from src.phone_noise_lab import build_mic_meter_command, generate_tone_wave, post_phone_command, wait_for_phone_mic_meter_ready
+from src.phone_noise_lab import (
+    build_mic_meter_command,
+    generate_tone_wave,
+    post_phone_command,
+    resolve_sounddevice_output_device_spec,
+    wait_for_phone_mic_meter_ready,
+)
 
 
 def summarize_frequency(
@@ -361,6 +367,21 @@ def run_health_diagnostic(args: argparse.Namespace) -> dict[str, Any]:
     run_dir = Path(args.output_dir) / started_at.strftime("%Y%m%d-%H%M%S_phone_health_diagnostic")
     run_dir.mkdir(parents=True, exist_ok=True)
 
+    source_device_index, source_device_name = resolve_sounddevice_output_device_spec(
+        args.source_output_device,
+        role="source",
+    )
+    anti_device_index, anti_device_name = resolve_sounddevice_output_device_spec(
+        args.anti_output_device,
+        role="anti",
+    )
+    if source_device_index == anti_device_index:
+        raise RuntimeError(
+            "source and anti output devices resolve to the same physical output; "
+            f"source={args.source_output_device!r}->{source_device_index}:{source_device_name}, "
+            f"anti={args.anti_output_device!r}->{anti_device_index}:{anti_device_name}"
+        )
+
     post_phone_command(args.server_url, build_mic_meter_command(True))
     initial_status = wait_for_phone_mic_meter_ready(args.server_url)
     if initial_status.get("screen") != "phone-noise-source":
@@ -377,8 +398,13 @@ def run_health_diagnostic(args: argparse.Namespace) -> dict[str, Any]:
         "started_utc": started_at.isoformat(),
         "server_url": args.server_url,
         "frequency_hz": frequency_hz,
-        "source_output_device": args.source_output_device,
-        "anti_output_device": args.anti_output_device,
+        "source_output_device": source_device_index,
+        "source_output_device_spec": str(args.source_output_device),
+        "source_output_device_name": source_device_name,
+        "anti_output_device": anti_device_index,
+        "anti_output_device_spec": str(args.anti_output_device),
+        "anti_output_device_name": anti_device_name,
+        "same_output_device": source_device_index == anti_device_index,
         "source_amplitude": args.source_amplitude,
         "anti_amplitude": args.anti_amplitude,
         "settle_sec": args.settle_sec,
@@ -674,9 +700,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--health-diagnostic", action="store_true")
     parser.add_argument("--frequencies-hz", default="80,140,200")
     parser.add_argument("--server-url", default="http://127.0.0.1:8765")
-    parser.add_argument("--source-output-device", type=int, required=True)
-    parser.add_argument("--anti-output-device", type=int, required=True)
-    parser.add_argument("--source-amplitude", type=float, default=0.16)
+    parser.add_argument("--source-output-device", required=True)
+    parser.add_argument("--anti-output-device", required=True)
+    parser.add_argument("--source-amplitude", type=float, default=0.08)
     parser.add_argument("--anti-amplitude", type=float, default=0.024)
     parser.add_argument("--anti-amplitudes", default="0.03,0.06,0.09,0.12,0.18")
     parser.add_argument("--source-sample-rate", type=int, default=44100)
