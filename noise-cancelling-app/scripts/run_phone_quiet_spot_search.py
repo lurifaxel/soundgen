@@ -14,7 +14,7 @@ import sys
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import numpy as np
 import sounddevice as sd
@@ -67,6 +67,138 @@ class ToneState:
     def snapshot(self) -> Candidate:
         with self._lock:
             return Candidate(self.frequency_hz, self.amplitude, self.phase_deg)
+
+
+class ContinuousPredictiveTracker:
+    def __init__(
+        self,
+        *,
+        initial_candidate: Candidate,
+        horizon_sec: float,
+        amplitude_step: float,
+        min_amplitude: float,
+        max_amplitude: float,
+        source_frequency_hz: float,
+        min_confidence_db: float = 0.0,
+        min_stability_score: float = 0.0,
+    ) -> None:
+        self.current_candidate = initial_candidate
+        self.horizon_sec = float(horizon_sec)
+        self.amplitude_step = float(amplitude_step)
+        self.min_amplitude = float(min_amplitude)
+        self.max_amplitude = float(max_amplitude)
+        self.source_frequency_hz = float(source_frequency_hz)
+        self.min_confidence_db = float(min_confidence_db)
+        self.min_stability_score = float(min_stability_score)
+        self.phase_bias_deg: float | None = None
+        self.last_phase_deg: float | None = None
+        self.last_elapsed_sec: float | None = None
+        self.last_tone_mag_dbfs: float | None = None
+        self.update_count = 0
+        self.fallback_count = 0
+        self.last_update_reason = "initial"
+
+    def update(self, sample: dict[str, Any], elapsed_sec: float, current_candidate: Candidate) -> Candidate | None:
+        telemetry = sample.get("low_frequency_telemetry")
+        if not isinstance(telemetry, dict):
+            self.fallback_count += 1
+            self.last_update_reason = "missing_telemetry"
+            return None
+
+        tone_phase = numeric_or_none(telemetry.get("phase_deg"))
+        tone_mag = numeric_or_none(sample.get("tone_mag_dbfs"))
+        confidence = numeric_or_none(sample.get("tone_confidence_db"))
+        stability = numeric_or_none(sample.get("tone_stability_score"))
+
+        if tone_phase is None:
+            self.fallback_count += 1
+            self.last_update_reason = "missing_phase"
+            return None
+
+        if confidence is not None and confidence < self.min_confidence_db:
+            self.fallback_count += 1
+            self.last_update_reason = "low_confidence"
+            return None
+        if stability is not None and stability < self.min_stability_score:
+            self.fallback_count += 1
+            self.last_update_reason = "low_stability"
+            return None
+
+        if self.phase_bias_deg is None:
+            self.phase_bias_deg = signed_phase_delta_deg(tone_phase + 180.0, current_candidate.phase_deg)
+        else:
+            measured_bias = signed_phase_delta_deg(tone_phase + 180.0, current_candidate.phase_deg)
+            self.phase_bias_deg = circular_mean_deg([self.phase_bias_deg, measured_bias]) or measured_bias
+
+        phase_rate_deg_per_sec = 0.0
+        if self.last_phase_deg is not None and self.last_elapsed_sec is not None:
+            elapsed_delta = elapsed_sec - self.last_elapsed_sec
+            if elapsed_delta > 1e-9:
+                phase_rate_deg_per_sec = signed_phase_delta_deg(self.last_phase_deg, tone_phase) / elapsed_delta
+
+        predicted_source_phase_deg = normalize_phase_deg(
+            tone_phase + phase_rate_deg_per_sec * self.horizon_sec
+        )
+        next_phase_deg = normalize_phase_deg(
+            predicted_source_phase_deg + 180.0 + float(self.phase_bias_deg)
+        )
+
+        next_amplitude = current_candidate.amplitude
+        if tone_mag is not None and self.last_tone_mag_dbfs is not None:
+            tone_delta_db = tone_mag - self.last_tone_mag_dbfs
+            if tone_delta_db > 0.15:
+                next_amplitude = clamp(
+                    next_amplitude - self.amplitude_step,
+                    self.min_amplitude,
+                    self.max_amplitude,
+                )
+                self.last_update_reason = "tone_grew"
+            elif tone_delta_db < -0.15:
+                next_amplitude = clamp(
+                    next_amplitude + self.amplitude_step * 0.25,
+                    self.min_amplitude,
+                    self.max_amplitude,
+                )
+                self.last_update_reason = "tone_fell"
+            else:
+                self.last_update_reason = "steady"
+        else:
+            self.last_update_reason = "phase_only"
+
+        if confidence is not None and confidence < self.min_confidence_db + 1.5:
+            next_amplitude = clamp(
+                next_amplitude * 0.995,
+                self.min_amplitude,
+                self.max_amplitude,
+            )
+
+        next_candidate = Candidate(
+            frequency_hz=self.source_frequency_hz,
+            amplitude=next_amplitude,
+            phase_deg=next_phase_deg,
+        )
+        self.current_candidate = next_candidate
+        self.last_phase_deg = tone_phase
+        self.last_elapsed_sec = elapsed_sec
+        self.last_tone_mag_dbfs = tone_mag
+        self.update_count += 1
+        if candidate_key(next_candidate) == candidate_key(current_candidate):
+            return None
+        return next_candidate
+
+    def summary(self) -> dict[str, Any]:
+        return {
+            "current_candidate": self.current_candidate.__dict__,
+            "horizon_sec": self.horizon_sec,
+            "amplitude_step": self.amplitude_step,
+            "update_count": self.update_count,
+            "fallback_count": self.fallback_count,
+            "last_update_reason": self.last_update_reason,
+            "phase_bias_deg": self.phase_bias_deg,
+            "last_phase_deg": self.last_phase_deg,
+            "last_elapsed_sec": self.last_elapsed_sec,
+            "last_tone_mag_dbfs": self.last_tone_mag_dbfs,
+        }
 
 
 class SineCallback:
@@ -267,6 +399,8 @@ def collect_score(
     poll_sec: float,
     phase: str,
     candidate: Candidate,
+    anti_state: ToneState | None = None,
+    candidate_updater: Callable[[dict[str, Any], float, Candidate], Candidate | None] | None = None,
 ) -> dict[str, Any]:
     started = time.monotonic()
     samples: list[dict[str, Any]] = []
@@ -277,6 +411,7 @@ def collect_score(
     tone_stability_values: list[float] = []
     tone_phase_values: list[float] = []
     clipping_count = 0
+    current_candidate = candidate
     while time.monotonic() - started < duration_sec:
         elapsed = time.monotonic() - started
         try:
@@ -293,7 +428,7 @@ def collect_score(
             sample = {
                 "phase": phase,
                 "elapsed_sec": elapsed,
-                "candidate": candidate.__dict__,
+                "candidate": current_candidate.__dict__,
                 "rms_dbfs": rms,
                 "peak_dbfs": peak,
                 "mic_meter": mic_meter,
@@ -319,18 +454,28 @@ def collect_score(
                 tone_stability_values.append(tone_stability)
             if clipping:
                 clipping_count += 1
+            if anti_state is not None and candidate_updater is not None:
+                updated_candidate = candidate_updater(sample, elapsed, current_candidate)
+                if updated_candidate is not None and candidate_key(updated_candidate) != candidate_key(current_candidate):
+                    current_candidate = updated_candidate
+                    anti_state.set(
+                        current_candidate.frequency_hz,
+                        current_candidate.amplitude,
+                        current_candidate.phase_deg,
+                    )
+                    sample["updated_candidate"] = current_candidate.__dict__
         except Exception as exc:  # noqa: BLE001 - tolerate short heartbeat misses.
             sample = {
                 "phase": phase,
                 "elapsed_sec": elapsed,
-                "candidate": candidate.__dict__,
+                "candidate": current_candidate.__dict__,
                 "error": str(exc),
             }
         samples.append(sample)
         time.sleep(poll_sec)
     return {
         "phase": phase,
-        "candidate": candidate.__dict__,
+        "candidate": current_candidate.__dict__,
         "sample_count": len(samples),
         "duration_sec": duration_sec,
         "rms_mean_dbfs": mean_dbfs(rms_values),
@@ -1377,6 +1522,19 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 ):
                     best_candidate = Candidate(**best_score["candidate"])
 
+            if (
+                args.final_hold_predictive_track
+                and authority_seed_candidate is not None
+                and best_candidate is not None
+                and best_candidate.amplitude <= max(float(args.min_search_amplitude) + 1e-6, 1e-6)
+            ):
+                print(
+                    "predictive hold falling back to the authority seed because the search winner "
+                    f"collapsed to amplitude {best_candidate.amplitude:.3f}",
+                    flush=True,
+                )
+                best_candidate = authority_seed_candidate
+
             if best_candidate is not None:
                 hold_segments: list[dict[str, Any]] = []
                 current_hold_candidate = best_candidate
@@ -1386,198 +1544,251 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 else:
                     best_hold_tone_reduction = numeric_or_none(best_score.get("tone_reduction_db")) if best_score is not None else None
                 current_hold_tone_reduction = best_hold_tone_reduction
-                remaining_hold_sec = float(args.final_hold_sec)
-                hold_segment_sec = max(0.0, float(args.final_hold_segment_sec))
-                hold_phase_bias_deg: float | None = None
-                hold_last_control_phase_deg: float | None = None
-                hold_last_control_segment_sec: float | None = None
+                if args.final_hold_predictive_track:
+                    print("collecting continuous predictive source-only control", flush=True)
+                    anti_state.set(best_candidate.frequency_hz, 0.0, best_candidate.phase_deg)
+                    time.sleep(args.settle_sec)
+                    control_score = collect_score(
+                        server_url=args.server_url,
+                        duration_sec=float(args.final_hold_sec),
+                        poll_sec=args.poll_sec,
+                        phase="final_control_predictive",
+                        candidate=anti_state.snapshot(),
+                    )
+                    all_samples.extend(control_score.pop("samples"))
+                    predictive_tracker = ContinuousPredictiveTracker(
+                        initial_candidate=best_candidate,
+                        horizon_sec=args.final_hold_predictive_horizon_sec,
+                        amplitude_step=args.final_hold_predictive_amplitude_step,
+                        min_amplitude=args.min_search_amplitude,
+                        max_amplitude=args.max_search_amplitude,
+                        source_frequency_hz=best_candidate.frequency_hz,
+                        min_confidence_db=0.0,
+                        min_stability_score=0.0,
+                    )
+                    anti_state.set(best_candidate.frequency_hz, best_candidate.amplitude, best_candidate.phase_deg)
+                    print(f"holding continuous predictive candidate {best_candidate}", flush=True)
+                    time.sleep(args.settle_sec)
+                    final_score = collect_score(
+                        server_url=args.server_url,
+                        duration_sec=float(args.final_hold_sec),
+                        poll_sec=args.poll_sec,
+                        phase="final_hold_predictive",
+                        candidate=best_candidate,
+                        anti_state=anti_state,
+                        candidate_updater=predictive_tracker.update,
+                    )
+                    all_samples.extend(final_score.pop("samples"))
+                    final_score["local_control_score"] = control_score
+                    final_score["predictive_tracker_summary"] = predictive_tracker.summary()
+                    control_rms_mean = numeric_or_none(control_score.get("rms_mean_dbfs"))
+                    control_tone_mean = numeric_or_none(control_score.get("tone_mag_mean_dbfs"))
+                    if isinstance(control_rms_mean, (int, float)) and isinstance(final_score.get("rms_mean_dbfs"), (int, float)):
+                        final_score["reduction_db"] = control_rms_mean - float(final_score["rms_mean_dbfs"])
+                    if isinstance(control_tone_mean, (int, float)) and isinstance(final_score.get("tone_mag_mean_dbfs"), (int, float)):
+                        final_score["tone_reduction_db"] = control_tone_mean - float(final_score["tone_mag_mean_dbfs"])
+                    if isinstance(final_score.get("tone_reduction_db"), (int, float)) and isinstance(final_score.get("reduction_db"), (int, float)):
+                        final_score["priority_score"] = final_score["tone_reduction_db"]
+                    print(
+                        "continuous predictive hold finished "
+                        f"tone_reduction={final_score.get('tone_reduction_db')} dB "
+                        f"rms_reduction={final_score.get('reduction_db')} dB "
+                        f"updates={predictive_tracker.update_count} fallbacks={predictive_tracker.fallback_count}",
+                        flush=True,
+                    )
+                else:
+                    remaining_hold_sec = float(args.final_hold_sec)
+                    hold_segment_sec = max(0.0, float(args.final_hold_segment_sec))
+                    hold_phase_bias_deg: float | None = None
+                    hold_last_control_phase_deg: float | None = None
+                    hold_last_control_segment_sec: float | None = None
 
-                def collect_hold_segment(segment_index: int, candidate: Candidate, duration_sec: float) -> dict[str, Any]:
-                    nonlocal hold_phase_bias_deg
-                    control_score = None
-                    if args.interleave_control:
-                        anti_state.set(candidate.frequency_hz, 0.0, candidate.phase_deg)
-                        print(f"collecting final source-only control for {candidate} [segment {segment_index}]", flush=True)
+                    def collect_hold_segment(segment_index: int, candidate: Candidate, duration_sec: float) -> dict[str, Any]:
+                        nonlocal hold_phase_bias_deg
+                        control_score = None
+                        if args.interleave_control:
+                            anti_state.set(candidate.frequency_hz, 0.0, candidate.phase_deg)
+                            print(f"collecting final source-only control for {candidate} [segment {segment_index}]", flush=True)
+                            time.sleep(args.settle_sec)
+                            control_score = collect_score(
+                                server_url=args.server_url,
+                                duration_sec=duration_sec,
+                                poll_sec=args.poll_sec,
+                                phase=f"final_control_{segment_index:02d}",
+                                candidate=anti_state.snapshot(),
+                            )
+                            all_samples.extend(control_score.pop("samples"))
+
+                        control_phase_deg = numeric_or_none(control_score.get("tone_phase_mean_deg")) if control_score is not None else None
+                        if control_phase_deg is not None and not args.final_hold_freeze_phase and not args.final_hold_predictive_track:
+                            measured_phase_bias_deg = signed_phase_delta_deg(
+                                control_phase_deg + 180.0,
+                                candidate.phase_deg,
+                            )
+                            if hold_phase_bias_deg is None:
+                                hold_phase_bias_deg = measured_phase_bias_deg
+                            else:
+                                hold_phase_bias_deg = circular_mean_deg([hold_phase_bias_deg, measured_phase_bias_deg])
+                            phase_bias_deg = hold_phase_bias_deg
+                            candidate = Candidate(
+                                frequency_hz=candidate.frequency_hz,
+                                amplitude=candidate.amplitude,
+                                phase_deg=normalize_phase_deg(control_phase_deg + 180.0 + float(phase_bias_deg)),
+                            )
+                            print(
+                                f"phase-locking segment {segment_index} to source phase {control_phase_deg:.1f}° "
+                                f"with bias {float(phase_bias_deg):.1f}° -> {candidate.phase_deg:.1f}°",
+                                flush=True,
+                            )
+                        elif control_phase_deg is not None and args.final_hold_freeze_phase:
+                            print(
+                                f"phase freeze active for segment {segment_index}; keeping {candidate.phase_deg:.1f}° "
+                                f"while source phase measured {control_phase_deg:.1f}°",
+                                flush=True,
+                            )
+
+                        anti_state.set(candidate.frequency_hz, candidate.amplitude, candidate.phase_deg)
+                        print(f"holding best candidate {candidate} [segment {segment_index}]", flush=True)
                         time.sleep(args.settle_sec)
-                        control_score = collect_score(
+                        candidate_score = collect_score(
                             server_url=args.server_url,
                             duration_sec=duration_sec,
                             poll_sec=args.poll_sec,
-                            phase=f"final_control_{segment_index:02d}",
-                            candidate=anti_state.snapshot(),
+                            phase=f"final_hold_{segment_index:02d}",
+                            candidate=candidate,
                         )
-                        all_samples.extend(control_score.pop("samples"))
+                        all_samples.extend(candidate_score.pop("samples"))
+                        return {
+                            "segment_index": segment_index,
+                            "duration_sec": duration_sec,
+                            "candidate": candidate_score,
+                            "control": control_score,
+                        }
 
-                    control_phase_deg = numeric_or_none(control_score.get("tone_phase_mean_deg")) if control_score is not None else None
-                    if control_phase_deg is not None and not args.final_hold_freeze_phase and not args.final_hold_predictive_track:
-                        measured_phase_bias_deg = signed_phase_delta_deg(
-                            control_phase_deg + 180.0,
-                            candidate.phase_deg,
-                        )
-                        if hold_phase_bias_deg is None:
-                            hold_phase_bias_deg = measured_phase_bias_deg
-                        else:
-                            hold_phase_bias_deg = circular_mean_deg([hold_phase_bias_deg, measured_phase_bias_deg])
-                        phase_bias_deg = hold_phase_bias_deg
-                        candidate = Candidate(
-                            frequency_hz=candidate.frequency_hz,
-                            amplitude=candidate.amplitude,
-                            phase_deg=normalize_phase_deg(control_phase_deg + 180.0 + float(phase_bias_deg)),
-                        )
-                        print(
-                            f"phase-locking segment {segment_index} to source phase {control_phase_deg:.1f}° "
-                            f"with bias {float(phase_bias_deg):.1f}° -> {candidate.phase_deg:.1f}°",
-                            flush=True,
-                        )
-                    elif control_phase_deg is not None and args.final_hold_freeze_phase:
-                        print(
-                            f"phase freeze active for segment {segment_index}; keeping {candidate.phase_deg:.1f}° "
-                            f"while source phase measured {control_phase_deg:.1f}°",
-                            flush=True,
-                        )
-
-                    anti_state.set(candidate.frequency_hz, candidate.amplitude, candidate.phase_deg)
-                    print(f"holding best candidate {candidate} [segment {segment_index}]", flush=True)
-                    time.sleep(args.settle_sec)
-                    candidate_score = collect_score(
-                        server_url=args.server_url,
-                        duration_sec=duration_sec,
-                        poll_sec=args.poll_sec,
-                        phase=f"final_hold_{segment_index:02d}",
-                        candidate=candidate,
-                    )
-                    all_samples.extend(candidate_score.pop("samples"))
-                    return {
-                        "segment_index": segment_index,
-                        "duration_sec": duration_sec,
-                        "candidate": candidate_score,
-                        "control": control_score,
-                    }
-
-                segment_index = 1
-                while remaining_hold_sec > 0.0:
-                    segment_sec = remaining_hold_sec if hold_segment_sec <= 0.0 else min(hold_segment_sec, remaining_hold_sec)
-                    hold_segment = collect_hold_segment(segment_index, current_hold_candidate, segment_sec)
-                    hold_segments.append(hold_segment)
-                    segment_control_phase = numeric_or_none(hold_segment["control"].get("tone_phase_mean_deg")) if hold_segment.get("control") is not None else None
-                    segment_candidate = hold_segment["candidate"].get("candidate")
-                    segment_control = hold_segment["control"].get("candidate") if hold_segment.get("control") is not None else None
-                    segment_tone_reduction = None
-                    if isinstance(segment_candidate, dict) and isinstance(segment_control, dict):
-                        candidate_tone = numeric_or_none(hold_segment["candidate"].get("tone_mag_mean_dbfs"))
-                        control_tone = numeric_or_none(hold_segment["control"].get("tone_mag_mean_dbfs"))
-                        if candidate_tone is not None and control_tone is not None:
-                            segment_tone_reduction = control_tone - candidate_tone
-                    if segment_tone_reduction is not None:
-                        current_hold_tone_reduction = segment_tone_reduction
-                    if (
-                        segment_tone_reduction is not None
-                        and (
-                            best_hold_tone_reduction is None
-                            or segment_tone_reduction > best_hold_tone_reduction + 1e-9
-                        )
-                        and isinstance(segment_candidate, dict)
-                    ):
-                        best_hold_tone_reduction = segment_tone_reduction
-                        best_hold_candidate = Candidate(**segment_candidate)
-                        current_hold_candidate = best_hold_candidate
-                    if args.final_hold_predictive_track and segment_control_phase is not None:
-                        measured_phase_bias_deg = signed_phase_delta_deg(
-                            segment_control_phase + 180.0,
-                            current_hold_candidate.phase_deg,
-                        )
-                        if hold_phase_bias_deg is None:
-                            hold_phase_bias_deg = measured_phase_bias_deg
-                        else:
-                            hold_phase_bias_deg = circular_mean_deg([hold_phase_bias_deg, measured_phase_bias_deg]) or measured_phase_bias_deg
-                        phase_rate_deg_per_sec = 0.0
-                        if (
-                            hold_last_control_phase_deg is not None
-                            and hold_last_control_segment_sec is not None
-                            and hold_last_control_segment_sec > 1e-9
-                        ):
-                            phase_rate_deg_per_sec = signed_phase_delta_deg(
-                                hold_last_control_phase_deg,
-                                segment_control_phase,
-                            ) / hold_last_control_segment_sec
-                        predicted_source_phase_deg = normalize_phase_deg(
-                            segment_control_phase + phase_rate_deg_per_sec * float(args.final_hold_predictive_horizon_sec)
-                        )
-                        next_phase_deg = normalize_phase_deg(predicted_source_phase_deg + 180.0 + float(hold_phase_bias_deg))
-                        next_amplitude = current_hold_candidate.amplitude
+                    segment_index = 1
+                    while remaining_hold_sec > 0.0:
+                        segment_sec = remaining_hold_sec if hold_segment_sec <= 0.0 else min(hold_segment_sec, remaining_hold_sec)
+                        hold_segment = collect_hold_segment(segment_index, current_hold_candidate, segment_sec)
+                        hold_segments.append(hold_segment)
+                        segment_control_phase = numeric_or_none(hold_segment["control"].get("tone_phase_mean_deg")) if hold_segment.get("control") is not None else None
+                        segment_candidate = hold_segment["candidate"].get("candidate")
+                        segment_control = hold_segment["control"].get("candidate") if hold_segment.get("control") is not None else None
+                        segment_tone_reduction = None
+                        if isinstance(segment_candidate, dict) and isinstance(segment_control, dict):
+                            candidate_tone = numeric_or_none(hold_segment["candidate"].get("tone_mag_mean_dbfs"))
+                            control_tone = numeric_or_none(hold_segment["control"].get("tone_mag_mean_dbfs"))
+                            if candidate_tone is not None and control_tone is not None:
+                                segment_tone_reduction = control_tone - candidate_tone
                         if segment_tone_reduction is not None:
-                            if segment_tone_reduction < 0.0:
-                                next_amplitude = clamp(
-                                    next_amplitude - float(args.final_hold_predictive_amplitude_step),
-                                    args.min_search_amplitude,
-                                    args.max_search_amplitude,
-                                )
-                            elif segment_tone_reduction > 0.0:
-                                next_amplitude = clamp(
-                                    next_amplitude + float(args.final_hold_predictive_amplitude_step) * 0.5,
-                                    args.min_search_amplitude,
-                                    args.max_search_amplitude,
-                                )
-                        current_hold_candidate = Candidate(
-                            frequency_hz=current_hold_candidate.frequency_hz,
-                            amplitude=next_amplitude,
-                            phase_deg=next_phase_deg,
-                        )
-                        print(
-                            f"predictive tracking segment {segment_index} from source phase {segment_control_phase:.1f}° "
-                            f"rate {phase_rate_deg_per_sec:.2f}°/s bias {float(hold_phase_bias_deg):.1f}° -> "
-                            f"{current_hold_candidate.phase_deg:.1f}° amp {current_hold_candidate.amplitude:.3f}",
-                            flush=True,
-                        )
-                        hold_last_control_phase_deg = segment_control_phase
-                        hold_last_control_segment_sec = segment_sec
-                    remaining_hold_sec -= segment_sec
-                    segment_index += 1
-                    if remaining_hold_sec <= 0.0:
-                        break
-                    if args.final_hold_relock_rounds > 0:
-                        refined_best_score = None
-                        _, refined_best_score, refined_candidate = run_spsa_search(
-                            center=current_hold_candidate,
-                            spsa_rounds=args.final_hold_relock_rounds,
-                            amplitude_step=args.final_hold_lock_amplitude_step,
-                            phase_step_deg=0.0 if args.final_hold_freeze_phase else args.final_hold_lock_phase_step_deg,
-                            move_fraction=0.5,
-                            amplitude_decay=1.0,
-                            phase_decay=1.0,
-                            min_frequency_hz=args.min_search_frequency_hz,
-                            max_frequency_hz=args.max_search_frequency_hz,
-                            min_amplitude=args.min_search_amplitude,
-                            max_amplitude=args.max_search_amplitude,
-                            anti_state=anti_state,
-                            server_url=args.server_url,
-                            settle_sec=args.settle_sec,
-                            score_sec=args.confirmation_score_sec,
-                            poll_sec=args.poll_sec,
-                            baseline_rms=baseline_rms,
-                            baseline_tone_mag=baseline_score["tone_mag_mean_dbfs"],
-                            interleave_control=args.interleave_control,
-                            all_samples=all_samples,
-                            phase_prefix=f"final_lock_{segment_index:02d}",
-                            rng=np.random.default_rng(args.spsa_seed + segment_index),
-                        )
-                        refined_tone_reduction = numeric_or_none(refined_best_score.get("tone_reduction_db")) if refined_best_score is not None else None
+                            current_hold_tone_reduction = segment_tone_reduction
                         if (
-                            refined_best_score is not None
-                            and refined_best_score.get("candidate") is not None
-                            and refined_tone_reduction is not None
+                            segment_tone_reduction is not None
                             and (
-                                current_hold_tone_reduction is None
-                                or refined_tone_reduction > current_hold_tone_reduction + 1e-9
+                                best_hold_tone_reduction is None
+                                or segment_tone_reduction > best_hold_tone_reduction + 1e-9
                             )
+                            and isinstance(segment_candidate, dict)
                         ):
-                            current_hold_candidate = Candidate(**refined_best_score["candidate"])
-                            current_hold_tone_reduction = refined_tone_reduction
-                            if best_hold_tone_reduction is None or refined_tone_reduction > best_hold_tone_reduction + 1e-9:
-                                best_hold_candidate = current_hold_candidate
-                                best_hold_tone_reduction = refined_tone_reduction
+                            best_hold_tone_reduction = segment_tone_reduction
+                            best_hold_candidate = Candidate(**segment_candidate)
+                            current_hold_candidate = best_hold_candidate
+                        if args.final_hold_predictive_track and segment_control_phase is not None:
+                            measured_phase_bias_deg = signed_phase_delta_deg(
+                                segment_control_phase + 180.0,
+                                current_hold_candidate.phase_deg,
+                            )
+                            if hold_phase_bias_deg is None:
+                                hold_phase_bias_deg = measured_phase_bias_deg
+                            else:
+                                hold_phase_bias_deg = circular_mean_deg([hold_phase_bias_deg, measured_phase_bias_deg]) or measured_phase_bias_deg
+                            phase_rate_deg_per_sec = 0.0
+                            if (
+                                hold_last_control_phase_deg is not None
+                                and hold_last_control_segment_sec is not None
+                                and hold_last_control_segment_sec > 1e-9
+                            ):
+                                phase_rate_deg_per_sec = signed_phase_delta_deg(
+                                    hold_last_control_phase_deg,
+                                    segment_control_phase,
+                                ) / hold_last_control_segment_sec
+                            predicted_source_phase_deg = normalize_phase_deg(
+                                segment_control_phase + phase_rate_deg_per_sec * float(args.final_hold_predictive_horizon_sec)
+                            )
+                            next_phase_deg = normalize_phase_deg(predicted_source_phase_deg + 180.0 + float(hold_phase_bias_deg))
+                            next_amplitude = current_hold_candidate.amplitude
+                            if segment_tone_reduction is not None:
+                                if segment_tone_reduction < 0.0:
+                                    next_amplitude = clamp(
+                                        next_amplitude - float(args.final_hold_predictive_amplitude_step),
+                                        args.min_search_amplitude,
+                                        args.max_search_amplitude,
+                                    )
+                                elif segment_tone_reduction > 0.0:
+                                    next_amplitude = clamp(
+                                        next_amplitude + float(args.final_hold_predictive_amplitude_step) * 0.5,
+                                        args.min_search_amplitude,
+                                        args.max_search_amplitude,
+                                    )
+                            current_hold_candidate = Candidate(
+                                frequency_hz=current_hold_candidate.frequency_hz,
+                                amplitude=next_amplitude,
+                                phase_deg=next_phase_deg,
+                            )
+                            print(
+                                f"predictive tracking segment {segment_index} from source phase {segment_control_phase:.1f}° "
+                                f"rate {phase_rate_deg_per_sec:.2f}°/s bias {float(hold_phase_bias_deg):.1f}° -> "
+                                f"{current_hold_candidate.phase_deg:.1f}° amp {current_hold_candidate.amplitude:.3f}",
+                                flush=True,
+                            )
+                            hold_last_control_phase_deg = segment_control_phase
+                            hold_last_control_segment_sec = segment_sec
+                        remaining_hold_sec -= segment_sec
+                        segment_index += 1
+                        if remaining_hold_sec <= 0.0:
+                            break
+                        if args.final_hold_relock_rounds > 0:
+                            refined_best_score = None
+                            _, refined_best_score, refined_candidate = run_spsa_search(
+                                center=current_hold_candidate,
+                                spsa_rounds=args.final_hold_relock_rounds,
+                                amplitude_step=args.final_hold_lock_amplitude_step,
+                                phase_step_deg=0.0 if args.final_hold_freeze_phase else args.final_hold_lock_phase_step_deg,
+                                move_fraction=0.5,
+                                amplitude_decay=1.0,
+                                phase_decay=1.0,
+                                min_frequency_hz=args.min_search_frequency_hz,
+                                max_frequency_hz=args.max_search_frequency_hz,
+                                min_amplitude=args.min_search_amplitude,
+                                max_amplitude=args.max_search_amplitude,
+                                anti_state=anti_state,
+                                server_url=args.server_url,
+                                settle_sec=args.settle_sec,
+                                score_sec=args.confirmation_score_sec,
+                                poll_sec=args.poll_sec,
+                                baseline_rms=baseline_rms,
+                                baseline_tone_mag=baseline_score["tone_mag_mean_dbfs"],
+                                interleave_control=args.interleave_control,
+                                all_samples=all_samples,
+                                phase_prefix=f"final_lock_{segment_index:02d}",
+                                rng=np.random.default_rng(args.spsa_seed + segment_index),
+                            )
+                            refined_tone_reduction = numeric_or_none(refined_best_score.get("tone_reduction_db")) if refined_best_score is not None else None
+                            if (
+                                refined_best_score is not None
+                                and refined_best_score.get("candidate") is not None
+                                and refined_tone_reduction is not None
+                                and (
+                                    current_hold_tone_reduction is None
+                                    or refined_tone_reduction > current_hold_tone_reduction + 1e-9
+                                )
+                            ):
+                                current_hold_candidate = Candidate(**refined_best_score["candidate"])
+                                current_hold_tone_reduction = refined_tone_reduction
+                                if best_hold_tone_reduction is None or refined_tone_reduction > best_hold_tone_reduction + 1e-9:
+                                    best_hold_candidate = current_hold_candidate
+                                    best_hold_tone_reduction = refined_tone_reduction
 
-                final_score = combine_hold_segments(hold_segments)
+                    final_score = combine_hold_segments(hold_segments)
             else:
                 anti_state.set(80.0, 0.0, 0.0)
                 final_score = None
