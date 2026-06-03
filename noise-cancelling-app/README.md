@@ -62,6 +62,7 @@ Before starting the GUI, the phone app, or any experiment run, make sure the run
 - Make sure the Mac phone server or measurement runner is already running before the phone tries to connect
 - The GUI device dropdowns are Mac audio devices only; the phone itself is controlled over the server URL, not selected as an audio device
 - The GUI and the phone-runner now share a preflight check that verifies `adb`, `adb reverse`, the phone app foreground screen, and the phone heartbeat before a run is allowed to proceed
+- For a deterministic one-shot prep of the whole testbed, run `./.venv/bin/python scripts/prepare_phone_testbed.py` before the experiment. It routes the Mac output, configures `adb reverse`, starts or reuses the phone server and Metro, launches the Android dev client, enables the mic meter, and verifies the phone heartbeat before you start the real test.
 
 ## What it does
 

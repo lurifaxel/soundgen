@@ -15,6 +15,7 @@ Before you try to run the app, make sure these are already in place:
 - The phone is not chosen from the Mac GUI audio device lists; it talks to the Mac over the server URL in this app
 - If you start the Mac GUI, it will also try `adb reverse tcp:8765 tcp:8765` and `adb reverse tcp:8081 tcp:8081` automatically when the phone demo starts
 - If you start the Mac GUI with an attached Android phone, it will also start the phone app Metro server and open the dev-client URL so the phone lands on the app screen instead of the Expo launcher
+- For a deterministic manual prep from the repo root, run `./.venv/bin/python scripts/prepare_phone_testbed.py`. It handles the Mac output route, `adb reverse`, phone server reuse/startup, Metro reuse/startup, dev-client launch, mic-meter enable, and final phone heartbeat check in one command.
 
 ## What it does
 

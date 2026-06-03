@@ -38,6 +38,9 @@ When to stop, rerun, or abandon the idea.
 - Commit hash
 - Hardware check: explicitly verify which machine/device chain is being used (for example Mac vs RPi, and whether the phone/USB/adb path is actually connected) before running.
 
+## Setup Command
+Exact deterministic setup command used to prepare the hardware chain before the run, if any.
+
 ## Run Command
 Exact command used.
 

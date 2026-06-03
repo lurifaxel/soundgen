@@ -4,6 +4,7 @@ Before starting the GUI, the phone app, or any experiment run, make sure the run
 - For the Mac prototype / GUI / experiments: `.venv` is active, Python dependencies are installed, and the required Mac audio devices are visible.
 - For the Android phone app: the supported Node version is active, `adb` and the Android SDK are on `PATH`, and USB debugging is enabled on the phone.
 - For the phone-to-Mac demo path: the phone can reach the Mac server URL you plan to use (`adb reverse` with `http://127.0.0.1:8765` or a LAN URL), and the phone app is on the expected screen before any run starts.
+- Use `./.venv/bin/python scripts/prepare_phone_testbed.py` as the deterministic prep step for phone/Mac demo runs. It should route the Mac output, configure `adb reverse`, start or reuse the phone server and Metro, launch the Android dev client, enable the mic meter, and verify the phone heartbeat before the actual experiment begins.
 - If any prerequisite is missing, set it up before running anything; if you cannot confirm it from the README or the current shell/device state, stop and ask the user rather than assuming.
 
 Before starting or changing an experiment, create or update a brief markdown note under `docs/experiments/` using the standard template. Keep it short, and include at least: purpose, hypothesis, setup, procedure, success criteria, artifacts, results, conclusion, and next step. After the run, update the same note with the actual outcome and the artifact paths.
