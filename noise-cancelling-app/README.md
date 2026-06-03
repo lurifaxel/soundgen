@@ -116,6 +116,16 @@ For the current working `140 Hz` quiet-spot experiment, use the one-shot wrapper
 
 The wrapper now keeps the health diagnostic quiet by default, uses the same quiet baseline as the experiment, and prints the final report location plus the resolved physical device names.
 
+For the dedicated first-step predictive `140 Hz` run, use the shortcut launcher:
+
+```bash
+./.venv/bin/python scripts/run_phone_predictive_140hz.py \
+  --source-output-device "JBL Flip 5" \
+  --anti-output-device "MacBook Pro Speakers"
+```
+
+That is the simplest entry point for the predictive/adaptive path on a static `140 Hz` tone. It runs the deterministic prep, the quiet health diagnostic, and the predictive quiet-spot experiment as one bounded command, writing its artifacts under `runs/phone_predictive_140hz/`.
+
 ## What it does
 
 - Lists audio devices.
