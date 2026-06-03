@@ -40,6 +40,15 @@ class Candidate:
     phase_deg: float
 
 
+@dataclass(frozen=True)
+class SourceVarianceConfig:
+    mode: str = "none"
+    frequency_drift_hz: float = 0.0
+    frequency_drift_rate_hz: float = 0.1
+    amplitude_mod_depth: float = 0.0
+    amplitude_mod_rate_hz: float = 0.1
+
+
 class ToneState:
     def __init__(self, frequency_hz: float = 80.0, amplitude: float = 0.0, phase_deg: float = 0.0) -> None:
         self.frequency_hz = frequency_hz
@@ -59,10 +68,17 @@ class ToneState:
 
 
 class SineCallback:
-    def __init__(self, state: ToneState, sample_rate: int) -> None:
+    def __init__(
+        self,
+        state: ToneState,
+        sample_rate: int,
+        *,
+        source_variance: SourceVarianceConfig | None = None,
+    ) -> None:
         self.state = state
         self.sample_rate = sample_rate
         self.sample_index = 0
+        self.source_variance = source_variance or SourceVarianceConfig()
 
     def __call__(self, outdata: np.ndarray, frames: int, _time: Any, status: sd.CallbackFlags) -> None:
         if status:
@@ -70,10 +86,25 @@ class SineCallback:
         candidate = self.state.snapshot()
         indices = np.arange(self.sample_index, self.sample_index + frames, dtype=np.float64)
         self.sample_index += frames
+        elapsed_sec = indices / float(self.sample_rate)
+        frequency_hz = np.full(frames, candidate.frequency_hz, dtype=np.float64)
+        amplitude = np.full(frames, candidate.amplitude, dtype=np.float64)
         phase_rad = math.radians(candidate.phase_deg)
-        signal = candidate.amplitude * np.sin(
-            (2.0 * math.pi * candidate.frequency_hz * indices / float(self.sample_rate)) + phase_rad
+        if self.source_variance.mode in {"freq_drift", "both"} and self.source_variance.frequency_drift_hz != 0.0:
+            frequency_hz = frequency_hz + self.source_variance.frequency_drift_hz * np.sin(
+                2.0 * math.pi * self.source_variance.frequency_drift_rate_hz * elapsed_sec
+            )
+        if self.source_variance.mode in {"amp_mod", "both"} and self.source_variance.amplitude_mod_depth != 0.0:
+            amplitude = amplitude * (
+                1.0
+                + self.source_variance.amplitude_mod_depth
+                * np.sin(2.0 * math.pi * self.source_variance.amplitude_mod_rate_hz * elapsed_sec)
+            )
+            amplitude = np.clip(amplitude, 0.0, None)
+        phase = phase_rad + (2.0 * math.pi / float(self.sample_rate)) * np.cumsum(
+            np.concatenate(([0.0], frequency_hz[:-1]))
         )
+        signal = amplitude * np.sin(phase)
         outdata[:] = np.column_stack([signal, signal]).astype(np.float32)
 
 
@@ -915,6 +946,13 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
 
     source_state = ToneState(args.source_frequency_hz, args.source_amplitude, 0.0)
     anti_state = ToneState(args.initial_anti_frequency_hz, 0.0, 0.0)
+    source_variance = SourceVarianceConfig(
+        mode=args.source_variance_mode,
+        frequency_drift_hz=args.source_frequency_drift_hz,
+        frequency_drift_rate_hz=args.source_frequency_drift_rate_hz,
+        amplitude_mod_depth=args.source_amplitude_mod_depth,
+        amplitude_mod_rate_hz=args.source_amplitude_mod_rate_hz,
+    )
 
     config = {
         "started_utc": started_at.isoformat(),
@@ -923,6 +961,11 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "anti_output_device": args.anti_output_device,
         "source_fixture_frequency_hz": args.source_frequency_hz,
         "source_amplitude": args.source_amplitude,
+        "source_variance_mode": args.source_variance_mode,
+        "source_frequency_drift_hz": args.source_frequency_drift_hz,
+        "source_frequency_drift_rate_hz": args.source_frequency_drift_rate_hz,
+        "source_amplitude_mod_depth": args.source_amplitude_mod_depth,
+        "source_amplitude_mod_rate_hz": args.source_amplitude_mod_rate_hz,
         "source_sample_rate": args.source_sample_rate,
         "anti_sample_rate": args.anti_sample_rate,
         "search_frequencies_hz": args.search_frequencies_hz,
@@ -992,7 +1035,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         channels=2,
         samplerate=args.source_sample_rate,
         dtype="float32",
-        callback=SineCallback(source_state, args.source_sample_rate),
+        callback=SineCallback(source_state, args.source_sample_rate, source_variance=source_variance),
     )
     anti_stream = sd.OutputStream(
         device=args.anti_output_device,
@@ -1405,6 +1448,11 @@ def main() -> int:
     parser.add_argument("--anti-output-device", type=int, required=True)
     parser.add_argument("--source-frequency-hz", type=float, default=80.0)
     parser.add_argument("--source-amplitude", type=float, default=0.16)
+    parser.add_argument("--source-variance-mode", choices=("none", "freq_drift", "amp_mod", "both"), default="none")
+    parser.add_argument("--source-frequency-drift-hz", type=float, default=0.0)
+    parser.add_argument("--source-frequency-drift-rate-hz", type=float, default=0.1)
+    parser.add_argument("--source-amplitude-mod-depth", type=float, default=0.0)
+    parser.add_argument("--source-amplitude-mod-rate-hz", type=float, default=0.1)
     parser.add_argument("--source-sample-rate", type=int, default=44100)
     parser.add_argument("--anti-sample-rate", type=int, default=48000)
     parser.add_argument("--initial-anti-frequency-hz", type=float, default=80.0)
