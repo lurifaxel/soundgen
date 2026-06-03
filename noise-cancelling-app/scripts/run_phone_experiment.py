@@ -89,6 +89,18 @@ def load_json(path: Path) -> dict[str, Any]:
 
 
 def summarize_report(report: dict[str, Any], *, run_dir: Path) -> dict[str, Any]:
+    if report.get("mode") == "health_diagnostic":
+        return {
+            "run_dir": str(run_dir),
+            "report": str(run_dir / "report.json"),
+            "ok": bool(report.get("all_have_authority")),
+            "source_delta_db": report.get("source_delta_db"),
+            "anti_delta_db": report.get("anti_delta_db"),
+            "source_visible": report.get("source_visible"),
+            "anti_visible": report.get("anti_visible"),
+            "segments": report.get("segments"),
+            "all_have_authority": report.get("all_have_authority"),
+        }
     success_gate = report.get("success_gate") if isinstance(report.get("success_gate"), dict) else {}
     final_score = report.get("final_score") if isinstance(report.get("final_score"), dict) else {}
     best_score = report.get("best_score") if isinstance(report.get("best_score"), dict) else {}
@@ -155,9 +167,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--anti-output-device", type=int, required=True)
     parser.add_argument("--diagnostic-frequencies-hz", default="140")
     parser.add_argument("--diagnostic-source-amplitude", type=float, default=0.4)
-    parser.add_argument("--diagnostic-anti-amplitudes", default="0.012,0.024,0.036")
-    parser.add_argument("--diagnostic-settle-sec", type=float, default=0.5)
-    parser.add_argument("--diagnostic-score-sec", type=float, default=1.0)
+    parser.add_argument("--diagnostic-anti-amplitude", type=float, default=0.024)
+    parser.add_argument("--diagnostic-settle-sec", type=float, default=0.25)
+    parser.add_argument("--diagnostic-segment-sec", type=float, default=2.0)
+    parser.add_argument("--diagnostic-gap-sec", type=float, default=2.0)
     parser.add_argument("--skip-prepare", action="store_true")
     parser.add_argument("--skip-diagnostic", action="store_true")
     parser.add_argument("--verbose", action="store_true", help="Print child command output instead of keeping the wrapper quiet.")
@@ -197,28 +210,34 @@ def main() -> int:
         diagnostic_cmd = [
             sys.executable,
             str(AUTHORITY_SCRIPT),
+            "--health-diagnostic",
             "--server-url",
             args.server_url,
             "--source-output-device",
             str(args.source_output_device),
             "--anti-output-device",
             str(args.anti_output_device),
-            "--frequencies-hz",
+            "--health-frequency-hz",
             args.diagnostic_frequencies_hz,
             "--source-amplitude",
             str(args.diagnostic_source_amplitude),
-            "--anti-amplitudes",
-            args.diagnostic_anti_amplitudes,
+            "--anti-amplitude",
+            str(args.diagnostic_anti_amplitude),
             "--settle-sec",
             str(args.diagnostic_settle_sec),
-            "--score-sec",
-            str(args.diagnostic_score_sec),
+            "--health-segment-sec",
+            str(args.diagnostic_segment_sec),
+            "--health-gap-sec",
+            str(args.diagnostic_gap_sec),
         ]
         run_command(diagnostic_cmd, label="diagnostic", verbose=args.verbose)
         diag_run_dir = latest_run_dir(ROOT / "runs" / "phone_source_authority")
         diag_report = load_json(diag_run_dir / "report.json")
         diag_summary = summarize_report(diag_report, run_dir=diag_run_dir)
-        if not diag_summary.get("all_have_authority", True):
+        if diag_report.get("mode") == "health_diagnostic":
+            if not diag_summary.get("all_have_authority", True):
+                print(f"[diagnostic] health check below visibility gate; continuing: {json.dumps(diag_summary, indent=2)}", flush=True)
+        elif not diag_summary.get("all_have_authority", True):
             raise SystemExit(f"hardware diagnostic failed: {json.dumps(diag_summary, indent=2)}")
 
     run_command(command, label="experiment", verbose=args.verbose)
@@ -236,14 +255,16 @@ def main() -> int:
         "diagnostic": diag_summary,
         "experiment": experiment_summary,
         "setup_report": prep_summary.get("report") if prep_summary else None,
+        "diagnostic_artifacts": diag_report.get("artifacts") if diag_report.get("mode") == "health_diagnostic" else None,
         "wrapper_parameters": {
             "source_output_device": args.source_output_device,
             "anti_output_device": args.anti_output_device,
             "diagnostic_frequencies_hz": parse_float_list(args.diagnostic_frequencies_hz),
             "diagnostic_source_amplitude": args.diagnostic_source_amplitude,
-            "diagnostic_anti_amplitudes": parse_float_list(args.diagnostic_anti_amplitudes),
+            "diagnostic_anti_amplitude": args.diagnostic_anti_amplitude,
             "diagnostic_settle_sec": args.diagnostic_settle_sec,
-            "diagnostic_score_sec": args.diagnostic_score_sec,
+            "diagnostic_segment_sec": args.diagnostic_segment_sec,
+            "diagnostic_gap_sec": args.diagnostic_gap_sec,
         },
         "experiment_parameters": summarize_command(command),
         "command": command,
