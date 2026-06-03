@@ -47,6 +47,8 @@ class SourceVarianceConfig:
     frequency_drift_rate_hz: float = 0.1
     amplitude_mod_depth: float = 0.0
     amplitude_mod_rate_hz: float = 0.1
+    phase_drift_deg: float = 0.0
+    phase_drift_rate_hz: float = 0.1
 
 
 class ToneState:
@@ -101,9 +103,16 @@ class SineCallback:
                 * np.sin(2.0 * math.pi * self.source_variance.amplitude_mod_rate_hz * elapsed_sec)
             )
             amplitude = np.clip(amplitude, 0.0, None)
+        if self.source_variance.mode in {"phase_drift", "both"} and self.source_variance.phase_drift_deg != 0.0:
+            phase_offset = np.deg2rad(
+                self.source_variance.phase_drift_deg
+                * np.sin(2.0 * math.pi * self.source_variance.phase_drift_rate_hz * elapsed_sec)
+            )
+        else:
+            phase_offset = 0.0
         phase = phase_rad + (2.0 * math.pi / float(self.sample_rate)) * np.cumsum(
             np.concatenate(([0.0], frequency_hz[:-1]))
-        )
+        ) + phase_offset
         signal = amplitude * np.sin(phase)
         outdata[:] = np.column_stack([signal, signal]).astype(np.float32)
 
@@ -952,6 +961,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         frequency_drift_rate_hz=args.source_frequency_drift_rate_hz,
         amplitude_mod_depth=args.source_amplitude_mod_depth,
         amplitude_mod_rate_hz=args.source_amplitude_mod_rate_hz,
+        phase_drift_deg=args.source_phase_drift_deg,
+        phase_drift_rate_hz=args.source_phase_drift_rate_hz,
     )
 
     config = {
@@ -966,6 +977,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "source_frequency_drift_rate_hz": args.source_frequency_drift_rate_hz,
         "source_amplitude_mod_depth": args.source_amplitude_mod_depth,
         "source_amplitude_mod_rate_hz": args.source_amplitude_mod_rate_hz,
+        "source_phase_drift_deg": args.source_phase_drift_deg,
+        "source_phase_drift_rate_hz": args.source_phase_drift_rate_hz,
         "source_sample_rate": args.source_sample_rate,
         "anti_sample_rate": args.anti_sample_rate,
         "search_frequencies_hz": args.search_frequencies_hz,
@@ -1448,11 +1461,13 @@ def main() -> int:
     parser.add_argument("--anti-output-device", type=int, required=True)
     parser.add_argument("--source-frequency-hz", type=float, default=80.0)
     parser.add_argument("--source-amplitude", type=float, default=0.16)
-    parser.add_argument("--source-variance-mode", choices=("none", "freq_drift", "amp_mod", "both"), default="none")
+    parser.add_argument("--source-variance-mode", choices=("none", "freq_drift", "amp_mod", "phase_drift", "both"), default="none")
     parser.add_argument("--source-frequency-drift-hz", type=float, default=0.0)
     parser.add_argument("--source-frequency-drift-rate-hz", type=float, default=0.1)
     parser.add_argument("--source-amplitude-mod-depth", type=float, default=0.0)
     parser.add_argument("--source-amplitude-mod-rate-hz", type=float, default=0.1)
+    parser.add_argument("--source-phase-drift-deg", type=float, default=0.0)
+    parser.add_argument("--source-phase-drift-rate-hz", type=float, default=0.1)
     parser.add_argument("--source-sample-rate", type=int, default=44100)
     parser.add_argument("--anti-sample-rate", type=int, default=48000)
     parser.add_argument("--initial-anti-frequency-hz", type=float, default=80.0)
