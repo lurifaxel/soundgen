@@ -246,6 +246,20 @@ def load_secondary_path_report(path: str | None) -> dict[str, Any]:
     return {}
 
 
+def load_authority_report(path: str | None) -> dict[str, Any]:
+    if not path:
+        return {}
+    report_path = Path(path)
+    if not report_path.exists():
+        return {}
+    try:
+        with report_path.open("r", encoding="utf-8") as handle:
+            report = json.load(handle)
+    except Exception:
+        return {}
+    return report if isinstance(report, dict) else {}
+
+
 def collect_score(
     *,
     server_url: str,
@@ -379,6 +393,80 @@ def build_calibration_seed_candidate(
         "seed_metadata": seed,
         "source_frequency_hz": float(args.source_frequency_hz),
         "anti_sample_rate": int(args.anti_sample_rate),
+    }
+    return candidate, calibration
+
+
+def build_authority_seed_candidate(
+    args: argparse.Namespace,
+) -> tuple[Candidate | None, dict[str, Any] | None]:
+    authority_report = load_authority_report(getattr(args, "authority_report", None))
+    frequencies = authority_report.get("frequencies")
+    if not isinstance(frequencies, list) or not frequencies:
+        return None, None
+
+    target_frequency = float(args.source_frequency_hz)
+    summary_candidates = [entry for entry in frequencies if isinstance(entry, dict)]
+    if not summary_candidates:
+        return None, None
+    summary = min(
+        summary_candidates,
+        key=lambda entry: abs(float(entry.get("frequency_hz", target_frequency)) - target_frequency),
+    )
+
+    source_tone_mag = numeric_or_none(summary.get("source_tone_mag_dbfs"))
+    source_tone_phase = numeric_or_none(summary.get("source_tone_phase_deg"))
+    best_anti_tone_mag = numeric_or_none(summary.get("best_anti_tone_mag_dbfs"))
+    best_anti_tone_phase = numeric_or_none(summary.get("best_anti_tone_phase_deg"))
+    best_anti_amplitude = numeric_or_none(summary.get("best_anti_amplitude"))
+    if (
+        source_tone_mag is None
+        or source_tone_phase is None
+        or best_anti_tone_mag is None
+        or best_anti_tone_phase is None
+        or best_anti_amplitude is None
+    ):
+        return None, None
+
+    config = authority_report.get("config") if isinstance(authority_report.get("config"), dict) else {}
+    authority_source_amplitude = numeric_or_none(config.get("source_amplitude")) or 1.0
+    target_source_amplitude = float(args.source_amplitude)
+    amplitude_scale_db = 20.0 * math.log10(max(target_source_amplitude, 1e-12) / max(authority_source_amplitude, 1e-12))
+    target_source_tone_mag = source_tone_mag + amplitude_scale_db
+    anti_gain_db = target_source_tone_mag - best_anti_tone_mag
+    seed_amplitude = float(
+        np.clip(
+            best_anti_amplitude * 10.0 ** (anti_gain_db / 20.0),
+            float(args.min_search_amplitude),
+            float(args.max_search_amplitude),
+        )
+    )
+    seed_phase = normalize_phase_deg(source_tone_phase + 180.0 - best_anti_tone_phase)
+    candidate = Candidate(
+        frequency_hz=target_frequency,
+        amplitude=seed_amplitude,
+        phase_deg=seed_phase,
+    )
+    calibration = {
+        "seed_candidate": candidate.__dict__,
+        "seed_source": "authority_report",
+        "authority_report": getattr(args, "authority_report", None),
+        "authority_frequency_hz": float(summary.get("frequency_hz", target_frequency)),
+        "source_tone_mag_dbfs": source_tone_mag,
+        "source_tone_phase_deg": source_tone_phase,
+        "best_anti_tone_mag_dbfs": best_anti_tone_mag,
+        "best_anti_tone_phase_deg": best_anti_tone_phase,
+        "best_anti_amplitude": best_anti_amplitude,
+        "authority_source_amplitude": authority_source_amplitude,
+        "target_source_amplitude": target_source_amplitude,
+        "target_source_tone_mag_dbfs": target_source_tone_mag,
+        "anti_gain_db": anti_gain_db,
+        "estimated_relative_delay_ms": float(
+            (((source_tone_phase - best_anti_tone_phase + 180.0) % 360.0) - 180.0)
+            / 360.0
+            / max(target_frequency, 1e-12)
+            * 1000.0
+        ),
     }
     return candidate, calibration
 
@@ -1084,6 +1172,10 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             warmed_status = fetch_heartbeat(args.server_url)
             frequency_estimate = low_frequency_estimate_from_status(warmed_status)
             candidates = build_candidates(args, warmed_status)
+            authority_seed_candidate, authority_seed = build_authority_seed_candidate(args)
+            if authority_seed_candidate is not None:
+                candidates = unique_candidates([authority_seed_candidate] + candidates)
+                config["authority_seed"] = authority_seed
             explicit_seed_candidate, explicit_seed = build_explicit_seed_candidate(args)
             if explicit_seed_candidate is not None:
                 candidates = unique_candidates([explicit_seed_candidate] + candidates)
@@ -1502,6 +1594,7 @@ def main() -> int:
     parser.add_argument("--search-mode", choices=("grid", "adaptive", "spsa"), default="grid")
     parser.add_argument("--secondary-path-ir", default=None)
     parser.add_argument("--secondary-path-report", default=None)
+    parser.add_argument("--authority-report", default=None)
     parser.add_argument("--seed-frequency-hz", type=float, default=None)
     parser.add_argument("--seed-amplitude", type=float, default=None)
     parser.add_argument("--seed-phase-deg", type=float, default=None)
