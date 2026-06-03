@@ -1123,6 +1123,9 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "confirmation_repeats": args.confirmation_repeats,
         "confirmation_score_sec": args.confirmation_score_sec,
         "final_hold_relock_score_sec": args.final_hold_relock_score_sec,
+        "final_hold_predictive_track": bool(args.final_hold_predictive_track),
+        "final_hold_predictive_horizon_sec": args.final_hold_predictive_horizon_sec,
+        "final_hold_predictive_amplitude_step": args.final_hold_predictive_amplitude_step,
         "target_reduction_db": args.target_reduction_db,
         "required_success_sec": args.required_success_sec,
         "max_instant_worsening_db": args.max_instant_worsening_db,
@@ -1386,6 +1389,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 remaining_hold_sec = float(args.final_hold_sec)
                 hold_segment_sec = max(0.0, float(args.final_hold_segment_sec))
                 hold_phase_bias_deg: float | None = None
+                hold_last_control_phase_deg: float | None = None
+                hold_last_control_segment_sec: float | None = None
 
                 def collect_hold_segment(segment_index: int, candidate: Candidate, duration_sec: float) -> dict[str, Any]:
                     nonlocal hold_phase_bias_deg
@@ -1404,7 +1409,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                         all_samples.extend(control_score.pop("samples"))
 
                     control_phase_deg = numeric_or_none(control_score.get("tone_phase_mean_deg")) if control_score is not None else None
-                    if control_phase_deg is not None and not args.final_hold_freeze_phase:
+                    if control_phase_deg is not None and not args.final_hold_freeze_phase and not args.final_hold_predictive_track:
                         measured_phase_bias_deg = signed_phase_delta_deg(
                             control_phase_deg + 180.0,
                             candidate.phase_deg,
@@ -1454,6 +1459,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                     segment_sec = remaining_hold_sec if hold_segment_sec <= 0.0 else min(hold_segment_sec, remaining_hold_sec)
                     hold_segment = collect_hold_segment(segment_index, current_hold_candidate, segment_sec)
                     hold_segments.append(hold_segment)
+                    segment_control_phase = numeric_or_none(hold_segment["control"].get("tone_phase_mean_deg")) if hold_segment.get("control") is not None else None
                     segment_candidate = hold_segment["candidate"].get("candidate")
                     segment_control = hold_segment["control"].get("candidate") if hold_segment.get("control") is not None else None
                     segment_tone_reduction = None
@@ -1475,6 +1481,56 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                         best_hold_tone_reduction = segment_tone_reduction
                         best_hold_candidate = Candidate(**segment_candidate)
                         current_hold_candidate = best_hold_candidate
+                    if args.final_hold_predictive_track and segment_control_phase is not None:
+                        measured_phase_bias_deg = signed_phase_delta_deg(
+                            segment_control_phase + 180.0,
+                            current_hold_candidate.phase_deg,
+                        )
+                        if hold_phase_bias_deg is None:
+                            hold_phase_bias_deg = measured_phase_bias_deg
+                        else:
+                            hold_phase_bias_deg = circular_mean_deg([hold_phase_bias_deg, measured_phase_bias_deg]) or measured_phase_bias_deg
+                        phase_rate_deg_per_sec = 0.0
+                        if (
+                            hold_last_control_phase_deg is not None
+                            and hold_last_control_segment_sec is not None
+                            and hold_last_control_segment_sec > 1e-9
+                        ):
+                            phase_rate_deg_per_sec = signed_phase_delta_deg(
+                                hold_last_control_phase_deg,
+                                segment_control_phase,
+                            ) / hold_last_control_segment_sec
+                        predicted_source_phase_deg = normalize_phase_deg(
+                            segment_control_phase + phase_rate_deg_per_sec * float(args.final_hold_predictive_horizon_sec)
+                        )
+                        next_phase_deg = normalize_phase_deg(predicted_source_phase_deg + 180.0 + float(hold_phase_bias_deg))
+                        next_amplitude = current_hold_candidate.amplitude
+                        if segment_tone_reduction is not None:
+                            if segment_tone_reduction < 0.0:
+                                next_amplitude = clamp(
+                                    next_amplitude - float(args.final_hold_predictive_amplitude_step),
+                                    args.min_search_amplitude,
+                                    args.max_search_amplitude,
+                                )
+                            elif segment_tone_reduction > 0.0:
+                                next_amplitude = clamp(
+                                    next_amplitude + float(args.final_hold_predictive_amplitude_step) * 0.5,
+                                    args.min_search_amplitude,
+                                    args.max_search_amplitude,
+                                )
+                        current_hold_candidate = Candidate(
+                            frequency_hz=current_hold_candidate.frequency_hz,
+                            amplitude=next_amplitude,
+                            phase_deg=next_phase_deg,
+                        )
+                        print(
+                            f"predictive tracking segment {segment_index} from source phase {segment_control_phase:.1f}° "
+                            f"rate {phase_rate_deg_per_sec:.2f}°/s bias {float(hold_phase_bias_deg):.1f}° -> "
+                            f"{current_hold_candidate.phase_deg:.1f}° amp {current_hold_candidate.amplitude:.3f}",
+                            flush=True,
+                        )
+                        hold_last_control_phase_deg = segment_control_phase
+                        hold_last_control_segment_sec = segment_sec
                     remaining_hold_sec -= segment_sec
                     segment_index += 1
                     if remaining_hold_sec <= 0.0:
@@ -1626,6 +1682,9 @@ def main() -> int:
     parser.add_argument("--confirmation-repeats", type=int, default=2)
     parser.add_argument("--confirmation-score-sec", type=float, default=2.0)
     parser.add_argument("--final-hold-relock-score-sec", type=float, default=1.0)
+    parser.add_argument("--final-hold-predictive-track", action="store_true")
+    parser.add_argument("--final-hold-predictive-horizon-sec", type=float, default=0.25)
+    parser.add_argument("--final-hold-predictive-amplitude-step", type=float, default=0.004)
     parser.add_argument("--target-reduction-db", type=float, default=10.0)
     parser.add_argument("--required-success-sec", type=float, default=10.0)
     parser.add_argument("--max-instant-worsening-db", type=float, default=1.0)
