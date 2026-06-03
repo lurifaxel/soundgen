@@ -445,6 +445,79 @@ def latest_run_dir(base_dir: Path) -> Path:
     return candidates[0]
 
 
+def run_source_visibility_self_calibration(
+    *,
+    args: argparse.Namespace,
+    run_dir: Path,
+) -> tuple[float | None, dict[str, Any] | None]:
+    calibration_root = run_dir / "source_visibility_calibration"
+    calibration_root.mkdir(parents=True, exist_ok=True)
+    visibility_script = ROOT / "scripts" / "run_phone_source_visibility.py"
+    visibility_amplitudes = parse_float_list(
+        getattr(args, "calibration_source_amplitudes", "0.00,0.01,0.02,0.04,0.06,0.08,0.10,0.12,0.16")
+    )
+    visibility_cmd = [
+        sys.executable,
+        str(visibility_script),
+        "--server-url",
+        args.server_url,
+        "--source-output-device",
+        str(args.source_output_device),
+        "--source-frequency-hz",
+        f"{float(args.source_frequency_hz):g}",
+        "--source-amplitudes",
+        ",".join(f"{amplitude:g}" for amplitude in visibility_amplitudes),
+        "--output-dir",
+        str(calibration_root),
+    ]
+    print("running self-calibration source visibility sweep", flush=True)
+    result = subprocess.run(visibility_cmd, capture_output=True, text=True)
+    if result.returncode != 0:
+        if result.stdout:
+            print(f"[source-calibration] stdout:\n{result.stdout}", flush=True)
+        if result.stderr:
+            print(f"[source-calibration] stderr:\n{result.stderr}", flush=True)
+        raise subprocess.CalledProcessError(result.returncode, visibility_cmd, output=result.stdout, stderr=result.stderr)
+
+    calibration_run_dir = latest_run_dir(calibration_root)
+    calibration_report_path = calibration_run_dir / "report.json"
+    if not calibration_report_path.exists():
+        raise FileNotFoundError(f"missing source visibility report.json in {calibration_run_dir}")
+    calibration_report = json.loads(calibration_report_path.read_text(encoding="utf-8"))
+    if not isinstance(calibration_report, dict):
+        raise SystemExit("source visibility calibration produced a malformed report")
+    visible_amplitudes = calibration_report.get("visible_amplitudes")
+    chosen_amplitude = None
+    if isinstance(visible_amplitudes, list) and visible_amplitudes:
+        numeric_visible = [numeric_or_none(amplitude) for amplitude in visible_amplitudes]
+        numeric_visible = [amplitude for amplitude in numeric_visible if amplitude is not None]
+        if numeric_visible:
+            chosen_amplitude = float(min(numeric_visible))
+    if chosen_amplitude is None:
+        results = calibration_report.get("results") if isinstance(calibration_report.get("results"), list) else []
+        visible_results = []
+        for result_entry in results:
+            if not isinstance(result_entry, dict):
+                continue
+            if result_entry.get("visible") and isinstance(result_entry.get("candidate"), dict):
+                amplitude = numeric_or_none(result_entry["candidate"].get("amplitude"))
+                if amplitude is not None:
+                    visible_results.append(float(amplitude))
+        if visible_results:
+            chosen_amplitude = float(min(visible_results))
+    calibration = {
+        "calibration_source_amplitudes": visibility_amplitudes,
+        "calibration_run_dir": str(calibration_run_dir),
+        "calibration_report": str(calibration_report_path),
+        "calibration_command": visibility_cmd,
+        "selected_source_amplitude": chosen_amplitude,
+        "seed_source": "self_calibration_source_visibility",
+    }
+    if chosen_amplitude is None:
+        return None, calibration
+    return chosen_amplitude, calibration
+
+
 def collect_score(
     *,
     server_url: str,
@@ -1334,6 +1407,20 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     if not phone_mic_meter_is_ready(initial_status):
         raise RuntimeError(f"phone mic meter is not ready: {initial_status}")
 
+    selected_source_amplitude = float(args.source_amplitude)
+    source_visibility_calibration: dict[str, Any] | None = None
+    if not args.skip_source_calibration:
+        selected_source_amplitude, source_visibility_calibration = run_source_visibility_self_calibration(
+            args=args,
+            run_dir=run_dir,
+        )
+        if selected_source_amplitude is None:
+            raise SystemExit(
+                "self-calibration did not find a visible source amplitude; "
+                f"adjust the source level or placement and rerun: {json.dumps(source_visibility_calibration, indent=2)}"
+            )
+        args.source_amplitude = float(selected_source_amplitude)
+
     source_state = ToneState(args.source_frequency_hz, args.source_amplitude, 0.0)
     anti_state = ToneState(args.initial_anti_frequency_hz, 0.0, 0.0)
     source_variance = SourceVarianceConfig(
@@ -1353,6 +1440,9 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "anti_output_device": args.anti_output_device,
         "source_fixture_frequency_hz": args.source_frequency_hz,
         "source_amplitude": args.source_amplitude,
+        "requested_source_amplitude": selected_source_amplitude,
+        "calibration_source_amplitudes": parse_float_list(args.calibration_source_amplitudes),
+        "skip_source_calibration": bool(args.skip_source_calibration),
         "source_variance_mode": args.source_variance_mode,
         "source_frequency_drift_hz": args.source_frequency_drift_hz,
         "source_frequency_drift_rate_hz": args.source_frequency_drift_rate_hz,
@@ -1413,6 +1503,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "interleave_control": args.interleave_control,
         "secondary_path_ir": args.secondary_path_ir,
         "secondary_path_report": args.secondary_path_report,
+        "source_visibility_calibration": source_visibility_calibration,
         "algorithm_note": "Optimizer scores candidate anti-tones from phone RMS plus low-frequency telemetry; it does not read the source fixture frequency.",
     }
     (run_dir / "config.json").write_text(json.dumps(config, indent=2) + "\n")
@@ -1991,6 +2082,11 @@ def main() -> int:
     parser.add_argument("--anti-output-device", type=int, required=True)
     parser.add_argument("--source-frequency-hz", type=float, default=80.0)
     parser.add_argument("--source-amplitude", type=float, default=0.16)
+    parser.add_argument(
+        "--calibration-source-amplitudes",
+        default="0.00,0.01,0.02,0.04,0.06,0.08,0.10,0.12,0.16",
+        help="Ascending source amplitudes used by the built-in source visibility calibration.",
+    )
     parser.add_argument("--source-variance-mode", choices=("none", "freq_drift", "amp_mod", "phase_drift", "both"), default="none")
     parser.add_argument("--source-frequency-drift-hz", type=float, default=0.0)
     parser.add_argument("--source-frequency-drift-rate-hz", type=float, default=0.1)
@@ -2011,6 +2107,7 @@ def main() -> int:
     parser.add_argument("--secondary-path-ir", default=None)
     parser.add_argument("--secondary-path-report", default=None)
     parser.add_argument("--authority-report", default=None)
+    parser.add_argument("--skip-source-calibration", action="store_true")
     parser.add_argument("--seed-frequency-hz", type=float, default=None)
     parser.add_argument("--seed-amplitude", type=float, default=None)
     parser.add_argument("--seed-phase-deg", type=float, default=None)
