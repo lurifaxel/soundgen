@@ -2106,7 +2106,7 @@ def main() -> int:
     parser.add_argument("--source-output-device", required=True)
     parser.add_argument("--anti-output-device", required=True)
     parser.add_argument("--source-frequency-hz", type=float, default=80.0)
-    parser.add_argument("--source-amplitude", type=float, default=0.08)
+    parser.add_argument("--source-amplitude", type=float, default=0.06)
     parser.add_argument(
         "--calibration-source-amplitudes",
         default="0.00,0.01,0.02,0.04,0.06,0.08",
