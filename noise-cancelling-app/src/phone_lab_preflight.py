@@ -90,11 +90,16 @@ def _read_phone_foreground(adb: str) -> tuple[bool, str]:
 
     focused = " | ".join(lines)
     current_focus_lines = [line for line in lines if "mCurrentFocus=" in line]
-    if any("DevLauncherActivity" in line for line in current_focus_lines):
+    focused_app_lines = [line for line in lines if "mFocusedApp=" in line]
+    if any("DevLauncherActivity" in line for line in current_focus_lines + focused_app_lines):
         return False, focused
-    if not current_focus_lines or any("mCurrentFocus=null" in line for line in current_focus_lines):
-        return False, focused
-    ok = any(EXPECTED_PHONE_PACKAGE in line and EXPECTED_PHONE_ACTIVITY_HINT in line for line in current_focus_lines)
+    current_focus_ok = any(
+        EXPECTED_PHONE_PACKAGE in line and EXPECTED_PHONE_ACTIVITY_HINT in line for line in current_focus_lines
+    )
+    focused_app_ok = any(
+        EXPECTED_PHONE_PACKAGE in line and EXPECTED_PHONE_ACTIVITY_HINT in line for line in focused_app_lines
+    )
+    ok = current_focus_ok or focused_app_ok
     return ok, focused
 
 
