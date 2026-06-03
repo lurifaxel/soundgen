@@ -31,6 +31,10 @@ def summarize_frequency(
 ) -> dict[str, Any]:
     source_rms = source_score.get("rms_mean_dbfs")
     ambient_rms = ambient_score.get("rms_mean_dbfs")
+    source_tone_mag = source_score.get("tone_mag_mean_dbfs")
+    source_tone_phase = source_score.get("tone_phase_mean_deg")
+    source_tone_confidence = source_score.get("tone_confidence_mean_db")
+    source_tone_stability = source_score.get("tone_stability_mean")
     best_anti = max(
         anti_scores,
         key=lambda score: float(score.get("rms_mean_dbfs") if isinstance(score.get("rms_mean_dbfs"), (int, float)) else -999.0),
@@ -52,9 +56,17 @@ def summarize_frequency(
         "frequency_hz": frequency_hz,
         "source_rms_dbfs": source_rms,
         "ambient_rms_dbfs": ambient_rms,
+        "source_tone_mag_dbfs": source_tone_mag,
+        "source_tone_phase_deg": source_tone_phase,
+        "source_tone_confidence_db": source_tone_confidence,
+        "source_tone_stability_mean": source_tone_stability,
         "source_vs_ambient_db": source_vs_ambient_db,
         "best_anti_rms_dbfs": best_anti_rms,
         "best_anti_amplitude": best_anti.get("candidate", {}).get("amplitude") if best_anti else None,
+        "best_anti_tone_mag_dbfs": best_anti.get("tone_mag_mean_dbfs") if best_anti else None,
+        "best_anti_tone_phase_deg": best_anti.get("tone_phase_mean_deg") if best_anti else None,
+        "best_anti_tone_confidence_db": best_anti.get("tone_confidence_mean_db") if best_anti else None,
+        "best_anti_tone_stability_mean": best_anti.get("tone_stability_mean") if best_anti else None,
         "anti_vs_source_db": anti_vs_source_db,
         "allowed_anti_deficit_db": allowed_anti_deficit_db,
         "has_authority": has_authority,

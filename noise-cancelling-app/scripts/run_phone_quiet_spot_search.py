@@ -383,6 +383,24 @@ def build_calibration_seed_candidate(
     return candidate, calibration
 
 
+def build_explicit_seed_candidate(args: argparse.Namespace) -> tuple[Candidate | None, dict[str, Any] | None]:
+    seed_frequency = numeric_or_none(getattr(args, "seed_frequency_hz", None))
+    seed_amplitude = numeric_or_none(getattr(args, "seed_amplitude", None))
+    seed_phase_deg = numeric_or_none(getattr(args, "seed_phase_deg", None))
+    if seed_frequency is None or seed_amplitude is None or seed_phase_deg is None:
+        return None, None
+    candidate = Candidate(
+        frequency_hz=float(seed_frequency),
+        amplitude=float(seed_amplitude),
+        phase_deg=float(seed_phase_deg),
+    )
+    calibration = {
+        "seed_candidate": candidate.__dict__,
+        "seed_source": "explicit",
+    }
+    return candidate, calibration
+
+
 def build_refinement_candidates(
     center: Candidate,
     *,
@@ -1066,6 +1084,10 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             warmed_status = fetch_heartbeat(args.server_url)
             frequency_estimate = low_frequency_estimate_from_status(warmed_status)
             candidates = build_candidates(args, warmed_status)
+            explicit_seed_candidate, explicit_seed = build_explicit_seed_candidate(args)
+            if explicit_seed_candidate is not None:
+                candidates = unique_candidates([explicit_seed_candidate] + candidates)
+                config["explicit_seed"] = explicit_seed
             calibration_candidate, calibration = build_calibration_seed_candidate(
                 args,
                 search_frequencies=sorted({candidate.frequency_hz for candidate in candidates}),
@@ -1480,6 +1502,9 @@ def main() -> int:
     parser.add_argument("--search-mode", choices=("grid", "adaptive", "spsa"), default="grid")
     parser.add_argument("--secondary-path-ir", default=None)
     parser.add_argument("--secondary-path-report", default=None)
+    parser.add_argument("--seed-frequency-hz", type=float, default=None)
+    parser.add_argument("--seed-amplitude", type=float, default=None)
+    parser.add_argument("--seed-phase-deg", type=float, default=None)
     parser.add_argument("--spsa-rounds", type=int, default=4)
     parser.add_argument("--spsa-amplitude-step", type=float, default=0.02)
     parser.add_argument("--spsa-phase-step-deg", type=float, default=30.0)
