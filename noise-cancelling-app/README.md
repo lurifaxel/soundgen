@@ -65,6 +65,56 @@ Before starting the GUI, the phone app, or any experiment run, make sure the run
 - For a deterministic one-shot prep of the whole testbed, run `./.venv/bin/python scripts/prepare_phone_testbed.py` before the experiment. It routes the Mac output, configures `adb reverse`, starts or reuses the phone server and Metro, launches the Android dev client, enables the mic meter, and verifies the phone heartbeat before you start the real test.
 - For the one-command phone/Mac experiment path, run `./.venv/bin/python scripts/run_phone_experiment.py --source-output-device <id> --anti-output-device <id> -- <experiment command>`. It prepares the testbed, runs the authority diagnostic, executes the experiment command, and prints a short final summary from the produced `report.json`.
 
+### Recommended phone/Mac runs
+
+The scripts accept either device indices or device names. They now fail fast if the source and anti output resolve to the same physical device.
+
+For the quiet health diagnostic that we use as the default loudness check, run:
+
+```bash
+./.venv/bin/python scripts/run_phone_source_authority.py \
+  --health-diagnostic \
+  --source-output-device "NoMachine Audio Adapter" \
+  --anti-output-device "MacBook Pro Speakers" \
+  --health-frequency-hz 140 \
+  --source-amplitude 0.06 \
+  --anti-amplitude 0.018
+```
+
+That checks the phone-visible source and anti paths at the quieter baseline and writes `config.json`, `report.json`, the phone samples, the WAV waveforms, and the full SVG summary under `runs/phone_source_authority/`.
+
+For the current working `140 Hz` quiet-spot experiment, use the one-shot wrapper with the quiet health diagnostic plus the predictive quiet-spot run:
+
+```bash
+./.venv/bin/python scripts/run_phone_experiment.py \
+  --source-output-device "NoMachine Audio Adapter" \
+  --anti-output-device "MacBook Pro Speakers" \
+  --server-url http://127.0.0.1:8765 \
+  -- \
+  ./.venv/bin/python scripts/run_phone_quiet_spot_search.py \
+    --source-output-device "NoMachine Audio Adapter" \
+    --anti-output-device "MacBook Pro Speakers" \
+    --server-url http://127.0.0.1:8765 \
+    --source-frequency-hz 140 \
+    --search-frequencies-hz 140 \
+    --search-mode spsa \
+    --search-amplitudes 0.07,0.09,0.11 \
+    --search-phases-deg 240,250,260,270 \
+    --spsa-rounds 2 \
+    --baseline-sec 1.0 \
+    --score-sec 1.0 \
+    --confirmation-candidates 1 \
+    --confirmation-repeats 1 \
+    --confirmation-score-sec 1.0 \
+    --final-hold-sec 2.0 \
+    --final-hold-predictive-track \
+    --final-hold-predictive-horizon-sec 0.25 \
+    --final-hold-predictive-amplitude-step 0.004 \
+    --interleave-control
+```
+
+The wrapper now keeps the health diagnostic quiet by default, uses the same quiet baseline as the experiment, and prints the final report location plus the resolved physical device names.
+
 ## What it does
 
 - Lists audio devices.
@@ -283,11 +333,11 @@ To run the JBL/MacBook/phone quiet-spot search without telling the optimizer the
 
 ```bash
 python scripts/run_phone_quiet_spot_search.py \
-  --source-output-device 3 \
-  --anti-output-device 2 \
+  --source-output-device "NoMachine Audio Adapter" \
+  --anti-output-device "MacBook Pro Speakers" \
   --server-url http://127.0.0.1:8765 \
   --source-frequency-hz 80 \
-  --source-amplitude 0.16 \
+  --source-amplitude 0.06 \
   --search-frequencies-hz auto \
   --search-mode adaptive \
   --interleave-control \
@@ -301,11 +351,11 @@ If you have already measured the speaker-to-phone secondary path, you can seed t
 
 ```bash
 python scripts/run_phone_quiet_spot_search.py \
-  --source-output-device 3 \
-  --anti-output-device 2 \
+  --source-output-device "NoMachine Audio Adapter" \
+  --anti-output-device "MacBook Pro Speakers" \
   --server-url http://127.0.0.1:8765 \
   --source-frequency-hz 140 \
-  --source-amplitude 0.16 \
+  --source-amplitude 0.06 \
   --search-frequencies-hz auto \
   --search-mode adaptive \
   --interleave-control \
@@ -321,8 +371,8 @@ To run the full proof suite for the target frequencies, use:
 
 ```bash
 python scripts/run_phone_quiet_spot_suite.py \
-  --source-output-device 3 \
-  --anti-output-device 2 \
+  --source-output-device "NoMachine Audio Adapter" \
+  --anti-output-device "MacBook Pro Speakers" \
   --server-url http://127.0.0.1:8765
 ```
 
@@ -332,8 +382,8 @@ Before a long quiet-spot search, check whether the MacBook speaker has enough ac
 
 ```bash
 python scripts/run_phone_source_authority.py \
-  --source-output-device 3 \
-  --anti-output-device 2 \
+  --source-output-device "NoMachine Audio Adapter" \
+  --anti-output-device "MacBook Pro Speakers" \
   --server-url http://127.0.0.1:8765
 ```
 
