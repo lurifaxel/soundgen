@@ -7,6 +7,7 @@ Some items below are from older LG_H870 phone-tone or phone-reference experiment
 
 - The experiment note for each run stays in `docs/experiments/YYYY-MM-DD_HH-MM_<slug>.md`.
 - The skill should stay generic; specific findings belong here or in the relevant experiment note.
+- A one-shot experiment wrapper is only reliable if it knows the experiment output root it should inspect afterward. If it guesses the wrong root, it can read a stale report from another family and make the run look inconsistent.
 - The LG_H870 can produce a clearly audible `1000 Hz` tone when the app is in the right state and the run starts cleanly.
 - The same phone does not reliably produce an ear-audible `120 Hz` tone in the same setup, even when the run completes and the mic sees a signal.
 - A back-to-back `1000 Hz` run can collapse in mic strength compared with the first clean-start run.

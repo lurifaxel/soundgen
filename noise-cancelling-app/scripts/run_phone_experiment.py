@@ -84,7 +84,11 @@ def summarize_setup(report: dict[str, Any], *, run_dir: Path) -> dict[str, Any]:
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server-url", default="http://127.0.0.1:8765")
-    parser.add_argument("--run-dir-root", default="runs/phone_quiet_spot_search")
+    parser.add_argument(
+        "--experiment-run-root",
+        default="runs/phone_quiet_spot_search",
+        help="Root directory where the wrapped experiment writes its run subdirectory.",
+    )
     parser.add_argument("--report-name", default="report.json")
     parser.add_argument("--source-output-device", type=int, required=True)
     parser.add_argument("--anti-output-device", type=int, required=True)
@@ -101,7 +105,7 @@ def parse_args() -> argparse.Namespace:
 def main() -> int:
     args = parse_args()
     started_at = datetime.now(timezone.utc)
-    wrapper_root = Path(args.run_dir_root)
+    wrapper_root = Path(args.experiment_run_root)
     summary_file = Path(args.summary_file) if args.summary_file else wrapper_root / f"{started_at.strftime('%Y%m%d-%H%M%S')}_phone_experiment_summary.json"
 
     if not args.command:
