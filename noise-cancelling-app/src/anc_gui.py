@@ -49,6 +49,11 @@ def build_phone_app_launch_cmd(adb: str) -> list[str]:
     ]
 
 
+def _macos_switch_audio_source_name() -> str | None:
+    tool = shutil.which("SwitchAudioSource")
+    return tool
+
+
 def format_phone_tone_measurement_lines(stats: dict[str, object], frequency_hz: float) -> list[str]:
     before = stats.get("before", {})
     during = stats.get("during", {})
@@ -527,8 +532,11 @@ class AncLabApp(tk.Tk):
 
         default_in = sd.default.device[0]
         default_out = sd.default.device[1]
+        speaker_index = self._find_device_index_by_hint("macbook", "pro speakers")
         if self._device_entries:
-            if default_out is None or default_out < 0:
+            if speaker_index >= 0:
+                default_out = speaker_index
+            elif default_out is None or default_out < 0:
                 default_out = self._device_entries[0][0]
             if default_in is None or default_in < 0:
                 default_in = self._device_entries[0][0]
@@ -536,6 +544,7 @@ class AncLabApp(tk.Tk):
             self._set_combobox_by_index(self.anc_output_combo, default_out)
             self._set_combobox_by_index(self.anc_input_combo, default_in)
             self._set_quiet_spot_device_defaults()
+            self._ensure_human_audible_default_output(speaker_index)
             self._sync_device_selection()
         self._log(f"Loaded {len(self._device_entries)} audio devices.")
 
@@ -554,6 +563,30 @@ class AncLabApp(tk.Tk):
             if all(needle in lowered_label for needle in lowered_needles):
                 return index
         return -1
+
+    def _ensure_human_audible_default_output(self, speaker_index: int) -> None:
+        if speaker_index < 0:
+            return
+        tool = _macos_switch_audio_source_name()
+        if tool is None:
+            self._log("SwitchAudioSource not found; leaving the Mac output route unchanged.")
+            return
+        try:
+            result = subprocess.run(
+                [tool, "-s", "MacBook Pro Speakers"],
+                cwd=str(ROOT),
+                capture_output=True,
+                text=True,
+                timeout=10.0,
+                check=True,
+            )
+            detail = (result.stdout or result.stderr or "ok").strip()
+            self._log(f"Set Mac system output to MacBook Pro Speakers ({detail})")
+        except subprocess.CalledProcessError as exc:
+            detail = (exc.stdout or exc.stderr or str(exc)).strip()
+            self._log(f"Could not set Mac system output to MacBook Pro Speakers: {detail}")
+        except Exception as exc:  # pragma: no cover - defensive startup path
+            self._log(f"Could not set Mac system output to MacBook Pro Speakers: {exc}")
 
     def _set_quiet_spot_device_defaults(self) -> None:
         source_index = self._find_device_index_by_hint("jbl", "flip")

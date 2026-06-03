@@ -215,6 +215,30 @@ def estimate_dominant_tone_frequency(
     }
 
 
+def resolve_default_output_device(preferred_hint: str = "MacBook Pro Speakers") -> int | None:
+    """Prefer the built-in Mac speakers when the caller did not choose an output device.
+
+    The harness should default to a human-audible path rather than inheriting whatever
+    macOS last routed to Bluetooth or a virtual adapter.
+    """
+
+    try:
+        devices = sd.query_devices()
+    except Exception:
+        return None
+
+    preferred = preferred_hint.lower()
+    fallback: int | None = None
+    for index, device in enumerate(devices):
+        if int(device.get("max_output_channels", 0) or 0) <= 0:
+            continue
+        if fallback is None:
+            fallback = index
+        if preferred in str(device.get("name", "")).lower():
+            return index
+    return fallback
+
+
 def build_tone_lock_seed(
     signal: np.ndarray,
     sample_rate: int,
@@ -2430,6 +2454,9 @@ def main() -> None:
     if args.list_devices:
         list_devices()
         return
+
+    if args.output_device is None:
+        args.output_device = resolve_default_output_device()
 
     cfg = RunConfig(
         sample_rate=args.sample_rate,
