@@ -7,6 +7,7 @@ import argparse
 import itertools
 import json
 import math
+import subprocess
 import threading
 import time
 import urllib.request
@@ -436,6 +437,14 @@ def load_authority_report(path: str | None) -> dict[str, Any]:
     return report if isinstance(report, dict) else {}
 
 
+def latest_run_dir(base_dir: Path) -> Path:
+    candidates = [path for path in base_dir.iterdir() if path.is_dir()]
+    if not candidates:
+        raise FileNotFoundError(f"no run subdirectory found under {base_dir}")
+    candidates.sort(key=lambda path: path.stat().st_mtime, reverse=True)
+    return candidates[0]
+
+
 def collect_score(
     *,
     server_url: str,
@@ -590,6 +599,21 @@ def build_authority_seed_candidate(
     args: argparse.Namespace,
 ) -> tuple[Candidate | None, dict[str, Any] | None]:
     authority_report = load_authority_report(getattr(args, "authority_report", None))
+    return build_authority_seed_candidate_from_report(
+        args,
+        authority_report,
+        authority_report_path=getattr(args, "authority_report", None),
+        seed_source="authority_report",
+    )
+
+
+def build_authority_seed_candidate_from_report(
+    args: argparse.Namespace,
+    authority_report: dict[str, Any],
+    *,
+    authority_report_path: str | None = None,
+    seed_source: str = "authority_report",
+) -> tuple[Candidate | None, dict[str, Any] | None]:
     frequencies = authority_report.get("frequencies")
     if not isinstance(frequencies, list) or not frequencies:
         return None, None
@@ -638,8 +662,8 @@ def build_authority_seed_candidate(
     )
     calibration = {
         "seed_candidate": candidate.__dict__,
-        "seed_source": "authority_report",
-        "authority_report": getattr(args, "authority_report", None),
+        "seed_source": seed_source,
+        "authority_report": authority_report_path,
         "authority_frequency_hz": float(summary.get("frequency_hz", target_frequency)),
         "source_tone_mag_dbfs": source_tone_mag,
         "source_tone_phase_deg": source_tone_phase,
@@ -657,6 +681,68 @@ def build_authority_seed_candidate(
             * 1000.0
         ),
     }
+    return candidate, calibration
+
+
+def run_authority_self_calibration(
+    *,
+    args: argparse.Namespace,
+    run_dir: Path,
+) -> tuple[Candidate | None, dict[str, Any] | None]:
+    calibration_root = run_dir / "authority_calibration"
+    calibration_root.mkdir(parents=True, exist_ok=True)
+    calibration_script = ROOT / "scripts" / "run_phone_source_authority.py"
+    calibration_cmd = [
+        sys.executable,
+        str(calibration_script),
+        "--server-url",
+        args.server_url,
+        "--source-output-device",
+        str(args.source_output_device),
+        "--anti-output-device",
+        str(args.anti_output_device),
+        "--frequencies-hz",
+        f"{float(args.source_frequency_hz):g}",
+        "--source-amplitude",
+        str(args.source_amplitude),
+        "--anti-amplitudes",
+        "0.03,0.06,0.09,0.12,0.18",
+        "--output-dir",
+        str(calibration_root),
+    ]
+    print("running self-calibration authority diagnostic", flush=True)
+    result = subprocess.run(calibration_cmd, capture_output=True, text=True)
+    if result.returncode != 0:
+        if result.stdout:
+            print(f"[self-calibration] stdout:\n{result.stdout}", flush=True)
+        if result.stderr:
+            print(f"[self-calibration] stderr:\n{result.stderr}", flush=True)
+        raise subprocess.CalledProcessError(result.returncode, calibration_cmd, output=result.stdout, stderr=result.stderr)
+
+    calibration_run_dir = latest_run_dir(calibration_root)
+    calibration_report_path = calibration_run_dir / "report.json"
+    if not calibration_report_path.exists():
+        raise FileNotFoundError(f"missing calibration report.json in {calibration_run_dir}")
+    calibration_report = load_authority_report(str(calibration_report_path))
+    if not calibration_report.get("all_have_authority", False):
+        raise SystemExit(
+            "self-calibration failed authority gate: "
+            f"{json.dumps(calibration_report, indent=2)}"
+        )
+    candidate, calibration = build_authority_seed_candidate_from_report(
+        args,
+        calibration_report,
+        authority_report_path=str(calibration_report_path),
+        seed_source="self_calibration",
+    )
+    if candidate is None or calibration is None:
+        raise SystemExit(
+            "self-calibration did not produce a usable seed candidate: "
+            f"{json.dumps(calibration_report, indent=2)}"
+        )
+    calibration["calibration_run_dir"] = str(calibration_run_dir)
+    calibration["calibration_report"] = str(calibration_report_path)
+    calibration["calibration_command"] = calibration_cmd
     return candidate, calibration
 
 
@@ -1331,6 +1417,19 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     }
     (run_dir / "config.json").write_text(json.dumps(config, indent=2) + "\n")
 
+    authority_seed_candidate: Candidate | None = None
+    authority_seed: dict[str, Any] | None = None
+    if args.authority_report:
+        authority_seed_candidate, authority_seed = build_authority_seed_candidate(args)
+    else:
+        authority_seed_candidate, authority_seed = run_authority_self_calibration(
+            args=args,
+            run_dir=run_dir,
+        )
+    if authority_seed_candidate is not None and authority_seed is not None:
+        config["authority_seed"] = authority_seed
+        (run_dir / "config.json").write_text(json.dumps(config, indent=2) + "\n")
+
     all_samples: list[dict[str, Any]] = []
     candidate_scores: list[dict[str, Any]] = []
     best_score: dict[str, Any] | None = None
@@ -1364,10 +1463,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             warmed_status = fetch_heartbeat(args.server_url)
             frequency_estimate = low_frequency_estimate_from_status(warmed_status)
             candidates = build_candidates(args, warmed_status)
-            authority_seed_candidate, authority_seed = build_authority_seed_candidate(args)
             if authority_seed_candidate is not None:
                 candidates = unique_candidates([authority_seed_candidate] + candidates)
-                config["authority_seed"] = authority_seed
             explicit_seed_candidate, explicit_seed = build_explicit_seed_candidate(args)
             if explicit_seed_candidate is not None:
                 candidates = unique_candidates([explicit_seed_candidate] + candidates)
