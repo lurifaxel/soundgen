@@ -12,6 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 WRAPPER = ROOT / "scripts" / "run_phone_experiment.py"
 QUIET_SPOT_SCRIPT = ROOT / "scripts" / "run_phone_quiet_spot_search.py"
+DEFAULT_SOURCE_AMPLITUDE = "0.06"
 
 
 def parse_args() -> argparse.Namespace:
@@ -68,6 +69,9 @@ def build_command(args: argparse.Namespace) -> list[str]:
         args.experiment_run_root,
         "--source-frequency-hz",
         f"{args.source_frequency_hz:g}",
+        "--source-amplitude",
+        DEFAULT_SOURCE_AMPLITUDE,
+        "--skip-source-calibration",
         "--search-frequencies-hz",
         "140",
         "--search-mode",
