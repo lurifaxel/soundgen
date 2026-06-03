@@ -154,8 +154,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--source-output-device", type=int, required=True)
     parser.add_argument("--anti-output-device", type=int, required=True)
     parser.add_argument("--diagnostic-frequencies-hz", default="140")
-    parser.add_argument("--diagnostic-source-amplitude", type=float, default=1.0)
-    parser.add_argument("--diagnostic-anti-amplitudes", default="0.03,0.06,0.09,0.12,0.18")
+    parser.add_argument("--diagnostic-source-amplitude", type=float, default=0.4)
+    parser.add_argument("--diagnostic-anti-amplitudes", default="0.012,0.024,0.036")
+    parser.add_argument("--diagnostic-settle-sec", type=float, default=0.5)
+    parser.add_argument("--diagnostic-score-sec", type=float, default=1.0)
     parser.add_argument("--skip-prepare", action="store_true")
     parser.add_argument("--skip-diagnostic", action="store_true")
     parser.add_argument("--verbose", action="store_true", help="Print child command output instead of keeping the wrapper quiet.")
@@ -207,6 +209,10 @@ def main() -> int:
             str(args.diagnostic_source_amplitude),
             "--anti-amplitudes",
             args.diagnostic_anti_amplitudes,
+            "--settle-sec",
+            str(args.diagnostic_settle_sec),
+            "--score-sec",
+            str(args.diagnostic_score_sec),
         ]
         run_command(diagnostic_cmd, label="diagnostic", verbose=args.verbose)
         diag_run_dir = latest_run_dir(ROOT / "runs" / "phone_source_authority")
@@ -236,6 +242,8 @@ def main() -> int:
             "diagnostic_frequencies_hz": parse_float_list(args.diagnostic_frequencies_hz),
             "diagnostic_source_amplitude": args.diagnostic_source_amplitude,
             "diagnostic_anti_amplitudes": parse_float_list(args.diagnostic_anti_amplitudes),
+            "diagnostic_settle_sec": args.diagnostic_settle_sec,
+            "diagnostic_score_sec": args.diagnostic_score_sec,
         },
         "experiment_parameters": summarize_command(command),
         "command": command,
