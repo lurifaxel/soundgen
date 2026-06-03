@@ -76,15 +76,16 @@ Key rerun numbers:
 - control tone reduction for the same hold: baseline comparison came from a same-duration source-only control run
 - success gate: not met
 - the predictor updated 8 times during the hold and stayed on a real anti-tone seed, but the amplitude correction rule still drifted toward silence
+- the later rerun improved to `0.782 dB` final tone reduction, but the environment was contaminated by people walking in front of the source and the Mac anti-signal was not clearly audible to the human observer, so treat this as a useful algorithmic signal but not a clean physical proof
 
 ## Decision
 - `tune`
 
 ## Conclusion
-The continuous predictor is now real and end-to-end, but the current update rule is too weak to hold cancellation under mild phase drift. The current implementation is a useful baseline to tune further, not a final tracker.
+The continuous predictor is now real and end-to-end, but the current update rule is still not strong enough to hold cancellation under mild phase drift. The current implementation is a useful baseline to tune further, not a final tracker, and the latest rerun was contaminated enough that it should not be treated as a clean end-state validation.
 
 ## Next Step
 Tune the continuous update rule, likely by reducing the amplitude correction aggressiveness and/or strengthening the phase update model before trying a longer hold.
 
 ## Notes
-This run is specifically about continuous updates during the hold, not another relock cadence tweak. The wrapper was quiet by default and worked as intended for the end-to-end flow.
+This run is specifically about continuous updates during the hold, not another relock cadence tweak. The wrapper was quiet by default and worked as intended for the end-to-end flow. The environment during the last rerun was not clean enough for a human-audible conclusion about Mac anti-signal output.

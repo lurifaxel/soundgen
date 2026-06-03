@@ -26,6 +26,10 @@ def find_switch_audio_source() -> str | None:
     return tool
 
 
+def find_osascript() -> str | None:
+    return shutil.which("osascript")
+
+
 def route_macos_output(device_name: str = "MacBook Pro Speakers") -> dict[str, Any]:
     tool = find_switch_audio_source()
     if tool is None:
@@ -55,6 +59,51 @@ def route_macos_output(device_name: str = "MacBook Pro Speakers") -> dict[str, A
         return {"ok": False, "detail": detail, "device_name": device_name}
     except Exception as exc:  # pragma: no cover - defensive setup path
         return {"ok": False, "detail": str(exc), "device_name": device_name}
+
+
+def get_macos_output_volume() -> dict[str, Any]:
+    tool = find_osascript()
+    if tool is None:
+        return {"ok": False, "detail": "osascript not found"}
+    try:
+        result = subprocess.run(
+            [tool, "-e", "output volume of (get volume settings)"],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            timeout=10.0,
+            check=True,
+        )
+        raw = (result.stdout or result.stderr or "").strip()
+        volume = int(float(raw))
+        return {"ok": True, "detail": "queried", "volume": volume}
+    except Exception as exc:  # pragma: no cover - defensive setup path
+        return {"ok": False, "detail": str(exc)}
+
+
+def ensure_macos_output_volume(volume: int = 100) -> dict[str, Any]:
+    tool = find_osascript()
+    if tool is None:
+        return {"ok": False, "detail": "osascript not found", "target_volume": int(volume)}
+    try:
+        result = subprocess.run(
+            [tool, "-e", f"set volume output volume {int(volume)}"],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            timeout=10.0,
+            check=True,
+        )
+        detail = (result.stdout or result.stderr or "ok").strip()
+        current = get_macos_output_volume()
+        return {
+            "ok": bool(current.get("ok")),
+            "detail": detail,
+            "target_volume": int(volume),
+            "current_volume": current.get("volume"),
+        }
+    except Exception as exc:  # pragma: no cover - defensive setup path
+        return {"ok": False, "detail": str(exc), "target_volume": int(volume)}
 
 
 def _run_capture(cmd: list[str], *, timeout_sec: float = 10.0, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:

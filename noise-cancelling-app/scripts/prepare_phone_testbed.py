@@ -20,9 +20,11 @@ if str(ROOT) not in sys.path:
 from src.phone_lab_preflight import find_adb
 from src.phone_lab_setup import (
     ensure_adb_reverse,
+    ensure_macos_output_volume,
     ensure_phone_mic_meter,
     is_phone_metro_healthy,
     launch_phone_app,
+    get_macos_output_volume,
     phone_metro_health_url,
     route_macos_output,
     run_setup_preflight,
@@ -42,6 +44,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--public-base-url", default="http://127.0.0.1:8765")
     parser.add_argument("--run-dir", default="runs/phone_testbed_setup")
     parser.add_argument("--mac-output", default="MacBook Pro Speakers")
+    parser.add_argument("--mac-output-volume", type=int, default=100)
     parser.add_argument("--adb-reverse-port", type=int, default=8765)
     parser.add_argument("--metro-port", type=int, default=8081)
     parser.add_argument("--route-mac-output", action="store_true", default=True)
@@ -115,6 +118,10 @@ def main() -> int:
     if args.route_mac_output:
         route_result = route_macos_output(args.mac_output)
         record("mac_output", route_result)
+        volume_result = ensure_macos_output_volume(args.mac_output_volume)
+        record("mac_output_volume", volume_result)
+    else:
+        record("mac_output_volume", get_macos_output_volume())
 
     adb = find_adb()
     if adb is None:

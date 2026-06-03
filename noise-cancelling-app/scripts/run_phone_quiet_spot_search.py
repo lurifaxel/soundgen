@@ -94,14 +94,22 @@ class ContinuousPredictiveTracker:
         self.last_phase_deg: float | None = None
         self.last_elapsed_sec: float | None = None
         self.last_tone_mag_dbfs: float | None = None
+        self.best_tone_mag_dbfs: float | None = None
+        self.freeze_until_elapsed_sec: float = 0.0
+        self.freeze_reason: str | None = None
         self.update_count = 0
         self.fallback_count = 0
         self.last_update_reason = "initial"
 
     def update(self, sample: dict[str, Any], elapsed_sec: float, current_candidate: Candidate) -> Candidate | None:
         telemetry = sample.get("low_frequency_telemetry")
+        if elapsed_sec < self.freeze_until_elapsed_sec:
+            self.last_update_reason = f"frozen:{self.freeze_reason or 'backoff'}"
+            return None
         if not isinstance(telemetry, dict):
             self.fallback_count += 1
+            self.freeze_until_elapsed_sec = max(self.freeze_until_elapsed_sec, elapsed_sec + self.horizon_sec * 0.5)
+            self.freeze_reason = "missing_telemetry"
             self.last_update_reason = "missing_telemetry"
             return None
 
@@ -112,15 +120,21 @@ class ContinuousPredictiveTracker:
 
         if tone_phase is None:
             self.fallback_count += 1
+            self.freeze_until_elapsed_sec = max(self.freeze_until_elapsed_sec, elapsed_sec + self.horizon_sec * 0.5)
+            self.freeze_reason = "missing_phase"
             self.last_update_reason = "missing_phase"
             return None
 
         if confidence is not None and confidence < self.min_confidence_db:
             self.fallback_count += 1
+            self.freeze_until_elapsed_sec = max(self.freeze_until_elapsed_sec, elapsed_sec + self.horizon_sec)
+            self.freeze_reason = "low_confidence"
             self.last_update_reason = "low_confidence"
             return None
         if stability is not None and stability < self.min_stability_score:
             self.fallback_count += 1
+            self.freeze_until_elapsed_sec = max(self.freeze_until_elapsed_sec, elapsed_sec + self.horizon_sec)
+            self.freeze_reason = "low_stability"
             self.last_update_reason = "low_stability"
             return None
 
@@ -144,30 +158,57 @@ class ContinuousPredictiveTracker:
         )
 
         next_amplitude = current_candidate.amplitude
+        amp_step = min(
+            self.amplitude_step,
+            max(0.0005, current_candidate.amplitude * 0.25),
+        )
         if tone_mag is not None and self.last_tone_mag_dbfs is not None:
             tone_delta_db = tone_mag - self.last_tone_mag_dbfs
             if tone_delta_db > 0.15:
                 next_amplitude = clamp(
-                    next_amplitude - self.amplitude_step,
+                    next_amplitude - amp_step * 0.9,
                     self.min_amplitude,
                     self.max_amplitude,
                 )
+                self.freeze_until_elapsed_sec = max(self.freeze_until_elapsed_sec, elapsed_sec + self.horizon_sec * 0.35)
+                self.freeze_reason = "tone_worsened"
                 self.last_update_reason = "tone_grew"
             elif tone_delta_db < -0.15:
                 next_amplitude = clamp(
-                    next_amplitude + self.amplitude_step * 0.25,
+                    next_amplitude + amp_step * 0.35,
                     self.min_amplitude,
                     self.max_amplitude,
                 )
                 self.last_update_reason = "tone_fell"
             else:
-                self.last_update_reason = "steady"
+                if confidence is not None and confidence >= self.min_confidence_db + 3.0 and stability is not None and stability >= max(self.min_stability_score, 0.5):
+                    next_amplitude = clamp(
+                        next_amplitude + amp_step * 0.12,
+                        self.min_amplitude,
+                        self.max_amplitude,
+                    )
+                    self.last_update_reason = "steady_explore"
+                else:
+                    self.last_update_reason = "steady"
         else:
             self.last_update_reason = "phase_only"
 
         if confidence is not None and confidence < self.min_confidence_db + 1.5:
             next_amplitude = clamp(
-                next_amplitude * 0.995,
+                next_amplitude * 0.98,
+                self.min_amplitude,
+                self.max_amplitude,
+            )
+            self.freeze_until_elapsed_sec = max(self.freeze_until_elapsed_sec, elapsed_sec + self.horizon_sec * 0.5)
+            self.freeze_reason = "low_confidence_backoff"
+
+        if self.best_tone_mag_dbfs is None or (tone_mag is not None and tone_mag < self.best_tone_mag_dbfs - 1e-9):
+            self.best_tone_mag_dbfs = tone_mag
+        elif tone_mag is not None and self.best_tone_mag_dbfs is not None and tone_mag > self.best_tone_mag_dbfs + 0.2:
+            self.freeze_until_elapsed_sec = max(self.freeze_until_elapsed_sec, elapsed_sec + self.horizon_sec)
+            self.freeze_reason = "tone_above_best"
+            next_amplitude = clamp(
+                next_amplitude * 0.95,
                 self.min_amplitude,
                 self.max_amplitude,
             )
@@ -198,6 +239,9 @@ class ContinuousPredictiveTracker:
             "last_phase_deg": self.last_phase_deg,
             "last_elapsed_sec": self.last_elapsed_sec,
             "last_tone_mag_dbfs": self.last_tone_mag_dbfs,
+            "best_tone_mag_dbfs": self.best_tone_mag_dbfs,
+            "freeze_until_elapsed_sec": self.freeze_until_elapsed_sec,
+            "freeze_reason": self.freeze_reason,
         }
 
 
@@ -1522,6 +1566,11 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 ):
                     best_candidate = Candidate(**best_score["candidate"])
 
+            predictive_seed_candidate = None
+            if args.final_hold_predictive_track and authority_seed_candidate is not None:
+                predictive_seed_candidate = authority_seed_candidate
+                print(f"predictive hold using authority seed {predictive_seed_candidate}", flush=True)
+
             if (
                 args.final_hold_predictive_track
                 and authority_seed_candidate is not None
@@ -1534,6 +1583,9 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                     flush=True,
                 )
                 best_candidate = authority_seed_candidate
+
+            if predictive_seed_candidate is not None:
+                best_candidate = predictive_seed_candidate
 
             if best_candidate is not None:
                 hold_segments: list[dict[str, Any]] = []
