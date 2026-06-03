@@ -28,11 +28,11 @@ A fixed ambient/source/gap/anti sequence with recorded output waveforms will let
 - The report shows both source and anti paths are visible at the phone mic.
 
 ## Artifacts
-- [report](../../runs/phone_source_authority/20260603-153105_phone_health_diagnostic/report.json)
-- [source waveform](../../runs/phone_source_authority/20260603-153105_phone_health_diagnostic/health_diagnostic_source_waveform.wav)
-- [anti waveform](../../runs/phone_source_authority/20260603-153105_phone_health_diagnostic/health_diagnostic_anti_waveform.wav)
-- [waveform SVG](../../runs/phone_source_authority/20260603-153105_phone_health_diagnostic/health_diagnostic_summary.svg)
-- [samples](../../runs/phone_source_authority/20260603-153105_phone_health_diagnostic/phone_mic_samples.jsonl)
+- [report](../../runs/phone_source_authority/20260603-153819_phone_health_diagnostic/report.json)
+- [source waveform](../../runs/phone_source_authority/20260603-153819_phone_health_diagnostic/health_diagnostic_source_waveform.wav)
+- [anti waveform](../../runs/phone_source_authority/20260603-153819_phone_health_diagnostic/health_diagnostic_anti_waveform.wav)
+- [waveform SVG](../../runs/phone_source_authority/20260603-153819_phone_health_diagnostic/health_diagnostic_summary.svg)
+- [samples](../../runs/phone_source_authority/20260603-153819_phone_health_diagnostic/phone_mic_samples.jsonl)
 
 ## Results
 - The health sequence completed end to end.
@@ -40,9 +40,10 @@ A fixed ambient/source/gap/anti sequence with recorded output waveforms will let
 - `anti_visible=true`
 - `all_have_authority=true`
 - The waveform artifacts were written successfully.
+- The SVG now shows the entire health check as a dBFS magnitude timeline, with source and anti traces on the same axis.
 
 ## Conclusion
-The health diagnostic can now record and visualize the actual output waves while staying bounded and automated.
+The health diagnostic can now record and visualize the actual output waves across the whole check while staying bounded and automated.
 
 ## Next Step
 Use the wrapper health diagnostic as the default preflight for the next predictive experiment, and inspect the waveform SVG plus report if a run looks suspicious.

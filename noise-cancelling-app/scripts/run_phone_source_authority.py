@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import time
 import sys
 from datetime import datetime, timezone
@@ -206,6 +207,27 @@ def _render_wave_preview(points: np.ndarray, *, x: float, y: float, w: float, h:
     ]
 
 
+def _windowed_rms_dbfs_trace(points: np.ndarray, *, sample_rate: int, window_sec: float = 0.02, hop_sec: float = 0.02) -> list[tuple[float, float]]:
+    values = np.asarray(points, dtype=np.float32).reshape(-1)
+    if values.size == 0:
+        return [(0.0, -120.0)]
+    window = max(1, int(round(window_sec * sample_rate)))
+    hop = max(1, int(round(hop_sec * sample_rate)))
+    trace: list[tuple[float, float]] = []
+    for start in range(0, values.size, hop):
+        end = min(values.size, start + window)
+        if end <= start:
+            break
+        window_values = values[start:end]
+        rms = float(np.sqrt(np.mean(np.square(window_values), dtype=np.float64))) if window_values.size else 0.0
+        rms_dbfs = 20.0 * math.log10(max(rms, 1e-6))
+        center_time = (start + end) * 0.5 / float(sample_rate)
+        trace.append((center_time, rms_dbfs))
+    if not trace:
+        trace.append((0.0, -120.0))
+    return trace
+
+
 def render_health_diagnostic_summary_svg(report: dict[str, Any], run_dir: Path) -> Path | None:
     waveforms = report.get("artifacts", {}).get("waveforms")
     if not isinstance(waveforms, dict):
@@ -244,12 +266,22 @@ def render_health_diagnostic_summary_svg(report: dict[str, Any], run_dir: Path) 
 
     source_seg_range = report["waveform_segments"]["source"]["source"]
     anti_seg_range = report["waveform_segments"]["anti"]["anti"]
-    source_view = source[source_seg_range[0] : min(source_seg_range[0] + 640, source_seg_range[1])]
-    anti_view = anti[anti_seg_range[0] : min(anti_seg_range[0] + 640, anti_seg_range[1])]
-    if source_view.size < 2:
-        source_view = np.pad(source_view, (0, 2 - source_view.size))
-    if anti_view.size < 2:
-        anti_view = np.pad(anti_view, (0, 2 - anti_view.size))
+    source_trace = _windowed_rms_dbfs_trace(source, sample_rate=source_sr)
+    anti_trace = _windowed_rms_dbfs_trace(anti, sample_rate=anti_sr)
+    total_sec = float(report["config"].get("segment_sec", 2.0)) * 3.0 + float(report["config"].get("gap_sec", 2.0))
+    if total_sec <= 0.0:
+        total_sec = max(source[-1] if source.size else 1.0, anti[-1] if anti.size else 1.0)
+    y_min = -120.0
+    y_max = 0.0
+
+    def map_trace_x(time_sec: float) -> float:
+        return chart_x + 12.0 + (time_sec / max(total_sec, 1e-6)) * (chart_w - 24.0)
+
+    def map_trace_y(dbfs: float) -> float:
+        return chart_y + 20.0 + (1.0 - (dbfs - y_min) / (y_max - y_min)) * (chart_h - 90.0)
+
+    source_trace_points = [(map_trace_x(t), map_trace_y(v)) for t, v in source_trace]
+    anti_trace_points = [(map_trace_x(t), map_trace_y(v)) for t, v in anti_trace]
 
     svg = [
         '<?xml version="1.0" encoding="UTF-8"?>',
@@ -277,60 +309,47 @@ def render_health_diagnostic_summary_svg(report: dict[str, Any], run_dir: Path) 
         _svg_text(left_x + 20, left_y + 232, f"Ambient rms: {ambient_seg.get('rms_mean_dbfs')}", size=12),
         _svg_text(left_x + 20, left_y + 254, f"Source rms: {source_seg.get('rms_mean_dbfs')}", size=12),
         _svg_text(left_x + 20, left_y + 276, f"Anti rms: {anti_seg.get('rms_mean_dbfs')}", size=12),
-        _svg_text(left_x + 20, left_y + 308, "Wave previews", size=16, fill="#17302d"),
-        _svg_text(left_x + 20, left_y + 330, "The source and anti traces are recorded as actual diagnostic output waves.", size=12),
-        _svg_text(left_x + 20, left_y + 352, "The preview shows the generated waveform for each output path.", size=12),
+        _svg_text(left_x + 20, left_y + 308, "Wave magnitude timeline", size=16, fill="#17302d"),
+        _svg_text(left_x + 20, left_y + 330, "The chart shows the entire health check using the actual output waveforms.", size=12),
+        _svg_text(left_x + 20, left_y + 352, "Both traces share the same dBFS axis so their magnitudes are directly comparable.", size=12),
     ]
 
-    svg.extend(
-        _render_wave_preview(
-            source_view,
-            x=chart_x,
-            y=chart_y,
-            w=chart_w,
-            h=180.0,
-            stroke="#33658a",
-            fill="#ffffff",
-            label="Source output waveform",
-            sample_rate=source_sr,
-            segment_sec=float(report["config"].get("segment_sec", 2.0)),
-        )
-    )
-    svg.extend(
-        _render_wave_preview(
-            anti_view,
-            x=chart_x,
-            y=chart_y + 200.0,
-            w=chart_w,
-            h=180.0,
-            stroke="#6a994e",
-            fill="#ffffff",
-            label="Anti output waveform",
-            sample_rate=anti_sr,
-            segment_sec=float(report["config"].get("segment_sec", 2.0)),
-        )
-    )
+    svg.append(_svg_rect(chart_x, chart_y, chart_w, chart_h, fill="#ffffff", stroke="#d7d0c6"))
+    svg.append(_svg_text(chart_x + 12, chart_y + 20, "Source and anti output magnitude over the entire health check", size=18, fill="#17302d"))
+    svg.append(_svg_text(chart_x + 12, chart_y + 38, "Y-axis is dBFS from silence to full scale; x-axis is elapsed time across ambient, source, gap, and anti segments.", size=11, fill="#57606d"))
+    for tick in [-120, -90, -60, -30, 0]:
+        y = map_trace_y(float(tick))
+        svg.append(f'<line x1="{chart_x + 12:.2f}" y1="{y:.2f}" x2="{chart_x + chart_w - 12:.2f}" y2="{y:.2f}" stroke="#efe7da" />')
+        svg.append(_svg_text(chart_x + 4, y + 4, f"{tick}", size=10, anchor="end"))
+    for frac, label in [(0.0, "ambient"), (0.25, "source"), (0.5, "gap"), (0.75, "anti"), (1.0, "end")]:
+        x = chart_x + 12.0 + frac * (chart_w - 24.0)
+        svg.append(f'<line x1="{x:.2f}" y1="{chart_y + 56:.2f}" x2="{x:.2f}" y2="{chart_y + chart_h - 24:.2f}" stroke="#efe7da" />')
+        svg.append(_svg_text(x, chart_y + chart_h - 8, label, size=10, anchor="middle"))
 
-    timeline_y = chart_y + 400.0
-    svg.append(_svg_rect(chart_x, timeline_y, chart_w, 180.0, fill="#ffffff", stroke="#d7d0c6"))
-    svg.append(_svg_text(chart_x + 12, timeline_y + 20, "Segment timeline", size=15, fill="#17302d"))
-    total_samples = int(sum(end - start for start, end in report["waveform_segments"]["source"].values()))
-    if total_samples > 0:
-        scale = (chart_w - 24.0) / total_samples
-        x_cursor = chart_x + 12.0
-        colors = {
-            "ambient_start": "#c8d5b9",
-            "source": "#33658a",
-            "ambient_gap": "#e9c46a",
-            "anti": "#6a994e",
-        }
-        for name in ["ambient_start", "source", "ambient_gap", "anti"]:
-            start, end = report["waveform_segments"]["source"][name]
-            w = max(1.0, float(end - start) * scale)
-            svg.append(_svg_rect(x_cursor, timeline_y + 52.0, w, 42.0, fill=colors[name]))
-            svg.append(_svg_text(x_cursor + w / 2.0, timeline_y + 78.0, name, size=11, fill="#ffffff", anchor="middle"))
-            x_cursor += w
-    svg.append(_svg_text(chart_x + 12.0, timeline_y + 130.0, "The timeline shows when each wave was played during the health check.", size=11, fill="#57606d"))
+    segment_durations = [
+        ("ambient", float(report["config"].get("segment_sec", 2.0))),
+        ("source", float(report["config"].get("segment_sec", 2.0))),
+        ("gap", float(report["config"].get("gap_sec", 2.0))),
+        ("anti", float(report["config"].get("segment_sec", 2.0))),
+    ]
+    segment_colors = {
+        "ambient": "#c8d5b9",
+        "source": "#33658a",
+        "gap": "#e9c46a",
+        "anti": "#6a994e",
+    }
+    x_cursor = chart_x + 12.0
+    for name, duration_sec in segment_durations:
+        w = max(1.0, (duration_sec / max(total_sec, 1e-6)) * (chart_w - 24.0))
+        svg.append(_svg_rect(x_cursor, chart_y + 58.0, w, 18.0, fill=segment_colors[name]))
+        svg.append(_svg_text(x_cursor + w / 2.0, chart_y + 71.0, name, size=9, fill="#ffffff", anchor="middle"))
+        x_cursor += w
+
+    svg.append(_svg_polyline(source_trace_points, stroke="#33658a", width=2.2))
+    svg.append(_svg_polyline(anti_trace_points, stroke="#6a994e", width=2.2))
+    svg.append(_svg_text(chart_x + chart_w - 180.0, chart_y + 22.0, "source trace", size=11, fill="#33658a"))
+    svg.append(_svg_text(chart_x + chart_w - 180.0, chart_y + 40.0, "anti trace", size=11, fill="#6a994e"))
+    svg.append(_svg_text(chart_x + 12.0, chart_y + chart_h - 18.0, "The source trace should rise during the source segment; the anti trace should rise during the anti segment.", size=11, fill="#57606d"))
 
     trace_path = run_dir / "health_diagnostic_summary.svg"
     trace_path.write_text("\n".join(svg + ["</svg>"]), encoding="utf-8")
