@@ -1,7 +1,7 @@
 # Experiment: Continuous predictive tracker verification
 
 ## Status
-- `running`
+- `done`
 - Start time: 2026-06-03:13-25-00
 - End time: 2026-06-03:13-28-23
 
@@ -38,6 +38,7 @@ Stop if the continuous predictor does not beat the frozen-hold or chunked predic
 - `scripts/run_phone_experiment.py` as the one-shot wrapper
 - Source variance: mild phase drift only (`5 deg` at `0.02 Hz`) to exercise continuous tracking
 - Hardware check: confirm the phone heartbeat is live, the Mac output routes to the intended speaker, and the JBL is connected before the run
+- Commit hash: `dcfa5d4`
 
 ## Setup Command
 `./.venv/bin/python scripts/prepare_phone_testbed.py`
@@ -74,6 +75,7 @@ Key rerun numbers:
 - final 2-second hold tone reduction: `-0.024 dB`
 - control tone reduction for the same hold: baseline comparison came from a same-duration source-only control run
 - success gate: not met
+- the predictor updated 8 times during the hold and stayed on a real anti-tone seed, but the amplitude correction rule still drifted toward silence
 
 ## Decision
 - `tune`
