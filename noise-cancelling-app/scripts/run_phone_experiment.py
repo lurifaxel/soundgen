@@ -39,9 +39,19 @@ def parse_float_list(value: str) -> list[float]:
     return [float(part.strip()) for part in value.split(",") if part.strip()]
 
 
-def run_command(cmd: list[str], *, label: str) -> None:
-    print(f"[{label}] {' '.join(cmd)}", flush=True)
-    subprocess.run(cmd, check=True)
+def run_command(cmd: list[str], *, label: str, verbose: bool = False) -> subprocess.CompletedProcess[str]:
+    if verbose:
+        print(f"[{label}] {' '.join(cmd)}", flush=True)
+        return subprocess.run(cmd, check=True, text=True)
+    print(f"[{label}] running", flush=True)
+    result = subprocess.run(cmd, capture_output=True, text=True)
+    if result.returncode != 0:
+        if result.stdout:
+            print(f"[{label}] stdout:\n{result.stdout}", flush=True)
+        if result.stderr:
+            print(f"[{label}] stderr:\n{result.stderr}", flush=True)
+        raise subprocess.CalledProcessError(result.returncode, cmd, output=result.stdout, stderr=result.stderr)
+    return result
 
 
 def load_json(path: Path) -> dict[str, Any]:
@@ -97,6 +107,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--diagnostic-anti-amplitudes", default="0.03,0.06,0.09,0.12,0.18")
     parser.add_argument("--skip-prepare", action="store_true")
     parser.add_argument("--skip-diagnostic", action="store_true")
+    parser.add_argument("--verbose", action="store_true", help="Print child command output instead of keeping the wrapper quiet.")
     parser.add_argument("--summary-file", default=None)
     parser.add_argument("command", nargs=argparse.REMAINDER)
     return parser.parse_args()
@@ -120,7 +131,7 @@ def main() -> int:
     diag_summary: dict[str, Any] | None = None
 
     if not args.skip_prepare:
-        run_command([sys.executable, str(PREPARE_SCRIPT)], label="prepare")
+        run_command([sys.executable, str(PREPARE_SCRIPT)], label="prepare", verbose=args.verbose)
         prep_run_dir = latest_run_dir(PREPARE_RUN_ROOT)
         prep_report_path = prep_run_dir / "setup_report.json"
         if not prep_report_path.exists():
@@ -146,14 +157,14 @@ def main() -> int:
             "--anti-amplitudes",
             args.diagnostic_anti_amplitudes,
         ]
-        run_command(diagnostic_cmd, label="diagnostic")
+        run_command(diagnostic_cmd, label="diagnostic", verbose=args.verbose)
         diag_run_dir = latest_run_dir(ROOT / "runs" / "phone_source_authority")
         diag_report = load_json(diag_run_dir / "report.json")
         diag_summary = summarize_report(diag_report, run_dir=diag_run_dir)
         if not diag_summary.get("all_have_authority", True):
             raise SystemExit(f"hardware diagnostic failed: {json.dumps(diag_summary, indent=2)}")
 
-    run_command(command, label="experiment")
+    run_command(command, label="experiment", verbose=args.verbose)
 
     run_dir = latest_run_dir(wrapper_root)
     report_path = run_dir / args.report_name
@@ -171,13 +182,13 @@ def main() -> int:
     }
     summary_file.parent.mkdir(parents=True, exist_ok=True)
     summary_file.write_text(json.dumps(wrapper_summary, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps(wrapper_summary, indent=2), flush=True)
     print(
         "final:",
         f"ok={experiment_summary.get('ok')}",
         f"final_tone_reduction_db={experiment_summary.get('final_tone_reduction_db')}",
         f"best_tone_reduction_db={experiment_summary.get('best_tone_reduction_db')}",
         f"run_dir={run_dir}",
+        f"summary={summary_file}",
         flush=True,
     )
     return 0
