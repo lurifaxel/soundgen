@@ -12,6 +12,7 @@
   - `30 deg` phase drift at `0.1 Hz`: failed the gate, with `0.0 dB` tone reduction over the final hold and only `0.183 dB` RMS reduction.
   - `10 deg` phase drift at `0.05 Hz`: also failed the gate, with `-0.011 dB` tone reduction over the final hold.
 - A broader anti-tone search with widened amplitudes and adaptive rounds also failed the gate. It found short-lived local pockets, but the final 6-second hold still landed at about `-0.319 dB` tone reduction.
+- A gentler phase-drift threshold test also failed. Even with only `5 deg` drift at `0.02 Hz`, the final 6-second hold ended at about `-0.529 dB` tone reduction, so the issue is not just an overly aggressive drift setting.
 - The controller still finds local pockets during the search and relock phases, so the path is not dead. The failure is in holding a useful reduction across the full 6-second window.
 - The live chain remains healthy: `adb reverse` works, the phone heartbeat is connected, the mic meter is streaming, and the Mac can route audio to `MacBook Pro Speakers` while the JBL source is active on device `3`.
 
@@ -20,14 +21,15 @@
 - Treating the original low source amplitude (`0.16`) as sufficient for this geometry. It was too weak to make the JBL source clearly visible at the phone.
 - Assuming that short-lived SPSA pockets automatically translate into a 6-second win.
 - Assuming that simply widening the anti-tone amplitude search is enough to overcome phase drift in the current hold strategy.
+- Assuming that making the phase drift gentler will, by itself, turn the current hold family into a durable `6 dB for 6 s` solution.
 
 ## What Still Looks Plausible
 - A different stabilization strategy that tracks source phase more continuously during the hold, rather than only relocking in one-second chunks.
-- A gentler phase drift than the two tested cases, if the goal is to probe the threshold rather than stress the controller.
-- A slower phase-drift variant as a threshold check, if the goal is to measure how much movement the current path can tolerate before it collapses.
+- A materially different stabilization strategy that is not just a slight variation on relock and phase-locking.
+- A new branch that changes the lock logic enough to be meaningfully different from the current SPSA relock pattern.
 
 ## Current Constraint
-- The current calibration-seeded SPSA hold is too brittle under source phase drift: it can find local improvements, but the aggregate 6-second reduction still collapses to approximately zero.
+- The current calibration-seeded SPSA hold is too brittle under source phase drift: it can find local improvements, but the aggregate 6-second reduction still collapses even when the drift is made gentler.
 
 ## Algorithm Overview
 - The run starts from a calibration-seeded `140 Hz` anti-tone.
@@ -44,9 +46,8 @@
 - `phase-locking`: adjusting the anti-tone phase based on the measured source phase before each hold segment.
 
 ## Most Useful Next Experiments
-1. Broaden the anti-tone search space and rerun the `10 deg` phase-drift case to see whether stronger anti amplitudes can produce a durable reduction.
-2. If that still fails, test an even gentler phase drift to find the tolerance boundary.
-3. If the hold still collapses, try a different stabilization strategy that adapts more continuously during the hold.
+1. Try a materially different stabilization strategy, not just a wider search or a gentler drift.
+2. If there is no new hold family, stop spending time on this exact phase-drift branch and treat it as non-viable for the current geometry.
 
 ## What To Change
 - Keep the `140 Hz` base path, but expand the amplitude search range if the next phase-drift run is still weak.
