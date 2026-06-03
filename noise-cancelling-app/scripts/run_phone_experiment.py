@@ -39,6 +39,36 @@ def parse_float_list(value: str) -> list[float]:
     return [float(part.strip()) for part in value.split(",") if part.strip()]
 
 
+def _command_option(command: list[str], flag: str) -> str | None:
+    try:
+        index = command.index(flag)
+    except ValueError:
+        return None
+    if index + 1 >= len(command):
+        return None
+    return command[index + 1]
+
+
+def _command_float(command: list[str], flag: str) -> float | None:
+    value = _command_option(command, flag)
+    if value is None:
+        return None
+    try:
+        return float(value)
+    except ValueError:
+        return None
+
+
+def _command_float_list(command: list[str], flag: str) -> list[float] | None:
+    value = _command_option(command, flag)
+    if value is None:
+        return None
+    try:
+        return parse_float_list(value)
+    except ValueError:
+        return None
+
+
 def run_command(cmd: list[str], *, label: str, verbose: bool = False) -> subprocess.CompletedProcess[str]:
     if verbose:
         print(f"[{label}] {' '.join(cmd)}", flush=True)
@@ -88,6 +118,27 @@ def summarize_setup(report: dict[str, Any], *, run_dir: Path) -> dict[str, Any]:
         "report": str(run_dir / "setup_report.json"),
         "ok": ok,
         "steps": steps,
+    }
+
+
+def summarize_command(command: list[str]) -> dict[str, Any]:
+    return {
+        "command": command,
+        "source_frequency_hz": _command_float(command, "--source-frequency-hz"),
+        "source_amplitude": _command_float(command, "--source-amplitude"),
+        "source_variance_mode": _command_option(command, "--source-variance-mode"),
+        "source_phase_drift_deg": _command_float(command, "--source-phase-drift-deg"),
+        "source_phase_drift_rate_hz": _command_float(command, "--source-phase-drift-rate-hz"),
+        "source_frequency_drift_hz": _command_float(command, "--source-frequency-drift-hz"),
+        "source_frequency_drift_rate_hz": _command_float(command, "--source-frequency-drift-rate-hz"),
+        "source_amplitude_mod_depth": _command_float(command, "--source-amplitude-mod-depth"),
+        "source_amplitude_mod_rate_hz": _command_float(command, "--source-amplitude-mod-rate-hz"),
+        "search_amplitudes": _command_float_list(command, "--search-amplitudes"),
+        "search_phases_deg": _command_float_list(command, "--search-phases-deg"),
+        "search_frequencies_hz": _command_option(command, "--search-frequencies-hz"),
+        "final_hold_predictive_track": "--final-hold-predictive-track" in command,
+        "final_hold_predictive_horizon_sec": _command_float(command, "--final-hold-predictive-horizon-sec"),
+        "final_hold_predictive_amplitude_step": _command_float(command, "--final-hold-predictive-amplitude-step"),
     }
 
 
@@ -178,6 +229,15 @@ def main() -> int:
         "prepare": prep_summary,
         "diagnostic": diag_summary,
         "experiment": experiment_summary,
+        "setup_report": prep_summary.get("report") if prep_summary else None,
+        "wrapper_parameters": {
+            "source_output_device": args.source_output_device,
+            "anti_output_device": args.anti_output_device,
+            "diagnostic_frequencies_hz": parse_float_list(args.diagnostic_frequencies_hz),
+            "diagnostic_source_amplitude": args.diagnostic_source_amplitude,
+            "diagnostic_anti_amplitudes": parse_float_list(args.diagnostic_anti_amplitudes),
+        },
+        "experiment_parameters": summarize_command(command),
         "command": command,
     }
     summary_file.parent.mkdir(parents=True, exist_ok=True)
@@ -188,6 +248,7 @@ def main() -> int:
         f"final_tone_reduction_db={experiment_summary.get('final_tone_reduction_db')}",
         f"best_tone_reduction_db={experiment_summary.get('best_tone_reduction_db')}",
         f"run_dir={run_dir}",
+        f"setup_report={wrapper_summary.get('setup_report')}",
         f"summary={summary_file}",
         flush=True,
     )
