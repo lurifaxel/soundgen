@@ -44,6 +44,7 @@ Before starting the GUI, the phone app, or any experiment run, make sure the run
 - Activate `.venv`
 - Install the Python dependencies
 - Make sure the Mac audio devices you plan to use appear in `python src/noise_canceller.py --list-devices`
+- For the room-noise source, use the exact external speaker name shown by `--list-devices` if it is connected. In the current JBL/Mac/phone experiments that source is usually `JBL Flip 5`.
 - Use the same Mac output/input device pair consistently for the demo or experiment you are about to run
 
 ### Android phone app
@@ -74,7 +75,7 @@ For the quiet health diagnostic that we use as the default loudness check, run:
 ```bash
 ./.venv/bin/python scripts/run_phone_source_authority.py \
   --health-diagnostic \
-  --source-output-device "NoMachine Audio Adapter" \
+  --source-output-device "JBL Flip 5" \
   --anti-output-device "MacBook Pro Speakers" \
   --health-frequency-hz 140 \
   --source-amplitude 0.06 \
@@ -87,12 +88,12 @@ For the current working `140 Hz` quiet-spot experiment, use the one-shot wrapper
 
 ```bash
 ./.venv/bin/python scripts/run_phone_experiment.py \
-  --source-output-device "NoMachine Audio Adapter" \
+  --source-output-device "JBL Flip 5" \
   --anti-output-device "MacBook Pro Speakers" \
   --server-url http://127.0.0.1:8765 \
   -- \
   ./.venv/bin/python scripts/run_phone_quiet_spot_search.py \
-    --source-output-device "NoMachine Audio Adapter" \
+    --source-output-device "JBL Flip 5" \
     --anti-output-device "MacBook Pro Speakers" \
     --server-url http://127.0.0.1:8765 \
     --source-frequency-hz 140 \
@@ -333,7 +334,7 @@ To run the JBL/MacBook/phone quiet-spot search without telling the optimizer the
 
 ```bash
 python scripts/run_phone_quiet_spot_search.py \
-  --source-output-device "NoMachine Audio Adapter" \
+  --source-output-device "JBL Flip 5" \
   --anti-output-device "MacBook Pro Speakers" \
   --server-url http://127.0.0.1:8765 \
   --source-frequency-hz 80 \
@@ -351,7 +352,7 @@ If you have already measured the speaker-to-phone secondary path, you can seed t
 
 ```bash
 python scripts/run_phone_quiet_spot_search.py \
-  --source-output-device "NoMachine Audio Adapter" \
+  --source-output-device "JBL Flip 5" \
   --anti-output-device "MacBook Pro Speakers" \
   --server-url http://127.0.0.1:8765 \
   --source-frequency-hz 140 \
@@ -371,7 +372,7 @@ To run the full proof suite for the target frequencies, use:
 
 ```bash
 python scripts/run_phone_quiet_spot_suite.py \
-  --source-output-device "NoMachine Audio Adapter" \
+  --source-output-device "JBL Flip 5" \
   --anti-output-device "MacBook Pro Speakers" \
   --server-url http://127.0.0.1:8765
 ```
@@ -382,7 +383,7 @@ Before a long quiet-spot search, check whether the MacBook speaker has enough ac
 
 ```bash
 python scripts/run_phone_source_authority.py \
-  --source-output-device "NoMachine Audio Adapter" \
+  --source-output-device "JBL Flip 5" \
   --anti-output-device "MacBook Pro Speakers" \
   --server-url http://127.0.0.1:8765
 ```
