@@ -1,0 +1,249 @@
+#!/usr/bin/env python3
+"""Run the quiet 180 Hz predictive tracker as a single bounded experiment."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+
+ROOT = Path(__file__).resolve().parents[1]
+PREPARE_SCRIPT = ROOT / "scripts" / "prepare_phone_testbed.py"
+AUTHORITY_SCRIPT = ROOT / "scripts" / "run_phone_source_authority.py"
+WRAPPER_SCRIPT = ROOT / "scripts" / "run_phone_experiment.py"
+QUIET_SPOT_SCRIPT = ROOT / "scripts" / "run_phone_quiet_spot_search.py"
+PREPARE_RUN_ROOT = ROOT / "runs" / "phone_testbed_setup"
+AUTHORITY_RUN_ROOT = ROOT / "runs" / "phone_source_authority"
+DEFAULT_SOURCE_AMPLITUDE = 0.04
+DEFAULT_HEALTH_SOURCE_AMPLITUDE = 0.12
+
+
+def run_command(cmd: list[str], *, label: str, verbose: bool = False) -> subprocess.CompletedProcess[str]:
+    if verbose:
+        print(f"[{label}] {' '.join(cmd)}", flush=True)
+        return subprocess.run(cmd, check=True, text=True)
+    print(f"[{label}] running", flush=True)
+    result = subprocess.run(cmd, capture_output=True, text=True)
+    if result.returncode != 0:
+        if result.stdout:
+            print(f"[{label}] stdout:\n{result.stdout}", flush=True)
+        if result.stderr:
+            print(f"[{label}] stderr:\n{result.stderr}", flush=True)
+        raise subprocess.CalledProcessError(result.returncode, cmd, output=result.stdout, stderr=result.stderr)
+    return result
+
+
+def load_json(path: Path) -> dict[str, Any]:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def latest_run_dir(base_dir: Path) -> Path:
+    candidates = [path for path in base_dir.iterdir() if path.is_dir()]
+    if not candidates:
+        raise FileNotFoundError(f"no run subdirectory found under {base_dir}")
+    candidates.sort(key=lambda path: path.stat().st_mtime, reverse=True)
+    return candidates[0]
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source-output-device", default="JBL Flip 5")
+    parser.add_argument("--anti-output-device", default="MacBook Pro Speakers")
+    parser.add_argument("--server-url", default="http://127.0.0.1:8765")
+    parser.add_argument(
+        "--experiment-run-root",
+        default="runs/phone_predictive_180hz",
+        help="Root directory where the wrapped predictive experiment writes its run subdirectory.",
+    )
+    parser.add_argument("--summary-file", default=None)
+    parser.add_argument("--verbose", action="store_true")
+    parser.add_argument("--source-amplitude", type=float, default=DEFAULT_SOURCE_AMPLITUDE)
+    parser.add_argument("--health-source-amplitude", type=float, default=DEFAULT_HEALTH_SOURCE_AMPLITUDE)
+    parser.add_argument("--health-anti-amplitude", type=float, default=0.018)
+    parser.add_argument("--health-settle-sec", type=float, default=0.25)
+    parser.add_argument("--health-segment-sec", type=float, default=2.0)
+    parser.add_argument("--health-gap-sec", type=float, default=2.0)
+    parser.add_argument("--health-retries", type=int, default=2)
+    parser.add_argument("--run-health-diagnostic", action="store_true")
+    parser.add_argument("--search-amplitudes", default="0.03")
+    parser.add_argument("--search-phases-deg", default="180")
+    parser.add_argument("--spsa-rounds", type=int, default=0)
+    parser.add_argument("--baseline-sec", type=float, default=1.0)
+    parser.add_argument("--score-sec", type=float, default=1.0)
+    parser.add_argument("--confirmation-candidates", type=int, default=1)
+    parser.add_argument("--confirmation-repeats", type=int, default=1)
+    parser.add_argument("--confirmation-score-sec", type=float, default=1.0)
+    parser.add_argument("--final-hold-sec", type=float, default=30.0)
+    parser.add_argument("--final-hold-segment-sec", type=float, default=5.0)
+    parser.add_argument("--final-hold-predictive-horizon-sec", type=float, default=0.2)
+    parser.add_argument("--final-hold-predictive-amplitude-step", type=float, default=0.003)
+    parser.add_argument("--source-frequency-hz", type=float, default=180.0)
+    return parser.parse_args()
+
+
+def build_health_command(args: argparse.Namespace) -> list[str]:
+    return [
+        sys.executable,
+        str(AUTHORITY_SCRIPT),
+        "--health-diagnostic",
+        "--server-url",
+        args.server_url,
+        "--source-output-device",
+        args.source_output_device,
+        "--anti-output-device",
+        args.anti_output_device,
+        "--health-frequency-hz",
+        "140",
+        "--source-amplitude",
+        f"{args.health_source_amplitude:g}",
+        "--anti-amplitude",
+        f"{args.health_anti_amplitude:g}",
+        "--settle-sec",
+        f"{args.health_settle_sec:g}",
+        "--health-segment-sec",
+        f"{args.health_segment_sec:g}",
+        "--health-gap-sec",
+        f"{args.health_gap_sec:g}",
+        "--output-dir",
+        "runs/phone_source_authority",
+    ]
+
+
+def build_experiment_wrapper_command(args: argparse.Namespace) -> list[str]:
+    return [
+        sys.executable,
+        str(WRAPPER_SCRIPT),
+        "--skip-prepare",
+        "--skip-diagnostic",
+        "--source-output-device",
+        args.source_output_device,
+        "--anti-output-device",
+        args.anti_output_device,
+        "--server-url",
+        args.server_url,
+        "--experiment-run-root",
+        args.experiment_run_root,
+        "--diagnostic-source-amplitude",
+        f"{args.source_amplitude:g}",
+        "--diagnostic-anti-amplitude",
+        f"{args.health_anti_amplitude:g}",
+        *(["--summary-file", args.summary_file] if args.summary_file else []),
+        *(["--verbose"] if args.verbose else []),
+        "--",
+        sys.executable,
+        str(QUIET_SPOT_SCRIPT),
+        "--source-output-device",
+        args.source_output_device,
+        "--anti-output-device",
+        args.anti_output_device,
+        "--server-url",
+        args.server_url,
+        "--output-dir",
+        args.experiment_run_root,
+        "--source-frequency-hz",
+        f"{args.source_frequency_hz:g}",
+        "--source-amplitude",
+        f"{args.source_amplitude:g}",
+        "--skip-source-calibration",
+        "--search-frequencies-hz",
+        "180",
+        "--search-mode",
+        "grid",
+        "--search-amplitudes",
+        args.search_amplitudes,
+        "--search-phases-deg",
+        args.search_phases_deg,
+        "--spsa-rounds",
+        str(args.spsa_rounds),
+        "--baseline-sec",
+        f"{args.baseline_sec:g}",
+        "--score-sec",
+        f"{args.score_sec:g}",
+        "--confirmation-candidates",
+        str(args.confirmation_candidates),
+        "--confirmation-repeats",
+        str(args.confirmation_repeats),
+        "--confirmation-score-sec",
+        f"{args.confirmation_score_sec:g}",
+        "--final-hold-sec",
+        f"{args.final_hold_sec:g}",
+        "--final-hold-segment-sec",
+        f"{args.final_hold_segment_sec:g}",
+        "--final-hold-relock-rounds",
+        "0",
+        "--final-hold-predictive-track",
+        "--final-hold-raw-capture",
+        "--final-hold-predictive-horizon-sec",
+        f"{args.final_hold_predictive_horizon_sec:g}",
+        "--final-hold-predictive-amplitude-step",
+        f"{args.final_hold_predictive_amplitude_step:g}",
+        "--interleave-control",
+    ]
+
+
+def main() -> int:
+    args = parse_args()
+    started_at = datetime.now(timezone.utc)
+
+    run_command([sys.executable, str(PREPARE_SCRIPT)], label="prepare", verbose=args.verbose)
+    prep_run_dir = latest_run_dir(PREPARE_RUN_ROOT)
+    prep_report_path = prep_run_dir / "setup_report.json"
+    if not prep_report_path.exists():
+        raise FileNotFoundError(f"missing setup_report.json in {prep_run_dir}")
+    prep_report = load_json(prep_report_path)
+    if not bool(prep_report.get("ok")):
+        raise SystemExit(f"hardware prep failed: {json.dumps(prep_report, indent=2)}")
+
+    diag_report: dict[str, Any] | None = None
+    diag_run_dir: Path | None = None
+    if args.run_health_diagnostic:
+        health_cmd = build_health_command(args)
+        diagnostic_attempts = max(1, int(args.health_retries) + 1)
+        for attempt_index in range(diagnostic_attempts):
+            attempt_label = f"diagnostic[{attempt_index + 1}/{diagnostic_attempts}]"
+            run_command(health_cmd, label=attempt_label, verbose=args.verbose)
+            diag_run_dir = latest_run_dir(AUTHORITY_RUN_ROOT)
+            diag_report = load_json(diag_run_dir / "report.json")
+            if diag_report.get("mode") != "health_diagnostic":
+                if attempt_index < diagnostic_attempts - 1:
+                    continue
+                raise SystemExit(f"unexpected diagnostic report: {json.dumps(diag_report, indent=2)}")
+            if not bool(diag_report.get("source_visible", False)):
+                if attempt_index < diagnostic_attempts - 1:
+                    print(
+                        f"[diagnostic] source below visibility gate; retrying ({attempt_index + 1}/{diagnostic_attempts})",
+                        flush=True,
+                    )
+                    continue
+                raise SystemExit(f"health check below source visibility gate: {json.dumps(diag_report, indent=2)}")
+            break
+
+    experiment_cmd = build_experiment_wrapper_command(args)
+    run_command(experiment_cmd, label="experiment", verbose=args.verbose)
+
+    run_dir = latest_run_dir(Path(args.experiment_run_root))
+    report_path = run_dir / "report.json"
+    if not report_path.exists():
+        raise FileNotFoundError(f"missing report.json in {run_dir}")
+    report = load_json(report_path)
+    summary = {
+        "started_utc": started_at.isoformat(),
+        "prep_report": str(prep_report_path),
+        "diagnostic_report": str(diag_run_dir / "report.json") if diag_run_dir is not None else None,
+        "run_dir": str(run_dir),
+        "report": str(report_path),
+        "success_gate": report.get("success_gate"),
+        "final_reduction_db": report.get("final_score", {}).get("reduction_db") if isinstance(report.get("final_score"), dict) else None,
+        "final_tone_reduction_db": report.get("final_score", {}).get("tone_reduction_db") if isinstance(report.get("final_score"), dict) else None,
+    }
+    print(json.dumps(summary, indent=2), flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

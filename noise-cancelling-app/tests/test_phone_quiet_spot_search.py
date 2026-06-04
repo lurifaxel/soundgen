@@ -169,3 +169,34 @@ def test_success_gate_rejects_loud_or_short_candidate() -> None:
 
     assert result["ok"] is False
     assert result["failed_checks"] == ["duration", "instant_worsening", "peak"]
+
+
+def test_build_final_hold_raw_capture_config_scopes_capture_to_hold_window() -> None:
+    candidate = quiet.Candidate(frequency_hz=180.0, amplitude=0.012, phase_deg=144.0)
+
+    config = quiet.build_final_hold_raw_capture_config(
+        phase_label="final_hold_predictive",
+        candidate=candidate,
+        settle_sec=0.8,
+        score_sec=30.0,
+        poll_sec=0.25,
+    )
+
+    assert config["enabled"] is True
+    assert config["label"] == "final_hold_predictive_180hz"
+    assert config["sample_rate"] == 48000
+    assert config["capture_id"].startswith("raw_")
+    assert config["target_duration_sec"] > 30.0
+    assert config["target_duration_sec"] >= 31.0
+
+
+def test_raw_capture_artifact_paths_match_server_layout(tmp_path) -> None:
+    raw_capture = {
+        "capture_id": "raw_20260604_deadbeef",
+        "label": "final_hold_predictive_180hz",
+    }
+
+    paths = quiet.raw_capture_artifact_paths(tmp_path, raw_capture)
+
+    assert paths["wav_path"].endswith("phone_raw_audio/raw_20260604_deadbeef_final_hold_predictive_180hz.wav")
+    assert paths["json_path"].endswith("phone_raw_audio/raw_20260604_deadbeef_final_hold_predictive_180hz.json")

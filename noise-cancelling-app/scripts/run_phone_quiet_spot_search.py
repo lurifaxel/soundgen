@@ -27,6 +27,7 @@ if str(ROOT) not in sys.path:
 from src.phone_noise_lab import (
     build_mic_meter_command,
     fetch_phone_heartbeat,
+    make_command_id,
     phone_mic_meter_is_ready,
     post_phone_command,
     resolve_sounddevice_output_device_spec,
@@ -179,7 +180,7 @@ class ContinuousPredictiveTracker:
         else:
             self.last_update_reason = "phase_only"
 
-        if confidence is not None and confidence < self.min_confidence_db + 1.5:
+        if confidence is not None and confidence < self.min_confidence_db + 0.25:
             self.freeze_until_elapsed_sec = max(self.freeze_until_elapsed_sec, elapsed_sec + self.horizon_sec * 0.5)
             self.freeze_reason = "low_confidence_backoff"
 
@@ -398,6 +399,58 @@ def circular_mean_deg(values: list[float]) -> float | None:
 
 def numeric_or_none(value: Any) -> float | None:
     return float(value) if isinstance(value, (int, float)) else None
+
+
+def sanitize_capture_label(value: str) -> str:
+    safe = "".join(ch if ch.isalnum() or ch in {"-", "_"} else "_" for ch in str(value).strip())
+    safe = safe.strip("_")
+    return safe[:48] or "raw_capture"
+
+
+def build_final_hold_raw_capture_config(
+    *,
+    phase_label: str,
+    candidate: Candidate,
+    settle_sec: float,
+    score_sec: float,
+    poll_sec: float,
+) -> dict[str, Any]:
+    capture_id = make_command_id("raw")
+    target_duration_sec = float(settle_sec) + float(score_sec) + max(0.5, float(poll_sec))
+    return {
+        "enabled": True,
+        "capture_id": capture_id,
+        "label": sanitize_capture_label(f"{phase_label}_{int(round(candidate.frequency_hz))}hz"),
+        "sample_rate": 48000,
+        "target_duration_sec": max(0.1, target_duration_sec),
+    }
+
+
+def raw_capture_artifact_paths(phone_server_run_dir: Path, raw_capture: dict[str, Any]) -> dict[str, str]:
+    capture_id = str(raw_capture.get("capture_id") or "").strip()
+    label = sanitize_capture_label(str(raw_capture.get("label") or "raw_capture"))
+    if not capture_id:
+        return {}
+    capture_dir = phone_server_run_dir / "phone_raw_audio"
+    return {
+        "wav_path": str(capture_dir / f"{capture_id}_{label}.wav"),
+        "json_path": str(capture_dir / f"{capture_id}_{label}.json"),
+    }
+
+
+def wait_for_raw_capture_upload(server_url: str, capture_id: str, *, timeout_sec: float = 30.0) -> dict[str, Any] | None:
+    deadline = time.monotonic() + max(0.0, float(timeout_sec))
+    last_raw_capture: dict[str, Any] | None = None
+    while time.monotonic() < deadline:
+        status = fetch_heartbeat(server_url)
+        mic_meter = status.get("mic_meter")
+        raw_capture = mic_meter.get("raw_audio_capture") if isinstance(mic_meter, dict) else None
+        if isinstance(raw_capture, dict) and raw_capture.get("capture_id") == capture_id:
+            last_raw_capture = raw_capture
+            if raw_capture.get("uploaded") or raw_capture.get("error"):
+                return raw_capture
+        time.sleep(0.25)
+    return last_raw_capture
 
 
 def load_secondary_path_report(path: str | None) -> dict[str, Any]:
@@ -1781,22 +1834,13 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                     best_candidate = Candidate(**best_score["candidate"])
 
             predictive_seed_candidate = None
-            if args.final_hold_predictive_track and authority_seed_candidate is not None:
-                predictive_seed_candidate = authority_seed_candidate
-                print(f"predictive hold using authority seed {predictive_seed_candidate}", flush=True)
-
-            if (
-                args.final_hold_predictive_track
-                and authority_seed_candidate is not None
-                and best_candidate is not None
-                and best_candidate.amplitude <= max(float(args.min_search_amplitude) + 1e-6, 1e-6)
-            ):
-                print(
-                    "predictive hold falling back to the authority seed because the search winner "
-                    f"collapsed to amplitude {best_candidate.amplitude:.3f}",
-                    flush=True,
-                )
-                best_candidate = authority_seed_candidate
+            if args.final_hold_predictive_track:
+                if best_candidate is not None:
+                    predictive_seed_candidate = best_candidate
+                    print(f"predictive hold using confirmed best candidate {predictive_seed_candidate}", flush=True)
+                elif authority_seed_candidate is not None:
+                    predictive_seed_candidate = authority_seed_candidate
+                    print(f"predictive hold falling back to authority seed {predictive_seed_candidate}", flush=True)
 
             if predictive_seed_candidate is not None:
                 best_candidate = predictive_seed_candidate
@@ -1813,6 +1857,16 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 if args.final_hold_predictive_track:
                     print("collecting continuous predictive source-only control", flush=True)
                     anti_state.set(best_candidate.frequency_hz, 0.0, best_candidate.phase_deg)
+                    control_raw_capture = None
+                    if args.final_hold_raw_capture:
+                        control_raw_capture = build_final_hold_raw_capture_config(
+                            phase_label="final_control_predictive",
+                            candidate=anti_state.snapshot(),
+                            settle_sec=float(args.settle_sec),
+                            score_sec=float(args.final_hold_sec),
+                            poll_sec=float(args.poll_sec),
+                        )
+                        post_phone_command(args.server_url, build_mic_meter_command(True, raw_capture=control_raw_capture))
                     time.sleep(args.settle_sec)
                     control_score = collect_score(
                         server_url=args.server_url,
@@ -1822,6 +1876,17 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                         candidate=anti_state.snapshot(),
                     )
                     all_samples.extend(control_score.pop("samples"))
+                    if control_raw_capture is not None:
+                        control_capture = wait_for_raw_capture_upload(
+                            args.server_url,
+                            str(control_raw_capture["capture_id"]),
+                            timeout_sec=max(10.0, float(args.final_hold_sec) + float(args.settle_sec) + 5.0),
+                        )
+                        control_score["raw_capture"] = {
+                            **control_raw_capture,
+                            "status": control_capture,
+                            "artifacts": raw_capture_artifact_paths(phone_server_run_dir, control_raw_capture),
+                        }
                     predictive_tracker = ContinuousPredictiveTracker(
                         initial_candidate=best_candidate,
                         horizon_sec=args.final_hold_predictive_horizon_sec,
@@ -1829,11 +1894,21 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                         min_amplitude=args.min_search_amplitude,
                         max_amplitude=args.max_search_amplitude,
                         source_frequency_hz=best_candidate.frequency_hz,
-                        min_confidence_db=5.0,
-                        min_stability_score=0.5,
+                        min_confidence_db=0.5,
+                        min_stability_score=0.0,
                     )
                     anti_state.set(best_candidate.frequency_hz, best_candidate.amplitude, best_candidate.phase_deg)
                     print(f"holding continuous predictive candidate {best_candidate}", flush=True)
+                    candidate_raw_capture = None
+                    if args.final_hold_raw_capture:
+                        candidate_raw_capture = build_final_hold_raw_capture_config(
+                            phase_label="final_hold_predictive",
+                            candidate=best_candidate,
+                            settle_sec=float(args.settle_sec),
+                            score_sec=float(args.final_hold_sec),
+                            poll_sec=float(args.poll_sec),
+                        )
+                        post_phone_command(args.server_url, build_mic_meter_command(True, raw_capture=candidate_raw_capture))
                     time.sleep(args.settle_sec)
                     final_score = collect_score(
                         server_url=args.server_url,
@@ -1845,6 +1920,17 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                         candidate_updater=predictive_tracker.update,
                     )
                     all_samples.extend(final_score.pop("samples"))
+                    if candidate_raw_capture is not None:
+                        candidate_capture = wait_for_raw_capture_upload(
+                            args.server_url,
+                            str(candidate_raw_capture["capture_id"]),
+                            timeout_sec=max(10.0, float(args.final_hold_sec) + float(args.settle_sec) + 5.0),
+                        )
+                        final_score["raw_capture"] = {
+                            **candidate_raw_capture,
+                            "status": candidate_capture,
+                            "artifacts": raw_capture_artifact_paths(phone_server_run_dir, candidate_raw_capture),
+                        }
                     final_score["local_control_score"] = control_score
                     final_score["predictive_tracker_summary"] = predictive_tracker.summary()
                     control_rms_mean = numeric_or_none(control_score.get("rms_mean_dbfs"))
@@ -1875,6 +1961,16 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                         if args.interleave_control:
                             anti_state.set(candidate.frequency_hz, 0.0, candidate.phase_deg)
                             print(f"collecting final source-only control for {candidate} [segment {segment_index}]", flush=True)
+                            control_raw_capture = None
+                            if args.final_hold_raw_capture:
+                                control_raw_capture = build_final_hold_raw_capture_config(
+                                    phase_label=f"final_control_{segment_index:02d}",
+                                    candidate=anti_state.snapshot(),
+                                    settle_sec=float(args.settle_sec),
+                                    score_sec=float(duration_sec),
+                                    poll_sec=float(args.poll_sec),
+                                )
+                                post_phone_command(args.server_url, build_mic_meter_command(True, raw_capture=control_raw_capture))
                             time.sleep(args.settle_sec)
                             control_score = collect_score(
                                 server_url=args.server_url,
@@ -1884,6 +1980,17 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                                 candidate=anti_state.snapshot(),
                             )
                             all_samples.extend(control_score.pop("samples"))
+                            if control_raw_capture is not None:
+                                control_capture = wait_for_raw_capture_upload(
+                                    args.server_url,
+                                    str(control_raw_capture["capture_id"]),
+                                    timeout_sec=max(10.0, float(duration_sec) + float(args.settle_sec) + 5.0),
+                                )
+                                control_score["raw_capture"] = {
+                                    **control_raw_capture,
+                                    "status": control_capture,
+                                    "artifacts": raw_capture_artifact_paths(phone_server_run_dir, control_raw_capture),
+                                }
 
                         control_phase_deg = numeric_or_none(control_score.get("tone_phase_mean_deg")) if control_score is not None else None
                         if control_phase_deg is not None and not args.final_hold_freeze_phase and not args.final_hold_predictive_track:
@@ -1915,6 +2022,16 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
 
                         anti_state.set(candidate.frequency_hz, candidate.amplitude, candidate.phase_deg)
                         print(f"holding best candidate {candidate} [segment {segment_index}]", flush=True)
+                        candidate_raw_capture = None
+                        if args.final_hold_raw_capture:
+                            candidate_raw_capture = build_final_hold_raw_capture_config(
+                                phase_label=f"final_hold_{segment_index:02d}",
+                                candidate=candidate,
+                                settle_sec=float(args.settle_sec),
+                                score_sec=float(duration_sec),
+                                poll_sec=float(args.poll_sec),
+                            )
+                            post_phone_command(args.server_url, build_mic_meter_command(True, raw_capture=candidate_raw_capture))
                         time.sleep(args.settle_sec)
                         candidate_score = collect_score(
                             server_url=args.server_url,
@@ -1924,6 +2041,17 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                             candidate=candidate,
                         )
                         all_samples.extend(candidate_score.pop("samples"))
+                        if candidate_raw_capture is not None:
+                            candidate_capture = wait_for_raw_capture_upload(
+                                args.server_url,
+                                str(candidate_raw_capture["capture_id"]),
+                                timeout_sec=max(10.0, float(duration_sec) + float(args.settle_sec) + 5.0),
+                            )
+                            candidate_score["raw_capture"] = {
+                                **candidate_raw_capture,
+                                "status": candidate_capture,
+                                "artifacts": raw_capture_artifact_paths(phone_server_run_dir, candidate_raw_capture),
+                            }
                         return {
                             "segment_index": segment_index,
                             "duration_sec": duration_sec,
@@ -2166,6 +2294,7 @@ def main() -> int:
     parser.add_argument("--confirmation-score-sec", type=float, default=2.0)
     parser.add_argument("--final-hold-relock-score-sec", type=float, default=1.0)
     parser.add_argument("--final-hold-predictive-track", action="store_true")
+    parser.add_argument("--final-hold-raw-capture", action="store_true")
     parser.add_argument("--final-hold-predictive-horizon-sec", type=float, default=0.25)
     parser.add_argument("--final-hold-predictive-amplitude-step", type=float, default=0.004)
     parser.add_argument("--target-reduction-db", type=float, default=10.0)
