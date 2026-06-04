@@ -93,6 +93,7 @@ class ContinuousPredictiveTracker:
         self.min_confidence_db = float(min_confidence_db)
         self.min_stability_score = float(min_stability_score)
         self.phase_bias_deg: float | None = None
+        self.phase_rate_deg_per_sec: float | None = None
         self.last_phase_deg: float | None = None
         self.last_elapsed_sec: float | None = None
         self.last_tone_mag_dbfs: float | None = None
@@ -142,15 +143,20 @@ class ContinuousPredictiveTracker:
 
         if self.phase_bias_deg is None:
             self.phase_bias_deg = signed_phase_delta_deg(tone_phase + 180.0, current_candidate.phase_deg)
-        else:
-            measured_bias = signed_phase_delta_deg(tone_phase + 180.0, current_candidate.phase_deg)
-            self.phase_bias_deg = circular_mean_deg([self.phase_bias_deg, measured_bias]) or measured_bias
 
         phase_rate_deg_per_sec = 0.0
         if self.last_phase_deg is not None and self.last_elapsed_sec is not None:
             elapsed_delta = elapsed_sec - self.last_elapsed_sec
             if elapsed_delta > 1e-9:
                 phase_rate_deg_per_sec = signed_phase_delta_deg(self.last_phase_deg, tone_phase) / elapsed_delta
+                if self.phase_rate_deg_per_sec is None:
+                    self.phase_rate_deg_per_sec = phase_rate_deg_per_sec
+                else:
+                    self.phase_rate_deg_per_sec = 0.75 * float(self.phase_rate_deg_per_sec) + 0.25 * phase_rate_deg_per_sec
+            else:
+                phase_rate_deg_per_sec = float(self.phase_rate_deg_per_sec or 0.0)
+        elif self.phase_rate_deg_per_sec is not None:
+            phase_rate_deg_per_sec = float(self.phase_rate_deg_per_sec)
 
         predicted_source_phase_deg = normalize_phase_deg(
             tone_phase + phase_rate_deg_per_sec * self.horizon_sec
@@ -176,28 +182,15 @@ class ContinuousPredictiveTracker:
                 self.freeze_reason = "tone_worsened"
                 self.last_update_reason = "tone_grew"
             elif tone_delta_db < -0.15:
-                next_amplitude = clamp(
-                    next_amplitude + amp_step * 0.35,
-                    self.min_amplitude,
-                    self.max_amplitude,
-                )
-                self.last_update_reason = "tone_fell"
+                self.last_update_reason = "tone_fell_hold"
             else:
-                if confidence is not None and confidence >= self.min_confidence_db + 3.0 and stability is not None and stability >= max(self.min_stability_score, 0.5):
-                    next_amplitude = clamp(
-                        next_amplitude + amp_step * 0.12,
-                        self.min_amplitude,
-                        self.max_amplitude,
-                    )
-                    self.last_update_reason = "steady_explore"
-                else:
-                    self.last_update_reason = "steady"
+                self.last_update_reason = "steady_hold"
         else:
             self.last_update_reason = "phase_only"
 
         if confidence is not None and confidence < self.min_confidence_db + 1.5:
             next_amplitude = clamp(
-                next_amplitude * 0.98,
+                next_amplitude * 0.995,
                 self.min_amplitude,
                 self.max_amplitude,
             )
@@ -244,6 +237,7 @@ class ContinuousPredictiveTracker:
             "best_tone_mag_dbfs": self.best_tone_mag_dbfs,
             "freeze_until_elapsed_sec": self.freeze_until_elapsed_sec,
             "freeze_reason": self.freeze_reason,
+            "phase_rate_deg_per_sec": self.phase_rate_deg_per_sec,
         }
 
 
