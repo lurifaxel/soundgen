@@ -66,12 +66,17 @@ The helper cannot load real WAVs, or the replay still collapses control and cand
 - Replay helper can summarize real WAV artifacts.
 - Raw-audio tests pass against real recorded files.
 - Full suite passed: `95 passed, 1 skipped`.
+- Report-only replay on [runs/phone_sine_null_sweep/20260604-133022_phone_sine_null_sweep/report.json](/Users/axel/Dev/soundgen/noise-cancelling-app/runs/phone_sine_null_sweep/20260604-133022_phone_sine_null_sweep/report.json) shows raw control and candidate captures diverge:
+  - `raw_capture_identical = false`
+  - `rms_reduction_db = -5.93481684496939`
+  - `tone_reduction_db = -1.921983268684929`
+- That proves the replay path can see a real signal change from recorded WAVs instead of collapsing to identical telemetry.
 
 ## Decision
 - `promote`
 
 ## Conclusion
-The predictive path now has a raw-audio-derived scoring primitive instead of relying only on heartbeat telemetry.
+The predictive path now has a raw-audio-derived scoring primitive instead of relying only on heartbeat telemetry, and the replay can prove the control and candidate scores diverge on saved real audio.
 
 ## Next Step
 Use the same helper in the next bounded predictive hold run, then inspect whether the controller improves on the raw-audio metric.

@@ -76,3 +76,17 @@ def test_summarize_raw_capture_window_uses_real_audio_artifacts() -> None:
     assert paired[0]["tone_reduction_db"] is not None
     assert paired[0]["rms_reduction_db"] != 0.0
     assert paired[0]["tone_reduction_db"] != 0.0
+
+
+def test_collect_report_raw_capture_pairs_uses_saved_run_report() -> None:
+    report_path = ROOT / "runs" / "phone_sine_null_sweep" / "20260604-133022_phone_sine_null_sweep" / "report.json"
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+
+    pairs = replay._collect_report_raw_capture_pairs(report, frequency_hz=180.0)
+
+    assert len(pairs) == 1
+    pair = pairs[0]
+    assert pair["paired"] is not None
+    assert pair["raw_capture_identical"] is False
+    assert pair["paired"]["rms_reduction_db"] != 0.0
+    assert pair["paired"]["tone_reduction_db"] != 0.0

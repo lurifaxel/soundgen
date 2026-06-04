@@ -206,6 +206,83 @@ def pair_window_scores(control_windows: list[dict[str, Any]], candidate_windows:
     return paired
 
 
+def _select_report_frequency_entry(run_report: dict[str, Any], frequency_hz: float) -> dict[str, Any] | None:
+    frequencies = run_report.get("frequencies")
+    if not isinstance(frequencies, list):
+        return None
+    matching_entries = [entry for entry in frequencies if isinstance(entry, dict)]
+    if not matching_entries:
+        return None
+    return min(matching_entries, key=lambda entry: abs(float(entry.get("frequency_hz", frequency_hz)) - float(frequency_hz)))
+
+
+def _collect_report_raw_capture_pairs(
+    run_report: dict[str, Any],
+    *,
+    frequency_hz: float,
+) -> list[dict[str, Any]]:
+    frequency_entry = _select_report_frequency_entry(run_report, frequency_hz)
+    if frequency_entry is None:
+        return []
+
+    baseline_trials = [trial for trial in frequency_entry.get("baseline_trials", []) if isinstance(trial, dict)]
+    authority_trials = [trial for trial in frequency_entry.get("authority_trials", []) if isinstance(trial, dict)]
+    best_retests = [trial for trial in frequency_entry.get("best_retests", []) if isinstance(trial, dict)]
+
+    control_raw_capture = None
+    if baseline_trials:
+        control_raw_capture = baseline_trials[0].get("raw_capture")
+    candidate_raw_capture = None
+    best_authority_trial = frequency_entry.get("best_authority_trial")
+    if isinstance(best_authority_trial, dict) and isinstance(best_authority_trial.get("raw_capture"), dict):
+        candidate_raw_capture = best_authority_trial.get("raw_capture")
+    elif authority_trials:
+        candidate_raw_capture = authority_trials[-1].get("raw_capture")
+    elif best_retests:
+        candidate_raw_capture = best_retests[0].get("raw_capture")
+
+    if not isinstance(control_raw_capture, dict) or not isinstance(candidate_raw_capture, dict):
+        return []
+
+    control_window = summarize_raw_capture_window(
+        control_raw_capture,
+        phase="raw_control",
+        window_index=0,
+        frequency_hz=frequency_hz,
+    )
+    candidate_window = summarize_raw_capture_window(
+        candidate_raw_capture,
+        phase="raw_candidate",
+        window_index=0,
+        frequency_hz=frequency_hz,
+    )
+    paired = pair_window_scores([control_window], [candidate_window])
+    return [
+        {
+            "frequency_hz": float(frequency_hz),
+            "control_raw_capture": control_raw_capture,
+            "candidate_raw_capture": candidate_raw_capture,
+            "control_window": control_window,
+            "candidate_window": candidate_window,
+            "paired": paired[0] if paired else None,
+            "raw_capture_identical": bool(
+                paired
+                and isinstance(paired[0].get("rms_reduction_db"), (int, float))
+                and abs(float(paired[0]["rms_reduction_db"])) < 1e-12
+                and isinstance(paired[0].get("tone_reduction_db"), (int, float))
+                and abs(float(paired[0]["tone_reduction_db"])) < 1e-12
+            ),
+            "control_candidate_identical": bool(
+                paired
+                and isinstance(paired[0].get("rms_reduction_db"), (int, float))
+                and abs(float(paired[0]["rms_reduction_db"])) < 1e-12
+                and isinstance(paired[0].get("tone_reduction_db"), (int, float))
+                and abs(float(paired[0]["tone_reduction_db"])) < 1e-12
+            ),
+        }
+    ]
+
+
 def main() -> int:
     args = parse_args()
     run_dir = Path(args.run_dir)
@@ -215,28 +292,29 @@ def main() -> int:
     samples_path = run_dir / "phone_mic_samples.jsonl"
     if not report_path.exists():
         raise FileNotFoundError(f"missing run report: {report_path}")
-    if not samples_path.exists():
-        raise FileNotFoundError(f"missing sample log: {samples_path}")
 
     run_report = load_json(report_path)
-    samples = load_samples(samples_path)
-    phase_samples = select_phase_samples(samples, args.phase)
-    if not phase_samples:
-        raise SystemExit(f"no samples found for phase {args.phase!r} in {samples_path}")
-    control_samples = select_phase_samples(samples, args.control_phase) if args.control_phase else []
-    if args.control_phase and not control_samples:
-        raise SystemExit(f"no samples found for control phase {args.control_phase!r} in {samples_path}")
+    samples = load_samples(samples_path) if samples_path.exists() else []
+    phase_samples = select_phase_samples(samples, args.phase) if samples else []
+    control_samples = select_phase_samples(samples, args.control_phase) if args.control_phase and samples else []
 
-    first_candidate_payload = phase_samples[0].get("candidate")
+    first_candidate_payload = phase_samples[0].get("candidate") if phase_samples else None
+    config = run_report.get("config") if isinstance(run_report.get("config"), dict) else {}
+    source_frequency_hz = float(config.get("source_frequency_hz", config.get("source_fixture_frequency_hz", 140.0)))
+    source_amplitude = float(config.get("source_amplitude", 0.0))
+    source_phase_deg = 0.0
     if not isinstance(first_candidate_payload, dict):
-        raise SystemExit("first replay sample is missing candidate state")
+        first_candidate_payload = {
+            "frequency_hz": source_frequency_hz,
+            "amplitude": source_amplitude,
+            "phase_deg": source_phase_deg,
+        }
     initial_candidate = Candidate(
-        frequency_hz=float(first_candidate_payload.get("frequency_hz", run_report.get("config", {}).get("source_fixture_frequency_hz", 140.0))),
+        frequency_hz=float(first_candidate_payload.get("frequency_hz", source_frequency_hz)),
         amplitude=float(first_candidate_payload.get("amplitude", 0.0)),
         phase_deg=float(first_candidate_payload.get("phase_deg", 0.0)),
     )
 
-    config = run_report.get("config") if isinstance(run_report.get("config"), dict) else {}
     tracker = ContinuousPredictiveTracker(
         initial_candidate=initial_candidate,
         horizon_sec=float(config.get("final_hold_predictive_horizon_sec", 0.15)),
@@ -248,8 +326,8 @@ def main() -> int:
         min_stability_score=float(args.min_stability_score),
     )
 
-    replay_windows = chunk_phase_samples(phase_samples, float(args.window_sec))
-    control_windows = chunk_phase_samples(control_samples, float(args.window_sec)) if float(args.window_sec) > 0.0 else []
+    replay_windows = chunk_phase_samples(phase_samples, float(args.window_sec)) if phase_samples else []
+    control_windows = chunk_phase_samples(control_samples, float(args.window_sec)) if control_samples and float(args.window_sec) > 0.0 else []
 
     replay_events: list[dict[str, Any]] = []
     for window_index, window_samples in enumerate(replay_windows):
@@ -299,6 +377,7 @@ def main() -> int:
         else [],
         [event["window_summary"] for event in replay_events] if float(args.window_sec) > 0.0 else [],
     )
+    raw_capture_pairs = _collect_report_raw_capture_pairs(run_report, frequency_hz=source_frequency_hz)
     control_candidate_identical = False
     windowed_failure_mode = None
     if windowed_pairs:
@@ -335,6 +414,18 @@ def main() -> int:
         elif nonzero_tone_reduction == 0:
             windowed_failure_mode = "windowed tone metrics are flat across the replay"
 
+    raw_capture_identical = False
+    raw_capture_failure_mode = None
+    if raw_capture_pairs:
+        pair = raw_capture_pairs[0]
+        paired = pair.get("paired")
+        if isinstance(paired, dict):
+            raw_capture_identical = bool(pair.get("control_candidate_identical"))
+            if raw_capture_identical:
+                raw_capture_failure_mode = "raw control and candidate captures are identical to full precision"
+            elif isinstance(paired.get("tone_reduction_db"), (int, float)):
+                raw_capture_failure_mode = "raw control and candidate captures produce a tone reduction delta"
+
     replay_report = {
         "started_utc": datetime.now(timezone.utc).isoformat(),
         "run_dir": str(run_dir),
@@ -352,6 +443,9 @@ def main() -> int:
         "windowed_pairs": windowed_pairs,
         "control_candidate_identical": control_candidate_identical,
         "windowed_failure_mode": windowed_failure_mode,
+        "raw_capture_pairs": raw_capture_pairs,
+        "raw_capture_identical": raw_capture_identical,
+        "raw_capture_failure_mode": raw_capture_failure_mode,
         "final_candidate": tracker.current_candidate.__dict__,
         "tracker_summary": tracker.summary(),
         "events": replay_events,
