@@ -1,4 +1,4 @@
-# Experiment: 180 Hz raw-audio controller replay
+# Experiment: 180 Hz complex tone-error controller replay
 
 ## Status
 - `done`
@@ -6,16 +6,16 @@
 - End time:   2026-06-04 19:29:00
 
 ## Purpose
-Build and validate a short-window raw-audio error signal for the 180 Hz predictive hold, then replay the controller against recorded real runs before any new hardware validation.
+Build and validate a short-window complex tone-error signal for the 180 Hz predictive hold, then replay the controller against recorded real runs before any new hardware validation.
 
 ## Hypothesis
-If the controller scores a centered short WAV window instead of coarse heartbeat telemetry, then replay will show a real control/candidate separation and reveal whether the update rule can move in the right direction.
+If the controller scores a centered short WAV window and uses the complex tone coefficient directly, then replay will show a real control/candidate separation and reveal whether the update rule can move in the right direction.
 
 ## Control
 Existing 180 Hz replay path and recorded hardware artifacts.
 
 ## Variable
-Short-window raw-audio extraction and raw-audio-based replay scoring.
+Short-window raw-audio extraction, complex tone-error updates, and raw-audio-based replay scoring.
 
 ## Primary Metric
 Tone-band reduction in dB between control and candidate raw-audio windows.
@@ -61,9 +61,12 @@ The current control law still fails even when the raw window is shortened.
 - The extractor returns finite tone magnitude and phase from real recorded WAVs.
 - The centered short window on the 180 Hz final hold is stable enough to inspect.
 - Replay now works for both sweep-style reports and the 180 Hz final-hold report shape.
+- The controller can now compute a bounded complex tone-error update from the rescored raw capture pair.
+- The replay and tests both confirm the new controller code is wired to the raw-audio path instead of heartbeat telemetry.
 - On the 180 Hz final hold, the short-window replay still shows the candidate worse than control:
   - `tone_reduction_db = -32.94401157851132` at `200 ms`
   - sweeping raw windows from `50 ms` to `1 s` still kept tone reduction negative
+- The software-only replay loop is validated end to end by the test suite, not by hardware.
 
 ## Decision
 - `discard`

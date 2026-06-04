@@ -112,3 +112,18 @@ def test_collect_report_raw_capture_pairs_uses_final_hold_raw_captures() -> None
     assert pair["paired"]["tone_reduction_db"] != 0.0
     assert pair["control_window"]["tone_phase_mean_deg"] is not None
     assert 0.19 <= float(pair["control_window"]["raw_audio_score"]["window_duration_sec"]) <= 0.21
+
+
+def test_complex_tone_error_update_reduces_predicted_residual_on_real_180hz_capture() -> None:
+    report_path = ROOT / "runs" / "phone_predictive_180hz" / "20260604-170914_phone_quiet_spot_search" / "report.json"
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    pairs = replay._collect_report_raw_capture_pairs(report, frequency_hz=180.0, window_sec=0.2)
+    assert len(pairs) == 1
+    pair = pairs[0]
+    update = replay._collect_complex_tone_updates(report, gain=0.25, raw_capture_pairs=pairs)[0]
+
+    assert update["alignment"] < 0.0
+    assert update["predicted_residual_tone_mag_dbfs"] < float(pair["candidate_window"]["raw_audio_score"]["tone_mag_dbfs"])
+    assert 0.0 <= float(update["next_candidate"]["amplitude"]) <= 0.18
+    assert 0.0 <= float(update["next_candidate"]["phase_deg"]) < 360.0
+    assert float(update["correction_complex_magnitude"]) > 0.0

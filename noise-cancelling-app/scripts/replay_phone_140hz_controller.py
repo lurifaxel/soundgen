@@ -5,10 +5,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -17,7 +20,7 @@ SCRIPTS = ROOT / "scripts"
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
-from run_phone_quiet_spot_search import Candidate, ContinuousPredictiveTracker, candidate_key
+from run_phone_quiet_spot_search import Candidate, ContinuousPredictiveTracker, candidate_key, normalize_phase_deg
 from src.phone_noise_lab import summarize_raw_audio_window
 
 
@@ -36,6 +39,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output-dir", default=None, help="Where to write replay artifacts. Defaults to <run-dir>/replay.")
     parser.add_argument("--min-confidence-db", type=float, default=5.0)
     parser.add_argument("--min-stability-score", type=float, default=0.5)
+    parser.add_argument(
+        "--complex-gain",
+        type=float,
+        default=0.25,
+        help="Bounded gain used by the complex tone-error replay update.",
+    )
     parser.add_argument("--summary-file", default=None)
     return parser.parse_args()
 
@@ -252,6 +261,72 @@ def _normalize_raw_capture_for_replay(raw_capture: dict[str, Any] | None) -> dic
     }
 
 
+def _raw_audio_score_to_complex(raw_audio_score: dict[str, Any] | None) -> complex | None:
+    if not isinstance(raw_audio_score, dict):
+        return None
+    real = raw_audio_score.get("tone_complex_real")
+    imag = raw_audio_score.get("tone_complex_imag")
+    if not isinstance(real, (int, float)) or not isinstance(imag, (int, float)):
+        return None
+    return complex(float(real), float(imag))
+
+
+def complex_tone_error_update(
+    candidate: Candidate,
+    raw_audio_score: dict[str, Any],
+    *,
+    gain: float = 0.25,
+    min_amplitude: float = 0.0,
+    max_amplitude: float = 0.18,
+    max_update_magnitude: float = 0.01,
+) -> dict[str, Any]:
+    error_complex = _raw_audio_score_to_complex(raw_audio_score)
+    if error_complex is None:
+        raise ValueError("raw_audio_score must include tone_complex_real and tone_complex_imag")
+
+    current_complex = complex(
+        float(candidate.amplitude) * math.cos(math.radians(float(candidate.phase_deg))),
+        float(candidate.amplitude) * math.sin(math.radians(float(candidate.phase_deg))),
+    )
+    correction_complex = -float(gain) * error_complex
+    correction_magnitude = abs(correction_complex)
+    if correction_magnitude > float(max_update_magnitude) and correction_magnitude > 1e-12:
+        correction_complex *= float(max_update_magnitude) / correction_magnitude
+    next_complex = current_complex + correction_complex
+    next_amplitude = min(max(abs(next_complex), float(min_amplitude)), float(max_amplitude))
+    next_phase_deg = normalize_phase_deg(float(np.degrees(np.angle(next_complex))))
+    predicted_residual_complex = error_complex + correction_complex
+    predicted_residual_mag = abs(predicted_residual_complex)
+    predicted_residual_mag_dbfs = 20.0 * math.log10(max(predicted_residual_mag, 1e-12))
+    alignment = float(np.real(np.conj(error_complex) * correction_complex))
+    return {
+        "candidate": candidate.__dict__,
+        "gain": float(gain),
+        "error_complex_real": float(np.real(error_complex)),
+        "error_complex_imag": float(np.imag(error_complex)),
+        "error_complex_magnitude": float(abs(error_complex)),
+        "error_complex_phase_deg": float(np.degrees(np.angle(error_complex))),
+        "current_complex_real": float(np.real(current_complex)),
+        "current_complex_imag": float(np.imag(current_complex)),
+        "current_complex_magnitude": float(abs(current_complex)),
+        "current_complex_phase_deg": float(np.degrees(np.angle(current_complex))),
+        "correction_complex_real": float(np.real(correction_complex)),
+        "correction_complex_imag": float(np.imag(correction_complex)),
+        "correction_complex_magnitude": float(abs(correction_complex)),
+        "correction_complex_phase_deg": float(np.degrees(np.angle(correction_complex))) if abs(correction_complex) > 1e-12 else 0.0,
+        "alignment": alignment,
+        "next_candidate": {
+            "frequency_hz": float(candidate.frequency_hz),
+            "amplitude": float(next_amplitude),
+            "phase_deg": float(next_phase_deg),
+        },
+        "predicted_residual_complex_real": float(np.real(predicted_residual_complex)),
+        "predicted_residual_complex_imag": float(np.imag(predicted_residual_complex)),
+        "predicted_residual_complex_magnitude": float(predicted_residual_mag),
+        "predicted_residual_tone_mag_dbfs": float(predicted_residual_mag_dbfs),
+    }
+
+
 def _collect_report_raw_capture_pairs(
     run_report: dict[str, Any],
     *,
@@ -367,6 +442,47 @@ def _collect_report_raw_capture_pairs(
     return []
 
 
+def _collect_complex_tone_updates(
+    run_report: dict[str, Any],
+    *,
+    gain: float,
+    raw_capture_pairs: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    if raw_capture_pairs:
+        pair = raw_capture_pairs[0]
+        candidate_window = pair.get("candidate_window")
+        if isinstance(candidate_window, dict):
+            candidate_score = candidate_window.get("raw_audio_score")
+            if isinstance(candidate_score, dict):
+                candidate_payload = candidate_window.get("candidate")
+                if not isinstance(candidate_payload, dict):
+                    final_score = run_report.get("final_score")
+                    if isinstance(final_score, dict) and isinstance(final_score.get("candidate"), dict):
+                        candidate_payload = final_score.get("candidate")
+                candidate = None
+                if isinstance(candidate_payload, dict):
+                    candidate = Candidate(
+                        frequency_hz=float(candidate_payload.get("frequency_hz", 0.0)),
+                        amplitude=float(candidate_payload.get("amplitude") or 0.0),
+                        phase_deg=float(candidate_payload.get("phase_deg") or 0.0),
+                    )
+                if candidate is not None:
+                    return [complex_tone_error_update(candidate, candidate_score, gain=gain)]
+    final_score = run_report.get("final_score")
+    if not isinstance(final_score, dict):
+        return []
+    candidate_payload = final_score.get("candidate")
+    raw_audio_score = final_score.get("raw_audio_score")
+    if not isinstance(candidate_payload, dict) or not isinstance(raw_audio_score, dict):
+        return []
+    candidate = Candidate(
+        frequency_hz=float(candidate_payload.get("frequency_hz", 0.0)),
+        amplitude=float(candidate_payload.get("amplitude", 0.0)),
+        phase_deg=float(candidate_payload.get("phase_deg", 0.0)),
+    )
+    return [complex_tone_error_update(candidate, raw_audio_score, gain=gain)]
+
+
 def main() -> int:
     args = parse_args()
     run_dir = Path(args.run_dir)
@@ -466,6 +582,11 @@ def main() -> int:
         frequency_hz=source_frequency_hz,
         window_sec=float(args.raw_window_sec),
     )
+    complex_tone_updates = _collect_complex_tone_updates(
+        run_report,
+        gain=float(args.complex_gain),
+        raw_capture_pairs=raw_capture_pairs,
+    )
     control_candidate_identical = False
     windowed_failure_mode = None
     if windowed_pairs:
@@ -534,6 +655,7 @@ def main() -> int:
         "raw_capture_pairs": raw_capture_pairs,
         "raw_capture_identical": raw_capture_identical,
         "raw_capture_failure_mode": raw_capture_failure_mode,
+        "complex_tone_updates": complex_tone_updates,
         "final_candidate": tracker.current_candidate.__dict__,
         "tracker_summary": tracker.summary(),
         "events": replay_events,
