@@ -84,39 +84,17 @@ For the quiet health diagnostic that we use as the default loudness check, run:
 
 That checks the phone-visible source and anti paths at the quieter baseline and writes `config.json`, `report.json`, the phone samples, the WAV waveforms, and the full SVG summary under `runs/phone_source_authority/`.
 
-For the current working `140 Hz` quiet-spot experiment, use the one-shot wrapper with the quiet health diagnostic plus the predictive quiet-spot run:
+For paired algorithm learning, use the new frozen-vs-predictive trial:
 
 ```bash
-./.venv/bin/python scripts/run_phone_experiment.py \
+./.venv/bin/python scripts/run_phone_140hz_learning_trial.py \
   --source-output-device "JBL Flip 5" \
-  --anti-output-device "MacBook Pro Speakers" \
-  --server-url http://127.0.0.1:8765 \
-  -- \
-  ./.venv/bin/python scripts/run_phone_quiet_spot_search.py \
-    --source-output-device "JBL Flip 5" \
-    --anti-output-device "MacBook Pro Speakers" \
-    --server-url http://127.0.0.1:8765 \
-    --source-frequency-hz 140 \
-    --search-frequencies-hz 140 \
-    --search-mode spsa \
-    --search-amplitudes 0.07,0.09,0.11 \
-    --search-phases-deg 240,250,260,270 \
-    --spsa-rounds 2 \
-    --baseline-sec 1.0 \
-    --score-sec 1.0 \
-    --confirmation-candidates 1 \
-    --confirmation-repeats 1 \
-    --confirmation-score-sec 1.0 \
-    --final-hold-sec 2.0 \
-    --final-hold-predictive-track \
-    --final-hold-predictive-horizon-sec 0.25 \
-    --final-hold-predictive-amplitude-step 0.004 \
-    --interleave-control
+  --anti-output-device "MacBook Pro Speakers"
 ```
 
-The wrapper now keeps the health diagnostic quiet by default, uses the same quiet baseline as the experiment, and prints the final report location plus the resolved physical device names.
+That command runs the quiet health diagnostic once, then executes the `140 Hz` quiet-spot search twice with the same authority seed: first as a frozen baseline and then as a predictive hold. It also replays the predictive controller offline from the saved telemetry and writes the paired comparison under `runs/phone_140hz_learning_trial/`.
 
-For the dedicated first-step predictive `140 Hz` run, use the shortcut launcher:
+For the lighter single predictive `140 Hz` run, use the shortcut launcher:
 
 ```bash
 ./.venv/bin/python scripts/run_phone_predictive_140hz.py \
@@ -124,7 +102,7 @@ For the dedicated first-step predictive `140 Hz` run, use the shortcut launcher:
   --anti-output-device "MacBook Pro Speakers"
 ```
 
-That is the simplest entry point for the predictive/adaptive path on a static `140 Hz` tone. It runs the deterministic prep, the quiet health diagnostic, and the predictive quiet-spot experiment as one bounded command, writing its artifacts under `runs/phone_predictive_140hz/`.
+That is the simplest entry point for the predictive/adaptive path on a static `140 Hz` tone when you just want one bounded predictive run. It runs the deterministic prep, the quiet health diagnostic, and the predictive quiet-spot experiment as one bounded command, writing its artifacts under `runs/phone_predictive_140hz/`.
 
 ## What it does
 
@@ -249,7 +227,7 @@ python src/noise_canceller.py \
 
 This mode listens to the mic first, estimates the dominant tone, and then starts the anti-tone with that frequency already locked in.
 
-For a feedforward path that uses the phone server's actual `play_tone` WAV as the reference signal, use:
+For the optional phone-reference mode, which is separate from the JBL/Mac quiet-spot learning loop, use:
 
 ```bash
 python src/noise_canceller.py \
@@ -259,7 +237,7 @@ python src/noise_canceller.py \
   --phone-server-url http://127.0.0.1:8765
 ```
 
-Start the controller first, then start the phone runner so the controller can wait for the live `play_tone` command and fetch the exact reference WAV.
+Start the controller first, then start the phone runner so the controller can wait for the live `play_tone` command and fetch the exact reference WAV. Use this only when you intentionally want the phone to be the reference source; it is not part of the quiet-spot learning trial.
 
 For a slower, more intuitive search that tries neighboring phase/amplitude settings and keeps only improvements, use:
 

@@ -30,6 +30,8 @@ const LOW_FREQ_BANDS = [
   { name: "120-180", low_hz: 120, high_hz: 180 },
   { name: "180-260", low_hz: 180, high_hz: 260 },
 ];
+const TARGET_TONE_NEIGHBOR_OFFSETS_HZ = [-20, -15, -10, -5, 0, 5, 10, 15, 20];
+const TONE_HISTORY_MAX = 6;
 
 function normalizeUrl(rawValue) {
   return String(rawValue || "").trim().replace(/\/+$/, "");
@@ -110,6 +112,63 @@ function computeStability(history) {
   };
 }
 
+function estimateToneCandidate(samples, sampleRate, frequencyHz) {
+  if (!samples.length || !sampleRate || !Number.isFinite(frequencyHz) || frequencyHz <= 0) {
+    return null;
+  }
+  const mean = samples.reduce((sum, sample) => sum + sample, 0) / samples.length;
+  let real = 0;
+  let imag = 0;
+  const angularStep = (2 * Math.PI * frequencyHz) / sampleRate;
+  for (let index = 0; index < samples.length; index += 1) {
+    const window = 0.5 - 0.5 * Math.cos((2 * Math.PI * index) / Math.max(1, samples.length - 1));
+    const value = (samples[index] - mean) * window;
+    const angle = angularStep * index;
+    real += value * Math.cos(angle);
+    imag -= value * Math.sin(angle);
+  }
+  const magnitude = (2 * Math.sqrt(real * real + imag * imag)) / samples.length;
+  return {
+    frequency_hz: frequencyHz,
+    magnitude_dbfs: 20 * Math.log10(Math.max(magnitude, 1e-6)),
+    phase_deg: ((Math.atan2(imag, real) * 180) / Math.PI + 360) % 360,
+  };
+}
+
+function estimateToneTelemetry(samples, sampleRate, frequencyHz) {
+  if (!samples.length || !sampleRate || !Number.isFinite(frequencyHz) || frequencyHz <= 0) {
+    return null;
+  }
+  const exact = estimateToneCandidate(samples, sampleRate, frequencyHz);
+  if (!exact) {
+    return null;
+  }
+  const candidates = TARGET_TONE_NEIGHBOR_OFFSETS_HZ.map((offset) => {
+    if (offset === 0) {
+      return exact;
+    }
+    return estimateToneCandidate(samples, sampleRate, Math.max(1, frequencyHz + offset));
+  }).filter(Boolean);
+  const ranked = [...candidates].sort((a, b) => b.magnitude_dbfs - a.magnitude_dbfs);
+  const sideCandidates = ranked.filter((candidate) => Math.abs(candidate.frequency_hz - exact.frequency_hz) > 1e-9);
+  const bestSide = sideCandidates[0] || null;
+  const peak = Math.max(...samples.map((sample) => Math.abs(sample)));
+  return {
+    frequency_hz: exact.frequency_hz,
+    target_frequency_hz: frequencyHz,
+    magnitude_dbfs: exact.magnitude_dbfs,
+    phase_deg: exact.phase_deg,
+    confidence_db: exact.magnitude_dbfs - (bestSide ? bestSide.magnitude_dbfs : exact.magnitude_dbfs),
+    window_sec: samples.length / sampleRate,
+    top_candidates: topCandidatesByMagnitude(ranked, 5),
+    clipping: {
+      detected: peak >= 0.98,
+      peak_ratio: peak,
+      peak_dbfs: 20 * Math.log10(Math.max(peak, 1e-6)),
+    },
+  };
+}
+
 function estimateLowFrequencyTelemetry(samples, sampleRate) {
   if (!samples.length || !sampleRate) {
     return null;
@@ -176,7 +235,7 @@ function estimateLowFrequencyTelemetry(samples, sampleRate) {
   };
 }
 
-function MicMeterPanel({ onStatus }) {
+function MicMeterPanel({ onStatus, targetToneFrequencyHz }) {
   const [localStatus, setLocalStatus] = useState({
     ok: false,
     rms_dbfs: -120,
@@ -192,6 +251,8 @@ function MicMeterPanel({ onStatus }) {
   const micAnalysisSamplesRef = useRef([]);
   const lastLowFrequencyUpdateRef = useRef(0);
   const lowFrequencyHistoryRef = useRef([]);
+  const lastTargetToneUpdateRef = useRef(0);
+  const targetToneHistoryRef = useRef([]);
 
   const { stream: micStream } = useAudioStream({
     sampleRate: 48000,
@@ -211,6 +272,7 @@ function MicMeterPanel({ onStatus }) {
         analysisSamples.splice(0, analysisSamples.length - maxSamples);
       }
       let lowFrequencyTelemetry = micStatusRef.current.low_frequency_telemetry || null;
+      let targetToneTelemetry = micStatusRef.current.target_tone_telemetry || null;
       if (
         analysisSamples.length >= analysisSampleRate * 0.5 &&
         Date.now() - lastLowFrequencyUpdateRef.current > LOW_FREQ_UPDATE_MS
@@ -234,6 +296,31 @@ function MicMeterPanel({ onStatus }) {
           };
         }
       }
+      const targetFrequencyHz = Number(targetToneFrequencyHz);
+      if (Number.isFinite(targetFrequencyHz) && targetFrequencyHz > 0) {
+        if (Date.now() - lastTargetToneUpdateRef.current > LOW_FREQ_UPDATE_MS) {
+          lastTargetToneUpdateRef.current = Date.now();
+          const targetToneEstimate = estimateToneTelemetry(analysisSamples, analysisSampleRate, targetFrequencyHz);
+          if (targetToneEstimate) {
+            const history = targetToneHistoryRef.current;
+            history.push({
+              frequency_hz: targetToneEstimate.frequency_hz,
+              magnitude_dbfs: targetToneEstimate.magnitude_dbfs,
+              confidence_db: targetToneEstimate.confidence_db,
+            });
+            while (history.length > TONE_HISTORY_MAX) {
+              history.shift();
+            }
+            targetToneTelemetry = {
+              ...targetToneEstimate,
+              stability: computeStability(history),
+              updated_at_ms: Date.now(),
+            };
+          }
+        }
+      } else {
+        targetToneTelemetry = null;
+      }
       const next = {
         ok: true,
         rms_dbfs: levels.rms_dbfs,
@@ -249,6 +336,14 @@ function MicMeterPanel({ onStatus }) {
           phase_deg: lowFrequencyTelemetry.phase_deg,
         } : null,
         low_frequency_telemetry: lowFrequencyTelemetry,
+        target_tone_estimate: targetToneTelemetry ? {
+          frequency_hz: targetToneTelemetry.frequency_hz,
+          target_frequency_hz: targetToneTelemetry.target_frequency_hz,
+          magnitude_dbfs: targetToneTelemetry.magnitude_dbfs,
+          confidence_db: targetToneTelemetry.confidence_db,
+          phase_deg: targetToneTelemetry.phase_deg,
+        } : null,
+        target_tone_telemetry: targetToneTelemetry,
       };
       micStatusRef.current = next;
       if (Date.now() - lastMicUiUpdateRef.current > 250) {
@@ -335,6 +430,11 @@ function MicMeterPanel({ onStatus }) {
     };
   }, [micStream, onStatus]);
 
+  useEffect(() => {
+    targetToneHistoryRef.current = [];
+    lastTargetToneUpdateRef.current = 0;
+  }, [targetToneFrequencyHz]);
+
   return (
     <View style={styles.micMeterPanel}>
       <View style={styles.rowBetween}>
@@ -343,6 +443,9 @@ function MicMeterPanel({ onStatus }) {
       </View>
       <Text style={styles.commandLine}>
         Low freq: {localStatus.low_frequency_estimate ? `${localStatus.low_frequency_estimate.frequency_hz.toFixed(0)} Hz, ${localStatus.low_frequency_estimate.magnitude_dbfs.toFixed(1)} dBFS, confidence ${localStatus.low_frequency_estimate.confidence_db.toFixed(1)} dB` : "<warming>"}
+      </Text>
+      <Text style={styles.commandLine}>
+        Phone reference tone: {localStatus.target_tone_estimate ? `${localStatus.target_tone_estimate.target_frequency_hz.toFixed(0)} Hz target, ${localStatus.target_tone_estimate.magnitude_dbfs.toFixed(1)} dBFS, confidence ${localStatus.target_tone_estimate.confidence_db.toFixed(1)} dB` : "<idle>"}
       </Text>
       <Text style={styles.commandLine}>
         Mic stream: {localStatus.ok ? "streaming" : "stopped"}
@@ -581,6 +684,9 @@ export default function App() {
   }, [serverUrl]);
 
   const stateSummary = currentState?.current_command || null;
+  const targetToneFrequencyHz = isPlayToneCommand(currentState?.current_command)
+    ? Number(currentState.current_command.frequency_hz)
+    : null;
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -672,7 +778,7 @@ export default function App() {
           <Text style={styles.commandLine}>
             Mic meter: {micStatus.detail}
           </Text>
-          {micMeterEnabled ? <MicMeterPanel onStatus={setMicStatus} /> : null}
+          {micMeterEnabled ? <MicMeterPanel onStatus={setMicStatus} targetToneFrequencyHz={targetToneFrequencyHz} /> : null}
         </View>
       </ScrollView>
     </SafeAreaView>

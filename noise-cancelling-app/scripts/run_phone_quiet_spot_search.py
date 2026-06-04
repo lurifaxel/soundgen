@@ -366,6 +366,21 @@ def low_frequency_telemetry(status: dict[str, Any]) -> dict[str, Any] | None:
     return telemetry if isinstance(telemetry, dict) else None
 
 
+def target_tone_telemetry(status: dict[str, Any]) -> dict[str, Any] | None:
+    mic_meter = status.get("mic_meter")
+    if not isinstance(mic_meter, dict) or not mic_meter.get("ok"):
+        return None
+    telemetry = mic_meter.get("target_tone_telemetry")
+    return telemetry if isinstance(telemetry, dict) else None
+
+
+def tone_telemetry(status: dict[str, Any]) -> dict[str, Any] | None:
+    telemetry = target_tone_telemetry(status)
+    if telemetry is not None:
+        return telemetry
+    return low_frequency_telemetry(status)
+
+
 def mean_dbfs(values: list[float]) -> float | None:
     return float(np.mean(values)) if values else None
 
@@ -529,7 +544,9 @@ def collect_score(
             status = fetch_heartbeat(server_url)
             rms = mic_rms_dbfs(status)
             mic_meter = status.get("mic_meter")
-            telemetry = low_frequency_telemetry(status)
+            telemetry = tone_telemetry(status)
+            low_frequency = low_frequency_telemetry(status)
+            target_tone = target_tone_telemetry(status)
             peak = numeric_or_none(mic_meter.get("peak_dbfs")) if isinstance(mic_meter, dict) else None
             tone_mag = numeric_or_none(telemetry.get("magnitude_dbfs")) if isinstance(telemetry, dict) else None
             tone_confidence = numeric_or_none(telemetry.get("confidence_db")) if isinstance(telemetry, dict) else None
@@ -543,7 +560,11 @@ def collect_score(
                 "rms_dbfs": rms,
                 "peak_dbfs": peak,
                 "mic_meter": mic_meter,
+                "tone_telemetry": telemetry,
+                "tone_telemetry_kind": "target_tone" if target_tone is not None else "low_frequency" if low_frequency is not None else None,
                 "low_frequency_telemetry": telemetry,
+                "raw_low_frequency_telemetry": low_frequency,
+                "target_tone_telemetry": target_tone,
                 "tone_mag_dbfs": tone_mag,
                 "tone_confidence_db": tone_confidence,
                 "tone_phase_deg": tone_phase,

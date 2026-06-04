@@ -99,6 +99,7 @@ def summarize_report(report: dict[str, Any], *, run_dir: Path) -> dict[str, Any]
             "run_dir": str(run_dir),
             "report": str(run_dir / "report.json"),
             "ok": bool(report.get("all_have_authority")),
+            "target_tone_frequency_hz": report.get("config", {}).get("frequency_hz"),
             "source_delta_db": report.get("source_delta_db"),
             "anti_delta_db": report.get("anti_delta_db"),
             "source_tone_delta_db": report.get("source_tone_delta_db"),
