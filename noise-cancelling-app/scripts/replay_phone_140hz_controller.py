@@ -18,6 +18,7 @@ if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
 from run_phone_quiet_spot_search import Candidate, ContinuousPredictiveTracker, candidate_key
+from src.phone_noise_lab import summarize_raw_audio_band
 
 
 def parse_args() -> argparse.Namespace:
@@ -125,6 +126,63 @@ def summarize_phase_window(samples: list[dict[str, Any]], *, phase: str, window_
         "tone_telemetry": low_frequency_telemetry,
         "phone_updated_utc": last.get("phone_updated_utc"),
         "samples": samples,
+    }
+
+
+def summarize_raw_capture_window(
+    raw_capture: dict[str, Any],
+    *,
+    phase: str,
+    window_index: int,
+    frequency_hz: float,
+) -> dict[str, Any]:
+    wav_path = str(raw_capture.get("wav_path") or "").strip()
+    if not wav_path:
+        raise ValueError("raw capture must include wav_path")
+    raw_audio_score = summarize_raw_audio_band(wav_path, frequency_hz=frequency_hz)
+    candidate = {
+        "frequency_hz": float(frequency_hz),
+        "amplitude": None,
+        "phase_deg": None,
+    }
+    return {
+        "phase": phase,
+        "window_index": window_index,
+        "window_sec": None,
+        "elapsed_start_sec": 0.0,
+        "elapsed_end_sec": None,
+        "sample_count": int(raw_audio_score["sample_count"]),
+        "candidate": candidate,
+        "rms_mean_dbfs": raw_audio_score["wideband_rms_dbfs"],
+        "rms_min_dbfs": raw_audio_score["wideband_rms_dbfs"],
+        "rms_max_dbfs": raw_audio_score["wideband_rms_dbfs"],
+        "peak_max_dbfs": None,
+        "tone_mag_mean_dbfs": raw_audio_score["tone_mag_dbfs"],
+        "tone_mag_min_dbfs": raw_audio_score["tone_mag_dbfs"],
+        "tone_mag_max_dbfs": raw_audio_score["tone_mag_dbfs"],
+        "tone_confidence_mean_db": None,
+        "tone_phase_mean_deg": None,
+        "tone_stability_mean": None,
+        "low_frequency_telemetry": {
+            "frequency_hz": float(frequency_hz),
+            "magnitude_dbfs": raw_audio_score["tone_mag_dbfs"],
+            "confidence_db": None,
+            "phase_deg": None,
+            "stability": {"stability_score": None},
+            "band_source": "raw_audio",
+        },
+        "tone_telemetry": {
+            "frequency_hz": float(frequency_hz),
+            "magnitude_dbfs": raw_audio_score["tone_mag_dbfs"],
+            "confidence_db": None,
+            "phase_deg": None,
+            "stability": {"stability_score": None},
+            "band_source": "raw_audio",
+        },
+        "phone_updated_utc": None,
+        "raw_audio_score": raw_audio_score,
+        "raw_capture": raw_capture,
+        "samples": [],
     }
 
 

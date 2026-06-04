@@ -164,6 +164,34 @@ def write_tone_asset(
     return path
 
 
+def summarize_raw_audio_band(
+    wav_path: Path | str,
+    *,
+    frequency_hz: float,
+) -> dict[str, object]:
+    audio_path = Path(wav_path)
+    if not audio_path.exists():
+        raise FileNotFoundError(f"raw audio capture does not exist: {audio_path}")
+
+    sample_rate, samples = wavfile.read(audio_path)
+    samples_array = np.asarray(samples, dtype=np.float32)
+    if samples_array.ndim > 1:
+        samples_array = np.mean(samples_array, axis=1)
+    samples_array = samples_array.reshape(-1)
+    tone_stats = analyze_band(samples_array, int(sample_rate), float(frequency_hz))
+    return {
+        "sample_rate": int(sample_rate),
+        "sample_count": int(samples_array.size),
+        "frequency_hz": float(frequency_hz),
+        "tone_bin_hz": float(tone_stats["tone_bin_hz"]),
+        "tone_mag_dbfs": float(tone_stats["tone_mag_db"]),
+        "wideband_rms_dbfs": float(tone_stats["wideband_rms_db"]),
+        "band_source": "raw_audio",
+        "wav_path": str(audio_path),
+        "error": None,
+    }
+
+
 def build_phone_tone_command(
     run_dir: Path,
     *,

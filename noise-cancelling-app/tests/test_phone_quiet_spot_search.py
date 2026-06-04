@@ -200,3 +200,17 @@ def test_raw_capture_artifact_paths_match_server_layout(tmp_path) -> None:
 
     assert paths["wav_path"].endswith("phone_raw_audio/raw_20260604_deadbeef_final_hold_predictive_180hz.wav")
     assert paths["json_path"].endswith("phone_raw_audio/raw_20260604_deadbeef_final_hold_predictive_180hz.json")
+
+
+def test_score_helpers_prefer_raw_audio_scores_when_available() -> None:
+    score = {
+        "tone_mag_mean_dbfs": -50.0,
+        "rms_mean_dbfs": -60.0,
+        "raw_audio_score": {
+            "tone_mag_dbfs": -42.5,
+            "wideband_rms_dbfs": -51.25,
+        },
+    }
+
+    assert quiet.score_tone_mag_dbfs(score) == -42.5
+    assert quiet.score_rms_dbfs(score) == -51.25

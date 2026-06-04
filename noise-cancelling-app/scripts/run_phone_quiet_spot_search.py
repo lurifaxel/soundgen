@@ -31,6 +31,7 @@ from src.phone_noise_lab import (
     phone_mic_meter_is_ready,
     post_phone_command,
     resolve_sounddevice_output_device_spec,
+    summarize_raw_audio_band,
     wait_for_phone_mic_meter_ready,
 )
 from src.noise_canceller import derive_path_aware_tone_seed, load_secondary_path_ir
@@ -436,6 +437,49 @@ def raw_capture_artifact_paths(phone_server_run_dir: Path, raw_capture: dict[str
         "wav_path": str(capture_dir / f"{capture_id}_{label}.wav"),
         "json_path": str(capture_dir / f"{capture_id}_{label}.json"),
     }
+
+
+def raw_audio_score_from_capture(raw_capture: dict[str, Any] | None, *, frequency_hz: float) -> dict[str, Any] | None:
+    if not isinstance(raw_capture, dict):
+        return None
+    wav_path = str(raw_capture.get("wav_path") or "").strip()
+    if not wav_path:
+        return None
+    try:
+        score = summarize_raw_audio_band(wav_path, frequency_hz=frequency_hz)
+    except Exception as exc:  # noqa: BLE001 - report raw-audio scoring failures without aborting the run.
+        return {
+            "band_source": "raw_audio",
+            "wav_path": wav_path,
+            "frequency_hz": float(frequency_hz),
+            "sample_rate": None,
+            "sample_count": None,
+            "tone_bin_hz": None,
+            "tone_mag_dbfs": None,
+            "wideband_rms_dbfs": None,
+            "error": str(exc),
+        }
+    score["band_low_hz"] = raw_capture.get("band_low_hz")
+    score["band_high_hz"] = raw_capture.get("band_high_hz")
+    return score
+
+
+def score_tone_mag_dbfs(score: dict[str, Any]) -> float | None:
+    raw_audio_score = score.get("raw_audio_score")
+    if isinstance(raw_audio_score, dict):
+        raw_tone = numeric_or_none(raw_audio_score.get("tone_mag_dbfs"))
+        if raw_tone is not None:
+            return raw_tone
+    return numeric_or_none(score.get("tone_mag_mean_dbfs"))
+
+
+def score_rms_dbfs(score: dict[str, Any]) -> float | None:
+    raw_audio_score = score.get("raw_audio_score")
+    if isinstance(raw_audio_score, dict):
+        raw_rms = numeric_or_none(raw_audio_score.get("wideband_rms_dbfs"))
+        if raw_rms is not None:
+            return raw_rms
+    return numeric_or_none(score.get("rms_mean_dbfs"))
 
 
 def wait_for_raw_capture_upload(server_url: str, capture_id: str, *, timeout_sec: float = 30.0) -> dict[str, Any] | None:
@@ -1887,6 +1931,9 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                             "status": control_capture,
                             "artifacts": raw_capture_artifact_paths(phone_server_run_dir, control_raw_capture),
                         }
+                        control_raw_audio_score = raw_audio_score_from_capture(control_capture, frequency_hz=best_candidate.frequency_hz)
+                        if control_raw_audio_score is not None:
+                            control_score["raw_audio_score"] = control_raw_audio_score
                     predictive_tracker = ContinuousPredictiveTracker(
                         initial_candidate=best_candidate,
                         horizon_sec=args.final_hold_predictive_horizon_sec,
@@ -1931,14 +1978,19 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                             "status": candidate_capture,
                             "artifacts": raw_capture_artifact_paths(phone_server_run_dir, candidate_raw_capture),
                         }
+                        candidate_raw_audio_score = raw_audio_score_from_capture(candidate_capture, frequency_hz=best_candidate.frequency_hz)
+                        if candidate_raw_audio_score is not None:
+                            final_score["raw_audio_score"] = candidate_raw_audio_score
                     final_score["local_control_score"] = control_score
                     final_score["predictive_tracker_summary"] = predictive_tracker.summary()
-                    control_rms_mean = numeric_or_none(control_score.get("rms_mean_dbfs"))
-                    control_tone_mean = numeric_or_none(control_score.get("tone_mag_mean_dbfs"))
-                    if isinstance(control_rms_mean, (int, float)) and isinstance(final_score.get("rms_mean_dbfs"), (int, float)):
-                        final_score["reduction_db"] = control_rms_mean - float(final_score["rms_mean_dbfs"])
-                    if isinstance(control_tone_mean, (int, float)) and isinstance(final_score.get("tone_mag_mean_dbfs"), (int, float)):
-                        final_score["tone_reduction_db"] = control_tone_mean - float(final_score["tone_mag_mean_dbfs"])
+                    control_rms_mean = score_rms_dbfs(control_score)
+                    control_tone_mean = score_tone_mag_dbfs(control_score)
+                    candidate_rms_mean = score_rms_dbfs(final_score)
+                    candidate_tone_mean = score_tone_mag_dbfs(final_score)
+                    if isinstance(control_rms_mean, (int, float)) and isinstance(candidate_rms_mean, (int, float)):
+                        final_score["reduction_db"] = control_rms_mean - float(candidate_rms_mean)
+                    if isinstance(control_tone_mean, (int, float)) and isinstance(candidate_tone_mean, (int, float)):
+                        final_score["tone_reduction_db"] = control_tone_mean - float(candidate_tone_mean)
                     if isinstance(final_score.get("tone_reduction_db"), (int, float)) and isinstance(final_score.get("reduction_db"), (int, float)):
                         final_score["priority_score"] = final_score["tone_reduction_db"]
                     print(
@@ -1991,6 +2043,9 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                                     "status": control_capture,
                                     "artifacts": raw_capture_artifact_paths(phone_server_run_dir, control_raw_capture),
                                 }
+                                control_raw_audio_score = raw_audio_score_from_capture(control_capture, frequency_hz=candidate.frequency_hz)
+                                if control_raw_audio_score is not None:
+                                    control_score["raw_audio_score"] = control_raw_audio_score
 
                         control_phase_deg = numeric_or_none(control_score.get("tone_phase_mean_deg")) if control_score is not None else None
                         if control_phase_deg is not None and not args.final_hold_freeze_phase and not args.final_hold_predictive_track:
@@ -2052,6 +2107,9 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                                 "status": candidate_capture,
                                 "artifacts": raw_capture_artifact_paths(phone_server_run_dir, candidate_raw_capture),
                             }
+                            candidate_raw_audio_score = raw_audio_score_from_capture(candidate_capture, frequency_hz=candidate.frequency_hz)
+                            if candidate_raw_audio_score is not None:
+                                candidate_score["raw_audio_score"] = candidate_raw_audio_score
                         return {
                             "segment_index": segment_index,
                             "duration_sec": duration_sec,
@@ -2069,8 +2127,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                         segment_control = hold_segment["control"].get("candidate") if hold_segment.get("control") is not None else None
                         segment_tone_reduction = None
                         if isinstance(segment_candidate, dict) and isinstance(segment_control, dict):
-                            candidate_tone = numeric_or_none(hold_segment["candidate"].get("tone_mag_mean_dbfs"))
-                            control_tone = numeric_or_none(hold_segment["control"].get("tone_mag_mean_dbfs"))
+                            candidate_tone = score_tone_mag_dbfs(hold_segment["candidate"])
+                            control_tone = score_tone_mag_dbfs(hold_segment["control"])
                             if candidate_tone is not None and control_tone is not None:
                                 segment_tone_reduction = control_tone - candidate_tone
                         if segment_tone_reduction is not None:

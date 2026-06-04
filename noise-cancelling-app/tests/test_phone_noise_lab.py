@@ -5,9 +5,12 @@ from pathlib import Path
 import numpy as np
 from scipy.io import wavfile
 
+ROOT = Path(__file__).resolve().parents[1]
+
 from src.phone_noise_lab import (
     build_phone_tone_command,
     generate_tone_wave,
+    summarize_raw_audio_band,
     render_phone_noise_lab_summary_svg,
     summarize_phone_noise_windows,
 )
@@ -111,3 +114,23 @@ def test_render_phone_noise_lab_summary_svg_writes_artifact(tmp_path: Path) -> N
     svg_path = render_phone_noise_lab_summary_svg(report, tmp_path)
     assert svg_path is not None
     assert svg_path.exists()
+
+
+def test_summarize_raw_audio_band_uses_real_recorded_waveforms() -> None:
+    baseline_path = ROOT / "runs" / "phone_sine_null_sweep" / "20260604-112018_phone_sine_null_sweep" / "prep" / "20260604-112019_phone_testbed_setup" / "phone_raw_audio" / "raw_20260604-133120_d353f081_baseline_1_180hz.wav"
+    authority_path = ROOT / "runs" / "phone_sine_null_sweep" / "20260604-112018_phone_sine_null_sweep" / "prep" / "20260604-112019_phone_testbed_setup" / "phone_raw_audio" / "raw_20260604-133151_59860c40_authority_0_06_180hz.wav"
+
+    baseline = summarize_raw_audio_band(baseline_path, frequency_hz=180.0)
+    authority = summarize_raw_audio_band(authority_path, frequency_hz=180.0)
+
+    assert baseline["band_source"] == "raw_audio"
+    assert authority["band_source"] == "raw_audio"
+    assert baseline["sample_rate"] == 48_000
+    assert authority["sample_rate"] == 48_000
+    assert baseline["sample_count"] == 19_200
+    assert authority["sample_count"] == 19_200
+    assert np.isfinite(baseline["tone_mag_dbfs"])
+    assert np.isfinite(authority["tone_mag_dbfs"])
+    assert np.isfinite(baseline["wideband_rms_dbfs"])
+    assert np.isfinite(authority["wideband_rms_dbfs"])
+    assert baseline["tone_mag_dbfs"] != authority["tone_mag_dbfs"]

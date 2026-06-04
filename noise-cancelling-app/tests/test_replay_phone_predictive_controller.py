@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import importlib.util
 import sys
 from pathlib import Path
@@ -46,3 +47,32 @@ def test_pair_window_scores_computes_reduction() -> None:
     assert paired[0]["tone_reduction_db"] == 2.0
     assert paired[1]["rms_reduction_db"] == -0.5
     assert paired[1]["tone_reduction_db"] == -0.5
+
+
+def test_summarize_raw_capture_window_uses_real_audio_artifacts() -> None:
+    report_path = ROOT / "runs" / "phone_sine_null_sweep" / "20260604-133022_phone_sine_null_sweep" / "report.json"
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    frequencies = report["frequencies"]
+    assert isinstance(frequencies, list) and len(frequencies) >= 2
+    entry_180hz = next(entry for entry in frequencies if isinstance(entry, dict) and float(entry.get("frequency_hz", 0.0)) == 180.0)
+    baseline_raw_capture = entry_180hz["baseline_trials"][0]["raw_capture"]
+    authority_raw_capture = entry_180hz["authority_trials"][2]["raw_capture"]
+
+    control_window = replay.summarize_raw_capture_window(
+        baseline_raw_capture,
+        phase="control_raw_audio",
+        window_index=0,
+        frequency_hz=180.0,
+    )
+    candidate_window = replay.summarize_raw_capture_window(
+        authority_raw_capture,
+        phase="candidate_raw_audio",
+        window_index=0,
+        frequency_hz=180.0,
+    )
+    paired = replay.pair_window_scores([control_window], [candidate_window])
+
+    assert paired[0]["rms_reduction_db"] is not None
+    assert paired[0]["tone_reduction_db"] is not None
+    assert paired[0]["rms_reduction_db"] != 0.0
+    assert paired[0]["tone_reduction_db"] != 0.0
