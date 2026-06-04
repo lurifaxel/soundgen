@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Replay the 140 Hz predictive controller offline from saved telemetry."""
+"""Replay the predictive controller offline from saved telemetry."""
 
 from __future__ import annotations
 
@@ -13,6 +13,9 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+SCRIPTS = ROOT / "scripts"
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
 
 from run_phone_quiet_spot_search import Candidate, ContinuousPredictiveTracker, candidate_key
 
@@ -21,6 +24,8 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run-dir", required=True, help="Existing run directory containing report.json and phone_mic_samples.jsonl.")
     parser.add_argument("--phase", default="final_hold_predictive", help="Sample phase to replay.")
+    parser.add_argument("--control-phase", default="final_control_predictive", help="Matching control phase for short-window scoring.")
+    parser.add_argument("--window-sec", type=float, default=0.0, help="Aggregate telemetry into fixed windows before replaying. Use 0 for per-sample replay.")
     parser.add_argument("--output-dir", default=None, help="Where to write replay artifacts. Defaults to <run-dir>/replay.")
     parser.add_argument("--min-confidence-db", type=float, default=5.0)
     parser.add_argument("--min-stability-score", type=float, default=0.5)
@@ -45,6 +50,104 @@ def load_samples(path: Path) -> list[dict[str, Any]]:
     return samples
 
 
+def select_phase_samples(samples: list[dict[str, Any]], phase: str) -> list[dict[str, Any]]:
+    return [sample for sample in samples if str(sample.get("phase")) == phase]
+
+
+def chunk_phase_samples(samples: list[dict[str, Any]], window_sec: float) -> list[list[dict[str, Any]]]:
+    if window_sec <= 0.0:
+        return [[sample] for sample in samples]
+    chunks: list[list[dict[str, Any]]] = []
+    current_chunk: list[dict[str, Any]] = []
+    current_index: int | None = None
+    for sample in samples:
+        elapsed_sec = float(sample.get("elapsed_sec", 0.0))
+        window_index = int(elapsed_sec // window_sec)
+        if current_index is None or window_index == current_index:
+            current_index = window_index
+            current_chunk.append(sample)
+            continue
+        chunks.append(current_chunk)
+        current_chunk = [sample]
+        current_index = window_index
+    if current_chunk:
+        chunks.append(current_chunk)
+    return chunks
+
+
+def mean_or_none(values: list[float]) -> float | None:
+    return float(sum(values) / len(values)) if values else None
+
+
+def summarize_phase_window(samples: list[dict[str, Any]], *, phase: str, window_index: int, window_sec: float) -> dict[str, Any]:
+    if not samples:
+        raise ValueError("window samples must be non-empty")
+    first = samples[0]
+    last = samples[-1]
+    rms_values = [float(sample["rms_dbfs"]) for sample in samples if isinstance(sample.get("rms_dbfs"), (int, float))]
+    peak_values = [float(sample["peak_dbfs"]) for sample in samples if isinstance(sample.get("peak_dbfs"), (int, float))]
+    tone_mag_values = [float(sample["tone_mag_dbfs"]) for sample in samples if isinstance(sample.get("tone_mag_dbfs"), (int, float))]
+    confidence_values = [float(sample["tone_confidence_db"]) for sample in samples if isinstance(sample.get("tone_confidence_db"), (int, float))]
+    phase_values = [float(sample["tone_phase_deg"]) for sample in samples if isinstance(sample.get("tone_phase_deg"), (int, float))]
+    stability_values = [float(sample["tone_stability_score"]) for sample in samples if isinstance(sample.get("tone_stability_score"), (int, float))]
+    candidate = first.get("candidate") if isinstance(first.get("candidate"), dict) else {}
+    tone_mag_mean = mean_or_none(tone_mag_values)
+    tone_confidence_mean = mean_or_none(confidence_values)
+    tone_phase_mean = mean_or_none(phase_values)
+    tone_stability_mean = mean_or_none(stability_values)
+    mean_candidate = candidate if isinstance(candidate, dict) else {}
+    low_frequency_telemetry = {
+        "frequency_hz": mean_candidate.get("frequency_hz"),
+        "magnitude_dbfs": tone_mag_mean,
+        "confidence_db": tone_confidence_mean,
+        "phase_deg": tone_phase_mean,
+        "stability": {"stability_score": tone_stability_mean},
+    }
+    return {
+        "phase": phase,
+        "window_index": window_index,
+        "window_sec": float(window_sec),
+        "elapsed_start_sec": float(first.get("elapsed_sec", 0.0)),
+        "elapsed_end_sec": float(last.get("elapsed_sec", 0.0)),
+        "sample_count": len(samples),
+        "candidate": candidate,
+        "rms_mean_dbfs": mean_or_none(rms_values),
+        "rms_min_dbfs": min(rms_values) if rms_values else None,
+        "rms_max_dbfs": max(rms_values) if rms_values else None,
+        "peak_max_dbfs": max(peak_values) if peak_values else None,
+        "tone_mag_mean_dbfs": tone_mag_mean,
+        "tone_mag_min_dbfs": min(tone_mag_values) if tone_mag_values else None,
+        "tone_mag_max_dbfs": max(tone_mag_values) if tone_mag_values else None,
+        "tone_confidence_mean_db": tone_confidence_mean,
+        "tone_phase_mean_deg": tone_phase_mean,
+        "tone_stability_mean": tone_stability_mean,
+        "low_frequency_telemetry": low_frequency_telemetry,
+        "tone_telemetry": low_frequency_telemetry,
+        "phone_updated_utc": last.get("phone_updated_utc"),
+        "samples": samples,
+    }
+
+
+def pair_window_scores(control_windows: list[dict[str, Any]], candidate_windows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    paired: list[dict[str, Any]] = []
+    for window_index, (control, candidate) in enumerate(zip(control_windows, candidate_windows)):
+        control_rms = control.get("rms_mean_dbfs")
+        candidate_rms = candidate.get("rms_mean_dbfs")
+        control_tone = control.get("tone_mag_mean_dbfs")
+        candidate_tone = candidate.get("tone_mag_mean_dbfs")
+        paired.append(
+            {
+                "window_index": window_index,
+                "window_sec": candidate.get("window_sec"),
+                "control": control,
+                "candidate": candidate,
+                "rms_reduction_db": control_rms - candidate_rms if isinstance(control_rms, (int, float)) and isinstance(candidate_rms, (int, float)) else None,
+                "tone_reduction_db": control_tone - candidate_tone if isinstance(control_tone, (int, float)) and isinstance(candidate_tone, (int, float)) else None,
+            }
+        )
+    return paired
+
+
 def main() -> int:
     args = parse_args()
     run_dir = Path(args.run_dir)
@@ -59,9 +162,12 @@ def main() -> int:
 
     run_report = load_json(report_path)
     samples = load_samples(samples_path)
-    phase_samples = [sample for sample in samples if str(sample.get("phase")) == args.phase]
+    phase_samples = select_phase_samples(samples, args.phase)
     if not phase_samples:
         raise SystemExit(f"no samples found for phase {args.phase!r} in {samples_path}")
+    control_samples = select_phase_samples(samples, args.control_phase) if args.control_phase else []
+    if args.control_phase and not control_samples:
+        raise SystemExit(f"no samples found for control phase {args.control_phase!r} in {samples_path}")
 
     first_candidate_payload = phase_samples[0].get("candidate")
     if not isinstance(first_candidate_payload, dict):
@@ -84,16 +190,26 @@ def main() -> int:
         min_stability_score=float(args.min_stability_score),
     )
 
+    replay_windows = chunk_phase_samples(phase_samples, float(args.window_sec))
+    control_windows = chunk_phase_samples(control_samples, float(args.window_sec)) if float(args.window_sec) > 0.0 else []
+
     replay_events: list[dict[str, Any]] = []
-    for sample in phase_samples:
-        elapsed_sec = float(sample.get("elapsed_sec", 0.0))
+    for window_index, window_samples in enumerate(replay_windows):
+        window_summary = summarize_phase_window(window_samples, phase=args.phase, window_index=window_index, window_sec=float(args.window_sec))
+        elapsed_sec = float(window_summary.get("elapsed_end_sec", 0.0))
         before_key = candidate_key(tracker.current_candidate)
-        updated_candidate = tracker.update(sample, elapsed_sec, tracker.current_candidate)
+        updated_candidate = tracker.update(window_summary, elapsed_sec, tracker.current_candidate)
         after_key = candidate_key(tracker.current_candidate)
-        recorded_update = sample.get("updated_candidate") if isinstance(sample.get("updated_candidate"), dict) else None
+        recorded_update = None
+        for sample in window_samples:
+            if isinstance(sample.get("updated_candidate"), dict):
+                recorded_update = sample.get("updated_candidate")
+                break
         replay_events.append(
             {
                 "elapsed_sec": elapsed_sec,
+                "window_index": window_index,
+                "window_sample_count": len(window_samples),
                 "before_candidate": {
                     "frequency_hz": before_key[0],
                     "amplitude": before_key[1],
@@ -107,6 +223,7 @@ def main() -> int:
                     if isinstance(recorded_update, dict)
                     else updated_candidate is None
                 ),
+                "window_summary": window_summary,
             }
         )
 
@@ -118,15 +235,65 @@ def main() -> int:
         if event["recorded_update_candidate"] is not None and not event["match"]
     )
 
+    windowed_pairs = pair_window_scores(
+        [summarize_phase_window(chunk, phase=args.control_phase, window_index=index, window_sec=float(args.window_sec)) for index, chunk in enumerate(control_windows)]
+        if control_windows and float(args.window_sec) > 0.0
+        else [],
+        [event["window_summary"] for event in replay_events] if float(args.window_sec) > 0.0 else [],
+    )
+    control_candidate_identical = False
+    windowed_failure_mode = None
+    if windowed_pairs:
+        identical_window_count = 0
+        positive_tone_reduction = 0
+        nonzero_tone_reduction = 0
+        for pair in windowed_pairs:
+            control = pair["control"]
+            candidate = pair["candidate"]
+            metrics = [
+                (control.get("rms_mean_dbfs"), candidate.get("rms_mean_dbfs")),
+                (control.get("tone_mag_mean_dbfs"), candidate.get("tone_mag_mean_dbfs")),
+                (control.get("tone_confidence_mean_db"), candidate.get("tone_confidence_mean_db")),
+                (control.get("tone_phase_mean_deg"), candidate.get("tone_phase_mean_deg")),
+            ]
+            if all(
+                isinstance(control_value, (int, float))
+                and isinstance(candidate_value, (int, float))
+                and abs(float(control_value) - float(candidate_value)) < 1e-12
+                for control_value, candidate_value in metrics
+            ):
+                identical_window_count += 1
+            tone_reduction = pair.get("tone_reduction_db")
+            if isinstance(tone_reduction, (int, float)):
+                if abs(float(tone_reduction)) > 1e-12:
+                    nonzero_tone_reduction += 1
+                if float(tone_reduction) > 0.0:
+                    positive_tone_reduction += 1
+        control_candidate_identical = identical_window_count == len(windowed_pairs)
+        if control_candidate_identical:
+            windowed_failure_mode = "candidate and control telemetry are identical to full precision in every replay window"
+        elif positive_tone_reduction == 0:
+            windowed_failure_mode = "no replay window improves tone reduction over control"
+        elif nonzero_tone_reduction == 0:
+            windowed_failure_mode = "windowed tone metrics are flat across the replay"
+
     replay_report = {
         "started_utc": datetime.now(timezone.utc).isoformat(),
         "run_dir": str(run_dir),
         "phase": args.phase,
+        "control_phase": args.control_phase,
+        "window_sec": float(args.window_sec),
         "sample_count": len(phase_samples),
+        "control_sample_count": len(control_samples),
+        "window_count": len(replay_windows),
+        "control_window_count": len(control_windows),
         "initial_candidate": initial_candidate.__dict__,
         "recorded_update_count": len(recorded_updates),
         "replayed_update_count": len(replayed_updates),
         "update_mismatch_count": update_mismatch_count,
+        "windowed_pairs": windowed_pairs,
+        "control_candidate_identical": control_candidate_identical,
+        "windowed_failure_mode": windowed_failure_mode,
         "final_candidate": tracker.current_candidate.__dict__,
         "tracker_summary": tracker.summary(),
         "events": replay_events,
