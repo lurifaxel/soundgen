@@ -187,6 +187,20 @@ def normalize_experiment_command(command: list[str], *, source_amplitude: float)
     return normalized
 
 
+def inject_argument(command: list[str], flag: str, value: str) -> list[str]:
+    normalized = list(command)
+    try:
+        index = normalized.index(flag)
+    except ValueError:
+        normalized[2:2] = [flag, value]
+    else:
+        if index + 1 < len(normalized):
+            normalized[index + 1] = value
+        else:
+            normalized.append(value)
+    return normalized
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server-url", default="http://127.0.0.1:8765")
@@ -246,6 +260,7 @@ def main() -> int:
     prep_summary: dict[str, Any] | None = None
     diag_summary: dict[str, Any] | None = None
     diag_report: dict[str, Any] = {}
+    diag_report_path: str | None = None
 
     if not args.skip_prepare:
         run_command([sys.executable, str(PREPARE_SCRIPT)], label="prepare", verbose=args.verbose)
@@ -291,13 +306,16 @@ def main() -> int:
         run_command(diagnostic_cmd, label="diagnostic", verbose=args.verbose)
         diag_run_dir = latest_run_dir(ROOT / "runs" / "phone_source_authority")
         diag_report = load_json(diag_run_dir / "report.json")
+        diag_report_path = str(diag_run_dir / "report.json")
         diag_summary = summarize_report(diag_report, run_dir=diag_run_dir)
         if diag_report.get("mode") == "health_diagnostic":
             if not diag_summary.get("all_have_authority", True):
-                print(f"[diagnostic] health check below visibility gate; continuing: {json.dumps(diag_summary, indent=2)}", flush=True)
+                raise SystemExit(f"health check below visibility gate: {json.dumps(diag_summary, indent=2)}")
         elif not diag_summary.get("all_have_authority", True):
             raise SystemExit(f"hardware diagnostic failed: {json.dumps(diag_summary, indent=2)}")
 
+    if diag_report_path and Path(command[1]).name == "run_phone_quiet_spot_search.py" and "--authority-report" not in command:
+        command = inject_argument(command, "--authority-report", diag_report_path)
     run_command(command, label="experiment", verbose=args.verbose)
 
     run_dir = latest_run_dir(wrapper_root)
