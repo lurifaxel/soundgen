@@ -1,0 +1,474 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Complex-Step Normalization Explained</title>
+  <style>
+    :root {
+      color-scheme: dark light;
+      --bg: #0f1218;
+      --bg-elev: #151a23;
+      --bg-soft: #1b2230;
+      --text: #e8eef9;
+      --muted: #a7b2c7;
+      --border: rgba(180, 195, 220, 0.16);
+      --accent: #7db5ff;
+      --accent-strong: #9ad0ff;
+      --good: #79d18c;
+      --warn: #ffca66;
+      --bad: #ff8f8f;
+      --code-bg: rgba(255, 255, 255, 0.05);
+      --shadow: 0 12px 30px rgba(0, 0, 0, 0.22);
+    }
+
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #f5f7fb;
+        --bg-elev: #ffffff;
+        --bg-soft: #eef3fb;
+        --text: #152033;
+        --muted: #52627d;
+        --border: rgba(21, 32, 51, 0.12);
+        --accent: #225fc7;
+        --accent-strong: #184aa4;
+        --good: #0f8a44;
+        --warn: #b26a00;
+        --bad: #b00020;
+        --code-bg: rgba(34, 95, 199, 0.08);
+        --shadow: 0 12px 30px rgba(36, 56, 97, 0.08);
+      }
+    }
+
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); }
+    body {
+      font: 16px/1.65 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      text-rendering: optimizeLegibility;
+      -webkit-font-smoothing: antialiased;
+    }
+    main {
+      max-width: 76ch;
+      margin: 0 auto;
+      padding: 32px 20px 60px;
+    }
+    header {
+      background: linear-gradient(180deg, rgba(125, 181, 255, 0.14), transparent 70%);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 28px 24px;
+      box-shadow: var(--shadow);
+      margin-bottom: 18px;
+    }
+    h1 {
+      margin: 0 0 10px;
+      font-size: clamp(2rem, 4vw, 3rem);
+      line-height: 1.1;
+      letter-spacing: -0.03em;
+    }
+    .subtitle {
+      color: var(--muted);
+      margin: 0;
+      max-width: 68ch;
+    }
+    .meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 18px;
+    }
+    .pill {
+      border: 1px solid var(--border);
+      background: color-mix(in srgb, var(--bg-elev) 88%, transparent);
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 0.92rem;
+    }
+    section.card {
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 18px 18px 6px;
+      box-shadow: var(--shadow);
+      margin: 16px 0;
+    }
+    details {
+      border-top: 1px solid var(--border);
+      padding: 10px 0;
+    }
+    details:first-of-type { border-top: 0; }
+    summary {
+      cursor: pointer;
+      list-style: none;
+      font-weight: 700;
+      color: var(--text);
+      outline: none;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    summary::-webkit-details-marker { display: none; }
+    summary::before {
+      content: "▸";
+      color: var(--accent);
+      font-size: 0.85rem;
+      transition: transform 160ms ease;
+    }
+    details[open] > summary::before { transform: rotate(90deg); }
+    details > div {
+      margin-top: 12px;
+      color: var(--text);
+    }
+    p { margin: 0 0 1em; }
+    ul, ol { margin: 0 0 1em 1.2em; padding: 0; }
+    li { margin: 0.35em 0; }
+    .callout {
+      border-left: 4px solid var(--accent);
+      background: color-mix(in srgb, var(--bg-soft) 82%, transparent);
+      padding: 14px 16px;
+      border-radius: 12px;
+      margin: 0 0 1em;
+    }
+    .good { border-left-color: var(--good); }
+    .warn { border-left-color: var(--warn); }
+    .bad { border-left-color: var(--bad); }
+    .table-wrap {
+      overflow-x: auto;
+      margin: 0 0 1em;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: var(--bg-soft);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 620px;
+    }
+    th, td {
+      text-align: left;
+      padding: 12px 14px;
+      vertical-align: top;
+      border-bottom: 1px solid var(--border);
+    }
+    th {
+      background: color-mix(in srgb, var(--bg-elev) 78%, transparent);
+      color: var(--muted);
+      font-size: 0.92rem;
+      letter-spacing: 0.01em;
+    }
+    tr:last-child td { border-bottom: 0; }
+    code, pre {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.92em;
+    }
+    code {
+      background: var(--code-bg);
+      padding: 0.12em 0.35em;
+      border-radius: 6px;
+    }
+    pre {
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 16px;
+      overflow-x: auto;
+      margin: 0 0 1em;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      margin: 0 0 1em;
+    }
+    .metric {
+      background: var(--bg-soft);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+    }
+    .metric .label {
+      display: block;
+      color: var(--muted);
+      font-size: 0.88rem;
+      margin-bottom: 4px;
+    }
+    .metric .value {
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .small {
+      color: var(--muted);
+      font-size: 0.93rem;
+    }
+    .footer {
+      color: var(--muted);
+      font-size: 0.94rem;
+      margin-top: 20px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Complex-Step Normalization</h1>
+      <p class="subtitle">
+        A short explanation of the controller variant that won the fixed-recording replay search:
+        what it does, how it works, and why it outperformed the other nine directions on the same
+        recorded 180 Hz run.
+      </p>
+      <div class="meta">
+        <span class="pill">Replay baseline: fixed recorded 180 Hz run</span>
+        <span class="pill">Best variant: complex-step normalization</span>
+        <span class="pill">Improvement: +14.978217 dB</span>
+      </div>
+    </header>
+
+    <section class="card">
+      <details open>
+        <summary><h2>TL;DR</h2></summary>
+        <div>
+          <div class="callout good">
+            Complex-step normalization takes the raw complex tone error from the phone mic,
+            turns it into a bounded vector correction, and scales that correction so the controller
+            moves in the right direction without overshooting.
+          </div>
+          <p>
+            On the fixed 180 Hz replay report, this produced the strongest result of the ten variants:
+            the predicted residual tone moved from <code>-50.335735 dBFS</code> to
+            <code>-65.313952 dBFS</code>, a gain of <code>14.978217 dB</code>.
+          </p>
+          <p>
+            It beat the other variants because it kept the phase and amplitude coupled as one complex
+            update instead of splitting the problem into partial rules. That made the step direction
+            informative and the step size safe.
+          </p>
+        </div>
+      </details>
+
+      <details open>
+        <summary><h2>What It Is</h2></summary>
+        <div>
+          <p>
+            The replay controller looks at the raw tone coefficient from a centered short WAV window.
+            That coefficient is complex, meaning it has both magnitude and phase:
+          </p>
+          <pre>error_complex = real + j * imag</pre>
+          <p>
+            Instead of using that number as a plain amplitude delta or a plain phase delta, complex-step
+            normalization treats it as a vector. The controller:
+          </p>
+          <ol>
+            <li>reads the complex error at 180 Hz,</li>
+            <li>converts it into a correction vector pointing against the error,</li>
+            <li>scales the correction to a bounded size, and</li>
+            <li>applies the result back to the candidate amplitude and phase together.</li>
+          </ol>
+        </div>
+      </details>
+
+      <details open>
+        <summary><h2>How It Works</h2></summary>
+        <div>
+          <p>
+            The key idea is normalization. If the error is very large, the controller still only makes
+            a small step. If the error is small, it does not overreact just because the vector direction
+            happens to be sharp.
+          </p>
+          <pre>
+raw complex error:      e = a + jb
+normalized correction:  c = -gain * (e / |e|)
+bounded update:         next = current + clamp(c)
+          </pre>
+          <p>
+            In the implementation used for the search, the correction stayed bounded by a maximum update
+            magnitude and the resulting amplitude stayed inside the allowed range. That is important:
+            the controller behaves like a tracker, not like a brute-force search.
+          </p>
+          <div class="grid">
+            <div class="metric">
+              <span class="label">Error signal</span>
+              <span class="value">Complex tone coefficient</span>
+            </div>
+            <div class="metric">
+              <span class="label">Update style</span>
+              <span class="value">Vector step, normalized</span>
+            </div>
+            <div class="metric">
+              <span class="label">Safety</span>
+              <span class="value">Bounded magnitude</span>
+            </div>
+            <div class="metric">
+              <span class="label">Replay score</span>
+              <span class="value">Improved by 14.98 dB</span>
+            </div>
+          </div>
+        </div>
+      </details>
+
+      <details open>
+        <summary><h2>Why It Beat the Other Nine</h2></summary>
+        <div>
+          <p>
+            The other variants each changed one piece of the controller, but most of them lost too much
+            information. Complex-step normalization kept the two things that mattered together:
+            direction and size.
+          </p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Variant</th>
+                  <th>Replay effect</th>
+                  <th>What happened</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>complex-step normalization</code></td>
+                  <td><span style="color: var(--good); font-weight: 700;">+14.98 dB</span></td>
+                  <td>Best result. Combined phase and amplitude in one bounded vector update.</td>
+                </tr>
+                <tr>
+                  <td><code>fallback/relock logic</code></td>
+                  <td><span style="color: var(--good); font-weight: 700;">+14.98 dB</span></td>
+                  <td>Matched the best score because it selected the normalized-complex direction.</td>
+                </tr>
+                <tr>
+                  <td><code>update clipping</code></td>
+                  <td><span style="color: var(--warn); font-weight: 700;">+2.50 dB</span></td>
+                  <td>Helped, but the step was still driven by the unnormalized complex correction.</td>
+                </tr>
+                <tr>
+                  <td><code>confidence gating</code></td>
+                  <td><span style="color: var(--warn); font-weight: 700;">+2.50 dB</span></td>
+                  <td>Also helped, but only by deciding when to apply the same underlying correction.</td>
+                </tr>
+                <tr>
+                  <td><code>update cadence</code></td>
+                  <td><span style="color: var(--warn); font-weight: 700;">+1.16 dB</span></td>
+                  <td>Slowed the updates down, but did not improve the underlying direction enough.</td>
+                </tr>
+                <tr>
+                  <td><code>phase-step rule</code></td>
+                  <td><span style="color: var(--bad); font-weight: 700;">0.00 dB</span></td>
+                  <td>Phase alone was too blunt. It ignored amplitude information in the vector error.</td>
+                </tr>
+                <tr>
+                  <td><code>amplitude-step rule</code></td>
+                  <td><span style="color: var(--bad); font-weight: 700;">0.00 dB</span></td>
+                  <td>Amplitude alone could not steer the vector toward cancellation.</td>
+                </tr>
+                <tr>
+                  <td><code>phase unwrap handling</code></td>
+                  <td><span style="color: var(--bad); font-weight: 700;">0.00 dB</span></td>
+                  <td>Fixing wraparound helped correctness, but not enough to improve the replay metric.</td>
+                </tr>
+                <tr>
+                  <td><code>stale-sample rejection</code></td>
+                  <td><span style="color: var(--bad); font-weight: 700;">0.00 dB</span></td>
+                  <td>Rejected the update rather than improve it on this fixed record.</td>
+                </tr>
+                <tr>
+                  <td><code>error-window length</code></td>
+                  <td><span style="color: var(--bad); font-weight: 700;">-5.67 dB</span></td>
+                  <td>Changing the window length changed the measurement shape and made the replay worse.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p>
+            The biggest clue is that the winning variant did not rely on a different source of information.
+            It used the same raw tone coefficient as the other methods, but normalized the correction into a
+            properly bounded complex step. That kept the controller from overcorrecting or losing the vector
+            structure of the error.
+          </p>
+        </div>
+      </details>
+
+      <details open>
+        <summary><h2>Why This Matters for the Next Controller</h2></summary>
+        <div>
+          <p>
+            This result says the next step should start from the complex-step family, not from more window
+            tuning. The replay evidence suggests the signal is already good enough to guide the controller;
+            what was missing was a better update rule.
+          </p>
+          <div class="callout warn">
+            In short: the raw audio measurement is now good enough, and complex-step normalization is the
+            first controller direction that clearly turns that measurement into a stronger replay result.
+          </div>
+          <p class="small">
+            Evidence source: the fixed 180 Hz replay report used in the 10-pass search,
+            with centered short-window raw-audio scoring and the replay report stored under
+            <code>runs/phone_predictive_180hz/20260604-170914_phone_quiet_spot_search/replay_10_variant_search/replay_report.json</code>.
+          </p>
+        </div>
+      </details>
+
+      <details open>
+        <summary><h2>Terms</h2></summary>
+        <div>
+          <div class="callout">
+            This section defines the words that are easy to gloss over when reading the controller
+            notes quickly.
+          </div>
+          <dl>
+            <dt><strong>Replay</strong></dt>
+            <dd>
+              Running the controller logic again on a recorded run, instead of on live hardware, so we
+              can check whether a change really helps.
+            </dd>
+            <dt><strong>Raw tone coefficient</strong></dt>
+            <dd>
+              The complex number measured at the target frequency in the phone mic signal. It contains
+              both magnitude and phase.
+            </dd>
+            <dt><strong>Complex</strong></dt>
+            <dd>
+              A number with two parts: a real part and an imaginary part. In this case, it is used to
+              represent a tone's size and angle together.
+            </dd>
+            <dt><strong>Magnitude</strong></dt>
+            <dd>
+              How large the tone component is, ignoring its direction.
+            </dd>
+            <dt><strong>Phase</strong></dt>
+            <dd>
+              Where the wave is in its cycle. Phase tells us the angle of the tone component.
+            </dd>
+            <dt><strong>Normalization</strong></dt>
+            <dd>
+              Scaling a vector so the update stays bounded and predictable even if the measured error
+              is large.
+            </dd>
+            <dt><strong>Bounded update</strong></dt>
+            <dd>
+              A change that is deliberately capped so the controller does not make a huge jump in one
+              step.
+            </dd>
+            <dt><strong>Control-law direction</strong></dt>
+            <dd>
+              One specific way of updating the controller. In the 10-pass search, each pass tested a
+              different direction.
+            </dd>
+            <dt><strong>Baseline</strong></dt>
+            <dd>
+              The reference result used for comparison. A new variant has to beat the baseline to count
+              as an improvement.
+            </dd>
+          </dl>
+        </div>
+      </details>
+
+      <div class="footer">
+        Built as a portable HTML artifact for offline reading. No external assets, no scripts, and no
+        dependencies on the repo to understand the explanation.
+      </div>
+    </section>
+  </main>
+</body>
+</html>

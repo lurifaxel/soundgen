@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ANC Algorithm Primer</title>
+  <style>
+    :root {
+      color-scheme: dark light;
+      --bg: #0f1218;
+      --bg-elev: #151a23;
+      --bg-soft: #1b2230;
+      --text: #e8eef9;
+      --muted: #a7b2c7;
+      --border: rgba(180, 195, 220, 0.16);
+      --accent: #7db5ff;
+      --accent-strong: #9ad0ff;
+      --good: #79d18c;
+      --warn: #ffca66;
+      --bad: #ff8f8f;
+      --code-bg: rgba(255, 255, 255, 0.05);
+      --shadow: 0 12px 30px rgba(0, 0, 0, 0.22);
+    }
+
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #f5f7fb;
+        --bg-elev: #ffffff;
+        --bg-soft: #eef3fb;
+        --text: #152033;
+        --muted: #52627d;
+        --border: rgba(21, 32, 51, 0.12);
+        --accent: #225fc7;
+        --accent-strong: #184aa4;
+        --good: #0f8a44;
+        --warn: #b26a00;
+        --bad: #b00020;
+        --code-bg: rgba(34, 95, 199, 0.08);
+        --shadow: 0 12px 30px rgba(36, 56, 97, 0.08);
+      }
+    }
+
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); }
+    body {
+      font: 16px/1.65 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      text-rendering: optimizeLegibility;
+      -webkit-font-smoothing: antialiased;
+    }
+    main {
+      max-width: 76ch;
+      margin: 0 auto;
+      padding: 32px 20px 60px;
+    }
+    header {
+      background: linear-gradient(180deg, rgba(125, 181, 255, 0.14), transparent 70%);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 28px 24px;
+      box-shadow: var(--shadow);
+      margin-bottom: 18px;
+    }
+    h1 {
+      margin: 0 0 10px;
+      font-size: clamp(2rem, 4vw, 3rem);
+      line-height: 1.1;
+      letter-spacing: -0.03em;
+    }
+    .subtitle {
+      color: var(--muted);
+      margin: 0;
+      max-width: 68ch;
+    }
+    .meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 18px;
+    }
+    .pill {
+      border: 1px solid var(--border);
+      background: color-mix(in srgb, var(--bg-elev) 88%, transparent);
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 0.92rem;
+    }
+    section.card {
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 18px 18px 6px;
+      box-shadow: var(--shadow);
+      margin: 16px 0;
+    }
+    details {
+      border-top: 1px solid var(--border);
+      padding: 10px 0;
+    }
+    details:first-of-type { border-top: 0; }
+    summary {
+      cursor: pointer;
+      list-style: none;
+      font-weight: 700;
+      color: var(--text);
+      outline: none;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    summary::-webkit-details-marker { display: none; }
+    summary::before {
+      content: "▸";
+      color: var(--accent);
+      font-size: 0.85rem;
+      transition: transform 160ms ease;
+    }
+    details[open] > summary::before { transform: rotate(90deg); }
+    details > div {
+      margin-top: 12px;
+      color: var(--text);
+    }
+    p { margin: 0 0 1em; }
+    ul, ol { margin: 0 0 1em 1.2em; padding: 0; }
+    li { margin: 0.35em 0; }
+    .callout {
+      border-left: 4px solid var(--accent);
+      background: color-mix(in srgb, var(--bg-soft) 82%, transparent);
+      padding: 14px 16px;
+      border-radius: 12px;
+      margin: 0 0 1em;
+    }
+    .good { border-left-color: var(--good); }
+    .warn { border-left-color: var(--warn); }
+    .bad { border-left-color: var(--bad); }
+    .table-wrap {
+      overflow-x: auto;
+      margin: 0 0 1em;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: var(--bg-soft);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 720px;
+    }
+    th, td {
+      text-align: left;
+      padding: 12px 14px;
+      vertical-align: top;
+      border-bottom: 1px solid var(--border);
+    }
+    th {
+      background: color-mix(in srgb, var(--bg-elev) 78%, transparent);
+      color: var(--muted);
+      font-size: 0.92rem;
+      letter-spacing: 0.01em;
+    }
+    tr:last-child td { border-bottom: 0; }
+    code, pre {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.92em;
+    }
+    code {
+      background: var(--code-bg);
+      padding: 0.12em 0.35em;
+      border-radius: 6px;
+    }
+    pre {
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 16px;
+      overflow-x: auto;
+      margin: 0 0 1em;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      margin: 0 0 1em;
+    }
+    .metric {
+      background: var(--bg-soft);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+    }
+    .metric .label {
+      display: block;
+      color: var(--muted);
+      font-size: 0.88rem;
+      margin-bottom: 4px;
+    }
+    .metric .value {
+      font-size: 1.1rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .small {
+      color: var(--muted);
+      font-size: 0.93rem;
+    }
+    .footer {
+      color: var(--muted);
+      font-size: 0.94rem;
+      margin-top: 20px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>ANC Algorithm Primer</h1>
+      <p class="subtitle">
+        A map of the controllers we tried, what they solve, and how the best one compares.
+      </p>
+      <div class="meta">
+        <span class="pill">Current best direction: complex-step normalization</span>
+        <span class="pill">Best evidence: replay on the fixed 180 Hz report</span>
+        <span class="pill">Hardware status: not yet a live win</span>
+      </div>
+    </header>
+
+    <section class="card">
+      <details open>
+        <summary>1. The short version</summary>
+        <div>
+          <div class="callout good">
+            The strongest current algorithmic direction is complex-step normalization.
+            It uses the phone mic's raw tone coefficient, updates phase and amplitude together,
+            and clips the correction so it stays bounded.
+          </div>
+          <p>
+            It won the fixed replay search because it could move the error vector in the right
+            direction without needing a broad search.
+          </p>
+          <p>
+            It is better than the older telemetry-driven hold because the feedback is more direct.
+            The controller sees tone phase and tone magnitude, not just coarse heartbeat summaries.
+          </p>
+          <p>
+            It is still not a proven hardware solution.
+            The replay win is strong, but the live 180 Hz hold still needs better control tuning.
+          </p>
+        </div>
+      </details>
+
+      <details>
+        <summary>2. What problem each family tries to solve</summary>
+        <div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Family</th>
+                  <th>What it tries to do</th>
+                  <th>What it needs</th>
+                  <th>How it behaved</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Grid quiet-spot search</td>
+                  <td>Brute-force phase and amplitude until a quiet pocket appears.</td>
+                  <td>Stable geometry and enough search resolution.</td>
+                  <td>Found short-lived pockets, but long holds were fragile.</td>
+                </tr>
+                <tr>
+                  <td>Frozen hold</td>
+                  <td>Keep the best found candidate fixed for the hold window.</td>
+                  <td>A candidate that already stays good over time.</td>
+                  <td>Worked sometimes, then collapsed when the geometry drifted.</td>
+                </tr>
+                <tr>
+                  <td>SPSA and adaptive search</td>
+                  <td>Use iterative search to refine phase and amplitude.</td>
+                  <td>A scoring signal that changes clearly from step to step.</td>
+                  <td>Good for finding candidates, weak for long-hold stability.</td>
+                </tr>
+                <tr>
+                  <td>Predictive hold</td>
+                  <td>Track the candidate over time instead of freezing it.</td>
+                  <td>Fresh, sensitive feedback from the phone mic.</td>
+                  <td>Heartbeat telemetry was too coarse and often flattened the signal.</td>
+                </tr>
+                <tr>
+                  <td>Raw-audio replay controller</td>
+                  <td>Score the actual uploaded WAV, not just summary telemetry.</td>
+                  <td>Raw audio artifacts and a short centered window.</td>
+                  <td>Improved observability and exposed the real failure mode.</td>
+                </tr>
+                <tr>
+                  <td>Complex-step normalization</td>
+                  <td>Update phase and amplitude together from the complex tone error.</td>
+                  <td>Raw tone magnitude and phase from the phone mic.</td>
+                  <td>Best replay result. It beat the other nine directions.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="small">
+            The key difference is the feedback signal.
+            Better control needs a signal that changes when the tone changes.
+          </p>
+        </div>
+      </details>
+
+      <details>
+        <summary>3. The current best algorithm</summary>
+        <div>
+          <div class="grid">
+            <div class="metric">
+              <span class="label">Name</span>
+              <span class="value">Complex-step normalization</span>
+            </div>
+            <div class="metric">
+              <span class="label">Where it won</span>
+              <span class="value">Fixed 180 Hz replay search</span>
+            </div>
+            <div class="metric">
+              <span class="label">Replay gain</span>
+              <span class="value">+14.978217 dB</span>
+            </div>
+          </div>
+          <p>
+            This controller treats the tone as a complex vector.
+            That means it keeps both magnitude and phase together.
+          </p>
+          <p>
+            It then computes a bounded correction from the error vector.
+            The correction is normalized so large errors cannot produce runaway jumps.
+          </p>
+          <p>
+            In practice, that makes the update feel like a guided nudge.
+            It is not a blind sweep, and it is not a full re-search.
+          </p>
+          <div class="callout good">
+            Why it beat the others: the normalized complex update matched the problem shape.
+            Tone error has direction, not just size.
+          </div>
+        </div>
+      </details>
+
+      <details>
+        <summary>4. How we tried the algorithms</summary>
+        <div>
+          <ol>
+            <li>We started with fixed-frequency quiet-spot search on `140 Hz`.</li>
+            <li>We measured the phone mic, then compared source-only and anti-noise cases.</li>
+            <li>We moved to live predictive hold, first with heartbeat telemetry.</li>
+            <li>We added raw-audio capture and replay so we could inspect real WAVs offline.</li>
+            <li>We ran a ten-pass control-law search on the fixed `180 Hz` replay report.</li>
+            <li>We promoted the best replay direction into the live controller path.</li>
+          </ol>
+          <p>
+            The important change was the feedback source.
+            Once we used raw audio, the controller failures became easier to diagnose.
+          </p>
+        </div>
+      </details>
+
+      <details>
+        <summary>5. How the main approaches performed</summary>
+        <div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Approach</th>
+                  <th>Best result</th>
+                  <th>What it tells us</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>`140 Hz` grid and SPSA-style search</td>
+                  <td>Short wins up to the 6 to 15 dB range, but stability was fragile.</td>
+                  <td>Search can find pockets, but the hold logic was not robust.</td>
+                </tr>
+                <tr>
+                  <td>Predictive hold with heartbeat telemetry</td>
+                  <td>Could update, but the measured hold often flattened or worsened.</td>
+                  <td>The telemetry was too coarse for reliable control.</td>
+                </tr>
+                <tr>
+                  <td>Raw-audio replay scoring</td>
+                  <td>Made the control and candidate windows distinguishable.</td>
+                  <td>The controller could finally see a real error signal.</td>
+                </tr>
+                <tr>
+                  <td>Complex-step normalization</td>
+                  <td>Best replay result, with about `+14.98 dB` improvement.</td>
+                  <td>This is the most promising control-law direction so far.</td>
+                </tr>
+                <tr>
+                  <td>Live `180 Hz` hold with the new tracker</td>
+                  <td>Not yet a live win. The measured result still needs tuning.</td>
+                  <td>Replay improved, but the live controller still needs work.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="callout warn">
+            Best replay result does not mean best live result.
+            It means the update rule is more plausible than the earlier ones.
+          </div>
+        </div>
+      </details>
+
+      <details>
+        <summary>6. Why the old approaches stalled</summary>
+        <div>
+          <ul>
+            <li><strong>Heartbeat telemetry was too coarse.</strong> It often looked flat even when the raw audio changed.</li>
+            <li><strong>Windowing alone did not fix it.</strong> Shorter or longer windows helped diagnosis, not convergence.</li>
+            <li><strong>Pure phase or pure amplitude updates were too narrow.</strong> They changed one part of the vector, not both.</li>
+            <li><strong>Search helped discovery, not stability.</strong> It found candidates, but it did not keep them locked.</li>
+            <li><strong>Long holds exposed the real weakness.</strong> A short win rarely survived a longer window.</li>
+          </ul>
+        </div>
+      </details>
+
+      <details>
+        <summary>7. What to remember when reading future experiments</summary>
+        <div>
+          <ul>
+            <li>Look first at the feedback signal.</li>
+            <li>Then ask whether the update rule matches that signal.</li>
+            <li>Then ask whether the hold can survive drift.</li>
+            <li>Only then ask whether more search is worth the cost.</li>
+          </ul>
+          <p>
+            If a run produces a good candidate once, that is not enough.
+            The candidate must still survive the hold and the replay comparison.
+          </p>
+        </div>
+      </details>
+
+      <details>
+        <summary>8. Terms</summary>
+        <div>
+          <ul>
+            <li><strong>Complex step normalization</strong>: a bounded update that treats tone phase and magnitude as one vector.</li>
+            <li><strong>Replay</strong>: re-evaluating a recorded run offline instead of rerunning hardware.</li>
+            <li><strong>Raw audio</strong>: the uploaded WAV from the phone mic, not a summary metric.</li>
+            <li><strong>Heartbeat telemetry</strong>: the phone app's status packet. It is useful for readiness, but weak for control.</li>
+            <li><strong>Control law</strong>: the rule that decides how the anti-noise candidate changes after each measurement.</li>
+            <li><strong>Hold</strong>: the period where the system tries to keep cancellation steady.</li>
+            <li><strong>Candidate</strong>: the current anti-noise phase and amplitude being tested.</li>
+            <li><strong>Normalization</strong>: scaling a change so it stays bounded and predictable.</li>
+          </ul>
+        </div>
+      </details>
+
+      <p class="footer">
+        Source of truth for the comparisons: the recorded 180 Hz replay reports,
+        the raw-audio hold artifacts, and the 10-variant control-law search notes.
+      </p>
+    </section>
+  </main>
+</body>
+</html>
