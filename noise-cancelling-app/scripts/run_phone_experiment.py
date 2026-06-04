@@ -220,6 +220,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--diagnostic-settle-sec", type=float, default=0.25)
     parser.add_argument("--diagnostic-segment-sec", type=float, default=2.0)
     parser.add_argument("--diagnostic-gap-sec", type=float, default=2.0)
+    parser.add_argument("--diagnostic-retries", type=int, default=2, help="How many extra times to retry the health diagnostic if the source gate fails.")
     parser.add_argument("--skip-prepare", action="store_true")
     parser.add_argument("--skip-diagnostic", action="store_true")
     parser.add_argument("--verbose", action="store_true", help="Print child command output instead of keeping the wrapper quiet.")
@@ -263,6 +264,7 @@ def main() -> int:
     diag_summary: dict[str, Any] | None = None
     diag_report: dict[str, Any] = {}
     diag_report_path: str | None = None
+    diag_attempts: list[dict[str, Any]] = []
 
     if not args.skip_prepare:
         run_command([sys.executable, str(PREPARE_SCRIPT)], label="prepare", verbose=args.verbose)
@@ -305,21 +307,49 @@ def main() -> int:
             "--health-gap-sec",
             str(args.diagnostic_gap_sec),
         ]
-        run_command(diagnostic_cmd, label="diagnostic", verbose=args.verbose)
-        diag_run_dir = latest_run_dir(ROOT / "runs" / "phone_source_authority")
-        diag_report = load_json(diag_run_dir / "report.json")
-        diag_report_path = str(diag_run_dir / "report.json")
-        diag_summary = summarize_report(diag_report, run_dir=diag_run_dir)
-        if diag_report.get("mode") == "health_diagnostic":
-            if not diag_summary.get("source_visible", True):
-                raise SystemExit(f"health check below source visibility gate: {json.dumps(diag_summary, indent=2)}")
-            if not diag_summary.get("anti_visible", True):
-                print(
-                    f"[diagnostic] warning: anti path below visibility gate; continuing because source path is healthy: {json.dumps(diag_summary, indent=2)}",
-                    flush=True,
-                )
-        elif not diag_summary.get("all_have_authority", True):
-            raise SystemExit(f"hardware diagnostic failed: {json.dumps(diag_summary, indent=2)}")
+        diagnostic_attempts = max(1, int(args.diagnostic_retries) + 1)
+        for attempt_index in range(diagnostic_attempts):
+            attempt_label = f"diagnostic[{attempt_index + 1}/{diagnostic_attempts}]"
+            run_command(diagnostic_cmd, label=attempt_label, verbose=args.verbose)
+            diag_run_dir = latest_run_dir(ROOT / "runs" / "phone_source_authority")
+            diag_report = load_json(diag_run_dir / "report.json")
+            diag_report_path = str(diag_run_dir / "report.json")
+            diag_summary = summarize_report(diag_report, run_dir=diag_run_dir)
+            diag_attempts.append(
+                {
+                    "attempt": attempt_index + 1,
+                    "run_dir": str(diag_run_dir),
+                    "report": diag_report_path,
+                    "summary": diag_summary,
+                }
+            )
+            if diag_report.get("mode") == "health_diagnostic":
+                if not diag_summary.get("source_visible", True):
+                    if attempt_index < diagnostic_attempts - 1:
+                        print(
+                            f"[diagnostic] source below visibility gate; retrying ({attempt_index + 1}/{diagnostic_attempts}): "
+                            f"{json.dumps(diag_summary, indent=2)}",
+                            flush=True,
+                        )
+                        continue
+                    raise SystemExit(f"health check below source visibility gate: {json.dumps(diag_summary, indent=2)}")
+                if not diag_summary.get("anti_visible", True):
+                    print(
+                        f"[diagnostic] warning: anti path below visibility gate; continuing because source path is healthy: {json.dumps(diag_summary, indent=2)}",
+                        flush=True,
+                    )
+                break
+            elif not diag_summary.get("all_have_authority", True):
+                if attempt_index < diagnostic_attempts - 1:
+                    print(
+                        f"[diagnostic] hardware diagnostic failed; retrying ({attempt_index + 1}/{diagnostic_attempts}): "
+                        f"{json.dumps(diag_summary, indent=2)}",
+                        flush=True,
+                    )
+                    continue
+                raise SystemExit(f"hardware diagnostic failed: {json.dumps(diag_summary, indent=2)}")
+            else:
+                break
 
     if diag_report_path and Path(command[1]).name == "run_phone_quiet_spot_search.py" and "--authority-report" not in command:
         command = inject_argument(command, "--authority-report", diag_report_path)
@@ -336,6 +366,7 @@ def main() -> int:
         "started_utc": started_at.isoformat(),
         "prepare": prep_summary,
         "diagnostic": diag_summary,
+        "diagnostic_attempts": diag_attempts,
         "experiment": experiment_summary,
         "setup_report": prep_summary.get("report") if prep_summary else None,
         "diagnostic_artifacts": diag_report.get("artifacts") if diag_report.get("mode") == "health_diagnostic" else None,

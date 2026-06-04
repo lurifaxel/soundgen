@@ -166,18 +166,9 @@ class ContinuousPredictiveTracker:
         )
 
         next_amplitude = current_candidate.amplitude
-        amp_step = min(
-            self.amplitude_step,
-            max(0.0005, current_candidate.amplitude * 0.25),
-        )
         if tone_mag is not None and self.last_tone_mag_dbfs is not None:
             tone_delta_db = tone_mag - self.last_tone_mag_dbfs
             if tone_delta_db > 0.15:
-                next_amplitude = clamp(
-                    next_amplitude - amp_step * 0.9,
-                    self.min_amplitude,
-                    self.max_amplitude,
-                )
                 self.freeze_until_elapsed_sec = max(self.freeze_until_elapsed_sec, elapsed_sec + self.horizon_sec * 0.35)
                 self.freeze_reason = "tone_worsened"
                 self.last_update_reason = "tone_grew"
@@ -189,11 +180,6 @@ class ContinuousPredictiveTracker:
             self.last_update_reason = "phase_only"
 
         if confidence is not None and confidence < self.min_confidence_db + 1.5:
-            next_amplitude = clamp(
-                next_amplitude * 0.995,
-                self.min_amplitude,
-                self.max_amplitude,
-            )
             self.freeze_until_elapsed_sec = max(self.freeze_until_elapsed_sec, elapsed_sec + self.horizon_sec * 0.5)
             self.freeze_reason = "low_confidence_backoff"
 
@@ -1822,8 +1808,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                         min_amplitude=args.min_search_amplitude,
                         max_amplitude=args.max_search_amplitude,
                         source_frequency_hz=best_candidate.frequency_hz,
-                        min_confidence_db=0.0,
-                        min_stability_score=0.0,
+                        min_confidence_db=5.0,
+                        min_stability_score=0.5,
                     )
                     anti_state.set(best_candidate.frequency_hz, best_candidate.amplitude, best_candidate.phase_deg)
                     print(f"holding continuous predictive candidate {best_candidate}", flush=True)
