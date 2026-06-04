@@ -5,6 +5,7 @@ import socket
 import time
 import uuid
 from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 import urllib.request
 from xml.sax.saxutils import escape
@@ -200,12 +201,13 @@ def build_stop_command() -> dict[str, object]:
     }
 
 
-def build_mic_meter_command(enabled: bool) -> dict[str, object]:
+def build_mic_meter_command(enabled: bool, *, raw_capture: dict[str, object] | None = None) -> dict[str, object]:
     kind = "enable_mic_meter" if enabled else "disable_mic_meter"
     return {
         "command_id": make_command_id("mic_meter"),
         "kind": kind,
         "enabled": bool(enabled),
+        "raw_capture": raw_capture if isinstance(raw_capture, dict) else None,
         "created_utc": utc_timestamp(),
     }
 
@@ -238,18 +240,36 @@ def phone_mic_meter_is_ready(status: dict[str, object]) -> bool:
     return isinstance(mic_meter, dict) and bool(mic_meter.get("ok"))
 
 
+def phone_heartbeat_is_fresh(status: dict[str, object], *, max_age_sec: float = 5.0) -> bool:
+    updated_utc = str(status.get("updated_utc") or "").strip()
+    if not updated_utc:
+        return False
+    try:
+        if updated_utc.endswith("Z"):
+            updated_utc = updated_utc[:-1] + "+00:00"
+        updated_at = datetime.fromisoformat(updated_utc)
+    except ValueError:
+        return False
+    if updated_at.tzinfo is None:
+        updated_at = updated_at.replace(tzinfo=timezone.utc)
+    age = datetime.now(timezone.utc) - updated_at.astimezone(timezone.utc)
+    return age.total_seconds() <= float(max_age_sec)
+
+
 def wait_for_phone_mic_meter_ready(
     server_url: str,
     *,
     timeout_sec: float = 15.0,
     poll_sec: float = 0.25,
+    require_fresh: bool = False,
+    max_age_sec: float = 5.0,
 ) -> dict[str, object]:
     deadline = time.time() + float(timeout_sec)
     last_status: dict[str, object] | None = None
     while time.time() < deadline:
         status = fetch_phone_heartbeat(server_url, timeout_sec=min(2.0, poll_sec * 4.0))
         last_status = status
-        if phone_mic_meter_is_ready(status):
+        if phone_mic_meter_is_ready(status) and (not require_fresh or phone_heartbeat_is_fresh(status, max_age_sec=max_age_sec)):
             return status
         time.sleep(poll_sec)
     raise RuntimeError(f"phone mic meter did not become ready before timeout: {last_status}")

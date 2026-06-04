@@ -41,6 +41,31 @@ function isPlayToneCommand(command) {
   return command && command.kind === "play_tone";
 }
 
+function isMicMeterCommand(command) {
+  return command && command.kind === "enable_mic_meter";
+}
+
+function normalizeRawCaptureConfig(rawCaptureConfig) {
+  if (!rawCaptureConfig || typeof rawCaptureConfig !== "object") {
+    return null;
+  }
+  if (!rawCaptureConfig.enabled) {
+    return null;
+  }
+  const targetDurationSec = Number(rawCaptureConfig.target_duration_sec || 0);
+  const sampleRate = Number(rawCaptureConfig.sample_rate || 48000);
+  if (!Number.isFinite(targetDurationSec) || targetDurationSec <= 0) {
+    return null;
+  }
+  return {
+    capture_id: String(rawCaptureConfig.capture_id || "").trim() || `capture-${Date.now()}`,
+    label: String(rawCaptureConfig.label || "raw_capture").trim() || "raw_capture",
+    sample_rate: Number.isFinite(sampleRate) && sampleRate > 0 ? sampleRate : 48000,
+    target_duration_sec: targetDurationSec,
+    target_sample_count: Math.max(1, Math.round(targetDurationSec * (Number.isFinite(sampleRate) && sampleRate > 0 ? sampleRate : 48000))),
+  };
+}
+
 function formatTimestamp(value) {
   if (!value) {
     return "<none>";
@@ -235,7 +260,7 @@ function estimateLowFrequencyTelemetry(samples, sampleRate) {
   };
 }
 
-function MicMeterPanel({ onStatus, targetToneFrequencyHz }) {
+function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureConfig, rawCaptureConfigKey }) {
   const [localStatus, setLocalStatus] = useState({
     ok: false,
     rms_dbfs: -120,
@@ -243,6 +268,7 @@ function MicMeterPanel({ onStatus, targetToneFrequencyHz }) {
     sample_rate: 48000,
     updated_at_ms: null,
     detail: "Starting mic meter...",
+    raw_audio_capture: null,
   });
   const [starting, setStarting] = useState(true);
   const [streaming, setStreaming] = useState(false);
@@ -253,6 +279,196 @@ function MicMeterPanel({ onStatus, targetToneFrequencyHz }) {
   const lowFrequencyHistoryRef = useRef([]);
   const lastTargetToneUpdateRef = useRef(0);
   const targetToneHistoryRef = useRef([]);
+  const rawCaptureRef = useRef({
+    capture_id: null,
+    label: null,
+    sample_rate: 48000,
+    target_sample_count: 0,
+    samples: [],
+    uploading: false,
+    uploaded: false,
+    error: null,
+    started_at_ms: null,
+    completed_at_ms: null,
+  });
+  const lastRawCaptureLogKeyRef = useRef("");
+
+  function currentRawCaptureStatus() {
+    if (!rawCaptureRef.current.capture_id) {
+      return null;
+    }
+    return {
+      ok: Boolean(rawCaptureRef.current.uploaded) && !rawCaptureRef.current.error,
+      capture_id: rawCaptureRef.current.capture_id,
+      label: rawCaptureRef.current.label,
+      sample_rate: rawCaptureRef.current.sample_rate,
+      sample_count: rawCaptureRef.current.samples.length,
+      target_sample_count: rawCaptureRef.current.target_sample_count,
+      started_at_ms: rawCaptureRef.current.started_at_ms,
+      completed_at_ms: rawCaptureRef.current.completed_at_ms,
+      uploading: rawCaptureRef.current.uploading,
+      uploaded: rawCaptureRef.current.uploaded,
+      error: rawCaptureRef.current.error,
+      armed: !rawCaptureRef.current.uploaded && !rawCaptureRef.current.error,
+    };
+  }
+
+  function resetRawCapture(config) {
+    if (!config) {
+      console.log("[raw-capture] disabled");
+      rawCaptureRef.current = {
+        capture_id: null,
+        label: null,
+        sample_rate: 48000,
+        target_sample_count: 0,
+        samples: [],
+        uploading: false,
+        uploaded: false,
+        error: null,
+        started_at_ms: null,
+        completed_at_ms: null,
+      };
+      return null;
+    }
+    console.log(
+      `[raw-capture] armed ${config.capture_id} (${config.label}) ${config.target_sample_count} samples @ ${config.sample_rate} Hz`,
+    );
+    const armedStatus = {
+      ...micStatusRef.current,
+      raw_audio_capture: {
+        ok: false,
+        capture_id: config.capture_id,
+        label: config.label,
+        sample_rate: config.sample_rate,
+        sample_count: 0,
+        target_sample_count: config.target_sample_count,
+        started_at_ms: Date.now(),
+        completed_at_ms: null,
+        uploaded: false,
+        uploading: false,
+        upload_error: null,
+        armed: true,
+      },
+    };
+    const next = {
+      capture_id: config.capture_id,
+      label: config.label,
+      sample_rate: config.sample_rate,
+      target_sample_count: config.target_sample_count,
+      samples: [],
+      uploading: false,
+      uploaded: false,
+      error: null,
+      started_at_ms: Date.now(),
+      completed_at_ms: null,
+    };
+    rawCaptureRef.current = next;
+    micStatusRef.current = armedStatus;
+    setLocalStatus(armedStatus);
+    onStatus(armedStatus);
+    return next;
+  }
+
+  async function uploadRawCaptureIfNeeded(capture) {
+    if (!capture || capture.uploaded || capture.uploading || !capture.capture_id || !capture.samples.length) {
+      return;
+    }
+    console.log(
+      `[raw-capture] upload start ${capture.capture_id} (${capture.samples.length}/${capture.target_sample_count})`,
+    );
+    console.log(
+      `[raw-capture] uploading ${capture.capture_id} (${capture.samples.length}/${capture.target_sample_count})`,
+    );
+    capture.uploading = true;
+    capture.error = null;
+    const pending = {
+      ...micStatusRef.current,
+      raw_audio_capture: {
+        ok: false,
+        capture_id: capture.capture_id,
+        label: capture.label,
+        sample_rate: capture.sample_rate,
+        sample_count: capture.samples.length,
+        target_sample_count: capture.target_sample_count,
+        started_at_ms: capture.started_at_ms,
+        completed_at_ms: null,
+        uploaded: false,
+        uploading: true,
+        upload_error: null,
+      },
+    };
+    micStatusRef.current = pending;
+    setLocalStatus(pending);
+    onStatus(pending);
+    const payload = {
+      capture_id: capture.capture_id,
+      label: capture.label,
+      sample_rate: capture.sample_rate,
+      samples: capture.samples,
+    };
+    try {
+      const response = await fetch(`${serverUrl}/api/phone-raw-audio`, {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(payload),
+      });
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+      const data = await response.json();
+      capture.uploaded = true;
+      capture.completed_at_ms = Date.now();
+      capture.error = null;
+      console.log(`[raw-capture] upload ok ${capture.capture_id}`);
+      const next = {
+        ...micStatusRef.current,
+        raw_audio_capture: {
+          ok: true,
+          capture_id: capture.capture_id,
+          label: capture.label,
+          sample_rate: capture.sample_rate,
+          sample_count: capture.samples.length,
+          target_sample_count: capture.target_sample_count,
+          started_at_ms: capture.started_at_ms,
+          completed_at_ms: capture.completed_at_ms,
+          uploaded: true,
+          upload_error: null,
+          artifact: data?.capture?.artifact || null,
+          wav_path: data?.capture?.wav_path || null,
+          metadata_path: data?.capture?.metadata_path || null,
+        },
+      };
+      micStatusRef.current = next;
+      setLocalStatus(next);
+      onStatus(next);
+    } catch (error) {
+      capture.error = String(error?.message || error);
+      console.error(`[raw-capture] upload failed for ${capture.capture_id}: ${capture.error}`);
+      const next = {
+        ...micStatusRef.current,
+        raw_audio_capture: {
+          ok: false,
+          capture_id: capture.capture_id,
+          label: capture.label,
+          sample_rate: capture.sample_rate,
+          sample_count: capture.samples.length,
+          target_sample_count: capture.target_sample_count,
+          started_at_ms: capture.started_at_ms,
+          completed_at_ms: null,
+          uploaded: false,
+          upload_error: capture.error,
+        },
+      };
+      micStatusRef.current = next;
+      setLocalStatus(next);
+      onStatus(next);
+    } finally {
+      capture.uploading = false;
+    }
+  }
 
   const { stream: micStream } = useAudioStream({
     sampleRate: 48000,
@@ -321,6 +537,19 @@ function MicMeterPanel({ onStatus, targetToneFrequencyHz }) {
       } else {
         targetToneTelemetry = null;
       }
+      const rawCapture = rawCaptureRef.current;
+      if (rawCapture.capture_id && !rawCapture.uploaded) {
+        const rawSamples = rawCapture.samples;
+        const targetSampleCount = Math.max(1, rawCapture.target_sample_count || 0);
+        const remaining = targetSampleCount - rawSamples.length;
+        if (remaining > 0) {
+          const chunk = Array.from(frames.slice(0, Math.min(frames.length, remaining)));
+          rawSamples.push(...chunk);
+          if (rawSamples.length >= targetSampleCount && !rawCapture.uploading) {
+            void uploadRawCaptureIfNeeded(rawCapture);
+          }
+        }
+      }
       const next = {
         ok: true,
         rms_dbfs: levels.rms_dbfs,
@@ -344,6 +573,7 @@ function MicMeterPanel({ onStatus, targetToneFrequencyHz }) {
           phase_deg: targetToneTelemetry.phase_deg,
         } : null,
         target_tone_telemetry: targetToneTelemetry,
+        raw_audio_capture: currentRawCaptureStatus(),
       };
       micStatusRef.current = next;
       if (Date.now() - lastMicUiUpdateRef.current > 250) {
@@ -369,6 +599,7 @@ function MicMeterPanel({ onStatus, targetToneFrequencyHz }) {
             updated_at_ms: Date.now(),
             detail: "Microphone permission denied",
             is_streaming: false,
+            raw_audio_capture: currentRawCaptureStatus(),
           };
           micStatusRef.current = next;
           setLocalStatus(next);
@@ -394,6 +625,7 @@ function MicMeterPanel({ onStatus, targetToneFrequencyHz }) {
             updated_at_ms: Date.now(),
             detail: "Mic meter warming up...",
             is_streaming: true,
+            raw_audio_capture: currentRawCaptureStatus(),
           };
           micStatusRef.current = warmup;
           setLocalStatus(warmup);
@@ -408,6 +640,7 @@ function MicMeterPanel({ onStatus, targetToneFrequencyHz }) {
           updated_at_ms: Date.now(),
           detail: `Mic meter failed: ${String(error?.message || error)}`,
           is_streaming: false,
+          raw_audio_capture: currentRawCaptureStatus(),
         };
         micStatusRef.current = next;
         setLocalStatus(next);
@@ -435,6 +668,28 @@ function MicMeterPanel({ onStatus, targetToneFrequencyHz }) {
     lastTargetToneUpdateRef.current = 0;
   }, [targetToneFrequencyHz]);
 
+  useEffect(() => {
+    const normalized = rawCaptureConfig;
+    const logKey = `${rawCaptureConfigKey}:${normalized ? normalized.capture_id : "disabled"}`;
+    if (lastRawCaptureLogKeyRef.current !== logKey) {
+      lastRawCaptureLogKeyRef.current = logKey;
+      console.log(
+        `[raw-capture] config ${normalized ? "received" : "cleared"} key=${rawCaptureConfigKey} capture=${normalized ? normalized.capture_id : "<none>"}`,
+      );
+    }
+    resetRawCapture(normalized);
+    if (!normalized) {
+      return undefined;
+    }
+    const flushAfterMs = Math.max(1000, (normalized.target_duration_sec + 1.0) * 1000);
+    const timer = setTimeout(() => {
+      void uploadRawCaptureIfNeeded(rawCaptureRef.current);
+    }, flushAfterMs);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [rawCaptureConfigKey]);
+
   return (
     <View style={styles.micMeterPanel}>
       <View style={styles.rowBetween}>
@@ -446,6 +701,9 @@ function MicMeterPanel({ onStatus, targetToneFrequencyHz }) {
       </Text>
       <Text style={styles.commandLine}>
         Phone reference tone: {localStatus.target_tone_estimate ? `${localStatus.target_tone_estimate.target_frequency_hz.toFixed(0)} Hz target, ${localStatus.target_tone_estimate.magnitude_dbfs.toFixed(1)} dBFS, confidence ${localStatus.target_tone_estimate.confidence_db.toFixed(1)} dB` : "<idle>"}
+      </Text>
+      <Text style={styles.commandLine}>
+        Raw capture: {localStatus.raw_audio_capture ? `${localStatus.raw_audio_capture.capture_id} ${localStatus.raw_audio_capture.sample_count}/${localStatus.raw_audio_capture.target_sample_count} ${localStatus.raw_audio_capture.uploaded ? "uploaded" : localStatus.raw_audio_capture.uploading ? "uploading" : localStatus.raw_audio_capture.error ? "error" : "armed"}` : "<idle>"}
       </Text>
       <Text style={styles.commandLine}>
         Mic stream: {localStatus.ok ? "streaming" : "stopped"}
@@ -472,6 +730,7 @@ export default function App() {
     sample_rate: 48000,
     updated_at_ms: null,
     detail: "Mic meter disabled while we stabilize the phone app.",
+    raw_audio_capture: null,
   });
   const [micMeterEnabled, setMicMeterEnabled] = useState(false);
 
@@ -516,6 +775,7 @@ export default function App() {
             is_streaming: Boolean(micStatusRef.current.ok),
             low_frequency_estimate: micStatusRef.current.low_frequency_estimate || null,
             low_frequency_telemetry: micStatusRef.current.low_frequency_telemetry || null,
+            raw_audio_capture: micStatusRef.current.raw_audio_capture || null,
           },
         }),
       });
@@ -687,6 +947,12 @@ export default function App() {
   const targetToneFrequencyHz = isPlayToneCommand(currentState?.current_command)
     ? Number(currentState.current_command.frequency_hz)
     : null;
+  const rawCaptureConfig = isMicMeterCommand(currentState?.current_command)
+    ? normalizeRawCaptureConfig(currentState.current_command.raw_capture)
+    : null;
+  const rawCaptureConfigKey = rawCaptureConfig
+    ? `${String(currentState?.current_command?.command_id || rawCaptureConfig.capture_id)}:${rawCaptureConfig.capture_id}:${rawCaptureConfig.label}:${rawCaptureConfig.target_sample_count}`
+    : "disabled";
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -778,7 +1044,16 @@ export default function App() {
           <Text style={styles.commandLine}>
             Mic meter: {micStatus.detail}
           </Text>
-          {micMeterEnabled ? <MicMeterPanel onStatus={setMicStatus} targetToneFrequencyHz={targetToneFrequencyHz} /> : null}
+          {micMeterEnabled ? (
+            <MicMeterPanel
+              key={rawCaptureConfigKey}
+              onStatus={setMicStatus}
+              serverUrl={serverUrl}
+              targetToneFrequencyHz={targetToneFrequencyHz}
+              rawCaptureConfig={rawCaptureConfig}
+              rawCaptureConfigKey={rawCaptureConfigKey}
+            />
+          ) : null}
         </View>
       </ScrollView>
     </SafeAreaView>

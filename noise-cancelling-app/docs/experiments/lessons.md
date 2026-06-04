@@ -8,6 +8,7 @@ Some items below are from older LG_H870 phone-tone or phone-reference experiment
 - The experiment note for each run stays in `docs/experiments/YYYY-MM-DD_HH-MM_<slug>.md`.
 - The skill should stay generic; specific findings belong here or in the relevant experiment note.
 - A one-shot experiment wrapper is only reliable if it knows the experiment output root it should inspect afterward. If it guesses the wrong root, it can read a stale report from another family and make the run look inconsistent.
+- A Metro restart is not enough to prove the phone app is live. The harness should require a fresh phone heartbeat after reload, otherwise stale status can make a dead or disconnected app look healthy.
 - The quiet one-shot wrapper is a good default workflow because the final structured artifacts are enough to write the note afterward. The live transcript does not need to stay verbose as long as the wrapper saves `setup_report.json`, the experiment `report.json`, and a final summary file.
 - The paired `140 Hz` learning trial is the better default algorithm-learning harness than separate frozen and predictive runs. One prep, one health diagnostic, one fixed source baseline, and one shared authority seed make the comparison cleaner, and the offline replay step gives a cheap way to inspect tracker decisions after the live run.
 - The LG_H870 can produce a clearly audible `1000 Hz` tone when the app is in the right state and the run starts cleanly.

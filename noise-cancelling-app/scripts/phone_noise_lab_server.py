@@ -11,6 +11,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
+import numpy as np
+from scipy.io import wavfile
+
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -84,6 +87,7 @@ class PhoneNoiseLabState:
                 "command_count": int(self.command_count),
                 "base_url": self.base_url,
                 "run_dir": self.run_dir.name,
+                "run_dir_path": str(self.run_dir),
                 "sample_rate": int(self.sample_rate),
                 "current_command": self.current_command,
                 "phone_client_status": self.phone_client_status,
@@ -109,7 +113,7 @@ class PhoneNoiseLabState:
         elif kind == "stop":
             command = build_stop_command()
         elif kind == "enable_mic_meter":
-            command = build_mic_meter_command(True)
+            command = build_mic_meter_command(True, raw_capture=payload.get("raw_capture") if isinstance(payload.get("raw_capture"), dict) else None)
         elif kind == "disable_mic_meter":
             command = build_mic_meter_command(False)
         else:
@@ -159,6 +163,47 @@ class PhoneNoiseLabState:
                     continue
                 entries.append(json.loads(raw))
         return entries
+
+    def record_raw_audio_capture(self, payload: dict[str, object]) -> dict[str, object]:
+        capture_id = str(payload.get("capture_id", "") or "").strip()
+        if not capture_id:
+            raise ValueError("capture_id is required")
+        label = str(payload.get("label", "") or "raw_capture").strip()
+        sample_rate = int(payload.get("sample_rate", self.sample_rate))
+        samples = payload.get("samples")
+        if not isinstance(samples, list) or not samples:
+            raise ValueError("samples must be a non-empty list")
+        frames = np.asarray([float(sample) for sample in samples], dtype=np.float32)
+        capture_dir = self.run_dir / "phone_raw_audio"
+        capture_dir.mkdir(parents=True, exist_ok=True)
+        safe_label = "".join(ch if ch.isalnum() or ch in {"-", "_"} else "_" for ch in label)[:48] or "raw_capture"
+        wav_path = capture_dir / f"{capture_id}_{safe_label}.wav"
+        meta_path = capture_dir / f"{capture_id}_{safe_label}.json"
+        wavfile.write(wav_path, sample_rate, frames.astype(np.float32))
+        metadata = {
+            "capture_id": capture_id,
+            "label": label,
+            "sample_rate": sample_rate,
+            "sample_count": int(frames.size),
+            "duration_sec": float(frames.size / max(sample_rate, 1)),
+            "artifact": wav_path.name,
+            "created_utc": utc_timestamp(),
+        }
+        meta_path.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+        with self.lock:
+            self.append_log(
+                {
+                    "revision": int(self.revision),
+                    "created_utc": utc_timestamp(),
+                    "raw_audio_capture": metadata,
+                }
+            )
+            self.write_state()
+        return {
+            **metadata,
+            "wav_path": str(wav_path),
+            "metadata_path": str(meta_path),
+        }
 
 
 class PhoneNoiseLabServer(ThreadingHTTPServer):
@@ -226,8 +271,9 @@ class PhoneNoiseLabHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         if parsed.path != "/api/command":
             if parsed.path != "/api/phone-heartbeat":
-                self.send_error(HTTPStatus.NOT_FOUND, "unknown endpoint")
-                return
+                if parsed.path != "/api/phone-raw-audio":
+                    self.send_error(HTTPStatus.NOT_FOUND, "unknown endpoint")
+                    return
         if parsed.path == "/api/phone-heartbeat":
             payload = self._read_json()
             try:
@@ -236,6 +282,15 @@ class PhoneNoiseLabHandler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
                 return
             self._send_json(HTTPStatus.OK, {"ok": True, "status": status})
+            return
+        if parsed.path == "/api/phone-raw-audio":
+            payload = self._read_json()
+            try:
+                capture = self.server.state.record_raw_audio_capture(payload)
+            except Exception as exc:  # pragma: no cover - defensive HTTP path
+                self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+                return
+            self._send_json(HTTPStatus.OK, {"ok": True, "capture": capture})
             return
         payload = self._read_json()
         try:

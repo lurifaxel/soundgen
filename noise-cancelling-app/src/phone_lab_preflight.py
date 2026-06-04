@@ -103,6 +103,20 @@ def _read_phone_foreground(adb: str) -> tuple[bool, str]:
     return ok, focused
 
 
+def wait_for_phone_foreground(adb: str, *, timeout_sec: float = 30.0, poll_sec: float = 0.5) -> tuple[bool, str]:
+    import time
+
+    deadline = time.time() + float(timeout_sec)
+    last_detail = "timed out waiting for phone foreground"
+    while time.time() < deadline:
+        ok, detail = _read_phone_foreground(adb)
+        last_detail = detail
+        if ok:
+            return True, detail
+        time.sleep(float(poll_sec))
+    return False, last_detail
+
+
 def _read_phone_heartbeat(server_url: str) -> tuple[bool, str, dict[str, object] | None]:
     try:
         with urllib.request.urlopen(f"{server_url.rstrip('/')}/api/phone-heartbeat", timeout=2.0) as response:

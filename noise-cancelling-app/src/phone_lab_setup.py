@@ -6,7 +6,8 @@ import subprocess
 import time
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
+from shlex import quote
+from urllib.parse import quote as url_quote
 import urllib.error
 import urllib.request
 
@@ -15,7 +16,7 @@ from src.phone_lab_preflight import find_adb, run_phone_lab_preflight
 
 ROOT = Path(__file__).resolve().parents[1]
 PHONE_APP_DIR = ROOT / "mobile" / "phone-noise-source"
-PHONE_APP_DEV_URL = "exp+phone-noise-source://expo-development-client/?url=" + quote(
+PHONE_APP_DEV_URL = "exp+phone-noise-source://expo-development-client/?url=" + url_quote(
     "exp://127.0.0.1:8081",
     safe="",
 )
@@ -155,11 +156,24 @@ def is_phone_metro_healthy() -> bool:
         return False
 
 
-def start_phone_metro(*, log_path: Path) -> subprocess.Popen[str] | None:
-    npm = shutil.which("npm")
-    if npm is None:
-        raise RuntimeError("npm not found; cannot start phone Metro")
-    cmd = [npm, "run", "start"]
+def build_phone_metro_start_command(*, clear_cache: bool = False) -> list[str]:
+    nvm_dir = quote(str(Path.home() / ".nvm"))
+    phone_app_dir = quote(str(PHONE_APP_DIR))
+    start_args = "npm run start -- --clear" if clear_cache else "npm run start"
+    script = (
+        "set -euo pipefail; "
+        f'export NVM_DIR={nvm_dir}; '
+        'if [ -s "$NVM_DIR/nvm.sh" ]; then . "$NVM_DIR/nvm.sh"; else echo "nvm not found" >&2; exit 1; fi; '
+        f"cd {phone_app_dir}; "
+        "nvm use >/dev/null; "
+        "node -v; "
+        f"{start_args}"
+    )
+    return ["/bin/bash", "-lc", script]
+
+
+def start_phone_metro(*, log_path: Path, clear_cache: bool = False) -> subprocess.Popen[str] | None:
+    cmd = build_phone_metro_start_command(clear_cache=clear_cache)
     log_handle = open(log_path, "a", encoding="utf-8")
     process = subprocess.Popen(
         cmd,

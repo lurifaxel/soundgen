@@ -64,6 +64,7 @@ Before starting the GUI, the phone app, or any experiment run, make sure the run
 - The GUI device dropdowns are Mac audio devices only; the phone itself is controlled over the server URL, not selected as an audio device
 - The GUI and the phone-runner now share a preflight check that verifies `adb`, `adb reverse`, the phone app foreground screen, and the phone heartbeat before a run is allowed to proceed
 - For a deterministic one-shot prep of the whole testbed, run `./.venv/bin/python scripts/prepare_phone_testbed.py` before the experiment. It routes the Mac output, configures `adb reverse`, starts or reuses the phone server and Metro, launches the Android dev client, enables the mic meter, and verifies the phone heartbeat before you start the real test.
+- For a deterministic phone reload after changing the React Native app, run `./.venv/bin/python scripts/reload_phone_testbed.py`. It reuses the same prep flow but forces a clean Metro cache so the phone picks up JS changes predictably.
 - For the one-command phone/Mac experiment path, run `./.venv/bin/python scripts/run_phone_experiment.py --source-output-device <id> --anti-output-device <id> -- <experiment command>`. It prepares the testbed, runs the authority diagnostic, executes the experiment command, and prints a short final summary from the produced `report.json`.
 
 ### Recommended phone/Mac runs
@@ -103,6 +104,24 @@ For the lighter single predictive `140 Hz` run, use the shortcut launcher:
 ```
 
 That is the simplest entry point for the predictive/adaptive path on a static `140 Hz` tone when you just want one bounded predictive run. It runs the deterministic prep, the quiet health diagnostic, and the predictive quiet-spot experiment as one bounded command, writing its artifacts under `runs/phone_predictive_140hz/`.
+
+For the deterministic raw-audio null sweep that compares `140 Hz` and `180 Hz`, use:
+
+```bash
+./.venv/bin/python scripts/run_phone_sine_null_sweep.py \
+  --source-output-device "JBL Flip 5" \
+  --anti-output-device "MacBook Pro Speakers"
+```
+
+That command runs a dedicated prep at `127.0.0.1:8766`, keeps the Mac source and anti geometry fixed, captures raw phone audio for the baseline, authority, sweep, and retest windows, and writes the main report under `runs/phone_sine_null_sweep/` with the phone WAV artifacts under the prep run directory. The default sweep settings are intentionally shorter and quieter than the earlier version so the harness is easier to iterate on.
+
+If you only want to verify the raw-audio upload path, run the separate upload diagnostic instead of the full sweep:
+
+```bash
+./.venv/bin/python scripts/run_phone_raw_audio_upload_check.py
+```
+
+That command uses the same deterministic prep, arms a short bounded mic capture, and checks that the phone writes a WAV plus metadata file under `runs/phone_raw_audio_upload_check/` without starting a loud sweep.
 
 ## What it does
 

@@ -31,6 +31,8 @@ from src.phone_lab_setup import (
     start_phone_metro,
     wait_for_http_health,
 )
+from src.phone_lab_preflight import wait_for_phone_foreground
+from src.phone_noise_lab import wait_for_phone_mic_meter_ready
 
 
 PHONE_SERVER_SCRIPT = ROOT / "scripts" / "phone_noise_lab_server.py"
@@ -53,6 +55,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--no-start-phone-server", dest="start_phone_server", action="store_false")
     parser.add_argument("--start-phone-metro", action="store_true", default=True)
     parser.add_argument("--no-start-phone-metro", dest="start_phone_metro", action="store_false")
+    parser.add_argument("--clear-phone-metro-cache", action="store_true", default=False)
     parser.add_argument("--launch-phone-app", action="store_true", default=True)
     parser.add_argument("--no-launch-phone-app", dest="launch_phone_app", action="store_false")
     parser.add_argument("--enable-mic-meter", action="store_true", default=True)
@@ -153,7 +156,10 @@ def main() -> int:
         if is_phone_metro_healthy():
             record("phone_metro", {"ok": True, "detail": "already healthy"})
         else:
-            phone_metro_proc = start_phone_metro(log_path=run_dir / "phone_metro.log")
+            phone_metro_proc = start_phone_metro(
+                log_path=run_dir / "phone_metro.log",
+                clear_cache=bool(args.clear_phone_metro_cache),
+            )
             record("phone_metro", {"ok": True, "detail": "starting in background", "pid": phone_metro_proc.pid})
             if not wait_for_http_health("http://127.0.0.1:8081", path="/status", timeout_sec=args.wait_sec):
                 record("phone_metro_ready", {"ok": False, "detail": "Metro did not become healthy"})
@@ -164,10 +170,29 @@ def main() -> int:
     if args.launch_phone_app:
         launch_result = launch_phone_app(adb)
         record("phone_launch", launch_result)
+        foreground_ok, foreground_detail = wait_for_phone_foreground(adb, timeout_sec=args.wait_sec)
+        record("phone_foreground_ready", {"ok": foreground_ok, "detail": foreground_detail})
+        if not foreground_ok:
+            _write_json(run_dir / "setup_report.json", report)
+            raise SystemExit("phone app did not become foreground after launch")
 
     if args.enable_mic_meter:
         mic_meter_result = ensure_phone_mic_meter(args.server_url, enabled=True)
         record("mic_meter", mic_meter_result)
+        ready_status = wait_for_phone_mic_meter_ready(
+            args.server_url,
+            timeout_sec=args.wait_sec,
+            require_fresh=True,
+            max_age_sec=5.0,
+        )
+        record(
+            "phone_ready",
+            {
+                "ok": True,
+                "detail": "phone heartbeat and mic meter are ready",
+                "status": ready_status,
+            },
+        )
 
     preflight = run_setup_preflight(args.server_url, adb_reverse_port=args.adb_reverse_port)
     record("preflight", preflight)
