@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import numpy as np
@@ -11,6 +12,7 @@ from src.phone_noise_lab import (
     build_phone_tone_command,
     generate_tone_wave,
     summarize_raw_audio_band,
+    summarize_raw_audio_window,
     render_phone_noise_lab_summary_svg,
     summarize_phone_noise_windows,
 )
@@ -134,3 +136,35 @@ def test_summarize_raw_audio_band_uses_real_recorded_waveforms() -> None:
     assert np.isfinite(baseline["wideband_rms_dbfs"])
     assert np.isfinite(authority["wideband_rms_dbfs"])
     assert baseline["tone_mag_dbfs"] != authority["tone_mag_dbfs"]
+
+
+def test_summarize_raw_audio_window_extracts_stable_real_tone_windows() -> None:
+    raw_path = ROOT / "runs" / "phone_predictive_180hz" / "20260604-170914_phone_quiet_spot_search" / "report.json"
+    report = json.loads(raw_path.read_text(encoding="utf-8"))
+    wav_path = Path(report["final_score"]["raw_audio_score"]["wav_path"])
+
+    first_window = summarize_raw_audio_window(
+        wav_path,
+        frequency_hz=180.0,
+        start_sec=0.2,
+        duration_sec=0.2,
+    )
+    later_window = summarize_raw_audio_window(
+        wav_path,
+        frequency_hz=180.0,
+        start_sec=1.2,
+        duration_sec=0.2,
+    )
+
+    assert first_window["band_source"] == "raw_audio"
+    assert later_window["band_source"] == "raw_audio"
+    assert first_window["sample_count"] == later_window["sample_count"]
+    assert np.isfinite(first_window["tone_mag_dbfs"])
+    assert np.isfinite(later_window["tone_mag_dbfs"])
+    assert np.isfinite(first_window["tone_complex_real"])
+    assert np.isfinite(first_window["tone_complex_imag"])
+    assert np.isfinite(later_window["tone_complex_real"])
+    assert np.isfinite(later_window["tone_complex_imag"])
+    assert np.isfinite(first_window["tone_complex_phase_deg"])
+    assert np.isfinite(later_window["tone_complex_phase_deg"])
+    assert abs(float(first_window["tone_mag_dbfs"]) - float(later_window["tone_mag_dbfs"])) < 6.0

@@ -164,32 +164,93 @@ def write_tone_asset(
     return path
 
 
-def summarize_raw_audio_band(
+def summarize_raw_audio_window(
     wav_path: Path | str,
     *,
     frequency_hz: float,
+    duration_sec: float | None = None,
+    start_sec: float | None = None,
 ) -> dict[str, object]:
     audio_path = Path(wav_path)
     if not audio_path.exists():
         raise FileNotFoundError(f"raw audio capture does not exist: {audio_path}")
 
     sample_rate, samples = wavfile.read(audio_path)
-    samples_array = np.asarray(samples, dtype=np.float32)
+    samples_array = np.asarray(samples, dtype=np.float64)
+    if np.issubdtype(samples.dtype, np.integer):
+        samples_array = samples_array / max(float(np.iinfo(samples.dtype).max), 1.0)
     if samples_array.ndim > 1:
         samples_array = np.mean(samples_array, axis=1)
     samples_array = samples_array.reshape(-1)
-    tone_stats = analyze_band(samples_array, int(sample_rate), float(frequency_hz))
+    if samples_array.size == 0:
+        raise ValueError(f"raw audio capture is empty: {audio_path}")
+
+    if duration_sec is None:
+        if start_sec is None:
+            start_index = 0
+            end_index = samples_array.size
+        else:
+            start_index = int(round(max(0.0, float(start_sec)) * int(sample_rate)))
+            if start_index >= samples_array.size:
+                raise ValueError(
+                    f"raw audio window start {start_sec} sec is beyond capture duration "
+                    f"{samples_array.size / float(sample_rate):.3f} sec: {audio_path}"
+                )
+            end_index = samples_array.size
+    else:
+        window_samples = int(round(max(0.0, float(duration_sec)) * int(sample_rate)))
+        window_samples = max(1, min(samples_array.size, window_samples))
+        if start_sec is None:
+            start_index = max(0, int(round((samples_array.size - window_samples) / 2.0)))
+        else:
+            start_index = int(round(max(0.0, float(start_sec)) * int(sample_rate)))
+        if start_index >= samples_array.size:
+            raise ValueError(
+                f"raw audio window start {start_sec} sec is beyond capture duration "
+                f"{samples_array.size / float(sample_rate):.3f} sec: {audio_path}"
+            )
+        end_index = min(samples_array.size, start_index + max(1, window_samples))
+    window = samples_array[start_index:end_index]
+    if window.size == 0:
+        raise ValueError(f"raw audio window is empty: {audio_path}")
+
+    centered = window - float(np.mean(window))
+    window_fn = np.hanning(centered.size).astype(np.float64) if centered.size > 1 else np.ones(1, dtype=np.float64)
+    normalizer = float(np.sum(window_fn)) if float(np.sum(window_fn)) > 1e-12 else float(centered.size)
+    time_axis = np.arange(centered.size, dtype=np.float64) / float(sample_rate)
+    reference = np.exp(-2.0j * np.pi * float(frequency_hz) * time_axis)
+    tone_complex = np.sum(centered * window_fn * reference) / max(normalizer, 1e-12)
+    tone_mag = float(np.abs(tone_complex))
+    tone_mag_db = 20.0 * np.log10(max(tone_mag, 1e-12))
+    tone_phase_deg = float(np.degrees(np.angle(tone_complex)))
+    wideband_rms_db = rms_db(centered)
+    window_duration_sec = float(window.size) / float(sample_rate)
+    window_start_sec = float(start_index) / float(sample_rate)
     return {
         "sample_rate": int(sample_rate),
-        "sample_count": int(samples_array.size),
+        "sample_count": int(window.size),
         "frequency_hz": float(frequency_hz),
-        "tone_bin_hz": float(tone_stats["tone_bin_hz"]),
-        "tone_mag_dbfs": float(tone_stats["tone_mag_db"]),
-        "wideband_rms_dbfs": float(tone_stats["wideband_rms_db"]),
+        "tone_bin_hz": float(frequency_hz),
+        "tone_mag_dbfs": float(tone_mag_db),
+        "tone_complex_real": float(np.real(tone_complex)),
+        "tone_complex_imag": float(np.imag(tone_complex)),
+        "tone_complex_magnitude": float(tone_mag),
+        "tone_complex_phase_deg": float(tone_phase_deg),
+        "wideband_rms_dbfs": float(wideband_rms_db),
+        "window_start_sec": float(window_start_sec),
+        "window_duration_sec": float(window_duration_sec),
         "band_source": "raw_audio",
         "wav_path": str(audio_path),
         "error": None,
     }
+
+
+def summarize_raw_audio_band(
+    wav_path: Path | str,
+    *,
+    frequency_hz: float,
+) -> dict[str, object]:
+    return summarize_raw_audio_window(wav_path, frequency_hz=frequency_hz)
 
 
 def build_phone_tone_command(

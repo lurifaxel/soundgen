@@ -18,7 +18,7 @@ if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
 from run_phone_quiet_spot_search import Candidate, ContinuousPredictiveTracker, candidate_key
-from src.phone_noise_lab import summarize_raw_audio_band
+from src.phone_noise_lab import summarize_raw_audio_window
 
 
 def parse_args() -> argparse.Namespace:
@@ -27,6 +27,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--phase", default="final_hold_predictive", help="Sample phase to replay.")
     parser.add_argument("--control-phase", default="final_control_predictive", help="Matching control phase for short-window scoring.")
     parser.add_argument("--window-sec", type=float, default=0.0, help="Aggregate telemetry into fixed windows before replaying. Use 0 for per-sample replay.")
+    parser.add_argument(
+        "--raw-window-sec",
+        type=float,
+        default=0.2,
+        help="Duration of the centered raw-audio window used when replaying uploaded WAVs.",
+    )
     parser.add_argument("--output-dir", default=None, help="Where to write replay artifacts. Defaults to <run-dir>/replay.")
     parser.add_argument("--min-confidence-db", type=float, default=5.0)
     parser.add_argument("--min-stability-score", type=float, default=0.5)
@@ -135,11 +141,16 @@ def summarize_raw_capture_window(
     phase: str,
     window_index: int,
     frequency_hz: float,
+    window_sec: float = 0.2,
 ) -> dict[str, Any]:
     wav_path = str(raw_capture.get("wav_path") or "").strip()
     if not wav_path:
         raise ValueError("raw capture must include wav_path")
-    raw_audio_score = summarize_raw_audio_band(wav_path, frequency_hz=frequency_hz)
+    raw_audio_score = summarize_raw_audio_window(
+        wav_path,
+        frequency_hz=frequency_hz,
+        duration_sec=max(0.0, float(window_sec)),
+    )
     candidate = {
         "frequency_hz": float(frequency_hz),
         "amplitude": None,
@@ -161,13 +172,13 @@ def summarize_raw_capture_window(
         "tone_mag_min_dbfs": raw_audio_score["tone_mag_dbfs"],
         "tone_mag_max_dbfs": raw_audio_score["tone_mag_dbfs"],
         "tone_confidence_mean_db": None,
-        "tone_phase_mean_deg": None,
+        "tone_phase_mean_deg": raw_audio_score["tone_complex_phase_deg"],
         "tone_stability_mean": None,
         "low_frequency_telemetry": {
             "frequency_hz": float(frequency_hz),
             "magnitude_dbfs": raw_audio_score["tone_mag_dbfs"],
             "confidence_db": None,
-            "phase_deg": None,
+            "phase_deg": raw_audio_score["tone_complex_phase_deg"],
             "stability": {"stability_score": None},
             "band_source": "raw_audio",
         },
@@ -175,7 +186,7 @@ def summarize_raw_capture_window(
             "frequency_hz": float(frequency_hz),
             "magnitude_dbfs": raw_audio_score["tone_mag_dbfs"],
             "confidence_db": None,
-            "phase_deg": None,
+            "phase_deg": raw_audio_score["tone_complex_phase_deg"],
             "stability": {"stability_score": None},
             "band_source": "raw_audio",
         },
@@ -216,71 +227,144 @@ def _select_report_frequency_entry(run_report: dict[str, Any], frequency_hz: flo
     return min(matching_entries, key=lambda entry: abs(float(entry.get("frequency_hz", frequency_hz)) - float(frequency_hz)))
 
 
+def _normalize_raw_capture_for_replay(raw_capture: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not isinstance(raw_capture, dict):
+        return None
+    wav_path = ""
+    artifacts = raw_capture.get("artifacts")
+    if isinstance(artifacts, dict):
+        wav_path = str(artifacts.get("wav_path") or "").strip()
+    if not wav_path:
+        wav_path = str(raw_capture.get("wav_path") or "").strip()
+    if not wav_path:
+        raw_audio_score = raw_capture.get("raw_audio_score")
+        if isinstance(raw_audio_score, dict):
+            wav_path = str(raw_audio_score.get("wav_path") or "").strip()
+    if not wav_path:
+        return None
+    return {
+        "capture_id": raw_capture.get("capture_id"),
+        "label": raw_capture.get("label"),
+        "wav_path": wav_path,
+        "sample_rate": raw_capture.get("sample_rate"),
+        "band_low_hz": raw_capture.get("band_low_hz"),
+        "band_high_hz": raw_capture.get("band_high_hz"),
+    }
+
+
 def _collect_report_raw_capture_pairs(
     run_report: dict[str, Any],
     *,
     frequency_hz: float,
+    window_sec: float = 0.2,
 ) -> list[dict[str, Any]]:
     frequency_entry = _select_report_frequency_entry(run_report, frequency_hz)
-    if frequency_entry is None:
-        return []
+    if frequency_entry is not None:
+        baseline_trials = [trial for trial in frequency_entry.get("baseline_trials", []) if isinstance(trial, dict)]
+        authority_trials = [trial for trial in frequency_entry.get("authority_trials", []) if isinstance(trial, dict)]
+        best_retests = [trial for trial in frequency_entry.get("best_retests", []) if isinstance(trial, dict)]
 
-    baseline_trials = [trial for trial in frequency_entry.get("baseline_trials", []) if isinstance(trial, dict)]
-    authority_trials = [trial for trial in frequency_entry.get("authority_trials", []) if isinstance(trial, dict)]
-    best_retests = [trial for trial in frequency_entry.get("best_retests", []) if isinstance(trial, dict)]
+        control_raw_capture = None
+        if baseline_trials:
+            control_raw_capture = baseline_trials[0].get("raw_capture")
+        candidate_raw_capture = None
+        best_authority_trial = frequency_entry.get("best_authority_trial")
+        if isinstance(best_authority_trial, dict) and isinstance(best_authority_trial.get("raw_capture"), dict):
+            candidate_raw_capture = best_authority_trial.get("raw_capture")
+        elif authority_trials:
+            candidate_raw_capture = authority_trials[-1].get("raw_capture")
+        elif best_retests:
+            candidate_raw_capture = best_retests[0].get("raw_capture")
 
-    control_raw_capture = None
-    if baseline_trials:
-        control_raw_capture = baseline_trials[0].get("raw_capture")
-    candidate_raw_capture = None
-    best_authority_trial = frequency_entry.get("best_authority_trial")
-    if isinstance(best_authority_trial, dict) and isinstance(best_authority_trial.get("raw_capture"), dict):
-        candidate_raw_capture = best_authority_trial.get("raw_capture")
-    elif authority_trials:
-        candidate_raw_capture = authority_trials[-1].get("raw_capture")
-    elif best_retests:
-        candidate_raw_capture = best_retests[0].get("raw_capture")
+        if isinstance(control_raw_capture, dict) and isinstance(candidate_raw_capture, dict):
+            control_window = summarize_raw_capture_window(
+                control_raw_capture,
+                phase="raw_control",
+                window_index=0,
+                frequency_hz=frequency_hz,
+                window_sec=window_sec,
+            )
+            candidate_window = summarize_raw_capture_window(
+                candidate_raw_capture,
+                phase="raw_candidate",
+                window_index=0,
+                frequency_hz=frequency_hz,
+                window_sec=window_sec,
+            )
+            paired = pair_window_scores([control_window], [candidate_window])
+            return [
+                {
+                    "frequency_hz": float(frequency_hz),
+                    "control_raw_capture": control_raw_capture,
+                    "candidate_raw_capture": candidate_raw_capture,
+                    "control_window": control_window,
+                    "candidate_window": candidate_window,
+                    "paired": paired[0] if paired else None,
+                    "raw_capture_identical": bool(
+                        paired
+                        and isinstance(paired[0].get("rms_reduction_db"), (int, float))
+                        and abs(float(paired[0]["rms_reduction_db"])) < 1e-12
+                        and isinstance(paired[0].get("tone_reduction_db"), (int, float))
+                        and abs(float(paired[0]["tone_reduction_db"])) < 1e-12
+                    ),
+                    "control_candidate_identical": bool(
+                        paired
+                        and isinstance(paired[0].get("rms_reduction_db"), (int, float))
+                        and abs(float(paired[0]["rms_reduction_db"])) < 1e-12
+                        and isinstance(paired[0].get("tone_reduction_db"), (int, float))
+                        and abs(float(paired[0]["tone_reduction_db"])) < 1e-12
+                    ),
+                }
+            ]
 
-    if not isinstance(control_raw_capture, dict) or not isinstance(candidate_raw_capture, dict):
-        return []
-
-    control_window = summarize_raw_capture_window(
-        control_raw_capture,
-        phase="raw_control",
-        window_index=0,
-        frequency_hz=frequency_hz,
-    )
-    candidate_window = summarize_raw_capture_window(
-        candidate_raw_capture,
-        phase="raw_candidate",
-        window_index=0,
-        frequency_hz=frequency_hz,
-    )
-    paired = pair_window_scores([control_window], [candidate_window])
-    return [
-        {
-            "frequency_hz": float(frequency_hz),
-            "control_raw_capture": control_raw_capture,
-            "candidate_raw_capture": candidate_raw_capture,
-            "control_window": control_window,
-            "candidate_window": candidate_window,
-            "paired": paired[0] if paired else None,
-            "raw_capture_identical": bool(
-                paired
-                and isinstance(paired[0].get("rms_reduction_db"), (int, float))
-                and abs(float(paired[0]["rms_reduction_db"])) < 1e-12
-                and isinstance(paired[0].get("tone_reduction_db"), (int, float))
-                and abs(float(paired[0]["tone_reduction_db"])) < 1e-12
-            ),
-            "control_candidate_identical": bool(
-                paired
-                and isinstance(paired[0].get("rms_reduction_db"), (int, float))
-                and abs(float(paired[0]["rms_reduction_db"])) < 1e-12
-                and isinstance(paired[0].get("tone_reduction_db"), (int, float))
-                and abs(float(paired[0]["tone_reduction_db"])) < 1e-12
-            ),
-        }
-    ]
+    final_score = run_report.get("final_score")
+    if isinstance(final_score, dict):
+        control_score = final_score.get("local_control_score")
+        candidate_raw_capture = _normalize_raw_capture_for_replay(final_score.get("raw_capture"))
+        control_raw_capture = _normalize_raw_capture_for_replay(
+            control_score.get("raw_capture") if isinstance(control_score, dict) else None
+        )
+        if isinstance(control_raw_capture, dict) and isinstance(candidate_raw_capture, dict):
+            control_window = summarize_raw_capture_window(
+                control_raw_capture,
+                phase="raw_control",
+                window_index=0,
+                frequency_hz=frequency_hz,
+                window_sec=window_sec,
+            )
+            candidate_window = summarize_raw_capture_window(
+                candidate_raw_capture,
+                phase="raw_candidate",
+                window_index=0,
+                frequency_hz=frequency_hz,
+                window_sec=window_sec,
+            )
+            paired = pair_window_scores([control_window], [candidate_window])
+            return [
+                {
+                    "frequency_hz": float(frequency_hz),
+                    "control_raw_capture": control_raw_capture,
+                    "candidate_raw_capture": candidate_raw_capture,
+                    "control_window": control_window,
+                    "candidate_window": candidate_window,
+                    "paired": paired[0] if paired else None,
+                    "raw_capture_identical": bool(
+                        paired
+                        and isinstance(paired[0].get("rms_reduction_db"), (int, float))
+                        and abs(float(paired[0]["rms_reduction_db"])) < 1e-12
+                        and isinstance(paired[0].get("tone_reduction_db"), (int, float))
+                        and abs(float(paired[0]["tone_reduction_db"])) < 1e-12
+                    ),
+                    "control_candidate_identical": bool(
+                        paired
+                        and isinstance(paired[0].get("rms_reduction_db"), (int, float))
+                        and abs(float(paired[0]["rms_reduction_db"])) < 1e-12
+                        and isinstance(paired[0].get("tone_reduction_db"), (int, float))
+                        and abs(float(paired[0]["tone_reduction_db"])) < 1e-12
+                    ),
+                }
+            ]
+    return []
 
 
 def main() -> int:
@@ -377,7 +461,11 @@ def main() -> int:
         else [],
         [event["window_summary"] for event in replay_events] if float(args.window_sec) > 0.0 else [],
     )
-    raw_capture_pairs = _collect_report_raw_capture_pairs(run_report, frequency_hz=source_frequency_hz)
+    raw_capture_pairs = _collect_report_raw_capture_pairs(
+        run_report,
+        frequency_hz=source_frequency_hz,
+        window_sec=float(args.raw_window_sec),
+    )
     control_candidate_identical = False
     windowed_failure_mode = None
     if windowed_pairs:

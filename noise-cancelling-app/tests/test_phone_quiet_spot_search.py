@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import json
 import importlib.util
 import sys
 from types import SimpleNamespace
 from pathlib import Path
+
+import numpy as np
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -200,6 +203,23 @@ def test_raw_capture_artifact_paths_match_server_layout(tmp_path) -> None:
 
     assert paths["wav_path"].endswith("phone_raw_audio/raw_20260604_deadbeef_final_hold_predictive_180hz.wav")
     assert paths["json_path"].endswith("phone_raw_audio/raw_20260604_deadbeef_final_hold_predictive_180hz.json")
+
+
+def test_raw_audio_score_from_capture_prefers_a_centered_short_window() -> None:
+    report_path = ROOT / "runs" / "phone_predictive_180hz" / "20260604-170914_phone_quiet_spot_search" / "report.json"
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    wav_path = report["final_score"]["raw_audio_score"]["wav_path"]
+
+    score = quiet.raw_audio_score_from_capture({"wav_path": wav_path}, frequency_hz=180.0)
+
+    assert score is not None
+    assert score["band_source"] == "raw_audio"
+    assert score["window_duration_sec"] is not None
+    assert 0.19 <= float(score["window_duration_sec"]) <= 0.21
+    assert float(score["window_start_sec"]) > 1.0
+    assert np.isfinite(score["tone_mag_dbfs"])
+    assert np.isfinite(score["tone_complex_real"])
+    assert np.isfinite(score["tone_complex_imag"])
 
 
 def test_phone_server_run_dir_prefers_server_state_path(monkeypatch, tmp_path) -> None:

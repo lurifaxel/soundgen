@@ -31,7 +31,7 @@ from src.phone_noise_lab import (
     phone_mic_meter_is_ready,
     post_phone_command,
     resolve_sounddevice_output_device_spec,
-    summarize_raw_audio_band,
+    summarize_raw_audio_window,
     wait_for_phone_mic_meter_ready,
 )
 from src.noise_canceller import derive_path_aware_tone_seed, load_secondary_path_ir
@@ -453,14 +453,23 @@ def phone_server_run_dir_from_state(server_url: str, fallback_run_dir: Path) -> 
     return Path(fallback_run_dir)
 
 
-def raw_audio_score_from_capture(raw_capture: dict[str, Any] | None, *, frequency_hz: float) -> dict[str, Any] | None:
+def raw_audio_score_from_capture(
+    raw_capture: dict[str, Any] | None,
+    *,
+    frequency_hz: float,
+    window_duration_sec: float = 0.2,
+) -> dict[str, Any] | None:
     if not isinstance(raw_capture, dict):
         return None
     wav_path = str(raw_capture.get("wav_path") or "").strip()
     if not wav_path:
         return None
     try:
-        score = summarize_raw_audio_band(wav_path, frequency_hz=frequency_hz)
+        score = summarize_raw_audio_window(
+            wav_path,
+            frequency_hz=frequency_hz,
+            duration_sec=max(0.0, float(window_duration_sec)),
+        )
     except Exception as exc:  # noqa: BLE001 - report raw-audio scoring failures without aborting the run.
         return {
             "band_source": "raw_audio",
@@ -471,6 +480,12 @@ def raw_audio_score_from_capture(raw_capture: dict[str, Any] | None, *, frequenc
             "tone_bin_hz": None,
             "tone_mag_dbfs": None,
             "wideband_rms_dbfs": None,
+            "tone_complex_real": None,
+            "tone_complex_imag": None,
+            "tone_complex_magnitude": None,
+            "tone_complex_phase_deg": None,
+            "window_start_sec": None,
+            "window_duration_sec": None,
             "error": str(exc),
         }
     score["band_low_hz"] = raw_capture.get("band_low_hz")

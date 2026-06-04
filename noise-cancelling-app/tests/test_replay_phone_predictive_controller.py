@@ -63,12 +63,14 @@ def test_summarize_raw_capture_window_uses_real_audio_artifacts() -> None:
         phase="control_raw_audio",
         window_index=0,
         frequency_hz=180.0,
+        window_sec=0.2,
     )
     candidate_window = replay.summarize_raw_capture_window(
         authority_raw_capture,
         phase="candidate_raw_audio",
         window_index=0,
         frequency_hz=180.0,
+        window_sec=0.2,
     )
     paired = replay.pair_window_scores([control_window], [candidate_window])
 
@@ -76,6 +78,10 @@ def test_summarize_raw_capture_window_uses_real_audio_artifacts() -> None:
     assert paired[0]["tone_reduction_db"] is not None
     assert paired[0]["rms_reduction_db"] != 0.0
     assert paired[0]["tone_reduction_db"] != 0.0
+    assert control_window["raw_audio_score"]["window_duration_sec"] is not None
+    assert 0.19 <= float(control_window["raw_audio_score"]["window_duration_sec"]) <= 0.21
+    assert candidate_window["raw_audio_score"]["tone_complex_phase_deg"] is not None
+    assert control_window["tone_phase_mean_deg"] is not None
 
 
 def test_collect_report_raw_capture_pairs_uses_saved_run_report() -> None:
@@ -90,3 +96,19 @@ def test_collect_report_raw_capture_pairs_uses_saved_run_report() -> None:
     assert pair["raw_capture_identical"] is False
     assert pair["paired"]["rms_reduction_db"] != 0.0
     assert pair["paired"]["tone_reduction_db"] != 0.0
+
+
+def test_collect_report_raw_capture_pairs_uses_final_hold_raw_captures() -> None:
+    report_path = ROOT / "runs" / "phone_predictive_180hz" / "20260604-170914_phone_quiet_spot_search" / "report.json"
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+
+    pairs = replay._collect_report_raw_capture_pairs(report, frequency_hz=180.0, window_sec=0.2)
+
+    assert len(pairs) == 1
+    pair = pairs[0]
+    assert pair["paired"] is not None
+    assert pair["raw_capture_identical"] is False
+    assert pair["control_candidate_identical"] is False
+    assert pair["paired"]["tone_reduction_db"] != 0.0
+    assert pair["control_window"]["tone_phase_mean_deg"] is not None
+    assert 0.19 <= float(pair["control_window"]["raw_audio_score"]["window_duration_sec"]) <= 0.21
