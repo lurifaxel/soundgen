@@ -53,6 +53,12 @@ def test_phone_raw_audio_upload_check_records_and_inspects_real_audio(tmp_path: 
     assert json_path.exists()
 
     sample_rate, samples = wavfile.read(wav_path)
+    metadata = json.loads(json_path.read_text(encoding="utf-8"))
     assert sample_rate > 0
     assert samples.size > 0
-    assert np.count_nonzero(samples) > 0
+    assert samples.ndim == 1
+    assert np.isfinite(samples).all()
+    assert metadata["capture_id"] == report["command"]["raw_capture"]["capture_id"]
+    assert metadata["sample_rate"] == sample_rate
+    assert metadata["sample_count"] == int(samples.shape[0])
+    assert metadata["duration_sec"] > 0

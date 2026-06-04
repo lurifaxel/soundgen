@@ -16,7 +16,9 @@ def test_phone_app_launch_cmd_uses_project_url_without_categories() -> None:
     cmd = build_phone_app_launch_cmd("/tmp/adb")
 
     assert cmd[:5] == ["/tmp/adb", "shell", "am", "start", "-a"]
-    assert PHONE_METRO_PROJECT_URL in unquote(cmd[-1])
+    launch_url = unquote(cmd[-1])
+    assert "exp+phone-noise-source://expo-development-client/?url=" in launch_url
+    assert PHONE_METRO_PROJECT_URL.replace("http://", "exp://") in launch_url
     assert "index.bundle" not in cmd[-1]
     assert "-c" not in cmd
     assert "android.intent.category.DEFAULT" not in cmd
