@@ -5,6 +5,7 @@
 - Make the happy path as easy and predictable as possible so experiments cost fewer tokens and require less supervision.
 - Always look for ways to simplify the harness, reduce runtime, reduce supervision, and cut token cost.
 - If a task can be turned into a one-shot command, wrapper, or checklist step, do that before relying on manual oversight.
+- Use the relevant test suite as the default verification step for any code change, and rerun it after edits before claiming the change is done.
 - Keep experiment inputs, outputs, and calibration data explicit so future runs can be reproduced without guesswork.
 - When a procedure is still noisy or manual, improve the harness or note the limitation rather than compensating with more supervision.
 
