@@ -105,6 +105,16 @@ For the lighter single predictive `140 Hz` run, use the shortcut launcher:
 
 That is the simplest entry point for the predictive/adaptive path on a static `140 Hz` tone when you just want one bounded predictive run. It runs the deterministic prep, the quiet health diagnostic, and the predictive quiet-spot experiment as one bounded command, writing its artifacts under `runs/phone_predictive_140hz/`.
 
+For the bounded `180 Hz` tracking follow-up after the hold-collapse test, use:
+
+```bash
+./.venv/bin/python scripts/run_phone_predictive_180hz.py \
+  --source-output-device "JBL Flip 5" \
+  --anti-output-device "MacBook Pro Speakers"
+```
+
+That is the narrow tracking pass for the current `180 Hz` objective. It keeps the search centered on the trimmed-sweep candidate, uses the deterministic prep, and then runs a predictive hold with small scheduled adjustments so the null can be re-centered during a longer window. Its artifacts are written under `runs/phone_predictive_180hz/`. If you want the separate loudness/authority check first, run `scripts/run_phone_source_authority.py --health-diagnostic` on its own instead of bundling it into the tracker.
+
 For the deterministic raw-audio null sweep that compares `140 Hz` and `180 Hz`, use:
 
 ```bash
@@ -113,7 +123,7 @@ For the deterministic raw-audio null sweep that compares `140 Hz` and `180 Hz`, 
   --anti-output-device "MacBook Pro Speakers"
 ```
 
-That command runs a dedicated prep at `127.0.0.1:8766`, keeps the Mac source and anti geometry fixed, captures raw phone audio for the baseline, authority, sweep, and retest windows, and writes the main report under `runs/phone_sine_null_sweep/` with the phone WAV artifacts under the prep run directory. The default sweep settings are intentionally shorter and quieter than the earlier version so the harness is easier to iterate on.
+That command runs a dedicated prep at `127.0.0.1:8766`, keeps the Mac source and anti geometry fixed, uses raw phone audio for the baseline, authority, and best retest windows, and uses phone telemetry for the dense phase/gain grid so the loud candidate loop stays bounded. The main report is written under `runs/phone_sine_null_sweep/` and the selected phone WAV artifacts live under the prep run directory.
 
 If you only want to verify the raw-audio upload path, run the separate upload diagnostic instead of the full sweep:
 
@@ -121,7 +131,7 @@ If you only want to verify the raw-audio upload path, run the separate upload di
 ./.venv/bin/python scripts/run_phone_raw_audio_upload_check.py
 ```
 
-That command uses the same deterministic prep, arms a short bounded mic capture, and checks that the phone writes a WAV plus metadata file under `runs/phone_raw_audio_upload_check/` without starting a loud sweep.
+That command uses the same deterministic prep, arms a short bounded mic capture, and checks that the phone writes a WAV plus metadata file under `runs/phone_raw_audio_upload_check/` without starting a loud sweep. Use it when the phone app or raw-capture glue changes; do not use the full sweep as an upload test.
 
 ## What it does
 
