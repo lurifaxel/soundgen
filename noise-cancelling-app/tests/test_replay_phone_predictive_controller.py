@@ -134,6 +134,7 @@ def test_collect_control_law_variants_returns_ten_named_passes() -> None:
     report = json.loads(report_path.read_text(encoding="utf-8"))
 
     variants = replay.collect_control_law_variants(report, gain=0.25, raw_window_sec=0.2)
+    best_variant = min(variants, key=lambda variant: float(variant["predicted_residual_tone_mag_dbfs"]))
 
     assert len(variants) == 10
     assert [variant["name"] for variant in variants] == [
@@ -150,3 +151,7 @@ def test_collect_control_law_variants_returns_ten_named_passes() -> None:
     ]
     assert all("predicted_residual_tone_mag_dbfs" in variant for variant in variants)
     assert any(variant["improves_baseline"] for variant in variants)
+    assert best_variant["name"] == "complex-step normalization"
+    assert float(best_variant["predicted_residual_tone_mag_dbfs"]) == min(
+        float(variant["predicted_residual_tone_mag_dbfs"]) for variant in variants
+    )

@@ -55,6 +55,12 @@ class SourceVarianceConfig:
     phase_drift_rate_hz: float = 0.1
 
 
+@dataclass(frozen=True)
+class ComplexStepConfig:
+    gain: float = 0.25
+    max_update_magnitude: float = 0.01
+
+
 class ToneState:
     def __init__(self, frequency_hz: float = 80.0, amplitude: float = 0.0, phase_deg: float = 0.0) -> None:
         self.frequency_hz = frequency_hz
@@ -85,6 +91,9 @@ class ContinuousPredictiveTracker:
         source_frequency_hz: float,
         min_confidence_db: float = 0.0,
         min_stability_score: float = 0.0,
+        use_complex_step: bool = False,
+        complex_step_gain: float = 0.25,
+        complex_step_max_update_magnitude: float = 0.01,
     ) -> None:
         self.current_candidate = initial_candidate
         self.horizon_sec = float(horizon_sec)
@@ -94,6 +103,9 @@ class ContinuousPredictiveTracker:
         self.source_frequency_hz = float(source_frequency_hz)
         self.min_confidence_db = float(min_confidence_db)
         self.min_stability_score = float(min_stability_score)
+        self.use_complex_step = bool(use_complex_step)
+        self.complex_step_gain = float(complex_step_gain)
+        self.complex_step_max_update_magnitude = float(complex_step_max_update_magnitude)
         self.phase_bias_deg: float | None = None
         self.phase_rate_deg_per_sec: float | None = None
         self.last_phase_deg: float | None = None
@@ -105,6 +117,36 @@ class ContinuousPredictiveTracker:
         self.update_count = 0
         self.fallback_count = 0
         self.last_update_reason = "initial"
+
+    def _complex_step_update(
+        self,
+        *,
+        tone_phase_deg: float,
+        tone_mag_dbfs: float,
+        current_candidate: Candidate,
+    ) -> Candidate:
+        tone_magnitude = 10.0 ** (float(tone_mag_dbfs) / 20.0)
+        error_complex = complex(
+            tone_magnitude * math.cos(math.radians(float(tone_phase_deg))),
+            tone_magnitude * math.sin(math.radians(float(tone_phase_deg))),
+        )
+        current_complex = complex(
+            float(current_candidate.amplitude) * math.cos(math.radians(float(current_candidate.phase_deg))),
+            float(current_candidate.amplitude) * math.sin(math.radians(float(current_candidate.phase_deg))),
+        )
+        correction_complex = -float(self.complex_step_gain) * error_complex
+        correction_magnitude = abs(correction_complex)
+        if correction_magnitude > float(self.complex_step_max_update_magnitude) and correction_magnitude > 1e-12:
+            correction_complex *= float(self.complex_step_max_update_magnitude) / correction_magnitude
+        next_complex = current_complex + correction_complex
+        next_amplitude = clamp(abs(next_complex), self.min_amplitude, self.max_amplitude)
+        next_phase_deg = normalize_phase_deg(float(np.degrees(np.angle(next_complex)))) if abs(next_complex) > 1e-12 else current_candidate.phase_deg
+        self.last_update_reason = "complex_step"
+        return Candidate(
+            frequency_hz=self.source_frequency_hz,
+            amplitude=float(next_amplitude),
+            phase_deg=float(next_phase_deg),
+        )
 
     def update(self, sample: dict[str, Any], elapsed_sec: float, current_candidate: Candidate) -> Candidate | None:
         telemetry = sample.get("low_frequency_telemetry")
@@ -142,6 +184,21 @@ class ContinuousPredictiveTracker:
             self.freeze_reason = "low_stability"
             self.last_update_reason = "low_stability"
             return None
+
+        if self.use_complex_step and tone_phase is not None and tone_mag is not None:
+            next_candidate = self._complex_step_update(
+                tone_phase_deg=float(tone_phase),
+                tone_mag_dbfs=float(tone_mag),
+                current_candidate=current_candidate,
+            )
+            self.current_candidate = next_candidate
+            self.last_phase_deg = tone_phase
+            self.last_elapsed_sec = elapsed_sec
+            self.last_tone_mag_dbfs = tone_mag
+            self.update_count += 1
+            if candidate_key(next_candidate) == candidate_key(current_candidate):
+                return None
+            return next_candidate
 
         if self.phase_bias_deg is None:
             self.phase_bias_deg = signed_phase_delta_deg(tone_phase + 180.0, current_candidate.phase_deg)
@@ -215,6 +272,9 @@ class ContinuousPredictiveTracker:
             "current_candidate": self.current_candidate.__dict__,
             "horizon_sec": self.horizon_sec,
             "amplitude_step": self.amplitude_step,
+            "use_complex_step": self.use_complex_step,
+            "complex_step_gain": self.complex_step_gain,
+            "complex_step_max_update_magnitude": self.complex_step_max_update_magnitude,
             "update_count": self.update_count,
             "fallback_count": self.fallback_count,
             "last_update_reason": self.last_update_reason,
@@ -1528,6 +1588,7 @@ def run_spsa_search(
 
 
 def run(args: argparse.Namespace) -> dict[str, Any]:
+    complex_step_config = ComplexStepConfig()
     started_at = datetime.now(timezone.utc)
     run_dir = Path(args.output_dir) / f"{started_at.strftime('%Y%m%d-%H%M%S')}_phone_quiet_spot_search"
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -1644,6 +1705,9 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "final_hold_predictive_track": bool(args.final_hold_predictive_track),
         "final_hold_predictive_horizon_sec": args.final_hold_predictive_horizon_sec,
         "final_hold_predictive_amplitude_step": args.final_hold_predictive_amplitude_step,
+        "final_hold_predictive_use_complex_step": bool(args.final_hold_predictive_track),
+        "final_hold_predictive_complex_step_gain": complex_step_config.gain,
+        "final_hold_predictive_complex_step_max_update_magnitude": complex_step_config.max_update_magnitude,
         "target_reduction_db": args.target_reduction_db,
         "required_success_sec": args.required_success_sec,
         "max_instant_worsening_db": args.max_instant_worsening_db,
@@ -1976,6 +2040,9 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                         source_frequency_hz=best_candidate.frequency_hz,
                         min_confidence_db=0.5,
                         min_stability_score=0.0,
+                        use_complex_step=True,
+                        complex_step_gain=complex_step_config.gain,
+                        complex_step_max_update_magnitude=complex_step_config.max_update_magnitude,
                     )
                     anti_state.set(best_candidate.frequency_hz, best_candidate.amplitude, best_candidate.phase_deg)
                     print(f"holding continuous predictive candidate {best_candidate}", flush=True)

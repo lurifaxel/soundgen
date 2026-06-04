@@ -257,3 +257,40 @@ def test_score_helpers_prefer_raw_audio_scores_when_available() -> None:
 
     assert quiet.score_tone_mag_dbfs(score) == -42.5
     assert quiet.score_rms_dbfs(score) == -51.25
+
+
+def test_continuous_predictive_tracker_uses_complex_step_on_real_180hz_sample() -> None:
+    report_path = ROOT / "runs" / "phone_predictive_180hz" / "20260604-170914_phone_quiet_spot_search" / "phone_mic_samples.jsonl"
+    sample = None
+    for line in report_path.read_text(encoding="utf-8").splitlines():
+        candidate = json.loads(line)
+        if candidate.get("phase") == "final_hold_predictive":
+            sample = candidate
+            break
+    assert sample is not None
+
+    candidate = quiet.Candidate(frequency_hz=180.0, amplitude=0.006713, phase_deg=212.527897)
+    tracker = quiet.ContinuousPredictiveTracker(
+        initial_candidate=candidate,
+        horizon_sec=0.5,
+        amplitude_step=0.0025,
+        min_amplitude=0.0,
+        max_amplitude=0.18,
+        source_frequency_hz=180.0,
+        min_confidence_db=0.5,
+        min_stability_score=0.0,
+        use_complex_step=True,
+        complex_step_gain=0.25,
+        complex_step_max_update_magnitude=0.01,
+    )
+
+    next_candidate = tracker.update(sample, elapsed_sec=float(sample["elapsed_sec"]), current_candidate=candidate)
+
+    assert next_candidate is not None
+    assert tracker.last_update_reason == "complex_step"
+    assert tracker.update_count == 1
+    assert quiet.candidate_key(next_candidate) != quiet.candidate_key(candidate)
+    summary = tracker.summary()
+    assert summary["use_complex_step"] is True
+    assert summary["complex_step_gain"] == 0.25
+    assert summary["complex_step_max_update_magnitude"] == 0.01
