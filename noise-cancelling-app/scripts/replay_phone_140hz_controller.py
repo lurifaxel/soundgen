@@ -20,7 +20,7 @@ SCRIPTS = ROOT / "scripts"
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
-from run_phone_quiet_spot_search import Candidate, ContinuousPredictiveTracker, candidate_key, normalize_phase_deg
+from run_phone_quiet_spot_search import Candidate, ContinuousPredictiveTracker, candidate_key, clamp, normalize_phase_deg, signed_phase_delta_deg
 from src.phone_noise_lab import summarize_raw_audio_window
 
 
@@ -269,6 +269,400 @@ def _raw_audio_score_to_complex(raw_audio_score: dict[str, Any] | None) -> compl
     if not isinstance(real, (int, float)) or not isinstance(imag, (int, float)):
         return None
     return complex(float(real), float(imag))
+
+
+def _candidate_to_complex(candidate: Candidate) -> complex:
+    return complex(
+        float(candidate.amplitude) * math.cos(math.radians(float(candidate.phase_deg))),
+        float(candidate.amplitude) * math.sin(math.radians(float(candidate.phase_deg))),
+    )
+
+
+def _candidate_from_complex(candidate: Candidate, next_complex: complex) -> Candidate:
+    return Candidate(
+        frequency_hz=float(candidate.frequency_hz),
+        amplitude=float(min(max(abs(next_complex), 0.0), 0.18)),
+        phase_deg=normalize_phase_deg(float(np.degrees(np.angle(next_complex)))) if abs(next_complex) > 1e-12 else 0.0,
+    )
+
+
+def _raw_tone_confidence_db(raw_audio_score: dict[str, Any]) -> float | None:
+    tone_mag = raw_audio_score.get("tone_mag_dbfs")
+    wideband_rms = raw_audio_score.get("wideband_rms_dbfs")
+    if not isinstance(tone_mag, (int, float)) or not isinstance(wideband_rms, (int, float)):
+        return None
+    return float(wideband_rms) - float(tone_mag)
+
+
+def _variant_result(
+    *,
+    name: str,
+    candidate: Candidate,
+    raw_audio_score: dict[str, Any],
+    next_candidate: Candidate,
+    baseline_tone_mag_dbfs: float,
+    raw_window_sec: float,
+    notes: str,
+    applied_update: bool,
+    variant_direction: str,
+) -> dict[str, Any]:
+    current_complex = _candidate_to_complex(candidate)
+    next_complex = _candidate_to_complex(next_candidate)
+    delta_complex = next_complex - current_complex
+    predicted_residual_complex = _raw_audio_score_to_complex(raw_audio_score)
+    if predicted_residual_complex is None:
+        raise ValueError("raw_audio_score must include tone_complex_real and tone_complex_imag")
+    predicted_residual_complex = predicted_residual_complex + delta_complex
+    predicted_residual_mag = abs(predicted_residual_complex)
+    predicted_residual_mag_dbfs = 20.0 * math.log10(max(predicted_residual_mag, 1e-12))
+    improvement_db = float(baseline_tone_mag_dbfs) - float(predicted_residual_mag_dbfs)
+    return {
+        "name": name,
+        "direction": variant_direction,
+        "notes": notes,
+        "candidate": candidate.__dict__,
+        "next_candidate": next_candidate.__dict__,
+        "applied_update": bool(applied_update),
+        "baseline_tone_mag_dbfs": float(baseline_tone_mag_dbfs),
+        "raw_window_sec": float(raw_window_sec),
+        "predicted_residual_complex_real": float(np.real(predicted_residual_complex)),
+        "predicted_residual_complex_imag": float(np.imag(predicted_residual_complex)),
+        "predicted_residual_complex_magnitude": float(predicted_residual_mag),
+        "predicted_residual_tone_mag_dbfs": float(predicted_residual_mag_dbfs),
+        "improvement_db": float(improvement_db),
+        "raw_audio_score": raw_audio_score,
+    }
+
+
+def evaluate_control_law_variant(
+    name: str,
+    *,
+    candidate: Candidate,
+    raw_audio_score: dict[str, Any],
+    raw_capture: dict[str, Any],
+    baseline_tone_mag_dbfs: float,
+    raw_window_sec: float,
+    gain: float,
+) -> dict[str, Any]:
+    error_complex = _raw_audio_score_to_complex(raw_audio_score)
+    if error_complex is None:
+        raise ValueError("raw_audio_score must include tone_complex_real and tone_complex_imag")
+    current_complex = _candidate_to_complex(candidate)
+    error_mag = abs(error_complex)
+    error_phase_deg = float(np.degrees(np.angle(error_complex)))
+    confidence_db = _raw_tone_confidence_db(raw_audio_score)
+    tone_margin_db = confidence_db if confidence_db is not None else float("-inf")
+
+    if name == "phase-step rule":
+        phase_error_deg = signed_phase_delta_deg(candidate.phase_deg, normalize_phase_deg(error_phase_deg + 180.0))
+        phase_step_deg = 12.0 * float(gain) * (1.0 if phase_error_deg >= 0.0 else -1.0)
+        next_candidate = Candidate(
+            frequency_hz=candidate.frequency_hz,
+            amplitude=candidate.amplitude,
+            phase_deg=normalize_phase_deg(candidate.phase_deg + phase_step_deg),
+        )
+        return _variant_result(
+            name=name,
+            candidate=candidate,
+            raw_audio_score=raw_audio_score,
+            next_candidate=next_candidate,
+            baseline_tone_mag_dbfs=float(raw_audio_score["tone_mag_dbfs"]),
+            raw_window_sec=raw_window_sec,
+            notes=f"phase error {phase_error_deg:.3f} deg",
+            applied_update=True,
+            variant_direction="phase_only",
+        )
+
+    if name == "amplitude-step rule":
+        target_amplitude = clamp(
+            float(candidate.amplitude) - float(gain) * float(error_mag) * 2.0,
+            0.0,
+            0.18,
+        )
+        next_candidate = Candidate(
+            frequency_hz=candidate.frequency_hz,
+            amplitude=target_amplitude,
+            phase_deg=candidate.phase_deg,
+        )
+        return _variant_result(
+            name=name,
+            candidate=candidate,
+            raw_audio_score=raw_audio_score,
+            next_candidate=next_candidate,
+            baseline_tone_mag_dbfs=float(raw_audio_score["tone_mag_dbfs"]),
+            raw_window_sec=raw_window_sec,
+            notes=f"amplitude error magnitude {error_mag:.6f}",
+            applied_update=True,
+            variant_direction="amplitude_only",
+        )
+
+    if name == "update clipping":
+        clipped = complex_tone_error_update(candidate, raw_audio_score, gain=gain, max_update_magnitude=0.0025)
+        next_candidate = Candidate(
+            frequency_hz=float(clipped["next_candidate"]["frequency_hz"]),
+            amplitude=float(clipped["next_candidate"]["amplitude"]),
+            phase_deg=float(clipped["next_candidate"]["phase_deg"]),
+        )
+        return _variant_result(
+            name=name,
+            candidate=candidate,
+            raw_audio_score=raw_audio_score,
+            next_candidate=next_candidate,
+            baseline_tone_mag_dbfs=float(raw_audio_score["tone_mag_dbfs"]),
+            raw_window_sec=raw_window_sec,
+            notes="tight correction clip",
+            applied_update=True,
+            variant_direction="complex_clipped",
+        )
+
+    if name == "confidence gating":
+        if tone_margin_db < 12.0:
+            next_candidate = candidate
+            applied = False
+            note = f"gated off at margin {tone_margin_db:.3f} dB"
+        else:
+            clipped = complex_tone_error_update(candidate, raw_audio_score, gain=gain)
+            next_candidate = Candidate(
+                frequency_hz=float(clipped["next_candidate"]["frequency_hz"]),
+                amplitude=float(clipped["next_candidate"]["amplitude"]),
+                phase_deg=float(clipped["next_candidate"]["phase_deg"]),
+            )
+            applied = True
+            note = f"passed gate at margin {tone_margin_db:.3f} dB"
+        return _variant_result(
+            name=name,
+            candidate=candidate,
+            raw_audio_score=raw_audio_score,
+            next_candidate=next_candidate,
+            baseline_tone_mag_dbfs=float(raw_audio_score["tone_mag_dbfs"]),
+            raw_window_sec=raw_window_sec,
+            notes=note,
+            applied_update=applied,
+            variant_direction="gate_on_margin",
+        )
+
+    if name == "phase unwrap handling":
+        phase_error_deg = signed_phase_delta_deg(candidate.phase_deg, normalize_phase_deg(error_phase_deg + 180.0))
+        next_candidate = Candidate(
+            frequency_hz=candidate.frequency_hz,
+            amplitude=candidate.amplitude,
+            phase_deg=normalize_phase_deg(candidate.phase_deg + float(gain) * phase_error_deg),
+        )
+        return _variant_result(
+            name=name,
+            candidate=candidate,
+            raw_audio_score=raw_audio_score,
+            next_candidate=next_candidate,
+            baseline_tone_mag_dbfs=float(raw_audio_score["tone_mag_dbfs"]),
+            raw_window_sec=raw_window_sec,
+            notes=f"wrapped phase error {phase_error_deg:.3f} deg",
+            applied_update=True,
+            variant_direction="phase_unwrapped",
+        )
+
+    if name == "error-window length":
+        resized_score = summarize_raw_audio_window(
+            str(raw_capture.get("wav_path") or ""),
+            frequency_hz=float(candidate.frequency_hz),
+            duration_sec=0.1,
+        )
+        resized_update = complex_tone_error_update(candidate, resized_score, gain=gain)
+        next_candidate = Candidate(
+            frequency_hz=float(resized_update["next_candidate"]["frequency_hz"]),
+            amplitude=float(resized_update["next_candidate"]["amplitude"]),
+            phase_deg=float(resized_update["next_candidate"]["phase_deg"]),
+        )
+        return _variant_result(
+            name=name,
+            candidate=candidate,
+            raw_audio_score=resized_score,
+            next_candidate=next_candidate,
+            baseline_tone_mag_dbfs=float(raw_audio_score["tone_mag_dbfs"]),
+            raw_window_sec=0.1,
+            notes="rescored at 100 ms window",
+            applied_update=True,
+            variant_direction="shorter_window",
+        )
+
+    if name == "stale-sample rejection":
+        if int(raw_audio_score.get("sample_count", 0)) < 12000 or float(raw_audio_score.get("window_duration_sec", 0.0) or 0.0) < 0.25:
+            next_candidate = candidate
+            return _variant_result(
+                name=name,
+                candidate=candidate,
+                raw_audio_score=raw_audio_score,
+                next_candidate=next_candidate,
+                baseline_tone_mag_dbfs=float(raw_audio_score["tone_mag_dbfs"]),
+                raw_window_sec=raw_window_sec,
+                notes="rejected as stale or too short",
+                applied_update=False,
+                variant_direction="reject_stale",
+            )
+        clipped = complex_tone_error_update(candidate, raw_audio_score, gain=gain)
+        next_candidate = Candidate(
+            frequency_hz=float(clipped["next_candidate"]["frequency_hz"]),
+            amplitude=float(clipped["next_candidate"]["amplitude"]),
+            phase_deg=float(clipped["next_candidate"]["phase_deg"]),
+        )
+        return _variant_result(
+            name=name,
+            candidate=candidate,
+            raw_audio_score=raw_audio_score,
+            next_candidate=next_candidate,
+            baseline_tone_mag_dbfs=float(raw_audio_score["tone_mag_dbfs"]),
+            raw_window_sec=raw_window_sec,
+            notes="accepted as fresh enough",
+            applied_update=True,
+            variant_direction="reject_stale",
+        )
+
+    if name == "update cadence":
+        clipped = complex_tone_error_update(candidate, raw_audio_score, gain=gain * 0.5)
+        next_candidate = Candidate(
+            frequency_hz=float(clipped["next_candidate"]["frequency_hz"]),
+            amplitude=float(clipped["next_candidate"]["amplitude"]),
+            phase_deg=float(clipped["next_candidate"]["phase_deg"]),
+        )
+        return _variant_result(
+            name=name,
+            candidate=candidate,
+            raw_audio_score=raw_audio_score,
+            next_candidate=next_candidate,
+            baseline_tone_mag_dbfs=float(raw_audio_score["tone_mag_dbfs"]),
+            raw_window_sec=raw_window_sec,
+            notes="effective gain halved to model slower cadence",
+            applied_update=True,
+            variant_direction="cadence_halved",
+        )
+
+    if name == "complex-step normalization":
+        if error_mag <= 1e-12:
+            next_candidate = candidate
+        else:
+            normalized_complex = current_complex - float(gain) * 0.01 * (error_complex / error_mag)
+            next_candidate = _candidate_from_complex(candidate, normalized_complex)
+        return _variant_result(
+            name=name,
+            candidate=candidate,
+            raw_audio_score=raw_audio_score,
+            next_candidate=next_candidate,
+            baseline_tone_mag_dbfs=float(raw_audio_score["tone_mag_dbfs"]),
+            raw_window_sec=raw_window_sec,
+            notes="normalized correction magnitude",
+            applied_update=True,
+            variant_direction="normalized_complex_step",
+        )
+
+    if name == "fallback/relock logic":
+        phase_only = evaluate_control_law_variant(
+            "phase-step rule",
+            candidate=candidate,
+            raw_audio_score=raw_audio_score,
+            raw_capture=raw_capture,
+            baseline_tone_mag_dbfs=baseline_tone_mag_dbfs,
+            raw_window_sec=raw_window_sec,
+            gain=gain,
+        )
+        amplitude_only = evaluate_control_law_variant(
+            "amplitude-step rule",
+            candidate=candidate,
+            raw_audio_score=raw_audio_score,
+            raw_capture=raw_capture,
+            baseline_tone_mag_dbfs=baseline_tone_mag_dbfs,
+            raw_window_sec=raw_window_sec,
+            gain=gain,
+        )
+        complex_normalized = evaluate_control_law_variant(
+            "complex-step normalization",
+            candidate=candidate,
+            raw_audio_score=raw_audio_score,
+            raw_capture=raw_capture,
+            baseline_tone_mag_dbfs=baseline_tone_mag_dbfs,
+            raw_window_sec=raw_window_sec,
+            gain=gain,
+        )
+        pool = [phase_only, amplitude_only, complex_normalized]
+        best = min(pool, key=lambda item: float(item["predicted_residual_tone_mag_dbfs"]))
+        best_candidate = Candidate(
+            frequency_hz=float(best["next_candidate"]["frequency_hz"]),
+            amplitude=float(best["next_candidate"]["amplitude"]),
+            phase_deg=float(best["next_candidate"]["phase_deg"]),
+        )
+        if float(best["predicted_residual_tone_mag_dbfs"]) >= float(baseline_tone_mag_dbfs):
+            best_candidate = candidate
+            applied = False
+            note = "relocked to baseline because no fallback improved"
+        else:
+            applied = True
+            note = f"rellocked to {best['direction']}"
+        return _variant_result(
+            name=name,
+            candidate=candidate,
+            raw_audio_score=raw_audio_score,
+            next_candidate=best_candidate,
+            baseline_tone_mag_dbfs=float(raw_audio_score["tone_mag_dbfs"]),
+            raw_window_sec=raw_window_sec,
+            notes=note,
+            applied_update=applied,
+            variant_direction="fallback_relock",
+        )
+
+    raise ValueError(f"unknown control-law variant: {name}")
+
+
+def collect_control_law_variants(
+    run_report: dict[str, Any],
+    *,
+    gain: float,
+    raw_window_sec: float,
+) -> list[dict[str, Any]]:
+    pairs = _collect_report_raw_capture_pairs(run_report, frequency_hz=180.0, window_sec=raw_window_sec)
+    if not pairs:
+        return []
+    pair = pairs[0]
+    candidate_window = pair.get("candidate_window")
+    raw_audio_score = candidate_window.get("raw_audio_score") if isinstance(candidate_window, dict) else None
+    if not isinstance(candidate_window, dict) or not isinstance(raw_audio_score, dict):
+        return []
+    candidate_payload = candidate_window.get("candidate")
+    if not isinstance(candidate_payload, dict):
+        final_score = run_report.get("final_score")
+        candidate_payload = final_score.get("candidate") if isinstance(final_score, dict) else None
+    if not isinstance(candidate_payload, dict):
+        return []
+    candidate = Candidate(
+        frequency_hz=float(candidate_payload.get("frequency_hz", 180.0)),
+        amplitude=float(candidate_payload.get("amplitude") or 0.0),
+        phase_deg=float(candidate_payload.get("phase_deg") or 0.0),
+    )
+    baseline_tone_mag_dbfs = float(raw_audio_score.get("tone_mag_dbfs", float("nan")))
+    variant_names = [
+        "phase-step rule",
+        "amplitude-step rule",
+        "update clipping",
+        "confidence gating",
+        "phase unwrap handling",
+        "error-window length",
+        "stale-sample rejection",
+        "update cadence",
+        "complex-step normalization",
+        "fallback/relock logic",
+    ]
+    variants = [
+        evaluate_control_law_variant(
+            variant_name,
+            candidate=candidate,
+            raw_audio_score=raw_audio_score,
+            raw_capture=pair["candidate_raw_capture"],
+            baseline_tone_mag_dbfs=baseline_tone_mag_dbfs,
+            raw_window_sec=raw_window_sec,
+            gain=gain,
+        )
+        for variant_name in variant_names
+    ]
+    for variant in variants:
+        variant["improves_baseline"] = float(variant["predicted_residual_tone_mag_dbfs"]) < float(baseline_tone_mag_dbfs)
+    return variants
 
 
 def complex_tone_error_update(
@@ -587,6 +981,11 @@ def main() -> int:
         gain=float(args.complex_gain),
         raw_capture_pairs=raw_capture_pairs,
     )
+    control_law_variants = collect_control_law_variants(
+        run_report,
+        gain=float(args.complex_gain),
+        raw_window_sec=float(args.raw_window_sec),
+    )
     control_candidate_identical = False
     windowed_failure_mode = None
     if windowed_pairs:
@@ -656,6 +1055,7 @@ def main() -> int:
         "raw_capture_identical": raw_capture_identical,
         "raw_capture_failure_mode": raw_capture_failure_mode,
         "complex_tone_updates": complex_tone_updates,
+        "control_law_variants": control_law_variants,
         "final_candidate": tracker.current_candidate.__dict__,
         "tracker_summary": tracker.summary(),
         "events": replay_events,

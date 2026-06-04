@@ -127,3 +127,26 @@ def test_complex_tone_error_update_reduces_predicted_residual_on_real_180hz_capt
     assert 0.0 <= float(update["next_candidate"]["amplitude"]) <= 0.18
     assert 0.0 <= float(update["next_candidate"]["phase_deg"]) < 360.0
     assert float(update["correction_complex_magnitude"]) > 0.0
+
+
+def test_collect_control_law_variants_returns_ten_named_passes() -> None:
+    report_path = ROOT / "runs" / "phone_predictive_180hz" / "20260604-170914_phone_quiet_spot_search" / "report.json"
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+
+    variants = replay.collect_control_law_variants(report, gain=0.25, raw_window_sec=0.2)
+
+    assert len(variants) == 10
+    assert [variant["name"] for variant in variants] == [
+        "phase-step rule",
+        "amplitude-step rule",
+        "update clipping",
+        "confidence gating",
+        "phase unwrap handling",
+        "error-window length",
+        "stale-sample rejection",
+        "update cadence",
+        "complex-step normalization",
+        "fallback/relock logic",
+    ]
+    assert all("predicted_residual_tone_mag_dbfs" in variant for variant in variants)
+    assert any(variant["improves_baseline"] for variant in variants)
