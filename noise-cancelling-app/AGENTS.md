@@ -3,6 +3,7 @@
 - Prefer deterministic, repeatable workflows over interactive or ad hoc ones.
 - Optimize for automatable setup, bounded runs, and concise post-run artifacts.
 - Make the happy path as easy and predictable as possible so experiments cost fewer tokens and require less supervision.
+- Always look for ways to simplify the harness, reduce runtime, reduce supervision, and cut token cost.
 - If a task can be turned into a one-shot command, wrapper, or checklist step, do that before relying on manual oversight.
 - Keep experiment inputs, outputs, and calibration data explicit so future runs can be reproduced without guesswork.
 - When a procedure is still noisy or manual, improve the harness or note the limitation rather than compensating with more supervision.
