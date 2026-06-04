@@ -8,6 +8,7 @@ Some items below are from older LG_H870 phone-tone or phone-reference experiment
 - The experiment note for each run stays in `docs/experiments/YYYY-MM-DD_HH-MM_<slug>.md`.
 - The skill should stay generic; specific findings belong here or in the relevant experiment note.
 - A one-shot experiment wrapper is only reliable if it knows the experiment output root it should inspect afterward. If it guesses the wrong root, it can read a stale report from another family and make the run look inconsistent.
+- Raw-audio artifacts should be resolved from the phone server's `/api/state` run directory, not from the heartbeat. The heartbeat is good for readiness, but it does not carry the artifact root needed to find uploaded WAVs.
 - A Metro restart is not enough to prove the phone app is live. The harness should require a fresh phone heartbeat after reload, otherwise stale status can make a dead or disconnected app look healthy.
 - The phone raw-audio upload state lives under `mic_meter.raw_audio_capture` in the heartbeat, not at the top level. Any upload diagnostic that looks at the wrong path will falsely report failure even when the phone has already uploaded the WAV and metadata.
 - For the dense null sweep, raw audio should stay limited to the baseline, authority, and best-retest windows; the candidate grid should use telemetry so the sweep stays bounded and upload validation stays separate.

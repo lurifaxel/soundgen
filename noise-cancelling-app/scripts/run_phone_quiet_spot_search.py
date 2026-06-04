@@ -352,6 +352,12 @@ def fetch_heartbeat(server_url: str, timeout_sec: float = 1.0) -> dict[str, Any]
     return fetch_phone_heartbeat(server_url, timeout_sec=timeout_sec)
 
 
+def fetch_json(url: str, timeout_sec: float = 3.0) -> dict[str, Any]:
+    with urllib.request.urlopen(url, timeout=timeout_sec) as response:
+        payload = json.loads(response.read().decode("utf-8"))
+    return payload if isinstance(payload, dict) else {}
+
+
 def mic_rms_dbfs(status: dict[str, Any]) -> float | None:
     mic_meter = status.get("mic_meter")
     if not isinstance(mic_meter, dict) or not mic_meter.get("ok"):
@@ -437,6 +443,14 @@ def raw_capture_artifact_paths(phone_server_run_dir: Path, raw_capture: dict[str
         "wav_path": str(capture_dir / f"{capture_id}_{label}.wav"),
         "json_path": str(capture_dir / f"{capture_id}_{label}.json"),
     }
+
+
+def phone_server_run_dir_from_state(server_url: str, fallback_run_dir: Path) -> Path:
+    server_state = fetch_json(f"{server_url}/api/state")
+    run_dir_path = server_state.get("run_dir_path") if isinstance(server_state, dict) else None
+    if isinstance(run_dir_path, str) and run_dir_path.strip():
+        return Path(run_dir_path)
+    return Path(fallback_run_dir)
 
 
 def raw_audio_score_from_capture(raw_capture: dict[str, Any] | None, *, frequency_hz: float) -> dict[str, Any] | None:
@@ -1524,6 +1538,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         raise RuntimeError(f"phone is not on expected app screen: {initial_status}")
     if not phone_mic_meter_is_ready(initial_status):
         raise RuntimeError(f"phone mic meter is not ready: {initial_status}")
+    phone_server_run_dir = phone_server_run_dir_from_state(args.server_url, run_dir)
 
     selected_source_amplitude = float(args.source_amplitude)
     source_visibility_calibration: dict[str, Any] | None = None
@@ -1931,7 +1946,10 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                             "status": control_capture,
                             "artifacts": raw_capture_artifact_paths(phone_server_run_dir, control_raw_capture),
                         }
-                        control_raw_audio_score = raw_audio_score_from_capture(control_capture, frequency_hz=best_candidate.frequency_hz)
+                        control_raw_audio_score = raw_audio_score_from_capture(
+                            {"wav_path": control_score["raw_capture"]["artifacts"]["wav_path"]},
+                            frequency_hz=best_candidate.frequency_hz,
+                        )
                         if control_raw_audio_score is not None:
                             control_score["raw_audio_score"] = control_raw_audio_score
                     predictive_tracker = ContinuousPredictiveTracker(
@@ -1978,7 +1996,10 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                             "status": candidate_capture,
                             "artifacts": raw_capture_artifact_paths(phone_server_run_dir, candidate_raw_capture),
                         }
-                        candidate_raw_audio_score = raw_audio_score_from_capture(candidate_capture, frequency_hz=best_candidate.frequency_hz)
+                        candidate_raw_audio_score = raw_audio_score_from_capture(
+                            {"wav_path": final_score["raw_capture"]["artifacts"]["wav_path"]},
+                            frequency_hz=best_candidate.frequency_hz,
+                        )
                         if candidate_raw_audio_score is not None:
                             final_score["raw_audio_score"] = candidate_raw_audio_score
                     final_score["local_control_score"] = control_score
@@ -2043,7 +2064,10 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                                     "status": control_capture,
                                     "artifacts": raw_capture_artifact_paths(phone_server_run_dir, control_raw_capture),
                                 }
-                                control_raw_audio_score = raw_audio_score_from_capture(control_capture, frequency_hz=candidate.frequency_hz)
+                                control_raw_audio_score = raw_audio_score_from_capture(
+                                    {"wav_path": control_score["raw_capture"]["artifacts"]["wav_path"]},
+                                    frequency_hz=candidate.frequency_hz,
+                                )
                                 if control_raw_audio_score is not None:
                                     control_score["raw_audio_score"] = control_raw_audio_score
 
@@ -2107,7 +2131,10 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                                 "status": candidate_capture,
                                 "artifacts": raw_capture_artifact_paths(phone_server_run_dir, candidate_raw_capture),
                             }
-                            candidate_raw_audio_score = raw_audio_score_from_capture(candidate_capture, frequency_hz=candidate.frequency_hz)
+                            candidate_raw_audio_score = raw_audio_score_from_capture(
+                                {"wav_path": candidate_score["raw_capture"]["artifacts"]["wav_path"]},
+                                frequency_hz=candidate.frequency_hz,
+                            )
                             if candidate_raw_audio_score is not None:
                                 candidate_score["raw_audio_score"] = candidate_raw_audio_score
                         return {

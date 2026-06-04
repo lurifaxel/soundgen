@@ -202,6 +202,29 @@ def test_raw_capture_artifact_paths_match_server_layout(tmp_path) -> None:
     assert paths["json_path"].endswith("phone_raw_audio/raw_20260604_deadbeef_final_hold_predictive_180hz.json")
 
 
+def test_phone_server_run_dir_prefers_server_state_path(monkeypatch, tmp_path) -> None:
+    fallback = tmp_path / "fallback"
+    server_dir = tmp_path / "server_state"
+    server_dir.mkdir()
+
+    monkeypatch.setattr(
+        quiet,
+        "fetch_json",
+        lambda url, timeout_sec=3.0: {"run_dir_path": str(server_dir)} if url.endswith("/api/state") else {},
+    )
+
+    assert quiet.phone_server_run_dir_from_state("http://127.0.0.1:8765", fallback) == server_dir
+
+
+def test_phone_server_run_dir_falls_back_when_server_state_missing(monkeypatch, tmp_path) -> None:
+    fallback = tmp_path / "fallback"
+    fallback.mkdir()
+
+    monkeypatch.setattr(quiet, "fetch_json", lambda url, timeout_sec=3.0: {})
+
+    assert quiet.phone_server_run_dir_from_state("http://127.0.0.1:8765", fallback) == fallback
+
+
 def test_score_helpers_prefer_raw_audio_scores_when_available() -> None:
     score = {
         "tone_mag_mean_dbfs": -50.0,
