@@ -167,6 +167,10 @@ def build_raw_capture_config(*, capture_id: str, label: str, sample_rate: int, d
     }
 
 
+def should_capture_raw(phase_label: str) -> bool:
+    return phase_label.startswith(("baseline_", "authority_", "best_retest_"))
+
+
 def prepare_trial_capture(
     *,
     server_url: str,
@@ -204,17 +208,20 @@ def run_trial(
     frequency_hz: float,
     band_low_hz: float,
     band_high_hz: float,
+    capture_raw: bool,
 ) -> dict[str, Any]:
     capture_id = make_command_id("raw")
     raw_label = sanitize_label(f"{phase_label}_{int(round(frequency_hz))}hz")
-    prepare_trial_capture(
-        server_url=server_url,
-        capture_id=capture_id,
-        label=raw_label,
-        sample_rate=sample_rate,
-        duration_sec=score_sec,
-    )
-    time.sleep(0.15)
+    wav_path: Path | None = None
+    if capture_raw:
+        prepare_trial_capture(
+            server_url=server_url,
+            capture_id=capture_id,
+            label=raw_label,
+            sample_rate=sample_rate,
+            duration_sec=score_sec,
+        )
+        time.sleep(0.15)
     score = collect_score(
         server_url=server_url,
         duration_sec=score_sec,
@@ -223,35 +230,46 @@ def run_trial(
         candidate=candidate,
         anti_state=anti_state,
     )
-    wav_path = capture_artifact_path(phone_server_run_dir, capture_id, raw_label)
     raw_capture_error: str | None = None
     capture_sample_rate: int | None = None
     capture_samples: np.ndarray | None = None
     band_dbfs: float | None = None
-    try:
-        wait_for_file(wav_path, timeout_sec=max(20.0, score_sec * 30.0))
-        capture_sample_rate, capture_samples = load_wav_float(wav_path)
-        band_dbfs = band_rms_dbfs(capture_samples, capture_sample_rate, band_low_hz, band_high_hz)
-    except Exception as exc:  # noqa: BLE001 - raw capture remains best-effort.
-        raw_capture_error = str(exc)
+    if capture_raw:
+        wav_path = capture_artifact_path(phone_server_run_dir, capture_id, raw_label)
+        try:
+            wait_for_file(wav_path, timeout_sec=max(20.0, score_sec * 30.0))
+            capture_sample_rate, capture_samples = load_wav_float(wav_path)
+            band_dbfs = band_rms_dbfs(capture_samples, capture_sample_rate, band_low_hz, band_high_hz)
+        except Exception as exc:  # noqa: BLE001 - raw capture remains best-effort.
+            raw_capture_error = str(exc)
+            telemetry_band = score.get("tone_mag_mean_dbfs")
+            if isinstance(telemetry_band, (int, float)):
+                band_dbfs = float(telemetry_band)
+    else:
         telemetry_band = score.get("tone_mag_mean_dbfs")
         if isinstance(telemetry_band, (int, float)):
             band_dbfs = float(telemetry_band)
+        elif isinstance(score.get("rms_mean_dbfs"), (int, float)):
+            band_dbfs = float(score["rms_mean_dbfs"])
     result = {
         "phase": phase_label,
         "candidate": candidate.__dict__,
-        "raw_capture": {
-            "capture_id": capture_id,
-            "label": raw_label,
-            "wav_path": str(wav_path),
-            "sample_rate": capture_sample_rate,
-            "sample_count": int(capture_samples.size) if capture_samples is not None else None,
-            "band_low_hz": float(band_low_hz),
-            "band_high_hz": float(band_high_hz),
-            "band_rms_dbfs": band_dbfs,
-            "error": raw_capture_error,
-            "band_source": "raw_audio" if raw_capture_error is None else "phone_telemetry",
-        },
+        "raw_capture": (
+            {
+                "capture_id": capture_id,
+                "label": raw_label,
+                "wav_path": str(wav_path) if wav_path is not None else None,
+                "sample_rate": capture_sample_rate,
+                "sample_count": int(capture_samples.size) if capture_samples is not None else None,
+                "band_low_hz": float(band_low_hz),
+                "band_high_hz": float(band_high_hz),
+                "band_rms_dbfs": band_dbfs,
+                "error": raw_capture_error,
+                "band_source": "raw_audio" if raw_capture_error is None else "phone_telemetry",
+            }
+            if capture_raw
+            else None
+        ),
         "phone_telemetry": {
             "tone_mag_mean_dbfs": score.get("tone_mag_mean_dbfs"),
             "tone_confidence_mean_db": score.get("tone_confidence_mean_db"),
@@ -275,16 +293,16 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--public-base-url", default="http://127.0.0.1:8765")
     parser.add_argument("--output-dir", default="runs/phone_sine_null_sweep")
     parser.add_argument("--mac-output", default="MacBook Pro Speakers")
-    parser.add_argument("--mac-output-volume", type=int, default=80)
+    parser.add_argument("--mac-output-volume", type=int, default=70)
     parser.add_argument("--frequencies-hz", default="140,180")
-    parser.add_argument("--source-amplitude", type=float, default=0.05)
-    parser.add_argument("--baseline-repeats", type=int, default=2)
-    parser.add_argument("--authority-amplitudes", default="0.04,0.06,0.08")
-    parser.add_argument("--sweep-amplitudes", default="0.04,0.06,0.08")
+    parser.add_argument("--source-amplitude", type=float, default=0.04)
+    parser.add_argument("--baseline-repeats", type=int, default=1)
+    parser.add_argument("--authority-amplitudes", default="0.03,0.045,0.06")
+    parser.add_argument("--sweep-amplitudes", default="0.03,0.045,0.06")
     parser.add_argument("--sweep-phases-deg", default="0,90,180,270")
-    parser.add_argument("--best-retest-repeats", type=int, default=2)
-    parser.add_argument("--score-sec", type=float, default=0.5)
-    parser.add_argument("--settle-sec", type=float, default=0.15)
+    parser.add_argument("--best-retest-repeats", type=int, default=1)
+    parser.add_argument("--score-sec", type=float, default=0.4)
+    parser.add_argument("--settle-sec", type=float, default=0.1)
     parser.add_argument("--poll-sec", type=float, default=0.25)
     parser.add_argument("--band-half-width-hz", type=float, default=10.0)
     parser.add_argument("--source-only-stability-gate-db", type=float, default=1.5)
@@ -418,6 +436,7 @@ def main() -> int:
                     frequency_hz=frequency_hz,
                     band_low_hz=source_band_low,
                     band_high_hz=source_band_high,
+                    capture_raw=should_capture_raw(f"baseline_{repeat_index + 1}"),
                 )
                 baseline_trials.append(trial)
 
@@ -449,6 +468,7 @@ def main() -> int:
                     frequency_hz=frequency_hz,
                     band_low_hz=authority_band_low,
                     band_high_hz=authority_band_high,
+                    capture_raw=should_capture_raw(f"authority_{amplitude:g}"),
                 )
                 authority_trials.append(trial)
             anti_state.set(frequency_hz, 0.0, 0.0)
@@ -489,8 +509,9 @@ def main() -> int:
                             frequency_hz=frequency_hz,
                             band_low_hz=source_band_low,
                             band_high_hz=source_band_high,
+                            capture_raw=should_capture_raw(f"sweep_{amplitude:g}_{phase_deg:g}"),
                         )
-                        if baseline_band_rms is not None:
+                        if baseline_band_rms is not None and isinstance(trial["tone_band_rms_dbfs"], (int, float)):
                             trial["reduction_db"] = float(baseline_band_rms) - float(trial["tone_band_rms_dbfs"])
                         else:
                             trial["reduction_db"] = None
@@ -527,8 +548,9 @@ def main() -> int:
                         frequency_hz=frequency_hz,
                         band_low_hz=source_band_low,
                         band_high_hz=source_band_high,
+                        capture_raw=should_capture_raw(f"best_retest_{repeat_index + 1}"),
                     )
-                    if baseline_band_rms is not None:
+                    if baseline_band_rms is not None and isinstance(trial["tone_band_rms_dbfs"], (int, float)):
                         trial["reduction_db"] = float(baseline_band_rms) - float(trial["tone_band_rms_dbfs"])
                     else:
                         trial["reduction_db"] = None
@@ -579,13 +601,17 @@ def main() -> int:
                         "phase_deg": candidate["phase_deg"],
                         "tone_band_rms_dbfs": trial["tone_band_rms_dbfs"],
                         "reduction_db": trial.get("reduction_db"),
-                        "capture_id": raw_capture["capture_id"],
-                        "raw_audio_wav": raw_capture["wav_path"],
+                        "capture_id": raw_capture["capture_id"] if isinstance(raw_capture, dict) else "",
+                        "raw_audio_wav": raw_capture["wav_path"] if isinstance(raw_capture, dict) else "",
                     }
                 )
         frequency_report["artifacts"] = {
             "sweep_results_csv": str(csv_path),
-            "raw_audio": [trial["raw_capture"]["wav_path"] for trial in baseline_trials + authority_trials + sweep_trials + best_retests],
+            "raw_audio": [
+                trial["raw_capture"]["wav_path"]
+                for trial in baseline_trials + authority_trials + sweep_trials + best_retests
+                if isinstance(trial.get("raw_capture"), dict) and trial["raw_capture"].get("wav_path")
+            ],
         }
         report["frequencies"].append(frequency_report)
 

@@ -40,13 +40,10 @@ def fetch_json(url: str, timeout_sec: float = 3.0) -> dict[str, Any]:
     return payload if isinstance(payload, dict) else {}
 
 
-def wait_for_file(path: Path, timeout_sec: float = 15.0, poll_sec: float = 0.25) -> bool:
-    deadline = time.time() + float(timeout_sec)
-    while time.time() < deadline:
-        if path.exists():
-            return True
-        time.sleep(float(poll_sec))
-    return False
+def raw_capture_status_from_phone_status(status: dict[str, Any] | None) -> dict[str, Any] | None:
+    mic_meter = status.get("mic_meter") if isinstance(status, dict) else None
+    raw_capture = mic_meter.get("raw_audio_capture") if isinstance(mic_meter, dict) else None
+    return raw_capture if isinstance(raw_capture, dict) else None
 
 
 def parse_args() -> argparse.Namespace:
@@ -56,7 +53,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--public-base-url", default="http://127.0.0.1:8765")
     parser.add_argument("--output-dir", default="runs/phone_raw_audio_upload_check")
     parser.add_argument("--capture-sec", type=float, default=0.1)
-    parser.add_argument("--wait-sec", type=float, default=20.0)
+    parser.add_argument("--wait-sec", type=float, default=60.0)
     parser.set_defaults(clear_phone_metro_cache=True)
     parser.add_argument("--clear-phone-metro-cache", action="store_true")
     parser.add_argument("--no-clear-phone-metro-cache", dest="clear_phone_metro_cache", action="store_false")
@@ -107,6 +104,7 @@ def main() -> int:
         },
     )
     command_response = post_phone_command(args.server_url, command)
+    expected_capture_id = str((command_response.get("command") or {}).get("raw_capture", {}).get("capture_id") or capture_id)
     capture_wav = phone_server_run_dir / "phone_raw_audio" / f"{capture_id}_{capture_label}.wav"
     capture_json = phone_server_run_dir / "phone_raw_audio" / f"{capture_id}_{capture_label}.json"
 
@@ -114,11 +112,18 @@ def main() -> int:
     upload_deadline = time.time() + float(args.wait_sec)
     last_status: dict[str, Any] | None = None
     armed_seen = False
+    matching_capture_seen = False
+    matching_capture_uploaded = False
+    matching_capture_error: Any = None
     while time.time() < armed_deadline:
         status = fetch_json(f"{args.server_url}/api/phone-heartbeat")
         last_status = status.get("status") if isinstance(status.get("status"), dict) else None
-        raw_capture = last_status.get("raw_audio_capture") if isinstance(last_status, dict) else None
-        if isinstance(raw_capture, dict) and raw_capture.get("armed"):
+        raw_capture = raw_capture_status_from_phone_status(last_status)
+        if isinstance(raw_capture, dict) and raw_capture.get("capture_id") == expected_capture_id:
+            matching_capture_seen = True
+            matching_capture_uploaded = bool(raw_capture.get("uploaded"))
+            matching_capture_error = raw_capture.get("error")
+        if isinstance(raw_capture, dict) and raw_capture.get("capture_id") == expected_capture_id and raw_capture.get("armed"):
             armed_seen = True
             break
         time.sleep(0.25)
@@ -126,19 +131,24 @@ def main() -> int:
     while time.time() < upload_deadline:
         status = fetch_json(f"{args.server_url}/api/phone-heartbeat")
         last_status = status.get("status") if isinstance(status.get("status"), dict) else None
-        raw_capture = last_status.get("raw_audio_capture") if isinstance(last_status, dict) else None
-        if isinstance(raw_capture, dict):
+        raw_capture = raw_capture_status_from_phone_status(last_status)
+        if isinstance(raw_capture, dict) and raw_capture.get("capture_id") == expected_capture_id:
+            matching_capture_seen = True
+            matching_capture_uploaded = bool(raw_capture.get("uploaded"))
+            matching_capture_error = raw_capture.get("error")
             if raw_capture.get("uploaded") or raw_capture.get("error"):
                 break
         time.sleep(0.25)
 
-    artifact_wait_sec = min(10.0, float(args.wait_sec))
-    uploaded = wait_for_file(capture_wav, timeout_sec=artifact_wait_sec)
-    metadata = wait_for_file(capture_json, timeout_sec=artifact_wait_sec)
     final_state = fetch_json(f"{args.server_url}/api/phone-heartbeat")
     final_status = final_state.get("status") if isinstance(final_state.get("status"), dict) else {}
-    raw_capture_status = final_status.get("raw_audio_capture") if isinstance(final_status, dict) else None
-    ok = bool(isinstance(raw_capture_status, dict) and raw_capture_status.get("uploaded"))
+    raw_capture_status = raw_capture_status_from_phone_status(final_status)
+    if isinstance(raw_capture_status, dict) and raw_capture_status.get("capture_id") == expected_capture_id:
+        matching_capture_seen = True
+        matching_capture_uploaded = bool(raw_capture_status.get("uploaded"))
+        matching_capture_error = raw_capture_status.get("error")
+    artifacts_present = bool(capture_wav.exists() and capture_json.exists())
+    ok = bool(matching_capture_seen and matching_capture_uploaded and not matching_capture_error)
 
     report = {
         "started_utc": started_at.isoformat(),
@@ -152,6 +162,10 @@ def main() -> int:
         },
         "initial_phone_status": heartbeat,
         "armed_seen": armed_seen,
+        "matching_capture_seen": matching_capture_seen,
+        "artifacts_present": artifacts_present,
+        "matching_capture_uploaded": matching_capture_uploaded,
+        "matching_capture_error": matching_capture_error,
         "command": command_response.get("command"),
         "initial_state": state,
         "final_phone_status": final_status,
