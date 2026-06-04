@@ -12,3 +12,7 @@
 
 ## Current Success Criterion
 - A replayed `180 Hz` control path that uses the complex tone coefficient, produces distinct control/candidate measurements, and either improves the raw-audio score in replay or clearly demonstrates that the current control law cannot converge without a different update rule.
+
+## Status Update
+- Outcome: `completed`
+- Result: the replay loop is in place, the focused tests pass, and replay shows the current control law still fails to converge on the recorded 180 Hz run.
