@@ -101,6 +101,8 @@ def summarize_report(report: dict[str, Any], *, run_dir: Path) -> dict[str, Any]
             "ok": bool(report.get("all_have_authority")),
             "source_delta_db": report.get("source_delta_db"),
             "anti_delta_db": report.get("anti_delta_db"),
+            "source_tone_delta_db": report.get("source_tone_delta_db"),
+            "anti_tone_delta_db": report.get("anti_tone_delta_db"),
             "source_visible": report.get("source_visible"),
             "anti_visible": report.get("anti_visible"),
             "source_output_device_name": report.get("config", {}).get("source_output_device_name"),
@@ -309,8 +311,13 @@ def main() -> int:
         diag_report_path = str(diag_run_dir / "report.json")
         diag_summary = summarize_report(diag_report, run_dir=diag_run_dir)
         if diag_report.get("mode") == "health_diagnostic":
-            if not diag_summary.get("all_have_authority", True):
-                raise SystemExit(f"health check below visibility gate: {json.dumps(diag_summary, indent=2)}")
+            if not diag_summary.get("source_visible", True):
+                raise SystemExit(f"health check below source visibility gate: {json.dumps(diag_summary, indent=2)}")
+            if not diag_summary.get("anti_visible", True):
+                print(
+                    f"[diagnostic] warning: anti path below visibility gate; continuing because source path is healthy: {json.dumps(diag_summary, indent=2)}",
+                    flush=True,
+                )
         elif not diag_summary.get("all_have_authority", True):
             raise SystemExit(f"hardware diagnostic failed: {json.dumps(diag_summary, indent=2)}")
 

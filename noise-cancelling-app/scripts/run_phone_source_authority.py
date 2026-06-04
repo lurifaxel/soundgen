@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import statistics
 import time
 import sys
 from datetime import datetime, timezone
@@ -112,6 +113,58 @@ def summarize_health_segment(score: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _median_or_none(values: list[float | int | None]) -> float | None:
+    filtered = [float(value) for value in values if isinstance(value, (int, float))]
+    if not filtered:
+        return None
+    return float(statistics.median(filtered))
+
+
+def _median_segment_summary(summaries: list[dict[str, Any]]) -> dict[str, Any]:
+    if not summaries:
+        return {}
+    numeric_fields = [
+        "duration_sec",
+        "sample_count",
+        "rms_mean_dbfs",
+        "rms_min_dbfs",
+        "rms_max_dbfs",
+        "peak_max_dbfs",
+        "tone_mag_mean_dbfs",
+        "tone_mag_min_dbfs",
+        "tone_mag_max_dbfs",
+        "tone_confidence_mean_db",
+        "tone_phase_mean_deg",
+        "tone_stability_mean",
+        "tone_clipping_fraction",
+    ]
+    summary = {
+        "phase": summaries[0].get("phase"),
+        "candidate": summaries[0].get("candidate"),
+    }
+    for field in numeric_fields:
+        summary[field] = _median_or_none([summary_item.get(field) for summary_item in summaries])
+    return summary
+
+
+def _round_visible(
+    *,
+    rms_delta_db: float | None,
+    tone_delta_db: float | None,
+    tone_confidence_db: float | None,
+    rms_gate_db: float,
+    tone_gate_db: float,
+    confidence_gate_db: float,
+) -> bool:
+    if not isinstance(tone_confidence_db, (int, float)) or float(tone_confidence_db) < confidence_gate_db:
+        return False
+    if isinstance(rms_delta_db, (int, float)) and float(rms_delta_db) >= rms_gate_db:
+        return True
+    if isinstance(tone_delta_db, (int, float)) and float(tone_delta_db) >= tone_gate_db:
+        return True
+    return False
+
+
 def _svg_rect(x: float, y: float, w: float, h: float, *, fill: str, stroke: str = "none") -> str:
     return f'<rect x="{x:.2f}" y="{y:.2f}" width="{w:.2f}" height="{h:.2f}" fill="{fill}" stroke="{stroke}" />'
 
@@ -141,6 +194,8 @@ def _build_health_waveforms(
     source_sec: float,
     gap_sec: float,
     anti_sec: float,
+    repeats: int,
+    round_gap_sec: float,
 ) -> dict[str, Any]:
     ambient_start_source_samples = max(1, int(round(ambient_start_sec * source_sample_rate)))
     source_source_samples = max(1, int(round(source_sec * source_sample_rate)))
@@ -152,37 +207,76 @@ def _build_health_waveforms(
     gap_anti_samples = max(1, int(round(gap_sec * anti_sample_rate)))
     anti_anti_samples = max(1, int(round(anti_sec * anti_sample_rate)))
 
-    source_wave = np.concatenate(
-        [
-            np.zeros(ambient_start_source_samples, dtype=np.float32),
-            generate_tone_wave(source_sample_rate, frequency_hz, source_amplitude, source_sec, fade_sec=0.0),
-            np.zeros(gap_source_samples, dtype=np.float32),
-            np.zeros(anti_source_samples, dtype=np.float32),
-        ]
-    )
-    anti_wave = np.concatenate(
-        [
-            np.zeros(ambient_start_anti_samples, dtype=np.float32),
-            np.zeros(source_anti_samples, dtype=np.float32),
-            np.zeros(gap_anti_samples, dtype=np.float32),
-            generate_tone_wave(anti_sample_rate, frequency_hz, anti_amplitude, anti_sec, fade_sec=0.0),
-        ]
-    )
+    source_chunks: list[np.ndarray] = [np.zeros(ambient_start_source_samples, dtype=np.float32)]
+    anti_chunks: list[np.ndarray] = [np.zeros(ambient_start_anti_samples, dtype=np.float32)]
+    source_ranges: list[dict[str, tuple[int, int]]] = []
+    anti_ranges: list[dict[str, tuple[int, int]]] = []
+    source_cursor = ambient_start_source_samples
+    anti_cursor = ambient_start_anti_samples
+    for round_index in range(max(1, repeats)):
+        source_wave = generate_tone_wave(source_sample_rate, frequency_hz, source_amplitude, source_sec, fade_sec=0.0)
+        anti_wave = generate_tone_wave(anti_sample_rate, frequency_hz, anti_amplitude, anti_sec, fade_sec=0.0)
+        source_chunks.append(source_wave)
+        source_ranges.append(
+            {
+                "ambient_start": (source_cursor, source_cursor + ambient_start_source_samples),
+                "source": (source_cursor, source_cursor + source_source_samples),
+                "ambient_gap": (source_cursor + source_source_samples, source_cursor + source_source_samples + gap_source_samples),
+                "anti": (
+                    source_cursor + source_source_samples + gap_source_samples,
+                    source_cursor + source_source_samples + gap_source_samples + anti_source_samples,
+                ),
+            }
+        )
+        source_cursor += source_source_samples
+        source_chunks.append(np.zeros(gap_source_samples, dtype=np.float32))
+        source_cursor += gap_source_samples
+        source_chunks.append(np.zeros(anti_source_samples, dtype=np.float32))
+        source_cursor += anti_source_samples
+        if round_index < repeats - 1:
+            source_chunks.append(np.zeros(max(1, int(round(round_gap_sec * source_sample_rate))), dtype=np.float32))
+            source_cursor += max(1, int(round(round_gap_sec * source_sample_rate)))
+
+        anti_chunks.append(np.zeros(source_anti_samples, dtype=np.float32))
+        anti_ranges.append(
+            {
+                "ambient_start": (anti_cursor, anti_cursor + ambient_start_anti_samples),
+                "source": (anti_cursor, anti_cursor + source_anti_samples),
+                "ambient_gap": (anti_cursor + source_anti_samples, anti_cursor + source_anti_samples + gap_anti_samples),
+                "anti": (
+                    anti_cursor + source_anti_samples + gap_anti_samples,
+                    anti_cursor + source_anti_samples + gap_anti_samples + anti_anti_samples,
+                ),
+            }
+        )
+        anti_cursor += source_anti_samples
+        anti_chunks.append(np.zeros(gap_anti_samples, dtype=np.float32))
+        anti_cursor += gap_anti_samples
+        anti_chunks.append(anti_wave)
+        anti_cursor += anti_anti_samples
+        if round_index < repeats - 1:
+            anti_chunks.append(np.zeros(max(1, int(round(round_gap_sec * anti_sample_rate))), dtype=np.float32))
+            anti_cursor += max(1, int(round(round_gap_sec * anti_sample_rate)))
+
+    source_waveform = np.concatenate(source_chunks) if source_chunks else np.zeros(1, dtype=np.float32)
+    anti_waveform = np.concatenate(anti_chunks) if anti_chunks else np.zeros(1, dtype=np.float32)
     return {
-        "source_wave": source_wave,
-        "anti_wave": anti_wave,
+        "source_wave": source_waveform,
+        "anti_wave": anti_waveform,
         "segments": {
             "source": {
                 "ambient_start": (0, ambient_start_source_samples),
                 "source": (ambient_start_source_samples, ambient_start_source_samples + source_source_samples),
                 "ambient_gap": (ambient_start_source_samples + source_source_samples, ambient_start_source_samples + source_source_samples + gap_source_samples),
                 "anti": (ambient_start_source_samples + source_source_samples + gap_source_samples, ambient_start_source_samples + source_source_samples + gap_source_samples + anti_source_samples),
+                "rounds": source_ranges,
             },
             "anti": {
                 "ambient_start": (0, ambient_start_anti_samples),
                 "source": (ambient_start_anti_samples, ambient_start_anti_samples + source_anti_samples),
                 "ambient_gap": (ambient_start_anti_samples + source_anti_samples, ambient_start_anti_samples + source_anti_samples + gap_anti_samples),
                 "anti": (ambient_start_anti_samples + source_anti_samples + gap_anti_samples, ambient_start_anti_samples + source_anti_samples + gap_anti_samples + anti_anti_samples),
+                "rounds": anti_ranges,
             },
         },
     }
@@ -393,6 +487,9 @@ def run_health_diagnostic(args: argparse.Namespace) -> dict[str, Any]:
     source_state = ToneState(frequency_hz, 0.0, 0.0)
     anti_state = ToneState(frequency_hz, 0.0, 0.0)
     all_samples: list[dict[str, Any]] = []
+    probe_rounds: list[dict[str, Any]] = []
+    probe_repeats = max(1, int(args.health_probe_repeats))
+    probe_round_gap_sec = max(0.0, float(args.health_round_gap_sec))
 
     config = {
         "started_utc": started_at.isoformat(),
@@ -411,7 +508,11 @@ def run_health_diagnostic(args: argparse.Namespace) -> dict[str, Any]:
         "segment_sec": args.health_segment_sec,
         "gap_sec": args.health_gap_sec,
         "poll_sec": args.poll_sec,
-        "rms_visibility_gate_db": args.health_visibility_gate_db,
+        "tone_visibility_gate_db": args.health_visibility_gate_db,
+        "rms_visibility_gate_db": args.health_rms_visibility_gate_db,
+        "confidence_visibility_gate_db": args.health_confidence_gate_db,
+        "health_probe_repeats": probe_repeats,
+        "health_round_gap_sec": probe_round_gap_sec,
     }
     (run_dir / "config.json").write_text(json.dumps(config, indent=2) + "\n")
 
@@ -425,6 +526,8 @@ def run_health_diagnostic(args: argparse.Namespace) -> dict[str, Any]:
         source_sec=args.health_segment_sec,
         gap_sec=args.health_gap_sec,
         anti_sec=args.health_segment_sec,
+        repeats=probe_repeats,
+        round_gap_sec=probe_round_gap_sec,
     )
     source_waveform_path = run_dir / "health_diagnostic_source_waveform.wav"
     anti_waveform_path = run_dir / "health_diagnostic_anti_waveform.wav"
@@ -448,57 +551,106 @@ def run_health_diagnostic(args: argparse.Namespace) -> dict[str, Any]:
 
     try:
         with source_stream, anti_stream:
-            print(f"health diagnostic {frequency_hz:.1f} Hz: ambient_start", flush=True)
-            source_state.set(frequency_hz, 0.0, 0.0)
-            anti_state.set(frequency_hz, 0.0, 0.0)
-            time.sleep(args.settle_sec)
-            ambient_start = collect_score(
-                server_url=args.server_url,
-                duration_sec=args.health_segment_sec,
-                poll_sec=args.poll_sec,
-                phase="ambient_start",
-                candidate=Candidate(frequency_hz, 0.0, 0.0),
-            )
-            all_samples.extend(ambient_start.pop("samples"))
+            for probe_index in range(probe_repeats):
+                round_label = f"{probe_index + 1}/{probe_repeats}"
+                print(f"health diagnostic {frequency_hz:.1f} Hz round {round_label}: ambient_start", flush=True)
+                source_state.set(frequency_hz, 0.0, 0.0)
+                anti_state.set(frequency_hz, 0.0, 0.0)
+                time.sleep(args.settle_sec)
+                ambient_start = collect_score(
+                    server_url=args.server_url,
+                    duration_sec=args.health_segment_sec,
+                    poll_sec=args.poll_sec,
+                    phase=f"ambient_start_{probe_index + 1}",
+                    candidate=Candidate(frequency_hz, 0.0, 0.0),
+                )
+                all_samples.extend(ambient_start.pop("samples"))
 
-            print(f"health diagnostic {frequency_hz:.1f} Hz: source", flush=True)
-            source_state.set(frequency_hz, args.source_amplitude, 0.0)
-            anti_state.set(frequency_hz, 0.0, 0.0)
-            time.sleep(args.settle_sec)
-            source_score = collect_score(
-                server_url=args.server_url,
-                duration_sec=args.health_segment_sec,
-                poll_sec=args.poll_sec,
-                phase="source",
-                candidate=Candidate(frequency_hz, args.source_amplitude, 0.0),
-            )
-            all_samples.extend(source_score.pop("samples"))
-            source_state.set(frequency_hz, 0.0, 0.0)
+                print(f"health diagnostic {frequency_hz:.1f} Hz round {round_label}: source", flush=True)
+                source_state.set(frequency_hz, args.source_amplitude, 0.0)
+                anti_state.set(frequency_hz, 0.0, 0.0)
+                time.sleep(args.settle_sec)
+                source_score = collect_score(
+                    server_url=args.server_url,
+                    duration_sec=args.health_segment_sec,
+                    poll_sec=args.poll_sec,
+                    phase=f"source_{probe_index + 1}",
+                    candidate=Candidate(frequency_hz, args.source_amplitude, 0.0),
+                )
+                all_samples.extend(source_score.pop("samples"))
+                source_state.set(frequency_hz, 0.0, 0.0)
 
-            print(f"health diagnostic {frequency_hz:.1f} Hz: ambient_gap", flush=True)
-            anti_state.set(frequency_hz, 0.0, 0.0)
-            time.sleep(args.health_gap_sec)
-            ambient_gap = collect_score(
-                server_url=args.server_url,
-                duration_sec=args.health_segment_sec,
-                poll_sec=args.poll_sec,
-                phase="ambient_gap",
-                candidate=Candidate(frequency_hz, 0.0, 0.0),
-            )
-            all_samples.extend(ambient_gap.pop("samples"))
+                print(f"health diagnostic {frequency_hz:.1f} Hz round {round_label}: ambient_gap", flush=True)
+                anti_state.set(frequency_hz, 0.0, 0.0)
+                time.sleep(args.health_gap_sec)
+                ambient_gap = collect_score(
+                    server_url=args.server_url,
+                    duration_sec=args.health_segment_sec,
+                    poll_sec=args.poll_sec,
+                    phase=f"ambient_gap_{probe_index + 1}",
+                    candidate=Candidate(frequency_hz, 0.0, 0.0),
+                )
+                all_samples.extend(ambient_gap.pop("samples"))
 
-            print(f"health diagnostic {frequency_hz:.1f} Hz: anti", flush=True)
-            anti_state.set(frequency_hz, args.anti_amplitude, 0.0)
-            time.sleep(args.settle_sec)
-            anti_score = collect_score(
-                server_url=args.server_url,
-                duration_sec=args.health_segment_sec,
-                poll_sec=args.poll_sec,
-                phase="anti",
-                candidate=Candidate(frequency_hz, args.anti_amplitude, 0.0),
-            )
-            all_samples.extend(anti_score.pop("samples"))
-            anti_state.set(frequency_hz, 0.0, 0.0)
+                print(f"health diagnostic {frequency_hz:.1f} Hz round {round_label}: anti", flush=True)
+                anti_state.set(frequency_hz, args.anti_amplitude, 0.0)
+                time.sleep(args.settle_sec)
+                anti_score = collect_score(
+                    server_url=args.server_url,
+                    duration_sec=args.health_segment_sec,
+                    poll_sec=args.poll_sec,
+                    phase=f"anti_{probe_index + 1}",
+                    candidate=Candidate(frequency_hz, args.anti_amplitude, 0.0),
+                )
+                all_samples.extend(anti_score.pop("samples"))
+                anti_state.set(frequency_hz, 0.0, 0.0)
+
+                source_rms_delta_db = None
+                if ambient_start.get("rms_mean_dbfs") is not None and source_score.get("rms_mean_dbfs") is not None:
+                    source_rms_delta_db = float(source_score["rms_mean_dbfs"]) - float(ambient_start["rms_mean_dbfs"])
+                anti_rms_delta_db = None
+                if ambient_gap.get("rms_mean_dbfs") is not None and anti_score.get("rms_mean_dbfs") is not None:
+                    anti_rms_delta_db = float(anti_score["rms_mean_dbfs"]) - float(ambient_gap["rms_mean_dbfs"])
+
+                source_tone_delta_db = None
+                if ambient_start.get("tone_mag_mean_dbfs") is not None and source_score.get("tone_mag_mean_dbfs") is not None:
+                    source_tone_delta_db = float(source_score["tone_mag_mean_dbfs"]) - float(ambient_start["tone_mag_mean_dbfs"])
+                anti_tone_delta_db = None
+                if ambient_gap.get("tone_mag_mean_dbfs") is not None and anti_score.get("tone_mag_mean_dbfs") is not None:
+                    anti_tone_delta_db = float(anti_score["tone_mag_mean_dbfs"]) - float(ambient_gap["tone_mag_mean_dbfs"])
+
+                probe_rounds.append(
+                    {
+                        "round_index": probe_index + 1,
+                        "ambient_start": summarize_health_segment(ambient_start),
+                        "source": summarize_health_segment(source_score),
+                        "ambient_gap": summarize_health_segment(ambient_gap),
+                        "anti": summarize_health_segment(anti_score),
+                        "source_rms_delta_db": source_rms_delta_db,
+                        "anti_rms_delta_db": anti_rms_delta_db,
+                        "source_tone_delta_db": source_tone_delta_db,
+                        "anti_tone_delta_db": anti_tone_delta_db,
+                        "source_visible": _round_visible(
+                            rms_delta_db=source_rms_delta_db,
+                            tone_delta_db=source_tone_delta_db,
+                            tone_confidence_db=source_score.get("tone_confidence_mean_db"),
+                            rms_gate_db=args.health_rms_visibility_gate_db,
+                            tone_gate_db=args.health_visibility_gate_db,
+                            confidence_gate_db=args.health_confidence_gate_db,
+                        ),
+                        "anti_visible": _round_visible(
+                            rms_delta_db=anti_rms_delta_db,
+                            tone_delta_db=anti_tone_delta_db,
+                            tone_confidence_db=anti_score.get("tone_confidence_mean_db"),
+                            rms_gate_db=args.health_rms_visibility_gate_db,
+                            tone_gate_db=args.health_visibility_gate_db,
+                            confidence_gate_db=args.health_confidence_gate_db,
+                        ),
+                    }
+                )
+
+                if probe_index < probe_repeats - 1:
+                    time.sleep(probe_round_gap_sec)
     finally:
         try:
             post_phone_command(args.server_url, build_mic_meter_command(False))
@@ -510,32 +662,40 @@ def run_health_diagnostic(args: argparse.Namespace) -> dict[str, Any]:
         for sample in all_samples:
             sample_file.write(json.dumps(sample) + "\n")
 
-    source_delta_db = None
-    if ambient_start.get("rms_mean_dbfs") is not None and source_score.get("rms_mean_dbfs") is not None:
-        source_delta_db = float(source_score["rms_mean_dbfs"]) - float(ambient_start["rms_mean_dbfs"])
-    anti_delta_db = None
-    if ambient_start.get("rms_mean_dbfs") is not None and anti_score.get("rms_mean_dbfs") is not None:
-        anti_delta_db = float(anti_score["rms_mean_dbfs"]) - float(ambient_start["rms_mean_dbfs"])
+    source_rounds = [round_record for round_record in probe_rounds if round_record.get("source_tone_delta_db") is not None]
+    anti_rounds = [round_record for round_record in probe_rounds if round_record.get("anti_tone_delta_db") is not None]
+    source_rms_delta_db = _median_or_none([round_record.get("source_rms_delta_db") for round_record in source_rounds])
+    anti_rms_delta_db = _median_or_none([round_record.get("anti_rms_delta_db") for round_record in anti_rounds])
+    source_tone_delta_db = _median_or_none([round_record.get("source_tone_delta_db") for round_record in source_rounds])
+    anti_tone_delta_db = _median_or_none([round_record.get("anti_tone_delta_db") for round_record in anti_rounds])
 
-    source_visible = source_delta_db is not None and source_delta_db >= args.health_visibility_gate_db
-    anti_visible = anti_delta_db is not None and anti_delta_db >= args.health_visibility_gate_db
+    consensus_threshold = max(1, int(math.ceil(probe_repeats / 2.0)))
+    source_visible = sum(1 for round_record in source_rounds if bool(round_record.get("source_visible"))) >= consensus_threshold
+    anti_visible = sum(1 for round_record in anti_rounds if bool(round_record.get("anti_visible"))) >= consensus_threshold
     report = {
         "mode": "health_diagnostic",
         "run_dir": str(run_dir),
         "config": config,
         "initial_phone_status": initial_status,
         "segments": {
-            "ambient_start": summarize_health_segment(ambient_start),
-            "source": summarize_health_segment(source_score),
-            "ambient_gap": summarize_health_segment(ambient_gap),
-            "anti": summarize_health_segment(anti_score),
+            "ambient_start": _median_segment_summary([round_record["ambient_start"] for round_record in probe_rounds]),
+            "source": _median_segment_summary([round_record["source"] for round_record in probe_rounds]),
+            "ambient_gap": _median_segment_summary([round_record["ambient_gap"] for round_record in probe_rounds]),
+            "anti": _median_segment_summary([round_record["anti"] for round_record in probe_rounds]),
         },
-        "source_delta_db": source_delta_db,
-        "anti_delta_db": anti_delta_db,
+        "source_delta_db": source_rms_delta_db,
+        "anti_delta_db": anti_rms_delta_db,
+        "source_tone_delta_db": source_tone_delta_db,
+        "anti_tone_delta_db": anti_tone_delta_db,
         "visibility_gate_db": args.health_visibility_gate_db,
+        "rms_visibility_gate_db": args.health_rms_visibility_gate_db,
+        "confidence_visibility_gate_db": args.health_confidence_gate_db,
         "source_visible": source_visible,
         "anti_visible": anti_visible,
         "all_have_authority": bool(source_visible and anti_visible),
+        "probe_repeats": probe_repeats,
+        "probe_round_gap_sec": probe_round_gap_sec,
+        "probe_rounds": probe_rounds,
         "waveform_segments": waveform_info["segments"],
         "artifacts": {
             "config": str(run_dir / "config.json"),
@@ -713,7 +873,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--health-frequency-hz", type=float, default=140.0)
     parser.add_argument("--health-segment-sec", type=float, default=2.0)
     parser.add_argument("--health-gap-sec", type=float, default=2.0)
+    parser.add_argument("--health-probe-repeats", type=int, default=3)
+    parser.add_argument("--health-round-gap-sec", type=float, default=0.5)
     parser.add_argument("--health-visibility-gate-db", type=float, default=1.0)
+    parser.add_argument("--health-rms-visibility-gate-db", type=float, default=5.0)
+    parser.add_argument("--health-confidence-gate-db", type=float, default=5.0)
     parser.add_argument("--allowed-anti-deficit-db", type=float, default=6.0)
     parser.add_argument("--output-dir", default="runs/phone_source_authority")
     return parser.parse_args()

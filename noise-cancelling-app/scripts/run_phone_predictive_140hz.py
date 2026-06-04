@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 WRAPPER = ROOT / "scripts" / "run_phone_experiment.py"
 QUIET_SPOT_SCRIPT = ROOT / "scripts" / "run_phone_quiet_spot_search.py"
-DEFAULT_SOURCE_AMPLITUDE = "0.06"
+DEFAULT_SOURCE_AMPLITUDE = 0.06
 
 
 def parse_args() -> argparse.Namespace:
@@ -27,6 +27,8 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--summary-file", default=None)
     parser.add_argument("--verbose", action="store_true")
+    parser.add_argument("--source-amplitude", type=float, default=DEFAULT_SOURCE_AMPLITUDE)
+    parser.add_argument("--diagnostic-anti-amplitude", type=float, default=0.018)
     parser.add_argument("--search-amplitudes", default="0.07,0.09,0.11")
     parser.add_argument("--search-phases-deg", default="240,250,260,270")
     parser.add_argument("--spsa-rounds", type=int, default=2)
@@ -54,6 +56,10 @@ def build_command(args: argparse.Namespace) -> list[str]:
         args.server_url,
         "--experiment-run-root",
         args.experiment_run_root,
+        "--diagnostic-source-amplitude",
+        f"{args.source_amplitude:g}",
+        "--diagnostic-anti-amplitude",
+        f"{args.diagnostic_anti_amplitude:g}",
         *(["--summary-file", args.summary_file] if args.summary_file else []),
         *(["--verbose"] if args.verbose else []),
         "--",
@@ -70,7 +76,7 @@ def build_command(args: argparse.Namespace) -> list[str]:
         "--source-frequency-hz",
         f"{args.source_frequency_hz:g}",
         "--source-amplitude",
-        DEFAULT_SOURCE_AMPLITUDE,
+        f"{args.source_amplitude:g}",
         "--skip-source-calibration",
         "--search-frequencies-hz",
         "140",
