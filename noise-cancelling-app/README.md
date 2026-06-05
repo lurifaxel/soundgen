@@ -109,6 +109,15 @@ If you only want to verify the raw-audio upload path, run the separate upload di
 
 That command uses the same deterministic prep, arms a short bounded mic capture, and checks that the phone writes a WAV plus metadata file under `runs/phone_raw_audio_upload_check/` without starting a loud sweep. Use it when the phone app or raw-capture glue changes; do not use the full sweep as an upload test.
 
+If you want to keep the JBL speaker awake while you work without a constant tone, run the quiet keep-alive loop:
+
+```bash
+./.venv/bin/python scripts/run_jbl_keepalive.py \
+  --output-device "JBL Flip 5"
+```
+
+That plays a very quiet 2 second burst every 5 minutes for a bounded run and writes a short report under `runs/jbl_keepalive/`. Increase `--cycles` if you want a longer maintenance window.
+
 ## What it does
 
 - Lists audio devices.

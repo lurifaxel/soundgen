@@ -132,6 +132,7 @@ Some items below are from older LG_H870 phone-tone or phone-reference experiment
 - The short realtime hardware sweep on the Mac mic/speaker pair only completes reliably at a short `2 s` / `44100 Hz` configuration. At that setting, `builtin` is the least bad, `nlms` is much worse, `rls` is unstable, and `ap` is also poor. Do not spend more optimizer time on realtime `rls` for this path.
 - The path-aware tone benchmark on the Mac tone path beats hill-climb, but both still amplify the tone instead of cancelling it. Treat path-aware tone as a diagnostic branch, not as the current quiet-spot solution.
 - The raw-upload diagnostic can arm a capture successfully while still never receiving a mic buffer, even with a louder Mac-side tone. The next probe needs to verify the audio callback itself, not just the upload layer or the command sequencing.
+- The JBL Flip 5 can still auto-power-off while connected to power. A short, very quiet periodic burst is a better keep-alive pattern than leaving the speaker silent during long work sessions.
 
 ## 1000 Hz Reference Band
 
