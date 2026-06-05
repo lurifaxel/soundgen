@@ -228,7 +228,7 @@ def test_build_final_hold_raw_capture_config_uses_bounded_capture_window() -> No
     assert config["label"] == "final_hold_predictive_180hz"
     assert config["sample_rate"] == 48000
     assert config["capture_id"].startswith("raw_")
-    assert config["target_duration_sec"] == 0.1
+    assert config["target_duration_sec"] == 0.5
 
 
 def test_final_hold_raw_capture_wait_timeout_is_bounded() -> None:
@@ -283,6 +283,58 @@ def test_collect_final_hold_control_score_uses_separate_control_window(monkeypat
     assert call["raw_capture_enabled"] is True
     assert anti_state.snapshot().amplitude == 0.0
     assert anti_state.snapshot().phase_deg == 28.247771
+
+
+def test_collect_phase_score_arms_raw_capture_after_settle(monkeypatch, tmp_path) -> None:
+    events: list[str] = []
+
+    monkeypatch.setattr(quiet.time, "sleep", lambda seconds: events.append(f"sleep:{seconds}"))
+
+    def fake_post_phone_command(server_url, command):
+        events.append(f"post:{command['kind']}")
+        return {"command": command}
+
+    def fake_collect_score(**kwargs):
+        events.append(f"collect:{kwargs['phase']}")
+        return {"phase": kwargs["phase"], "samples": [], "tone_mag_mean_dbfs": -50.0, "rms_mean_dbfs": -60.0}
+
+    monkeypatch.setattr(quiet, "post_phone_command", fake_post_phone_command)
+    monkeypatch.setattr(quiet, "collect_score", fake_collect_score)
+    monkeypatch.setattr(
+        quiet,
+        "wait_for_raw_capture_upload",
+        lambda *args, **kwargs: {"ok": True, "capture_id": "raw_1", "uploaded": True},
+    )
+    monkeypatch.setattr(
+        quiet,
+        "raw_audio_score_from_capture",
+        lambda raw_capture, frequency_hz, window_duration_sec=0.2: {
+            "band_source": "raw_audio",
+            "wav_path": str((raw_capture or {}).get("wav_path") or ""),
+            "frequency_hz": frequency_hz,
+            "tone_mag_dbfs": -40.0,
+            "wideband_rms_dbfs": -50.0,
+        },
+    )
+
+    candidate = quiet.Candidate(frequency_hz=180.0, amplitude=0.01, phase_deg=30.0)
+    score = quiet.collect_phase_score(
+        server_url="http://127.0.0.1:8765",
+        phase="candidate",
+        candidate=candidate,
+        duration_sec=1.0,
+        settle_sec=0.5,
+        poll_sec=0.25,
+        all_samples=[],
+        raw_capture_enabled=True,
+        phone_server_run_dir=tmp_path,
+        raw_capture_frequency_hz=180.0,
+        raw_capture_label="candidate",
+    )
+
+    assert score["raw_audio_score"]["tone_mag_dbfs"] == -40.0
+    assert events[:3] == ["sleep:0.5", "post:enable_mic_meter", "collect:candidate"]
+    assert score["raw_capture"]["artifacts"]["wav_path"].endswith("candidate_180hz.wav")
 
 
 def test_raw_capture_artifact_paths_match_server_layout(tmp_path) -> None:

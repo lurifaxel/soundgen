@@ -164,6 +164,7 @@ def build_experiment_wrapper_command(args: argparse.Namespace) -> list[str]:
         f"{args.baseline_sec:g}",
         "--score-sec",
         f"{args.score_sec:g}",
+        "--score-raw-capture",
         "--confirmation-candidates",
         str(args.confirmation_candidates),
         "--confirmation-repeats",

@@ -487,10 +487,10 @@ def build_final_hold_raw_capture_config(
     settle_sec: float,
     score_sec: float,
     poll_sec: float,
-    capture_sec: float = 0.1,
+    capture_sec: float = 0.5,
 ) -> dict[str, Any]:
     capture_id = make_command_id("raw")
-    target_duration_sec = max(float(capture_sec), 0.1)
+    target_duration_sec = max(float(capture_sec), 0.5)
     return {
         "enabled": True,
         "capture_id": capture_id,
@@ -579,6 +579,7 @@ def collect_phase_score(
     raw_capture_label: str | None = None,
 ) -> dict[str, Any]:
     raw_capture: dict[str, Any] | None = None
+    time.sleep(settle_sec)
     if raw_capture_enabled:
         if phone_server_run_dir is None:
             raise RuntimeError("raw capture scoring requires the phone server run directory")
@@ -590,7 +591,6 @@ def collect_phase_score(
             poll_sec=float(poll_sec),
         )
         post_phone_command(server_url, build_mic_meter_command(True, raw_capture=raw_capture))
-    time.sleep(settle_sec)
     score = collect_score(
         server_url=server_url,
         duration_sec=float(duration_sec),
