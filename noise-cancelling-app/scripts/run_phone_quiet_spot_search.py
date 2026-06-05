@@ -618,6 +618,34 @@ def collect_phase_score(
     return score
 
 
+def collect_final_hold_control_score(
+    *,
+    args: argparse.Namespace,
+    best_candidate: Candidate,
+    anti_state: ToneState,
+    phone_server_run_dir: Path | None,
+    all_samples: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    final_control_sec = float(getattr(args, "final_control_sec", 0.0) or 0.0)
+    if final_control_sec <= 0.0:
+        return None
+    anti_state.set(best_candidate.frequency_hz, 0.0, best_candidate.phase_deg)
+    print("collecting separate final source-only control", flush=True)
+    return collect_phase_score(
+        server_url=args.server_url,
+        phase="final_control",
+        candidate=anti_state.snapshot(),
+        duration_sec=final_control_sec,
+        settle_sec=float(args.settle_sec),
+        poll_sec=args.poll_sec,
+        all_samples=all_samples,
+        raw_capture_enabled=bool(args.final_hold_raw_capture),
+        phone_server_run_dir=phone_server_run_dir,
+        raw_capture_frequency_hz=best_candidate.frequency_hz,
+        raw_capture_label="final_control",
+    )
+
+
 def score_tone_mag_dbfs(score: dict[str, Any]) -> float | None:
     raw_audio_score = score.get("raw_audio_score")
     if isinstance(raw_audio_score, dict):
@@ -2105,48 +2133,56 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 else:
                     best_hold_tone_reduction = numeric_or_none(best_score.get("tone_reduction_db")) if best_score is not None else None
                 current_hold_tone_reduction = best_hold_tone_reduction
+                control_score = collect_final_hold_control_score(
+                    args=args,
+                    best_candidate=best_candidate,
+                    anti_state=anti_state,
+                    phone_server_run_dir=phone_server_run_dir,
+                    all_samples=all_samples,
+                )
                 if args.final_hold_predictive_track:
                     print("collecting continuous predictive source-only control", flush=True)
                     anti_state.set(best_candidate.frequency_hz, 0.0, best_candidate.phase_deg)
-                    control_raw_capture = None
-                    if args.final_hold_raw_capture:
-                        control_raw_capture = build_final_hold_raw_capture_config(
-                            phase_label="final_control_predictive",
-                            candidate=anti_state.snapshot(),
-                            settle_sec=float(args.settle_sec),
-                            score_sec=float(args.final_hold_sec),
-                            poll_sec=float(args.poll_sec),
-                        )
-                        post_phone_command(args.server_url, build_mic_meter_command(True, raw_capture=control_raw_capture))
-                    time.sleep(args.settle_sec)
-                    control_score = collect_score(
-                        server_url=args.server_url,
-                        duration_sec=float(args.final_hold_sec),
-                        poll_sec=args.poll_sec,
-                        phase="final_control_predictive",
-                        candidate=anti_state.snapshot(),
-                    )
-                    all_samples.extend(control_score.pop("samples"))
-                    if control_raw_capture is not None:
-                        control_capture = wait_for_raw_capture_upload(
-                            args.server_url,
-                            str(control_raw_capture["capture_id"]),
-                            timeout_sec=final_hold_raw_capture_wait_timeout_sec(
+                    if control_score is None:
+                        control_raw_capture = None
+                        if args.final_hold_raw_capture:
+                            control_raw_capture = build_final_hold_raw_capture_config(
+                                phase_label="final_control_predictive",
+                                candidate=anti_state.snapshot(),
                                 settle_sec=float(args.settle_sec),
-                                hold_sec=float(args.final_hold_sec),
-                            ),
+                                score_sec=float(args.final_hold_sec),
+                                poll_sec=float(args.poll_sec),
+                            )
+                            post_phone_command(args.server_url, build_mic_meter_command(True, raw_capture=control_raw_capture))
+                        time.sleep(args.settle_sec)
+                        control_score = collect_score(
+                            server_url=args.server_url,
+                            duration_sec=float(args.final_hold_sec),
+                            poll_sec=args.poll_sec,
+                            phase="final_control_predictive",
+                            candidate=anti_state.snapshot(),
                         )
-                        control_score["raw_capture"] = {
-                            **control_raw_capture,
-                            "status": control_capture,
-                            "artifacts": raw_capture_artifact_paths(phone_server_run_dir, control_raw_capture),
-                        }
-                        control_raw_audio_score = raw_audio_score_from_capture(
-                            {"wav_path": control_score["raw_capture"]["artifacts"]["wav_path"]},
-                            frequency_hz=best_candidate.frequency_hz,
-                        )
-                        if control_raw_audio_score is not None:
-                            control_score["raw_audio_score"] = control_raw_audio_score
+                        all_samples.extend(control_score.pop("samples"))
+                        if control_raw_capture is not None:
+                            control_capture = wait_for_raw_capture_upload(
+                                args.server_url,
+                                str(control_raw_capture["capture_id"]),
+                                timeout_sec=final_hold_raw_capture_wait_timeout_sec(
+                                    settle_sec=float(args.settle_sec),
+                                    hold_sec=float(args.final_hold_sec),
+                                ),
+                            )
+                            control_score["raw_capture"] = {
+                                **control_raw_capture,
+                                "status": control_capture,
+                                "artifacts": raw_capture_artifact_paths(phone_server_run_dir, control_raw_capture),
+                            }
+                            control_raw_audio_score = raw_audio_score_from_capture(
+                                {"wav_path": control_score["raw_capture"]["artifacts"]["wav_path"]},
+                                frequency_hz=best_candidate.frequency_hz,
+                            )
+                            if control_raw_audio_score is not None:
+                                control_score["raw_audio_score"] = control_raw_audio_score
                     predictive_tracker = ContinuousPredictiveTracker(
                         initial_candidate=best_candidate,
                         horizon_sec=args.final_hold_predictive_horizon_sec,
@@ -2226,6 +2262,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 else:
                     remaining_hold_sec = float(args.final_hold_sec)
                     hold_segment_sec = max(0.0, float(args.final_hold_segment_sec))
+                    hold_interleave_control = bool(args.interleave_control) and float(args.final_control_sec) <= 0.0
                     hold_phase_bias_deg: float | None = None
                     hold_last_control_phase_deg: float | None = None
                     hold_last_control_segment_sec: float | None = None
@@ -2233,7 +2270,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                     def collect_hold_segment(segment_index: int, candidate: Candidate, duration_sec: float) -> dict[str, Any]:
                         nonlocal hold_phase_bias_deg
                         control_score = None
-                        if args.interleave_control:
+                        if hold_interleave_control:
                             anti_state.set(candidate.frequency_hz, 0.0, candidate.phase_deg)
                             print(f"collecting final source-only control for {candidate} [segment {segment_index}]", flush=True)
                             control_raw_capture = None

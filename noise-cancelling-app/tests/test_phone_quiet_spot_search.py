@@ -237,6 +237,55 @@ def test_final_hold_raw_capture_wait_timeout_is_bounded() -> None:
     assert quiet.final_hold_raw_capture_wait_timeout_sec(settle_sec=4.0, hold_sec=50.0) == 90.0
 
 
+def test_collect_final_hold_control_score_uses_separate_control_window(monkeypatch, tmp_path) -> None:
+    calls: list[dict[str, object]] = []
+
+    class DummyToneState:
+        def __init__(self) -> None:
+            self.state = quiet.Candidate(frequency_hz=180.0, amplitude=0.0, phase_deg=0.0)
+
+        def set(self, frequency_hz: float, amplitude: float, phase_deg: float) -> None:
+            self.state = quiet.Candidate(frequency_hz=frequency_hz, amplitude=amplitude, phase_deg=phase_deg)
+
+        def snapshot(self) -> quiet.Candidate:
+            return self.state
+
+    def fake_collect_phase_score(**kwargs):
+        calls.append(kwargs)
+        return {"phase": kwargs["phase"], "samples": [], "tone_mag_mean_dbfs": -50.0, "rms_mean_dbfs": -60.0}
+
+    monkeypatch.setattr(quiet, "collect_phase_score", fake_collect_phase_score)
+
+    args = SimpleNamespace(
+        final_control_sec=10.0,
+        final_hold_raw_capture=True,
+        settle_sec=0.8,
+        poll_sec=0.25,
+        server_url="http://127.0.0.1:8765",
+    )
+    candidate = quiet.Candidate(frequency_hz=180.0, amplitude=0.004167, phase_deg=28.247771)
+    anti_state = DummyToneState()
+
+    score = quiet.collect_final_hold_control_score(
+        args=args,
+        best_candidate=candidate,
+        anti_state=anti_state,
+        phone_server_run_dir=tmp_path,
+        all_samples=[],
+    )
+
+    assert score is not None
+    assert len(calls) == 1
+    call = calls[0]
+    assert call["phase"] == "final_control"
+    assert float(call["duration_sec"]) == 10.0
+    assert call["raw_capture_label"] == "final_control"
+    assert call["raw_capture_frequency_hz"] == 180.0
+    assert call["raw_capture_enabled"] is True
+    assert anti_state.snapshot().amplitude == 0.0
+    assert anti_state.snapshot().phase_deg == 28.247771
+
+
 def test_raw_capture_artifact_paths_match_server_layout(tmp_path) -> None:
     raw_capture = {
         "capture_id": "raw_20260604_deadbeef",
