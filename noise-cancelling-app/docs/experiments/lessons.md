@@ -135,6 +135,7 @@ Some items below are from older LG_H870 phone-tone or phone-reference experiment
 - A fresh phone-app relaunch can be the difference between a dead raw-capture path and a working one. In the 2026-06-05 recovery rerun, force-stopping the app and relaunching it made the mic callback fire and the raw capture upload succeed, with `[mic-buffer]` logs showing `ArrayBuffer(9600)` buffers at the expected `48 kHz` / `0.1 s` chunk size.
 - For the `180 Hz` predictive path, raw capture has to cover the steady-state score window, not just the first `0.1 s` after arming. A `0.5 s` raw capture window finally produced non-silent raw WAVs in the predictive rerun; shorter windows were still valid uploads but they scored as silence and hid the real controller failure.
 - Once raw scoring is aligned to the score window, it can disagree with the telemetry path enough to expose controller failure cleanly. In the latest `180 Hz` rerun, the raw-scored final hold was still worse than control by `12.4 dB`, so the issue is controller/authority stability, not capture plumbing.
+- The secondary-path calibration report is now a valid seed source for the 180 Hz launcher, but the report-derived direct anti-tone candidate still did not fix the live hold. Seed discovery is no longer the main blocker; controller/authority stability still is.
 - The JBL Flip 5 can still auto-power-off while connected to power. A short, very quiet periodic burst is a better keep-alive pattern than leaving the speaker silent during long work sessions.
 
 ## 1000 Hz Reference Band

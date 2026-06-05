@@ -17,6 +17,7 @@ PREPARE_SCRIPT = ROOT / "scripts" / "prepare_phone_testbed.py"
 AUTHORITY_SCRIPT = ROOT / "scripts" / "run_phone_source_authority.py"
 WRAPPER_SCRIPT = ROOT / "scripts" / "run_phone_experiment.py"
 QUIET_SPOT_SCRIPT = ROOT / "scripts" / "run_phone_quiet_spot_search.py"
+DEFAULT_SEED_REPORT = ROOT / "runs" / "phone_secondary_path_calibration_test" / "report.json"
 PREPARE_RUN_ROOT = ROOT / "runs" / "phone_testbed_setup"
 AUTHORITY_RUN_ROOT = ROOT / "runs" / "phone_source_authority"
 DEFAULT_SOURCE_AMPLITUDE = 0.04
@@ -40,6 +41,35 @@ def run_command(cmd: list[str], *, label: str, verbose: bool = False) -> subproc
 
 def load_json(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def load_seed_candidate_from_report(path: str | None) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    if not path:
+        return None, None
+    report_path = Path(path)
+    if not report_path.exists():
+        raise FileNotFoundError(f"missing seed report: {report_path}")
+    report = load_json(report_path)
+    if not isinstance(report, dict):
+        raise SystemExit(f"seed report is malformed: {report_path}")
+    candidate = report.get("direct_anti_tone_candidate")
+    if not isinstance(candidate, dict):
+        raise SystemExit(f"seed report is missing direct_anti_tone_candidate: {report_path}")
+    frequency_hz = candidate.get("frequency_hz")
+    amplitude = candidate.get("amplitude")
+    phase_deg = candidate.get("phase_deg")
+    if not all(isinstance(value, (int, float)) for value in (frequency_hz, amplitude, phase_deg)):
+        raise SystemExit(f"seed report contains an invalid candidate: {json.dumps(candidate, indent=2)}")
+    metadata = {
+        "seed_report": str(report_path),
+        "seed_source": "secondary_path_report",
+        "seed_candidate": {
+            "frequency_hz": float(frequency_hz),
+            "amplitude": float(amplitude),
+            "phase_deg": float(phase_deg),
+        },
+    }
+    return metadata["seed_candidate"], metadata
 
 
 def latest_run_dir(base_dir: Path) -> Path:
@@ -70,6 +100,15 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--health-gap-sec", type=float, default=2.0)
     parser.add_argument("--health-retries", type=int, default=2)
     parser.add_argument("--run-health-diagnostic", action="store_true")
+    parser.add_argument(
+        "--seed-report",
+        default=str(DEFAULT_SEED_REPORT),
+        help="Secondary-path calibration report that provides the direct anti-tone candidate for the predictive run.",
+    )
+    parser.add_argument("--authority-report", default=None)
+    parser.add_argument("--seed-frequency-hz", type=float, default=None)
+    parser.add_argument("--seed-amplitude", type=float, default=None)
+    parser.add_argument("--seed-phase-deg", type=float, default=None)
     parser.add_argument("--search-amplitudes", default="0.03")
     parser.add_argument("--search-phases-deg", default="180")
     parser.add_argument("--spsa-rounds", type=int, default=0)
@@ -115,6 +154,10 @@ def build_health_command(args: argparse.Namespace) -> list[str]:
 
 
 def build_experiment_wrapper_command(args: argparse.Namespace) -> list[str]:
+    seed_report = getattr(args, "seed_report", str(DEFAULT_SEED_REPORT))
+    seed_candidate, _seed_metadata = load_seed_candidate_from_report(seed_report)
+    if seed_candidate is None:
+        raise SystemExit(f"predictive 180 Hz launcher requires a usable seed report: {seed_report}")
     return [
         sys.executable,
         str(WRAPPER_SCRIPT),
@@ -165,6 +208,13 @@ def build_experiment_wrapper_command(args: argparse.Namespace) -> list[str]:
         "--score-sec",
         f"{args.score_sec:g}",
         "--score-raw-capture",
+        "--seed-frequency-hz",
+        f"{float(seed_candidate['frequency_hz']):g}",
+        "--seed-amplitude",
+        f"{float(seed_candidate['amplitude']):g}",
+        "--seed-phase-deg",
+        f"{float(seed_candidate['phase_deg']):g}",
+        *(["--authority-report", args.authority_report] if getattr(args, "authority_report", None) else []),
         "--confirmation-candidates",
         str(args.confirmation_candidates),
         "--confirmation-repeats",
