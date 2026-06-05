@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import subprocess
 import sys
 import time
@@ -17,7 +18,14 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from src.phone_noise_lab import build_mic_meter_command, make_command_id, post_phone_command, wait_for_phone_mic_meter_ready, write_json
+from src.phone_noise_lab import (
+    build_mic_meter_command,
+    build_phone_tone_command,
+    make_command_id,
+    post_phone_command,
+    wait_for_phone_mic_meter_ready,
+    write_json,
+)
 
 PREPARE_SCRIPT = ROOT / "scripts" / "prepare_phone_testbed.py"
 
@@ -46,6 +54,26 @@ def raw_capture_status_from_phone_status(status: dict[str, Any] | None) -> dict[
     return raw_capture if isinstance(raw_capture, dict) else None
 
 
+def build_upload_check_tone_command(
+    *,
+    run_dir: Path,
+    base_url: str,
+    sample_rate: int,
+    frequency_hz: float,
+    amplitude: float,
+    duration_sec: float,
+) -> dict[str, Any]:
+    return build_phone_tone_command(
+        run_dir,
+        base_url=base_url,
+        frequency_hz=frequency_hz,
+        amplitude=amplitude,
+        duration_sec=duration_sec,
+        sample_rate=sample_rate,
+        command_id=make_command_id("upload_check_tone"),
+    )
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server-port", type=int, default=8765)
@@ -53,6 +81,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--public-base-url", default="http://127.0.0.1:8765")
     parser.add_argument("--output-dir", default="runs/phone_raw_audio_upload_check")
     parser.add_argument("--capture-sec", type=float, default=0.1)
+    parser.add_argument("--play-tone", action="store_true", default=True)
+    parser.add_argument("--no-play-tone", dest="play_tone", action="store_false")
+    parser.add_argument("--tone-frequency-hz", type=float, default=180.0)
+    parser.add_argument("--tone-amplitude", type=float, default=0.04)
+    parser.add_argument("--tone-duration-sec", type=float, default=1.5)
     parser.add_argument("--wait-sec", type=float, default=60.0)
     parser.set_defaults(clear_phone_metro_cache=True)
     parser.add_argument("--clear-phone-metro-cache", action="store_true")
@@ -108,6 +141,9 @@ def main() -> int:
     capture_wav = phone_server_run_dir / "phone_raw_audio" / f"{capture_id}_{capture_label}.wav"
     capture_json = phone_server_run_dir / "phone_raw_audio" / f"{capture_id}_{capture_label}.json"
 
+    tone_asset: dict[str, Any] | None = None
+    play_process: subprocess.Popen[str] | None = None
+
     armed_deadline = time.time() + min(10.0, float(args.wait_sec))
     upload_deadline = time.time() + float(args.wait_sec)
     last_status: dict[str, Any] | None = None
@@ -128,6 +164,26 @@ def main() -> int:
             break
         time.sleep(0.25)
 
+    if args.play_tone:
+        tone_label = "upload_check_tone"
+        tone_asset = build_upload_check_tone_command(
+            run_dir=run_dir,
+            base_url=args.public_base_url,
+            sample_rate=int(state.get("sample_rate") or 48000),
+            frequency_hz=float(args.tone_frequency_hz),
+            amplitude=float(args.tone_amplitude),
+            duration_sec=float(args.tone_duration_sec),
+        )
+        tone_audio_path = run_dir / str(tone_asset.get("audio_file") or "")
+        afplay = shutil.which("afplay")
+        if not afplay:
+            raise RuntimeError("afplay is required for the upload-check tone probe")
+        play_process = subprocess.Popen([afplay, str(tone_audio_path)])
+        print(
+            f"[tone] playing {tone_label} {args.tone_frequency_hz:.1f} Hz for {args.tone_duration_sec:.1f} s",
+            flush=True,
+        )
+
     while time.time() < upload_deadline:
         status = fetch_json(f"{args.server_url}/api/phone-heartbeat")
         last_status = status.get("status") if isinstance(status.get("status"), dict) else None
@@ -139,6 +195,12 @@ def main() -> int:
             if raw_capture.get("uploaded") or raw_capture.get("error"):
                 break
         time.sleep(0.25)
+
+    if play_process is not None:
+        try:
+            play_process.wait(timeout=max(5.0, float(args.tone_duration_sec) + 2.0))
+        except subprocess.TimeoutExpired:
+            play_process.kill()
 
     final_state = fetch_json(f"{args.server_url}/api/phone-heartbeat")
     final_status = final_state.get("status") if isinstance(final_state.get("status"), dict) else {}
@@ -167,6 +229,7 @@ def main() -> int:
         "matching_capture_uploaded": matching_capture_uploaded,
         "matching_capture_error": matching_capture_error,
         "command": command_response.get("command"),
+        "tone_asset": tone_asset,
         "initial_state": state,
         "final_phone_status": final_status,
         "artifacts": {

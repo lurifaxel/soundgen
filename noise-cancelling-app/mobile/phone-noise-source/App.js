@@ -279,6 +279,7 @@ function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureC
   const lowFrequencyHistoryRef = useRef([]);
   const lastTargetToneUpdateRef = useRef(0);
   const targetToneHistoryRef = useRef([]);
+  const micBufferCountRef = useRef(0);
   const rawCaptureRef = useRef({
     capture_id: null,
     label: null,
@@ -291,6 +292,7 @@ function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureC
     error: null,
     started_at_ms: null,
     completed_at_ms: null,
+    first_buffer_logged: false,
   });
   const lastRawCaptureLogKeyRef = useRef("");
 
@@ -330,6 +332,7 @@ function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureC
         error: null,
         started_at_ms: null,
         completed_at_ms: null,
+        first_buffer_logged: false,
       };
       return null;
     }
@@ -353,19 +356,20 @@ function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureC
         armed: true,
       },
     };
-    const next = {
-      capture_id: config.capture_id,
-      label: config.label,
-      sample_rate: config.sample_rate,
-      target_sample_count: config.target_sample_count,
-      upload_after_ms: Date.now() + Math.max(1000, (Number(config.target_duration_sec) + 1.0) * 1000),
-      samples: [],
-      uploading: false,
-      uploaded: false,
-      error: null,
-      started_at_ms: Date.now(),
-      completed_at_ms: null,
-    };
+      const next = {
+        capture_id: config.capture_id,
+        label: config.label,
+        sample_rate: config.sample_rate,
+        target_sample_count: config.target_sample_count,
+        upload_after_ms: Date.now() + Math.max(1000, (Number(config.target_duration_sec) + 1.0) * 1000),
+        samples: [],
+        uploading: false,
+        uploaded: false,
+        error: null,
+        started_at_ms: Date.now(),
+        completed_at_ms: null,
+        first_buffer_logged: false,
+      };
     rawCaptureRef.current = next;
     micStatusRef.current = armedStatus;
     setLocalStatus(armedStatus);
@@ -489,10 +493,16 @@ function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureC
     channels: 1,
     encoding: "float32",
     onBuffer: (buffer) => {
+      micBufferCountRef.current += 1;
       const sampleRate = Number(buffer.sampleRate || 48000);
       const analysisSampleRate = sampleRate / LOW_FREQ_DECIMATION;
       const levels = rmsDbfsFromFloat32(buffer.data);
       const frames = new Float32Array(buffer.data);
+      if (micBufferCountRef.current <= 5 || micBufferCountRef.current % 50 === 0) {
+        console.log(
+          `[mic-buffer] event=${micBufferCountRef.current} frames=${frames.length} sample_rate=${sampleRate}`,
+        );
+      }
       const analysisSamples = micAnalysisSamplesRef.current;
       for (let index = 0; index < frames.length; index += LOW_FREQ_DECIMATION) {
         analysisSamples.push(Number(frames[index]));
@@ -554,6 +564,12 @@ function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureC
       const rawCapture = rawCaptureRef.current;
       if (rawCapture.capture_id && !rawCapture.uploaded) {
         const rawSamples = rawCapture.samples;
+        if (!rawCapture.first_buffer_logged && frames.length > 0) {
+          rawCapture.first_buffer_logged = true;
+          console.log(
+            `[raw-capture] first buffer ${rawCapture.capture_id} (${frames.length} frames)`,
+          );
+        }
         const targetSampleCount = Math.max(1, rawCapture.target_sample_count || 0);
         const remaining = targetSampleCount - rawSamples.length;
         if (remaining > 0) {

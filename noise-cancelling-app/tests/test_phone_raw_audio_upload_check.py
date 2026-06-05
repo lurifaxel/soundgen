@@ -37,3 +37,22 @@ def test_raw_capture_status_from_phone_status_returns_none_when_missing() -> Non
     assert raw_upload_check.raw_capture_status_from_phone_status({}) is None
     assert raw_upload_check.raw_capture_status_from_phone_status({"mic_meter": {}}) is None
     assert raw_upload_check.raw_capture_status_from_phone_status(None) is None
+
+
+def test_build_upload_check_tone_command_uses_tone_asset(tmp_path: Path) -> None:
+    command = raw_upload_check.build_upload_check_tone_command(
+        run_dir=tmp_path,
+        base_url="http://127.0.0.1:8765",
+        sample_rate=48000,
+        frequency_hz=180.0,
+        amplitude=0.04,
+        duration_sec=1.5,
+    )
+
+    assert command["kind"] == "play_tone"
+    assert command["frequency_hz"] == 180.0
+    assert command["amplitude"] == 0.04
+    assert command["duration_sec"] == 1.5
+    assert command["sample_rate"] == 48000
+    assert command["audio_url"] == "http://127.0.0.1:8765/artifacts/" + command["audio_file"]
+    assert command["audio_file"].endswith(".wav")
