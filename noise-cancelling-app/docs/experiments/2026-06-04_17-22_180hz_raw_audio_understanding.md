@@ -15,6 +15,7 @@
 - The 180 Hz final-hold report can now be replayed directly from `final_score.local_control_score.raw_capture` and `final_score.raw_capture`, which means replay is not limited to sweep-style reports.
 - The phone raw-audio upload state is tracked under `mic_meter.raw_audio_capture` in the heartbeat, but the uploaded file location comes from `/api/state`.
 - The Mac system output volume and generated source amplitude are part of the experiment, not incidental details. On this geometry, `0.06` source amplitude is the better quiet default, while `0.04` was too low for reliable visibility and `0.12` was needed for one health diagnostic to pass.
+- There is no phone-side media-volume control in the current measurement-only quiet-spot path. Any future "phone volume" discussion should be about the older phone-tone/reference setups, not the current JBL/Mac/phone measurement flow.
 
 ## What Seems Non-Viable
 - Treating the heartbeat summary as the source of truth for raw-audio artifacts is not viable.

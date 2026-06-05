@@ -7,9 +7,9 @@
 
 Approximate time spent on different stages in the experiment, e.g. diagnostics, waiting for phone GUI, etc. as seen in session transcripts.
 
-- setup and artifact review: pending
-- software-only estimator search: pending
-- short validation planning: pending
+- setup and artifact review: ~10 min
+- software-only estimator search: ~5 min
+- short validation planning: in progress
 
 ## Purpose
 Estimate the Mac-to-phone secondary path for the current `180 Hz` quiet-spot geometry and turn the saved probe artifacts into a bounded anti-tone candidate.
@@ -74,14 +74,24 @@ Key outputs:
 
 The result is bounded and finite, but it is still only a software-only calibration estimate until a short hardware validation is run.
 
+The first live validation attempt showed that the runner's internal relock loop can override the seeded anti-tone and collapse the held amplitude to `0.0` during the final hold. That means the validation path needs to be run with relock disabled to measure the calibrated candidate honestly.
+
+The live anti-tone was also very faint, so a quiet failure mode remains possible: the source can be too loud relative to the available anti-tone authority, or the anti path can simply be too quiet to be audible while still producing a measurable null. The next validation should treat source amplitude, Mac output volume, and anti-tone audibility as first-class variables rather than assuming the current levels are fixed.
+
 ## Decision
-- `promote`
+- `tune`
 
 ## Conclusion
-The estimator search is now test-covered and produces a stable best method from the saved artifacts.
+The estimator search is now test-covered and produces a stable best method from the saved artifacts, but the bounded live validation still needs to be run.
 
 ## Next Step
-Promote the calibrated secondary-path candidate into the next bounded `180 Hz` validation step, starting from the software-selected estimator and direct anti-tone.
+Rerun the bounded live validator with the final-hold relock loop disabled, then record the 5-second reduction result and artifacts for the fixed calibrated candidate.
 
 ## Notes
 The helper should stay software-only until the estimator ranking is stable and test-covered.
+
+### Practical volume defaults before the next run
+- Source amplitude: `0.06` is still the best quiet default for the current JBL/Mac/phone geometry.
+- Mac system output volume: keep it at `100` unless a specific experiment says otherwise.
+- Phone volume: there is no phone media-volume knob in the current measurement-only quiet-spot path, so do not spend time trying to tune it for this flow.
+- If the anti-tone is still too faint or the source looks too strong, treat that as an authority/volume failure mode and record the exact source and Mac settings before blaming the controller.
