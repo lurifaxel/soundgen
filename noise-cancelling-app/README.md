@@ -118,6 +118,16 @@ If you want to keep the JBL speaker awake while you work without a constant tone
 
 That plays a very quiet 2 second burst every 5 minutes for a bounded run and writes a short report under `runs/jbl_keepalive/`. Increase `--cycles` if you want a longer maintenance window.
 
+If you want to manage it as a background process, use the wrapper:
+
+```bash
+./.venv/bin/python scripts/jbl_keepalive_ctl.py start --output-device "JBL Flip 5"
+./.venv/bin/python scripts/jbl_keepalive_ctl.py status
+./.venv/bin/python scripts/jbl_keepalive_ctl.py stop
+```
+
+The wrapper writes its state and PID file under `runs/jbl_keepalive/`, so you can start it once, leave it running, and stop it later without guessing the process ID.
+
 ## What it does
 
 - Lists audio devices.
