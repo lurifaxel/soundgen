@@ -1799,6 +1799,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "final_hold_predictive_track": bool(args.final_hold_predictive_track),
         "final_hold_predictive_horizon_sec": args.final_hold_predictive_horizon_sec,
         "final_hold_predictive_amplitude_step": args.final_hold_predictive_amplitude_step,
+        "final_hold_predictive_min_confidence_db": args.final_hold_predictive_min_confidence_db,
         "final_hold_predictive_use_complex_step": bool(args.final_hold_predictive_track),
         "final_hold_predictive_normalize_complex_step": bool(args.final_hold_predictive_track),
         "final_hold_predictive_complex_step_gain": complex_step_config.gain,
@@ -2146,7 +2147,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                         min_amplitude=args.min_search_amplitude,
                         max_amplitude=args.max_search_amplitude,
                         source_frequency_hz=best_candidate.frequency_hz,
-                        min_confidence_db=0.5,
+                        min_confidence_db=float(args.final_hold_predictive_min_confidence_db),
                         min_stability_score=0.0,
                         use_complex_step=True,
                         normalize_complex_step=True,
@@ -2574,6 +2575,7 @@ def main() -> int:
     parser.add_argument("--score-raw-capture", action="store_true")
     parser.add_argument("--final-hold-predictive-horizon-sec", type=float, default=0.25)
     parser.add_argument("--final-hold-predictive-amplitude-step", type=float, default=0.004)
+    parser.add_argument("--final-hold-predictive-min-confidence-db", type=float, default=4.5)
     parser.add_argument("--target-reduction-db", type=float, default=10.0)
     parser.add_argument("--required-success-sec", type=float, default=10.0)
     parser.add_argument("--max-instant-worsening-db", type=float, default=1.0)

@@ -345,6 +345,38 @@ def test_continuous_predictive_tracker_uses_complex_step_on_real_180hz_sample() 
     assert summary["complex_step_max_update_magnitude"] == 0.01
 
 
+def test_continuous_predictive_tracker_freezes_below_confidence_gate() -> None:
+    candidate = quiet.Candidate(frequency_hz=180.0, amplitude=0.004, phase_deg=30.0)
+    tracker = quiet.ContinuousPredictiveTracker(
+        initial_candidate=candidate,
+        horizon_sec=0.5,
+        amplitude_step=0.0025,
+        min_amplitude=0.0,
+        max_amplitude=0.18,
+        source_frequency_hz=180.0,
+        min_confidence_db=5.0,
+        min_stability_score=0.0,
+        use_complex_step=True,
+        complex_step_gain=0.25,
+        complex_step_max_update_magnitude=0.01,
+    )
+
+    sample = {
+        "low_frequency_telemetry": {"phase_deg": 90.0},
+        "tone_mag_dbfs": -60.0,
+        "tone_confidence_db": 1.0,
+        "tone_stability_score": 1.0,
+    }
+
+    next_candidate = tracker.update(sample, elapsed_sec=0.75, current_candidate=candidate)
+
+    assert next_candidate is None
+    assert tracker.update_count == 0
+    assert tracker.fallback_count == 1
+    assert tracker.freeze_reason == "low_confidence"
+    assert tracker.last_update_reason == "low_confidence"
+
+
 def test_score_candidate_uses_raw_audio_scores_when_enabled(monkeypatch, tmp_path) -> None:
     calls: list[str] = []
 
