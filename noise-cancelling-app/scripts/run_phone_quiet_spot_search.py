@@ -559,6 +559,61 @@ def raw_audio_score_from_capture(
     return score
 
 
+def collect_phase_score(
+    *,
+    server_url: str,
+    phase: str,
+    candidate: Candidate,
+    duration_sec: float,
+    settle_sec: float,
+    poll_sec: float,
+    all_samples: list[dict[str, Any]],
+    raw_capture_enabled: bool,
+    phone_server_run_dir: Path | None,
+    raw_capture_frequency_hz: float | None = None,
+    raw_capture_label: str | None = None,
+) -> dict[str, Any]:
+    raw_capture: dict[str, Any] | None = None
+    if raw_capture_enabled:
+        if phone_server_run_dir is None:
+            raise RuntimeError("raw capture scoring requires the phone server run directory")
+        raw_capture = build_final_hold_raw_capture_config(
+            phase_label=raw_capture_label or phase,
+            candidate=candidate,
+            settle_sec=float(settle_sec),
+            score_sec=float(duration_sec),
+            poll_sec=float(poll_sec),
+        )
+        post_phone_command(server_url, build_mic_meter_command(True, raw_capture=raw_capture))
+    time.sleep(settle_sec)
+    score = collect_score(
+        server_url=server_url,
+        duration_sec=float(duration_sec),
+        poll_sec=float(poll_sec),
+        phase=phase,
+        candidate=candidate,
+    )
+    all_samples.extend(score.pop("samples"))
+    if raw_capture is not None:
+        raw_capture_status = wait_for_raw_capture_upload(
+            server_url,
+            str(raw_capture["capture_id"]),
+            timeout_sec=max(10.0, float(duration_sec) + float(settle_sec) + 5.0),
+        )
+        score["raw_capture"] = {
+            **raw_capture,
+            "status": raw_capture_status,
+            "artifacts": raw_capture_artifact_paths(phone_server_run_dir, raw_capture),
+        }
+        raw_capture_score = raw_audio_score_from_capture(
+            {"wav_path": score["raw_capture"]["artifacts"]["wav_path"]},
+            frequency_hz=float(raw_capture_frequency_hz if raw_capture_frequency_hz is not None else candidate.frequency_hz),
+        )
+        if raw_capture_score is not None:
+            score["raw_audio_score"] = raw_capture_score
+    return score
+
+
 def score_tone_mag_dbfs(score: dict[str, Any]) -> float | None:
     raw_audio_score = score.get("raw_audio_score")
     if isinstance(raw_audio_score, dict):
@@ -1390,45 +1445,53 @@ def score_candidate(
     interleave_control: bool,
     all_samples: list[dict[str, Any]],
     phase_prefix: str,
+    raw_capture_enabled: bool = False,
+    phone_server_run_dir: Path | None = None,
 ) -> dict[str, Any]:
     local_control_score = None
     if interleave_control:
         anti_state.set(candidate.frequency_hz, 0.0, candidate.phase_deg)
         print(f"{phase_prefix} local source-only control", flush=True)
-        time.sleep(settle_sec)
-        local_control_score = collect_score(
+        local_control_score = collect_phase_score(
             server_url=server_url,
-            duration_sec=score_sec,
-            poll_sec=poll_sec,
             phase=f"{phase_prefix}_control",
             candidate=anti_state.snapshot(),
+            duration_sec=score_sec,
+            settle_sec=settle_sec,
+            poll_sec=poll_sec,
+            all_samples=all_samples,
+            raw_capture_enabled=raw_capture_enabled,
+            phone_server_run_dir=phone_server_run_dir,
+            raw_capture_frequency_hz=candidate.frequency_hz,
+            raw_capture_label=f"{phase_prefix}_control",
         )
-        all_samples.extend(local_control_score.pop("samples"))
 
     anti_state.set(candidate.frequency_hz, candidate.amplitude, candidate.phase_deg)
     print(f"{phase_prefix} {candidate}", flush=True)
-    time.sleep(settle_sec)
-    score = collect_score(
+    score = collect_phase_score(
         server_url=server_url,
-        duration_sec=score_sec,
-        poll_sec=poll_sec,
         phase=phase_prefix,
         candidate=candidate,
+        duration_sec=score_sec,
+        settle_sec=settle_sec,
+        poll_sec=poll_sec,
+        all_samples=all_samples,
+        raw_capture_enabled=raw_capture_enabled,
+        phone_server_run_dir=phone_server_run_dir,
+        raw_capture_frequency_hz=candidate.frequency_hz,
+        raw_capture_label=phase_prefix,
     )
-    all_samples.extend(score.pop("samples"))
-    control_rms = local_control_score["rms_mean_dbfs"] if local_control_score is not None else baseline_rms
+    control_rms = score_rms_dbfs(local_control_score) if local_control_score is not None else baseline_rms
     score["local_control_score"] = local_control_score
-    if isinstance(control_rms, (int, float)) and isinstance(score["rms_mean_dbfs"], (int, float)):
-        score["reduction_db"] = control_rms - score["rms_mean_dbfs"]
+    candidate_rms = score_rms_dbfs(score)
+    if isinstance(control_rms, (int, float)) and isinstance(candidate_rms, (int, float)):
+        score["reduction_db"] = control_rms - candidate_rms
     else:
         score["reduction_db"] = None
-    control_tone_mag = (
-        local_control_score["tone_mag_mean_dbfs"]
-        if local_control_score is not None
-        else baseline_tone_mag
-    )
-    if isinstance(control_tone_mag, (int, float)) and isinstance(score["tone_mag_mean_dbfs"], (int, float)):
-        score["tone_reduction_db"] = control_tone_mag - score["tone_mag_mean_dbfs"]
+    control_tone_mag = score_tone_mag_dbfs(local_control_score) if local_control_score is not None else baseline_tone_mag
+    candidate_tone_mag = score_tone_mag_dbfs(score)
+    if isinstance(control_tone_mag, (int, float)) and isinstance(candidate_tone_mag, (int, float)):
+        score["tone_reduction_db"] = control_tone_mag - candidate_tone_mag
     else:
         score["tone_reduction_db"] = None
     telemetry = {
@@ -1484,6 +1547,8 @@ def run_spsa_search(
     all_samples: list[dict[str, Any]],
     phase_prefix: str,
     rng: np.random.Generator,
+    raw_capture_enabled: bool = False,
+    phone_server_run_dir: Path | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any] | None, Candidate]:
     round_summaries: list[dict[str, Any]] = []
     best_score: dict[str, Any] | None = None
@@ -1521,6 +1586,8 @@ def run_spsa_search(
             interleave_control=interleave_control,
             all_samples=all_samples,
             phase_prefix=f"{phase_prefix}_{round_index:02d}_plus",
+            raw_capture_enabled=raw_capture_enabled,
+            phone_server_run_dir=phone_server_run_dir,
         )
         minus_score = score_candidate(
             candidate=minus_candidate,
@@ -1534,6 +1601,8 @@ def run_spsa_search(
             interleave_control=interleave_control,
             all_samples=all_samples,
             phase_prefix=f"{phase_prefix}_{round_index:02d}_minus",
+            raw_capture_enabled=raw_capture_enabled,
+            phone_server_run_dir=phone_server_run_dir,
         )
         amp_gradient = None
         phase_gradient = None
@@ -1596,6 +1665,8 @@ def run_spsa_search(
         interleave_control=interleave_control,
         all_samples=all_samples,
         phase_prefix=f"{phase_prefix}_final_center",
+        raw_capture_enabled=raw_capture_enabled,
+        phone_server_run_dir=phone_server_run_dir,
     )
     if should_replace_best(final_center_score, best_score):
         best_score = final_center_score
@@ -1732,6 +1803,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "final_hold_predictive_normalize_complex_step": bool(args.final_hold_predictive_track),
         "final_hold_predictive_complex_step_gain": complex_step_config.gain,
         "final_hold_predictive_complex_step_max_update_magnitude": complex_step_config.max_update_magnitude,
+        "score_raw_capture": bool(args.score_raw_capture),
         "target_reduction_db": args.target_reduction_db,
         "required_success_sec": args.required_success_sec,
         "max_instant_worsening_db": args.max_instant_worsening_db,
@@ -1816,17 +1888,21 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             else:
                 anti_state.set(candidates[0].frequency_hz if candidates else args.initial_anti_frequency_hz, 0.0, 0.0)
             print("collecting source-only baseline", flush=True)
-            time.sleep(args.settle_sec)
             baseline_candidate = anti_state.snapshot()
-            baseline_score = collect_score(
+            baseline_score = collect_phase_score(
                 server_url=args.server_url,
-                duration_sec=args.baseline_sec,
-                poll_sec=args.poll_sec,
                 phase="baseline",
                 candidate=baseline_candidate,
+                duration_sec=args.baseline_sec,
+                settle_sec=args.settle_sec,
+                poll_sec=args.poll_sec,
+                all_samples=all_samples,
+                raw_capture_enabled=bool(args.score_raw_capture),
+                phone_server_run_dir=phone_server_run_dir,
+                raw_capture_frequency_hz=args.source_frequency_hz,
+                raw_capture_label="baseline",
             )
-            all_samples.extend(baseline_score.pop("samples"))
-            baseline_rms = baseline_score["rms_mean_dbfs"]
+            baseline_rms = score_rms_dbfs(baseline_score)
             print(f"baseline rms={baseline_rms}", flush=True)
 
             if args.search_mode == "spsa":
@@ -1853,11 +1929,13 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                     score_sec=args.score_sec,
                     poll_sec=args.poll_sec,
                     baseline_rms=baseline_rms,
-                    baseline_tone_mag=baseline_score["tone_mag_mean_dbfs"],
+                    baseline_tone_mag=score_tone_mag_dbfs(baseline_score),
                     interleave_control=args.interleave_control,
                     all_samples=all_samples,
                     phase_prefix="spsa",
                     rng=rng,
+                    raw_capture_enabled=bool(args.score_raw_capture),
+                    phone_server_run_dir=phone_server_run_dir,
                 )
                 adaptive_round_summaries.extend(spsa_round_summaries)
                 if best_score is not None:
@@ -1872,10 +1950,12 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                         score_sec=args.score_sec,
                         poll_sec=args.poll_sec,
                         baseline_rms=baseline_rms,
-                        baseline_tone_mag=baseline_score["tone_mag_mean_dbfs"],
+                        baseline_tone_mag=score_tone_mag_dbfs(baseline_score),
                         interleave_control=args.interleave_control,
                         all_samples=all_samples,
                         phase_prefix=f"grid_{index:03d}",
+                        raw_capture_enabled=bool(args.score_raw_capture),
+                        phone_server_run_dir=phone_server_run_dir,
                     )
                     candidate_scores.append(score)
                     if should_replace_best(score, best_score):
@@ -1911,11 +1991,13 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                                 settle_sec=args.settle_sec,
                                 score_sec=args.score_sec,
                                 poll_sec=args.poll_sec,
-                                baseline_rms=baseline_rms,
-                                baseline_tone_mag=baseline_score["tone_mag_mean_dbfs"],
+                        baseline_rms=baseline_rms,
+                        baseline_tone_mag=score_tone_mag_dbfs(baseline_score),
                                 interleave_control=args.interleave_control,
                                 all_samples=all_samples,
                                 phase_prefix=f"adaptive_{round_index:02d}_{index:03d}",
+                                raw_capture_enabled=bool(args.score_raw_capture),
+                                phone_server_run_dir=phone_server_run_dir,
                             )
                             candidate_scores.append(score)
                             round_scores.append(score)
@@ -1959,6 +2041,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                             interleave_control=args.interleave_control,
                             all_samples=all_samples,
                             phase_prefix=f"confirm_{candidate_index:02d}_{repeat_index:02d}",
+                            raw_capture_enabled=bool(args.score_raw_capture),
+                            phone_server_run_dir=phone_server_run_dir,
                         )
                         repeated_scores.append(score)
                     summary = summarize_confirmation(candidate, repeated_scores)
@@ -2487,6 +2571,7 @@ def main() -> int:
     parser.add_argument("--final-hold-relock-score-sec", type=float, default=1.0)
     parser.add_argument("--final-hold-predictive-track", action="store_true")
     parser.add_argument("--final-hold-raw-capture", action="store_true")
+    parser.add_argument("--score-raw-capture", action="store_true")
     parser.add_argument("--final-hold-predictive-horizon-sec", type=float, default=0.25)
     parser.add_argument("--final-hold-predictive-amplitude-step", type=float, default=0.004)
     parser.add_argument("--target-reduction-db", type=float, default=10.0)
