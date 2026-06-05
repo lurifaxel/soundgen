@@ -13,6 +13,8 @@
 - The path-aware seed derived from the secondary-path calibration can produce a promising short confirmation around `0.045 @ 354.15 deg`.
 - That same seeded candidate still collapses in the final predictive hold: the latest seeded predictive run reached `reduction_db = -34.24310414365577` and `tone_reduction_db = -36.75995121286335`.
 - The predictive tracker did run, but it froze under `low_confidence` after `update_count = 10`, so the control law is moving without stabilizing the candidate.
+- Promoting the replay-winning normalized complex-step update into the live tracker did not fix the live hold. On the fully pinned `180 Hz` rerun, the final hold still worsened badly to `reduction_db = -35.03462635813702` and `tone_reduction_db = -37.72237092081192`.
+- The live normalized run only managed `update_count = 4` with `fallback_count = 16`, which means the tracker still lacks a reliable feedback signal or authority balance.
 
 ## What Seems Non-Viable
 - Exact inverse anti-tone seeds in the tiny-amplitude range. They are bounded and finite, but too faint to hold.
@@ -20,12 +22,13 @@
 - Broad sweep-first search as the main answer. Search can find a promising pocket, but it does not solve hold stability.
 - `140 Hz` as the primary path for this geometry. It has been useful historically, but the current evidence favors `180 Hz`.
 - Phone-side media-volume tuning. That knob is not part of this flow.
+- The normalized live tracker by itself. It improved the code path to match replay, but it still failed to stabilize the live `180 Hz` hold.
 
 ## What Still Looks Plausible
 - A tighter `180 Hz` predictor around the confirmed `0.045 @ 354.15 deg` neighborhood.
-- Complex-step updates with better confidence gating and smaller steps.
-- Secondary-path refinements that improve the seed without reverting to broad loud sweeps.
+- Secondary-path refinements or authority adjustments that give the tracker a stronger live starting point.
 - Shorter-window raw-audio scoring as the basis for controller iteration, not heartbeat telemetry.
+- Better confidence handling only if it is tied to a stronger signal, not just a different threshold.
 
 ## Current Constraint
 - The main problem is still controller stability and authority balance. The tracker sees the error, but it does not keep the candidate near the useful pocket long enough.
@@ -53,6 +56,7 @@
 - Keep the source at `0.06` and the Mac volume at `100` unless a new experiment explicitly says otherwise.
 - Prefer small tracker-step changes over new sweep families.
 - Treat faint anti-tone as a real authority failure mode before blaming the controller.
+- If the tracker repeatedly freezes under low confidence, inspect the seed and authority estimate before trying more hold tweaks.
 
 ## What Not To Spend Time On
 - More broad sweeps on `140 Hz`.
@@ -62,6 +66,7 @@
 
 ## Evidence Links
 - [Seeded validation note](/Users/axel/Dev/soundgen/noise-cancelling-app/docs/experiments/2026-06-05_06-24_180hz_predictive_seeded_validation.md)
+- [Normalized complex-step validation](/Users/axel/Dev/soundgen/noise-cancelling-app/docs/experiments/2026-06-05_06-31_180hz_normalized_complex_step_validation.md)
 - [Secondary-path calibration search](/Users/axel/Dev/soundgen/noise-cancelling-app/docs/experiments/2026-06-05_06-11_180hz_secondary_path_calibration_search.md)
 - [Raw-audio understanding](/Users/axel/Dev/soundgen/noise-cancelling-app/docs/experiments/2026-06-04_17-22_180hz_raw_audio_understanding.md)
 
