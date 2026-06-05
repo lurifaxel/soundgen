@@ -10,13 +10,15 @@
 - The quieter `180 Hz` source level `0.04` is still visible at the phone mic and is a valid diagnostic floor.
 - The authority refresh at `0.04` showed a strong anti-to-source relationship, so the quieter source level is not obviously too weak for calibration work.
 - The live quiet-source validation at `0.04` still failed badly. The final hold drifted to `reduction_db = -22.90323150176898` and `tone_reduction_db = -26.34386467383301`.
+- The software-selected quiet-source candidate also failed live. It improved the candidate selection story on paper, but the final hold still drifted to `reduction_db = -24.677365813386054` and `tone_reduction_db = -25.898276229609365`.
 - The final hold also ended worse than the source-only control on the raw tone metric, so source reduction alone did not make the controller stable.
-- The predictive tracker still updated and then fell back under `low_confidence`, which means the live control law is still not holding the null in this geometry.
+- The predictive tracker still updated and then fell back under `low_confidence`, which means the live control law is still not holding the null in this geometry even when seeded from the software-selected quiet-source candidate.
 - `180 Hz` remains the best current candidate tone, but the stable hold problem is still the main blocker.
 - Short-window raw-audio scoring and replay remain the right ways to inspect controller behavior; the noisy part is the live authority/stability, not the analysis path.
 
 ## What Seems Non-Viable
 - Treating source reduction by itself as the answer. `0.04` is a useful quieter floor, but it does not rescue the live hold.
+- Expecting the software-selected direct anti-tone seed by itself to rescue the live hold. The candidate changes, but the hold still collapses.
 - Expecting the current predictive tracker to stabilize the null just because the source is quieter.
 - Moving on to broader sweeps before the controller/authority balance is understood better.
 
@@ -25,6 +27,7 @@
 - Keeping `180 Hz` as the proof tone for this geometry.
 - Improving the estimator or feedback signal rather than lowering the source further.
 - Using the raw-audio metric to compare live behavior against replayed controller candidates.
+- Treating the quiet-source software-calibrated candidate as evidence that the estimator is sensitive to the source capture, even though it still does not solve the live hold.
 
 ## Current Constraint
 - The main problem is still controller stability and authority balance. The source can now be made quieter without losing visibility, but the controller still cannot keep the null centered.
