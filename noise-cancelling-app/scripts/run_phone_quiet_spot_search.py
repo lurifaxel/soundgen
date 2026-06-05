@@ -499,6 +499,10 @@ def build_final_hold_raw_capture_config(
     }
 
 
+def final_hold_raw_capture_wait_timeout_sec(*, settle_sec: float, hold_sec: float) -> float:
+    return max(45.0, float(settle_sec) + float(hold_sec) + 20.0)
+
+
 def raw_capture_artifact_paths(phone_server_run_dir: Path, raw_capture: dict[str, Any]) -> dict[str, str]:
     capture_id = str(raw_capture.get("capture_id") or "").strip()
     label = sanitize_capture_label(str(raw_capture.get("label") or "raw_capture"))
@@ -2127,7 +2131,10 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                         control_capture = wait_for_raw_capture_upload(
                             args.server_url,
                             str(control_raw_capture["capture_id"]),
-                            timeout_sec=max(10.0, float(args.final_hold_sec) + float(args.settle_sec) + 5.0),
+                            timeout_sec=final_hold_raw_capture_wait_timeout_sec(
+                                settle_sec=float(args.settle_sec),
+                                hold_sec=float(args.final_hold_sec),
+                            ),
                         )
                         control_score["raw_capture"] = {
                             **control_raw_capture,
@@ -2181,7 +2188,10 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                         candidate_capture = wait_for_raw_capture_upload(
                             args.server_url,
                             str(candidate_raw_capture["capture_id"]),
-                            timeout_sec=max(10.0, float(args.final_hold_sec) + float(args.settle_sec) + 5.0),
+                            timeout_sec=final_hold_raw_capture_wait_timeout_sec(
+                                settle_sec=float(args.settle_sec),
+                                hold_sec=float(args.final_hold_sec),
+                            ),
                         )
                         final_score["raw_capture"] = {
                             **candidate_raw_capture,
@@ -2249,7 +2259,10 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                                 control_capture = wait_for_raw_capture_upload(
                                     args.server_url,
                                     str(control_raw_capture["capture_id"]),
-                                    timeout_sec=max(10.0, float(duration_sec) + float(args.settle_sec) + 5.0),
+                                    timeout_sec=final_hold_raw_capture_wait_timeout_sec(
+                                        settle_sec=float(args.settle_sec),
+                                        hold_sec=float(duration_sec),
+                                    ),
                                 )
                                 control_score["raw_capture"] = {
                                     **control_raw_capture,
@@ -2316,7 +2329,10 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                             candidate_capture = wait_for_raw_capture_upload(
                                 args.server_url,
                                 str(candidate_raw_capture["capture_id"]),
-                                timeout_sec=max(10.0, float(duration_sec) + float(args.settle_sec) + 5.0),
+                                timeout_sec=final_hold_raw_capture_wait_timeout_sec(
+                                    settle_sec=float(args.settle_sec),
+                                    hold_sec=float(duration_sec),
+                                ),
                             )
                             candidate_score["raw_capture"] = {
                                 **candidate_raw_capture,

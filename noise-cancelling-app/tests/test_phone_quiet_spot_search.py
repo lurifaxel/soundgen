@@ -232,6 +232,11 @@ def test_build_final_hold_raw_capture_config_scopes_capture_to_hold_window() -> 
     assert config["target_duration_sec"] >= 31.0
 
 
+def test_final_hold_raw_capture_wait_timeout_is_bounded() -> None:
+    assert quiet.final_hold_raw_capture_wait_timeout_sec(settle_sec=1.5, hold_sec=10.0) == 45.0
+    assert quiet.final_hold_raw_capture_wait_timeout_sec(settle_sec=4.0, hold_sec=50.0) == 74.0
+
+
 def test_raw_capture_artifact_paths_match_server_layout(tmp_path) -> None:
     raw_capture = {
         "capture_id": "raw_20260604_deadbeef",
