@@ -19,6 +19,7 @@ Some items below are from older LG_H870 phone-tone or phone-reference experiment
 - The path-aware seed for `180 Hz` can look good in confirmation around `0.045 @ 354.15 deg`, but the final predictive hold can still collapse badly. Treat the seed as a starting point, not as proof of a stable hold.
 - In the latest seeded predictive run, the tracker updated but froze under `low_confidence` after ten updates. That is a tracker/authority problem, not just a missing search neighborhood.
 - Promoting the replay-winning normalized complex-step update into the live tracker did not fix the live `180 Hz` hold. The rerun still collapsed badly and the tracker only managed four updates before freezing repeatedly.
+- Preferring the quieter candidate on ties improved the live `180 Hz` hold compared with the louder tie-break, but it still did not produce a stable quiet spot. When scores are flat, select the quieter amplitude.
 - The verified 6-second predictive `180 Hz` hold worsened the raw-audio metric by a large margin. That means the remaining problem is controller quality and feedback sensitivity, not just the harness.
 - Heartbeat summaries are too coarse for predictive hold scoring in this geometry. The controller needs a shorter-window, raw-audio-derived error signal if it is going to see the difference between control and candidate windows.
 - A Metro restart is not enough to prove the phone app is live. The harness should require a fresh phone heartbeat after reload, otherwise stale status can make a dead or disconnected app look healthy.
