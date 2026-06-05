@@ -1,0 +1,274 @@
+{
+  "frequency_count": 1,
+  "authority_count": 1,
+  "all_have_authority": true,
+  "frequencies": [
+    {
+      "frequency_hz": 180.0,
+      "source_rms_dbfs": -52.03197087926367,
+      "ambient_rms_dbfs": -110.22348452293822,
+      "source_tone_mag_dbfs": -72.03722333402796,
+      "source_tone_phase_deg": 166.48849695574563,
+      "source_tone_confidence_db": 4.1214296157575365,
+      "source_tone_stability_mean": 0.0,
+      "source_vs_ambient_db": 58.191513643674554,
+      "best_anti_rms_dbfs": -9.139030503104795,
+      "best_anti_amplitude": 0.18,
+      "best_anti_tone_mag_dbfs": -43.83841676896803,
+      "best_anti_tone_phase_deg": 188.72539466843446,
+      "best_anti_tone_confidence_db": 1.0970859883900204,
+      "best_anti_tone_stability_mean": 0.5398643489176722,
+      "anti_vs_source_db": 42.892940376158876,
+      "allowed_anti_deficit_db": 6.0,
+      "has_authority": true,
+      "anti_scores": [
+        {
+          "phase": "anti_only",
+          "candidate": {
+            "frequency_hz": 180.0,
+            "amplitude": 0.03,
+            "phase_deg": 0.0
+          },
+          "sample_count": 8,
+          "duration_sec": 2.0,
+          "rms_mean_dbfs": -26.823406160750373,
+          "rms_min_dbfs": -49.685102351935186,
+          "rms_max_dbfs": -19.138787092749794,
+          "peak_max_dbfs": -14.643794041735381,
+          "tone_mag_mean_dbfs": -58.62881272450106,
+          "tone_mag_min_dbfs": -75.9305176384571,
+          "tone_mag_max_dbfs": -49.35813489587564,
+          "tone_confidence_mean_db": 1.0747507999695252,
+          "tone_phase_mean_deg": 205.48383153380317,
+          "tone_stability_mean": 0.0,
+          "tone_clipping_fraction": 0.0
+        },
+        {
+          "phase": "anti_only",
+          "candidate": {
+            "frequency_hz": 180.0,
+            "amplitude": 0.06,
+            "phase_deg": 0.0
+          },
+          "sample_count": 8,
+          "duration_sec": 2.0,
+          "rms_mean_dbfs": -14.214685042709576,
+          "rms_min_dbfs": -16.822261362383934,
+          "rms_max_dbfs": -13.766792504276037,
+          "peak_max_dbfs": -9.193789405439663,
+          "tone_mag_mean_dbfs": -48.24220000612926,
+          "tone_mag_min_dbfs": -54.17712912219226,
+          "tone_mag_max_dbfs": -43.16795861315282,
+          "tone_confidence_mean_db": 0.1787798997598653,
+          "tone_phase_mean_deg": 156.23257136452656,
+          "tone_stability_mean": 0.07882375417273761,
+          "tone_clipping_fraction": 0.0
+        },
+        {
+          "phase": "anti_only",
+          "candidate": {
+            "frequency_hz": 180.0,
+            "amplitude": 0.09,
+            "phase_deg": 0.0
+          },
+          "sample_count": 8,
+          "duration_sec": 2.0,
+          "rms_mean_dbfs": -11.825570780385307,
+          "rms_min_dbfs": -12.971627211966839,
+          "rms_max_dbfs": -11.503696128242172,
+          "peak_max_dbfs": -6.8266390741090195,
+          "tone_mag_mean_dbfs": -46.835358949113655,
+          "tone_mag_min_dbfs": -49.341229545956615,
+          "tone_mag_max_dbfs": -45.45711143138864,
+          "tone_confidence_mean_db": 0.30899596645327065,
+          "tone_phase_mean_deg": 270.7444422584339,
+          "tone_stability_mean": 0.1777791423370081,
+          "tone_clipping_fraction": 0.0
+        },
+        {
+          "phase": "anti_only",
+          "candidate": {
+            "frequency_hz": 180.0,
+            "amplitude": 0.12,
+            "phase_deg": 0.0
+          },
+          "sample_count": 8,
+          "duration_sec": 2.0,
+          "rms_mean_dbfs": -10.765805993809204,
+          "rms_min_dbfs": -11.993819708687681,
+          "rms_max_dbfs": -10.54141494654087,
+          "peak_max_dbfs": -5.703597550970266,
+          "tone_mag_mean_dbfs": -45.874428698414405,
+          "tone_mag_min_dbfs": -47.23828844366797,
+          "tone_mag_max_dbfs": -44.968191163051415,
+          "tone_confidence_mean_db": 0.38097767124703985,
+          "tone_phase_mean_deg": 81.5032605887897,
+          "tone_stability_mean": 0.3058203493471945,
+          "tone_clipping_fraction": 0.0
+        },
+        {
+          "phase": "anti_only",
+          "candidate": {
+            "frequency_hz": 180.0,
+            "amplitude": 0.18,
+            "phase_deg": 0.0
+          },
+          "sample_count": 8,
+          "duration_sec": 2.0,
+          "rms_mean_dbfs": -9.139030503104795,
+          "rms_min_dbfs": -9.286318053036776,
+          "rms_max_dbfs": -9.002543777862371,
+          "peak_max_dbfs": -3.8032019550433347,
+          "tone_mag_mean_dbfs": -43.83841676896803,
+          "tone_mag_min_dbfs": -44.50531323133494,
+          "tone_mag_max_dbfs": -43.20944388584121,
+          "tone_confidence_mean_db": 1.0970859883900204,
+          "tone_phase_mean_deg": 188.72539466843446,
+          "tone_stability_mean": 0.5398643489176722,
+          "tone_clipping_fraction": 0.0
+        }
+      ]
+    }
+  ],
+  "run_dir": "runs/phone_predictive_180hz/20260605-141845_phone_quiet_spot_search/authority_calibration/20260605-141846_phone_source_authority",
+  "config": {
+    "started_utc": "2026-06-05T14:18:46.419257+00:00",
+    "server_url": "http://127.0.0.1:8765",
+    "frequencies_hz": [
+      180.0
+    ],
+    "source_output_device": "JBL Flip 5",
+    "anti_output_device": "MacBook Pro Speakers",
+    "source_amplitude": 0.04,
+    "anti_amplitudes": [
+      0.03,
+      0.06,
+      0.09,
+      0.12,
+      0.18
+    ],
+    "source_sample_rate": 44100,
+    "anti_sample_rate": 48000,
+    "settle_sec": 1.0,
+    "score_sec": 2.0,
+    "poll_sec": 0.25,
+    "allowed_anti_deficit_db": 6.0
+  },
+  "initial_phone_status": {
+    "screen": "phone-noise-source",
+    "connection_state": "connected",
+    "audio_primed": true,
+    "playing": false,
+    "mic_meter": {
+      "ok": true,
+      "rms_dbfs": -61.340907137629365,
+      "peak_dbfs": -50.22257122354151,
+      "sample_rate": 48000,
+      "updated_at_ms": 1780669068105,
+      "detail": "Mic meter active",
+      "is_streaming": true,
+      "low_frequency_estimate": {
+        "frequency_hz": 190,
+        "magnitude_dbfs": -53.99195666571619,
+        "confidence_db": 6.997542725004884,
+        "phase_deg": 242.36154417567957
+      },
+      "low_frequency_telemetry": {
+        "frequency_hz": 190,
+        "magnitude_dbfs": -53.99195666571619,
+        "phase_deg": 242.36154417567957,
+        "confidence_db": 6.997542725004884,
+        "min_hz": 40,
+        "max_hz": 260,
+        "step_hz": 5,
+        "window_sec": 1,
+        "top_candidates": [
+          {
+            "frequency_hz": 190,
+            "magnitude_dbfs": -53.99195666571619
+          },
+          {
+            "frequency_hz": 185,
+            "magnitude_dbfs": -60.98949939072107
+          },
+          {
+            "frequency_hz": 195,
+            "magnitude_dbfs": -65.3036664189431
+          }
+        ],
+        "band_levels": [
+          {
+            "name": "40-80",
+            "low_hz": 40,
+            "high_hz": 80,
+            "magnitude_dbfs": -79.67373103121022,
+            "frequency_hz": 50,
+            "phase_deg": 188.42120691714436
+          },
+          {
+            "name": "80-120",
+            "low_hz": 80,
+            "high_hz": 120,
+            "magnitude_dbfs": -87.12202308920412,
+            "frequency_hz": 120,
+            "phase_deg": 141.07104490852078
+          },
+          {
+            "name": "120-180",
+            "low_hz": 120,
+            "high_hz": 180,
+            "magnitude_dbfs": -72.5711285161465,
+            "frequency_hz": 180,
+            "phase_deg": 182.61477660459465
+          },
+          {
+            "name": "180-260",
+            "low_hz": 180,
+            "high_hz": 260,
+            "magnitude_dbfs": -53.99195666571619,
+            "frequency_hz": 190,
+            "phase_deg": 242.36154417567957
+          }
+        ],
+        "clipping": {
+          "detected": false,
+          "peak_ratio": 0.46490478515625,
+          "peak_dbfs": -6.652719674047042
+        },
+        "stability": {
+          "ok": false,
+          "stability_score": 0,
+          "frequency_span_hz": 5,
+          "magnitude_span_db": 33.033104404541504,
+          "sample_count": 4
+        },
+        "updated_at_ms": 1780669068105
+      },
+      "target_tone_estimate": null,
+      "target_tone_telemetry": null,
+      "raw_audio_capture": {
+        "ok": true,
+        "capture_id": "raw_20260605-141658_db192997",
+        "label": "final_hold_predictive_180hz",
+        "sample_rate": 48000,
+        "sample_count": 4800,
+        "target_sample_count": 4800,
+        "upload_after_ms": 1780669065263,
+        "started_at_ms": 1780669064163,
+        "completed_at_ms": 1780669066392,
+        "uploading": false,
+        "uploaded": true,
+        "error": null,
+        "armed": false
+      }
+    },
+    "server_url": "http://127.0.0.1:8765",
+    "revision": 643,
+    "updated_utc": "2026-06-05T14:18:43Z"
+  },
+  "artifacts": {
+    "config": "runs/phone_predictive_180hz/20260605-141845_phone_quiet_spot_search/authority_calibration/20260605-141846_phone_source_authority/config.json",
+    "samples": "runs/phone_predictive_180hz/20260605-141845_phone_quiet_spot_search/authority_calibration/20260605-141846_phone_source_authority/phone_mic_samples.jsonl",
+    "report": "runs/phone_predictive_180hz/20260605-141845_phone_quiet_spot_search/authority_calibration/20260605-141846_phone_source_authority/report.json"
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "started_utc": "2026-06-05T14:43:18.951015+00:00",
+  "server_url": "http://127.0.0.1:8765",
+  "frequencies_hz": [
+    180.0
+  ],
+  "source_output_device": "JBL Flip 5",
+  "anti_output_device": "MacBook Pro Speakers",
+  "source_amplitude": 0.04,
+  "anti_amplitudes": [
+    0.03,
+    0.06,
+    0.09,
+    0.12,
+    0.18
+  ],
+  "source_sample_rate": 44100,
+  "anti_sample_rate": 48000,
+  "settle_sec": 1.0,
+  "score_sec": 2.0,
+  "poll_sec": 0.25,
+  "allowed_anti_deficit_db": 6.0
+}

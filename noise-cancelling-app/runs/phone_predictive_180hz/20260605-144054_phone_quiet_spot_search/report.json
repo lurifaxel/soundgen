@@ -1,0 +1,1098 @@
+{
+  "run_dir": "runs/phone_predictive_180hz/20260605-144054_phone_quiet_spot_search",
+  "config": {
+    "started_utc": "2026-06-05T14:40:54.982322+00:00",
+    "server_url": "http://127.0.0.1:8765",
+    "source_output_device": 3,
+    "source_output_device_spec": "JBL Flip 5",
+    "source_output_device_name": "JBL Flip 5",
+    "anti_output_device": 2,
+    "anti_output_device_spec": "MacBook Pro Speakers",
+    "anti_output_device_name": "MacBook Pro Speakers",
+    "same_output_device": false,
+    "source_fixture_frequency_hz": 180.0,
+    "source_amplitude": 0.04,
+    "requested_source_amplitude": 0.04,
+    "calibration_source_amplitudes": [
+      0.0,
+      0.01,
+      0.02,
+      0.04,
+      0.06,
+      0.08
+    ],
+    "skip_source_calibration": true,
+    "source_variance_mode": "none",
+    "source_frequency_drift_hz": 0.0,
+    "source_frequency_drift_rate_hz": 0.1,
+    "source_amplitude_mod_depth": 0.0,
+    "source_amplitude_mod_rate_hz": 0.1,
+    "source_phase_drift_deg": 0.0,
+    "source_phase_drift_rate_hz": 0.1,
+    "source_sample_rate": 44100,
+    "anti_sample_rate": 48000,
+    "search_frequencies_hz": "180",
+    "search_amplitudes": [
+      0.00747874
+    ],
+    "search_phases_deg": [
+      311.393
+    ],
+    "auto_frequency_half_width_hz": 20.0,
+    "auto_frequency_step_hz": 10.0,
+    "auto_frequency_min_confidence_db": 6.0,
+    "initial_anti_frequency_hz": 80.0,
+    "search_mode": "grid",
+    "spsa_rounds": 0,
+    "spsa_amplitude_step": 0.02,
+    "spsa_phase_step_deg": 30.0,
+    "spsa_move_fraction": 0.5,
+    "spsa_amplitude_decay": 0.75,
+    "spsa_phase_decay": 0.75,
+    "spsa_seed": 0,
+    "adaptive_rounds": 2,
+    "adaptive_frequency_step_hz": 10.0,
+    "adaptive_amplitude_step": 0.03,
+    "adaptive_phase_step_deg": 45.0,
+    "adaptive_step_decay": 0.5,
+    "min_search_frequency_hz": 40.0,
+    "max_search_frequency_hz": 260.0,
+    "min_search_amplitude": 0.0,
+    "max_search_amplitude": 0.18,
+    "settle_sec": 0.8,
+    "source_warmup_sec": 10.0,
+    "score_sec": 1.0,
+    "baseline_sec": 1.0,
+    "final_hold_sec": 30.0,
+    "final_hold_segment_sec": 5.0,
+    "final_hold_relock_rounds": 0,
+    "final_control_sec": 0.0,
+    "confirmation_candidates": 1,
+    "confirmation_repeats": 1,
+    "confirmation_score_sec": 1.0,
+    "final_hold_relock_score_sec": 1.0,
+    "final_hold_predictive_track": true,
+    "final_hold_predictive_horizon_sec": 0.2,
+    "final_hold_predictive_amplitude_step": 0.003,
+    "final_hold_predictive_min_confidence_db": 4.5,
+    "final_hold_predictive_use_complex_step": true,
+    "final_hold_predictive_normalize_complex_step": true,
+    "final_hold_predictive_complex_step_gain": 0.25,
+    "final_hold_predictive_complex_step_max_update_magnitude": 0.01,
+    "score_raw_capture": true,
+    "target_reduction_db": 10.0,
+    "required_success_sec": 10.0,
+    "max_instant_worsening_db": 1.0,
+    "max_peak_dbfs": -3.0,
+    "final_hold_lock_sec": 5.0,
+    "final_hold_lock_amplitude_step": 0.006,
+    "final_hold_lock_phase_step_deg": 6.0,
+    "final_hold_freeze_phase": false,
+    "poll_sec": 0.25,
+    "interleave_control": true,
+    "secondary_path_ir": null,
+    "secondary_path_report": null,
+    "skip_authority_seed": true,
+    "source_visibility_calibration": null,
+    "algorithm_note": "Optimizer scores candidate anti-tones from phone RMS plus low-frequency telemetry; it does not read the source fixture frequency.",
+    "authority_seed": {
+      "seed_source": "skipped",
+      "skip_authority_seed": true
+    },
+    "explicit_seed": {
+      "seed_candidate": {
+        "frequency_hz": 180.0,
+        "amplitude": 0.00747874,
+        "phase_deg": 311.393
+      },
+      "seed_source": "explicit"
+    },
+    "resolved_search_frequencies_hz": [
+      180.0
+    ],
+    "phone_low_frequency_estimate_after_warmup": {
+      "frequency_hz": 185,
+      "magnitude_dbfs": -65.91257238834702,
+      "confidence_db": 10.145768875551113,
+      "phase_deg": 43.00444044197485
+    }
+  },
+  "initial_phone_status": {
+    "screen": "phone-noise-source",
+    "connection_state": "connected",
+    "audio_primed": true,
+    "playing": false,
+    "mic_meter": {
+      "ok": true,
+      "rms_dbfs": -61.523758005057644,
+      "peak_dbfs": -50.22257122354151,
+      "sample_rate": 48000,
+      "updated_at_ms": 1780670215717,
+      "detail": "Mic meter active",
+      "is_streaming": true,
+      "low_frequency_estimate": {
+        "frequency_hz": 55,
+        "magnitude_dbfs": -79.96339364428752,
+        "confidence_db": 1.7747944699408151,
+        "phase_deg": 303.6329391361225
+      },
+      "low_frequency_telemetry": {
+        "frequency_hz": 55,
+        "magnitude_dbfs": -79.96339364428752,
+        "phase_deg": 303.6329391361225,
+        "confidence_db": 1.7747944699408151,
+        "min_hz": 40,
+        "max_hz": 260,
+        "step_hz": 5,
+        "window_sec": 1,
+        "top_candidates": [
+          {
+            "frequency_hz": 55,
+            "magnitude_dbfs": -79.96339364428752
+          },
+          {
+            "frequency_hz": 50,
+            "magnitude_dbfs": -81.73818811422834
+          },
+          {
+            "frequency_hz": 80,
+            "magnitude_dbfs": -82.61266152871086
+          }
+        ],
+        "band_levels": [
+          {
+            "name": "40-80",
+            "low_hz": 40,
+            "high_hz": 80,
+            "magnitude_dbfs": -79.96339364428752,
+            "frequency_hz": 55,
+            "phase_deg": 303.6329391361225
+          },
+          {
+            "name": "80-120",
+            "low_hz": 80,
+            "high_hz": 120,
+            "magnitude_dbfs": -82.61266152871086,
+            "frequency_hz": 80,
+            "phase_deg": 165.3531859110135
+          },
+          {
+            "name": "120-180",
+            "low_hz": 120,
+            "high_hz": 180,
+            "magnitude_dbfs": -83.97012747719558,
+            "frequency_hz": 120,
+            "phase_deg": 108.10945212737425
+          },
+          {
+            "name": "180-260",
+            "low_hz": 180,
+            "high_hz": 260,
+            "magnitude_dbfs": -95.00641767257831,
+            "frequency_hz": 260,
+            "phase_deg": 295.2444371046524
+          }
+        ],
+        "clipping": {
+          "detected": false,
+          "peak_ratio": 0.004791259765625,
+          "peak_dbfs": -46.391005651009685
+        },
+        "stability": {
+          "ok": false,
+          "stability_score": 0,
+          "frequency_span_hz": 30,
+          "magnitude_span_db": 1.313663881883727,
+          "sample_count": 4
+        },
+        "updated_at_ms": 1780670215717
+      },
+      "target_tone_estimate": null,
+      "target_tone_telemetry": null,
+      "raw_audio_capture": {
+        "ok": true,
+        "capture_id": "raw_20260605-143526_964a22a4",
+        "label": "final_hold_predictive_180hz",
+        "sample_rate": 48000,
+        "sample_count": 24000,
+        "target_sample_count": 24000,
+        "upload_after_ms": 1780670129898,
+        "started_at_ms": 1780670128398,
+        "completed_at_ms": 1780670129666,
+        "uploading": false,
+        "uploaded": true,
+        "error": null,
+        "armed": false
+      }
+    },
+    "server_url": "http://127.0.0.1:8765",
+    "revision": 684,
+    "updated_utc": "2026-06-05T14:40:52Z"
+  },
+  "baseline_score": {
+    "phase": "baseline",
+    "candidate": {
+      "frequency_hz": 180.0,
+      "amplitude": 0.0,
+      "phase_deg": 0.0
+    },
+    "sample_count": 4,
+    "duration_sec": 1.0,
+    "rms_mean_dbfs": -54.206941086307836,
+    "rms_min_dbfs": -54.206941086307836,
+    "rms_max_dbfs": -54.206941086307836,
+    "peak_max_dbfs": -42.07660457992976,
+    "tone_mag_mean_dbfs": -68.49466553844445,
+    "tone_mag_min_dbfs": -68.49466553844445,
+    "tone_mag_max_dbfs": -68.49466553844445,
+    "tone_confidence_mean_db": 2.589280762934166,
+    "tone_phase_mean_deg": 271.9428305568797,
+    "tone_stability_mean": 0.5696511416504275,
+    "tone_clipping_fraction": 0.0,
+    "raw_capture": {
+      "enabled": true,
+      "capture_id": "raw_20260605-144106_5bdc4c8b",
+      "label": "baseline_180hz",
+      "sample_rate": 48000,
+      "target_duration_sec": 0.5,
+      "status": {
+        "ok": true,
+        "capture_id": "raw_20260605-144106_5bdc4c8b",
+        "label": "baseline_180hz",
+        "sample_rate": 48000,
+        "sample_count": 24000,
+        "target_sample_count": 24000,
+        "upload_after_ms": 1780670468413,
+        "started_at_ms": 1780670466913,
+        "completed_at_ms": 1780670467999,
+        "uploaded": true,
+        "upload_error": null,
+        "artifact": "raw_20260605-144106_5bdc4c8b_baseline_180hz.wav",
+        "wav_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144106_5bdc4c8b_baseline_180hz.wav",
+        "metadata_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144106_5bdc4c8b_baseline_180hz.json"
+      },
+      "artifacts": {
+        "wav_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144106_5bdc4c8b_baseline_180hz.wav",
+        "json_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144106_5bdc4c8b_baseline_180hz.json"
+      }
+    },
+    "raw_audio_score": {
+      "sample_rate": 48000,
+      "sample_count": 9600,
+      "frequency_hz": 180.0,
+      "tone_bin_hz": 180.0,
+      "tone_mag_dbfs": -76.60224621549861,
+      "tone_complex_real": -9.123263249036536e-05,
+      "tone_complex_imag": -0.00011637401173412201,
+      "tone_complex_magnitude": 0.00014787259326263147,
+      "tone_complex_phase_deg": -128.0950456422823,
+      "wideband_rms_dbfs": -56.954854397978266,
+      "window_start_sec": 0.15,
+      "window_duration_sec": 0.2,
+      "band_source": "raw_audio",
+      "wav_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144106_5bdc4c8b_baseline_180hz.wav",
+      "error": null,
+      "band_low_hz": null,
+      "band_high_hz": null
+    }
+  },
+  "candidate_scores": [
+    {
+      "phase": "grid_001",
+      "candidate": {
+        "frequency_hz": 180.0,
+        "amplitude": 0.007479,
+        "phase_deg": 311.393
+      },
+      "sample_count": 4,
+      "duration_sec": 1.0,
+      "rms_mean_dbfs": -51.42934355431271,
+      "rms_min_dbfs": -51.66146321087424,
+      "rms_max_dbfs": -51.19722389775117,
+      "peak_max_dbfs": -39.502409203376885,
+      "tone_mag_mean_dbfs": -69.17584660498497,
+      "tone_mag_min_dbfs": -72.46512038282043,
+      "tone_mag_max_dbfs": -65.8865728271495,
+      "tone_confidence_mean_db": 1.9747997072881844,
+      "tone_phase_mean_deg": 304.2751235934495,
+      "tone_stability_mean": 0.0,
+      "tone_clipping_fraction": 0.0,
+      "raw_capture": {
+        "enabled": true,
+        "capture_id": "raw_20260605-144112_436f22cb",
+        "label": "grid_001_180hz",
+        "sample_rate": 48000,
+        "target_duration_sec": 0.5,
+        "status": {
+          "ok": true,
+          "capture_id": "raw_20260605-144112_436f22cb",
+          "label": "grid_001_180hz",
+          "sample_rate": 48000,
+          "sample_count": 24000,
+          "target_sample_count": 24000,
+          "upload_after_ms": 1780670474431,
+          "started_at_ms": 1780670472931,
+          "completed_at_ms": 1780670474118,
+          "uploaded": true,
+          "upload_error": null,
+          "artifact": "raw_20260605-144112_436f22cb_grid_001_180hz.wav",
+          "wav_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144112_436f22cb_grid_001_180hz.wav",
+          "metadata_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144112_436f22cb_grid_001_180hz.json"
+        },
+        "artifacts": {
+          "wav_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144112_436f22cb_grid_001_180hz.wav",
+          "json_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144112_436f22cb_grid_001_180hz.json"
+        }
+      },
+      "raw_audio_score": {
+        "sample_rate": 48000,
+        "sample_count": 9600,
+        "frequency_hz": 180.0,
+        "tone_bin_hz": 180.0,
+        "tone_mag_dbfs": -48.7187637535801,
+        "tone_complex_real": -0.0032708220306571895,
+        "tone_complex_imag": -0.0016532379331792091,
+        "tone_complex_magnitude": 0.0036648973273388005,
+        "tone_complex_phase_deg": -153.18567111261555,
+        "wideband_rms_dbfs": -32.15538887258175,
+        "window_start_sec": 0.15,
+        "window_duration_sec": 0.2,
+        "band_source": "raw_audio",
+        "wav_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144112_436f22cb_grid_001_180hz.wav",
+        "error": null,
+        "band_low_hz": null,
+        "band_high_hz": null
+      },
+      "local_control_score": {
+        "phase": "grid_001_control",
+        "candidate": {
+          "frequency_hz": 180.0,
+          "amplitude": 0.0,
+          "phase_deg": 311.393
+        },
+        "sample_count": 4,
+        "duration_sec": 1.0,
+        "rms_mean_dbfs": -54.929115404907606,
+        "rms_min_dbfs": -55.48016554080394,
+        "rms_max_dbfs": -54.378065269011266,
+        "peak_max_dbfs": -44.733926680137785,
+        "tone_mag_mean_dbfs": -73.15750696931738,
+        "tone_mag_min_dbfs": -74.71234556299174,
+        "tone_mag_max_dbfs": -71.60266837564302,
+        "tone_confidence_mean_db": 0.7784728907724698,
+        "tone_phase_mean_deg": 182.5472920210918,
+        "tone_stability_mean": 0.0,
+        "tone_clipping_fraction": 0.0,
+        "raw_capture": {
+          "enabled": true,
+          "capture_id": "raw_20260605-144109_9477d7b6",
+          "label": "grid_001_control_180hz",
+          "sample_rate": 48000,
+          "target_duration_sec": 0.5,
+          "status": {
+            "ok": true,
+            "capture_id": "raw_20260605-144109_9477d7b6",
+            "label": "grid_001_control_180hz",
+            "sample_rate": 48000,
+            "sample_count": 24000,
+            "target_sample_count": 24000,
+            "upload_after_ms": 1780670471423,
+            "started_at_ms": 1780670469923,
+            "completed_at_ms": 1780670471089,
+            "uploaded": true,
+            "upload_error": null,
+            "artifact": "raw_20260605-144109_9477d7b6_grid_001_control_180hz.wav",
+            "wav_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144109_9477d7b6_grid_001_control_180hz.wav",
+            "metadata_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144109_9477d7b6_grid_001_control_180hz.json"
+          },
+          "artifacts": {
+            "wav_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144109_9477d7b6_grid_001_control_180hz.wav",
+            "json_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144109_9477d7b6_grid_001_control_180hz.json"
+          }
+        },
+        "raw_audio_score": {
+          "sample_rate": 48000,
+          "sample_count": 9600,
+          "frequency_hz": 180.0,
+          "tone_bin_hz": 180.0,
+          "tone_mag_dbfs": -86.1213104300812,
+          "tone_complex_real": 4.4319066653671284e-05,
+          "tone_complex_imag": -2.187495645259867e-05,
+          "tone_complex_magnitude": 4.942361165329428e-05,
+          "tone_complex_phase_deg": -26.26997464410783,
+          "wideband_rms_dbfs": -55.04443954942825,
+          "window_start_sec": 0.15,
+          "window_duration_sec": 0.2,
+          "band_source": "raw_audio",
+          "wav_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144109_9477d7b6_grid_001_control_180hz.wav",
+          "error": null,
+          "band_low_hz": null,
+          "band_high_hz": null
+        }
+      },
+      "reduction_db": -22.889050676846495,
+      "tone_reduction_db": -37.402546676501096,
+      "phone_telemetry": {
+        "tone_mag_mean_dbfs": -69.17584660498497,
+        "tone_confidence_mean_db": 1.9747997072881844,
+        "tone_phase_mean_deg": 304.2751235934495,
+        "tone_stability_mean": 0.0,
+        "tone_clipping_fraction": 0.0
+      },
+      "priority_score": -38.205066705772275
+    }
+  ],
+  "adaptive_rounds": [],
+  "best_score": {
+    "phase": "grid_001",
+    "candidate": {
+      "frequency_hz": 180.0,
+      "amplitude": 0.007479,
+      "phase_deg": 311.393
+    },
+    "sample_count": 4,
+    "duration_sec": 1.0,
+    "rms_mean_dbfs": -51.42934355431271,
+    "rms_min_dbfs": -51.66146321087424,
+    "rms_max_dbfs": -51.19722389775117,
+    "peak_max_dbfs": -39.502409203376885,
+    "tone_mag_mean_dbfs": -69.17584660498497,
+    "tone_mag_min_dbfs": -72.46512038282043,
+    "tone_mag_max_dbfs": -65.8865728271495,
+    "tone_confidence_mean_db": 1.9747997072881844,
+    "tone_phase_mean_deg": 304.2751235934495,
+    "tone_stability_mean": 0.0,
+    "tone_clipping_fraction": 0.0,
+    "raw_capture": {
+      "enabled": true,
+      "capture_id": "raw_20260605-144112_436f22cb",
+      "label": "grid_001_180hz",
+      "sample_rate": 48000,
+      "target_duration_sec": 0.5,
+      "status": {
+        "ok": true,
+        "capture_id": "raw_20260605-144112_436f22cb",
+        "label": "grid_001_180hz",
+        "sample_rate": 48000,
+        "sample_count": 24000,
+        "target_sample_count": 24000,
+        "upload_after_ms": 1780670474431,
+        "started_at_ms": 1780670472931,
+        "completed_at_ms": 1780670474118,
+        "uploaded": true,
+        "upload_error": null,
+        "artifact": "raw_20260605-144112_436f22cb_grid_001_180hz.wav",
+        "wav_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144112_436f22cb_grid_001_180hz.wav",
+        "metadata_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144112_436f22cb_grid_001_180hz.json"
+      },
+      "artifacts": {
+        "wav_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144112_436f22cb_grid_001_180hz.wav",
+        "json_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144112_436f22cb_grid_001_180hz.json"
+      }
+    },
+    "raw_audio_score": {
+      "sample_rate": 48000,
+      "sample_count": 9600,
+      "frequency_hz": 180.0,
+      "tone_bin_hz": 180.0,
+      "tone_mag_dbfs": -48.7187637535801,
+      "tone_complex_real": -0.0032708220306571895,
+      "tone_complex_imag": -0.0016532379331792091,
+      "tone_complex_magnitude": 0.0036648973273388005,
+      "tone_complex_phase_deg": -153.18567111261555,
+      "wideband_rms_dbfs": -32.15538887258175,
+      "window_start_sec": 0.15,
+      "window_duration_sec": 0.2,
+      "band_source": "raw_audio",
+      "wav_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144112_436f22cb_grid_001_180hz.wav",
+      "error": null,
+      "band_low_hz": null,
+      "band_high_hz": null
+    },
+    "local_control_score": {
+      "phase": "grid_001_control",
+      "candidate": {
+        "frequency_hz": 180.0,
+        "amplitude": 0.0,
+        "phase_deg": 311.393
+      },
+      "sample_count": 4,
+      "duration_sec": 1.0,
+      "rms_mean_dbfs": -54.929115404907606,
+      "rms_min_dbfs": -55.48016554080394,
+      "rms_max_dbfs": -54.378065269011266,
+      "peak_max_dbfs": -44.733926680137785,
+      "tone_mag_mean_dbfs": -73.15750696931738,
+      "tone_mag_min_dbfs": -74.71234556299174,
+      "tone_mag_max_dbfs": -71.60266837564302,
+      "tone_confidence_mean_db": 0.7784728907724698,
+      "tone_phase_mean_deg": 182.5472920210918,
+      "tone_stability_mean": 0.0,
+      "tone_clipping_fraction": 0.0,
+      "raw_capture": {
+        "enabled": true,
+        "capture_id": "raw_20260605-144109_9477d7b6",
+        "label": "grid_001_control_180hz",
+        "sample_rate": 48000,
+        "target_duration_sec": 0.5,
+        "status": {
+          "ok": true,
+          "capture_id": "raw_20260605-144109_9477d7b6",
+          "label": "grid_001_control_180hz",
+          "sample_rate": 48000,
+          "sample_count": 24000,
+          "target_sample_count": 24000,
+          "upload_after_ms": 1780670471423,
+          "started_at_ms": 1780670469923,
+          "completed_at_ms": 1780670471089,
+          "uploaded": true,
+          "upload_error": null,
+          "artifact": "raw_20260605-144109_9477d7b6_grid_001_control_180hz.wav",
+          "wav_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144109_9477d7b6_grid_001_control_180hz.wav",
+          "metadata_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144109_9477d7b6_grid_001_control_180hz.json"
+        },
+        "artifacts": {
+          "wav_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144109_9477d7b6_grid_001_control_180hz.wav",
+          "json_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144109_9477d7b6_grid_001_control_180hz.json"
+        }
+      },
+      "raw_audio_score": {
+        "sample_rate": 48000,
+        "sample_count": 9600,
+        "frequency_hz": 180.0,
+        "tone_bin_hz": 180.0,
+        "tone_mag_dbfs": -86.1213104300812,
+        "tone_complex_real": 4.4319066653671284e-05,
+        "tone_complex_imag": -2.187495645259867e-05,
+        "tone_complex_magnitude": 4.942361165329428e-05,
+        "tone_complex_phase_deg": -26.26997464410783,
+        "wideband_rms_dbfs": -55.04443954942825,
+        "window_start_sec": 0.15,
+        "window_duration_sec": 0.2,
+        "band_source": "raw_audio",
+        "wav_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144109_9477d7b6_grid_001_control_180hz.wav",
+        "error": null,
+        "band_low_hz": null,
+        "band_high_hz": null
+      }
+    },
+    "reduction_db": -22.889050676846495,
+    "tone_reduction_db": -37.402546676501096,
+    "phone_telemetry": {
+      "tone_mag_mean_dbfs": -69.17584660498497,
+      "tone_confidence_mean_db": 1.9747997072881844,
+      "tone_phase_mean_deg": 304.2751235934495,
+      "tone_stability_mean": 0.0,
+      "tone_clipping_fraction": 0.0
+    },
+    "priority_score": -38.205066705772275
+  },
+  "confirmation_summaries": [
+    {
+      "candidate": {
+        "frequency_hz": 180.0,
+        "amplitude": 0.007479,
+        "phase_deg": 311.393
+      },
+      "repeat_count": 1,
+      "valid_reduction_count": 1,
+      "reduction_mean_db": -25.69486454747269,
+      "reduction_min_db": -25.69486454747269,
+      "reduction_max_db": -25.69486454747269,
+      "tone_reduction_mean_db": -36.168040244126786,
+      "tone_reduction_min_db": -36.168040244126786,
+      "tone_reduction_max_db": -36.168040244126786,
+      "priority_mean": -37.075504005117885,
+      "score_mean": -25.69486454747269,
+      "rms_mean_dbfs": -36.30393820322317,
+      "scores": [
+        {
+          "phase": "confirm_01_01",
+          "candidate": {
+            "frequency_hz": 180.0,
+            "amplitude": 0.007479,
+            "phase_deg": 311.393
+          },
+          "sample_count": 4,
+          "duration_sec": 1.0,
+          "rms_mean_dbfs": -36.30393820322317,
+          "rms_min_dbfs": -54.81447389473672,
+          "rms_max_dbfs": -30.13375963938531,
+          "peak_max_dbfs": -25.5732167110085,
+          "tone_mag_mean_dbfs": -55.184884948821626,
+          "tone_mag_min_dbfs": -67.61492827416536,
+          "tone_mag_max_dbfs": -51.04153717370704,
+          "tone_confidence_mean_db": 0.9253623900889885,
+          "tone_phase_mean_deg": 138.0258004764166,
+          "tone_stability_mean": 0.0,
+          "tone_clipping_fraction": 0.0,
+          "raw_capture": {
+            "enabled": true,
+            "capture_id": "raw_20260605-144119_a9a092ba",
+            "label": "confirm_01_01_180hz",
+            "sample_rate": 48000,
+            "target_duration_sec": 0.5,
+            "status": {
+              "ok": true,
+              "capture_id": "raw_20260605-144119_a9a092ba",
+              "label": "confirm_01_01_180hz",
+              "sample_rate": 48000,
+              "sample_count": 24000,
+              "target_sample_count": 24000,
+              "upload_after_ms": 1780670481483,
+              "started_at_ms": 1780670479983,
+              "completed_at_ms": 1780670481204,
+              "uploading": false,
+              "uploaded": true,
+              "error": null,
+              "armed": false
+            },
+            "artifacts": {
+              "wav_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144119_a9a092ba_confirm_01_01_180hz.wav",
+              "json_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144119_a9a092ba_confirm_01_01_180hz.json"
+            }
+          },
+          "raw_audio_score": {
+            "sample_rate": 48000,
+            "sample_count": 9600,
+            "frequency_hz": 180.0,
+            "tone_bin_hz": 180.0,
+            "tone_mag_dbfs": -48.331741712943,
+            "tone_complex_real": 0.0013164763014596491,
+            "tone_complex_imag": 0.0035986473932911956,
+            "tone_complex_magnitude": 0.0038318889484882514,
+            "tone_complex_phase_deg": 69.90620128729122,
+            "wideband_rms_dbfs": -31.786318209172123,
+            "window_start_sec": 0.15,
+            "window_duration_sec": 0.2,
+            "band_source": "raw_audio",
+            "wav_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144119_a9a092ba_confirm_01_01_180hz.wav",
+            "error": null,
+            "band_low_hz": null,
+            "band_high_hz": null
+          },
+          "local_control_score": {
+            "phase": "confirm_01_01_control",
+            "candidate": {
+              "frequency_hz": 180.0,
+              "amplitude": 0.0,
+              "phase_deg": 311.393
+            },
+            "sample_count": 4,
+            "duration_sec": 1.0,
+            "rms_mean_dbfs": -48.25644370844688,
+            "rms_min_dbfs": -54.54602464973863,
+            "rms_max_dbfs": -30.473066230908398,
+            "peak_max_dbfs": -25.684705739942338,
+            "tone_mag_mean_dbfs": -58.15858541958373,
+            "tone_mag_min_dbfs": -62.3892424783937,
+            "tone_mag_max_dbfs": -56.64701549077514,
+            "tone_confidence_mean_db": 0.49884969178087246,
+            "tone_phase_mean_deg": 202.2929296564346,
+            "tone_stability_mean": 0.0,
+            "tone_clipping_fraction": 0.0,
+            "raw_capture": {
+              "enabled": true,
+              "capture_id": "raw_20260605-144115_b2902ec5",
+              "label": "confirm_01_01_control_180hz",
+              "sample_rate": 48000,
+              "target_duration_sec": 0.5,
+              "status": {
+                "ok": true,
+                "capture_id": "raw_20260605-144115_b2902ec5",
+                "label": "confirm_01_01_control_180hz",
+                "sample_rate": 48000,
+                "sample_count": 24000,
+                "target_sample_count": 24000,
+                "upload_after_ms": 1780670477887,
+                "started_at_ms": 1780670476387,
+                "completed_at_ms": 1780670477586,
+                "uploading": false,
+                "uploaded": true,
+                "error": null,
+                "armed": false
+              },
+              "artifacts": {
+                "wav_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144115_b2902ec5_confirm_01_01_control_180hz.wav",
+                "json_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144115_b2902ec5_confirm_01_01_control_180hz.json"
+              }
+            },
+            "raw_audio_score": {
+              "sample_rate": 48000,
+              "sample_count": 9600,
+              "frequency_hz": 180.0,
+              "tone_bin_hz": 180.0,
+              "tone_mag_dbfs": -84.49978195706979,
+              "tone_complex_real": -5.817877580917526e-05,
+              "tone_complex_imag": -1.278835722895609e-05,
+              "tone_complex_magnitude": 5.9567709669498535e-05,
+              "tone_complex_phase_deg": -167.60288987535833,
+              "wideband_rms_dbfs": -57.48118275664481,
+              "window_start_sec": 0.15,
+              "window_duration_sec": 0.2,
+              "band_source": "raw_audio",
+              "wav_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144115_b2902ec5_confirm_01_01_control_180hz.wav",
+              "error": null,
+              "band_low_hz": null,
+              "band_high_hz": null
+            }
+          },
+          "reduction_db": -25.69486454747269,
+          "tone_reduction_db": -36.168040244126786,
+          "phone_telemetry": {
+            "tone_mag_mean_dbfs": -55.184884948821626,
+            "tone_confidence_mean_db": 0.9253623900889885,
+            "tone_phase_mean_deg": 138.0258004764166,
+            "tone_stability_mean": 0.0,
+            "tone_clipping_fraction": 0.0
+          },
+          "priority_score": -37.075504005117885
+        }
+      ]
+    }
+  ],
+  "confirmed_best_summary": {
+    "candidate": {
+      "frequency_hz": 180.0,
+      "amplitude": 0.007479,
+      "phase_deg": 311.393
+    },
+    "repeat_count": 1,
+    "valid_reduction_count": 1,
+    "reduction_mean_db": -25.69486454747269,
+    "reduction_min_db": -25.69486454747269,
+    "reduction_max_db": -25.69486454747269,
+    "tone_reduction_mean_db": -36.168040244126786,
+    "tone_reduction_min_db": -36.168040244126786,
+    "tone_reduction_max_db": -36.168040244126786,
+    "priority_mean": -37.075504005117885,
+    "score_mean": -25.69486454747269,
+    "rms_mean_dbfs": -36.30393820322317,
+    "scores": [
+      {
+        "phase": "confirm_01_01",
+        "candidate": {
+          "frequency_hz": 180.0,
+          "amplitude": 0.007479,
+          "phase_deg": 311.393
+        },
+        "sample_count": 4,
+        "duration_sec": 1.0,
+        "rms_mean_dbfs": -36.30393820322317,
+        "rms_min_dbfs": -54.81447389473672,
+        "rms_max_dbfs": -30.13375963938531,
+        "peak_max_dbfs": -25.5732167110085,
+        "tone_mag_mean_dbfs": -55.184884948821626,
+        "tone_mag_min_dbfs": -67.61492827416536,
+        "tone_mag_max_dbfs": -51.04153717370704,
+        "tone_confidence_mean_db": 0.9253623900889885,
+        "tone_phase_mean_deg": 138.0258004764166,
+        "tone_stability_mean": 0.0,
+        "tone_clipping_fraction": 0.0,
+        "raw_capture": {
+          "enabled": true,
+          "capture_id": "raw_20260605-144119_a9a092ba",
+          "label": "confirm_01_01_180hz",
+          "sample_rate": 48000,
+          "target_duration_sec": 0.5,
+          "status": {
+            "ok": true,
+            "capture_id": "raw_20260605-144119_a9a092ba",
+            "label": "confirm_01_01_180hz",
+            "sample_rate": 48000,
+            "sample_count": 24000,
+            "target_sample_count": 24000,
+            "upload_after_ms": 1780670481483,
+            "started_at_ms": 1780670479983,
+            "completed_at_ms": 1780670481204,
+            "uploading": false,
+            "uploaded": true,
+            "error": null,
+            "armed": false
+          },
+          "artifacts": {
+            "wav_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144119_a9a092ba_confirm_01_01_180hz.wav",
+            "json_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144119_a9a092ba_confirm_01_01_180hz.json"
+          }
+        },
+        "raw_audio_score": {
+          "sample_rate": 48000,
+          "sample_count": 9600,
+          "frequency_hz": 180.0,
+          "tone_bin_hz": 180.0,
+          "tone_mag_dbfs": -48.331741712943,
+          "tone_complex_real": 0.0013164763014596491,
+          "tone_complex_imag": 0.0035986473932911956,
+          "tone_complex_magnitude": 0.0038318889484882514,
+          "tone_complex_phase_deg": 69.90620128729122,
+          "wideband_rms_dbfs": -31.786318209172123,
+          "window_start_sec": 0.15,
+          "window_duration_sec": 0.2,
+          "band_source": "raw_audio",
+          "wav_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144119_a9a092ba_confirm_01_01_180hz.wav",
+          "error": null,
+          "band_low_hz": null,
+          "band_high_hz": null
+        },
+        "local_control_score": {
+          "phase": "confirm_01_01_control",
+          "candidate": {
+            "frequency_hz": 180.0,
+            "amplitude": 0.0,
+            "phase_deg": 311.393
+          },
+          "sample_count": 4,
+          "duration_sec": 1.0,
+          "rms_mean_dbfs": -48.25644370844688,
+          "rms_min_dbfs": -54.54602464973863,
+          "rms_max_dbfs": -30.473066230908398,
+          "peak_max_dbfs": -25.684705739942338,
+          "tone_mag_mean_dbfs": -58.15858541958373,
+          "tone_mag_min_dbfs": -62.3892424783937,
+          "tone_mag_max_dbfs": -56.64701549077514,
+          "tone_confidence_mean_db": 0.49884969178087246,
+          "tone_phase_mean_deg": 202.2929296564346,
+          "tone_stability_mean": 0.0,
+          "tone_clipping_fraction": 0.0,
+          "raw_capture": {
+            "enabled": true,
+            "capture_id": "raw_20260605-144115_b2902ec5",
+            "label": "confirm_01_01_control_180hz",
+            "sample_rate": 48000,
+            "target_duration_sec": 0.5,
+            "status": {
+              "ok": true,
+              "capture_id": "raw_20260605-144115_b2902ec5",
+              "label": "confirm_01_01_control_180hz",
+              "sample_rate": 48000,
+              "sample_count": 24000,
+              "target_sample_count": 24000,
+              "upload_after_ms": 1780670477887,
+              "started_at_ms": 1780670476387,
+              "completed_at_ms": 1780670477586,
+              "uploading": false,
+              "uploaded": true,
+              "error": null,
+              "armed": false
+            },
+            "artifacts": {
+              "wav_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144115_b2902ec5_confirm_01_01_control_180hz.wav",
+              "json_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144115_b2902ec5_confirm_01_01_control_180hz.json"
+            }
+          },
+          "raw_audio_score": {
+            "sample_rate": 48000,
+            "sample_count": 9600,
+            "frequency_hz": 180.0,
+            "tone_bin_hz": 180.0,
+            "tone_mag_dbfs": -84.49978195706979,
+            "tone_complex_real": -5.817877580917526e-05,
+            "tone_complex_imag": -1.278835722895609e-05,
+            "tone_complex_magnitude": 5.9567709669498535e-05,
+            "tone_complex_phase_deg": -167.60288987535833,
+            "wideband_rms_dbfs": -57.48118275664481,
+            "window_start_sec": 0.15,
+            "window_duration_sec": 0.2,
+            "band_source": "raw_audio",
+            "wav_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144115_b2902ec5_confirm_01_01_control_180hz.wav",
+            "error": null,
+            "band_low_hz": null,
+            "band_high_hz": null
+          }
+        },
+        "reduction_db": -25.69486454747269,
+        "tone_reduction_db": -36.168040244126786,
+        "phone_telemetry": {
+          "tone_mag_mean_dbfs": -55.184884948821626,
+          "tone_confidence_mean_db": 0.9253623900889885,
+          "tone_phase_mean_deg": 138.0258004764166,
+          "tone_stability_mean": 0.0,
+          "tone_clipping_fraction": 0.0
+        },
+        "priority_score": -37.075504005117885
+      }
+    ]
+  },
+  "final_score": {
+    "phase": "final_hold_predictive",
+    "candidate": {
+      "frequency_hz": 180.0,
+      "amplitude": 0.022237127803584247,
+      "phase_deg": 306.70675965531115
+    },
+    "sample_count": 115,
+    "duration_sec": 30.0,
+    "rms_mean_dbfs": -25.032472484763556,
+    "rms_min_dbfs": -120.0,
+    "rms_max_dbfs": -20.83472946548655,
+    "peak_max_dbfs": -16.695038105241657,
+    "tone_mag_mean_dbfs": -55.87076020153584,
+    "tone_mag_min_dbfs": -70.44114981682073,
+    "tone_mag_max_dbfs": -41.280347271704784,
+    "tone_confidence_mean_db": 2.8629693199890234,
+    "tone_phase_mean_deg": 91.87106781831626,
+    "tone_stability_mean": 0.3636243691540266,
+    "tone_clipping_fraction": 0.0,
+    "raw_capture": {
+      "enabled": true,
+      "capture_id": "raw_20260605-144153_b6e7a36b",
+      "label": "final_hold_predictive_180hz",
+      "sample_rate": 48000,
+      "target_duration_sec": 0.5,
+      "status": {
+        "ok": true,
+        "capture_id": "raw_20260605-144153_b6e7a36b",
+        "label": "final_hold_predictive_180hz",
+        "sample_rate": 48000,
+        "sample_count": 24000,
+        "target_sample_count": 24000,
+        "upload_after_ms": 1780670515163,
+        "started_at_ms": 1780670513663,
+        "completed_at_ms": 1780670514856,
+        "uploading": false,
+        "uploaded": true,
+        "error": null,
+        "armed": false
+      },
+      "artifacts": {
+        "wav_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144153_b6e7a36b_final_hold_predictive_180hz.wav",
+        "json_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144153_b6e7a36b_final_hold_predictive_180hz.json"
+      }
+    },
+    "raw_audio_score": {
+      "sample_rate": 48000,
+      "sample_count": 9600,
+      "frequency_hz": 180.0,
+      "tone_bin_hz": 180.0,
+      "tone_mag_dbfs": -49.51846355245915,
+      "tone_complex_real": 0.0030890562347285293,
+      "tone_complex_imag": 0.0012768382809308049,
+      "tone_complex_magnitude": 0.003342541610356636,
+      "tone_complex_phase_deg": 22.457388432332685,
+      "wideband_rms_dbfs": -32.64293736180032,
+      "window_start_sec": 0.15,
+      "window_duration_sec": 0.2,
+      "band_source": "raw_audio",
+      "wav_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144153_b6e7a36b_final_hold_predictive_180hz.wav",
+      "error": null,
+      "band_low_hz": null,
+      "band_high_hz": null
+    },
+    "local_control_score": {
+      "phase": "final_control_predictive",
+      "candidate": {
+        "frequency_hz": 180.0,
+        "amplitude": 0.0,
+        "phase_deg": 311.393
+      },
+      "sample_count": 116,
+      "duration_sec": 30.0,
+      "rms_mean_dbfs": -56.48248987333057,
+      "rms_min_dbfs": -120.0,
+      "rms_max_dbfs": -52.456731772625375,
+      "peak_max_dbfs": -41.03113891947621,
+      "tone_mag_mean_dbfs": -73.55739502052523,
+      "tone_mag_min_dbfs": -76.73810635640356,
+      "tone_mag_max_dbfs": -67.48042102587826,
+      "tone_confidence_mean_db": 2.1780898448956587,
+      "tone_phase_mean_deg": 331.8623883971002,
+      "tone_stability_mean": 0.019490332055183815,
+      "tone_clipping_fraction": 0.0,
+      "raw_capture": {
+        "enabled": true,
+        "capture_id": "raw_20260605-144121_f8c14c03",
+        "label": "final_control_predictive_180hz",
+        "sample_rate": 48000,
+        "target_duration_sec": 0.5,
+        "status": {
+          "ok": true,
+          "capture_id": "raw_20260605-144121_f8c14c03",
+          "label": "final_control_predictive_180hz",
+          "sample_rate": 48000,
+          "sample_count": 24000,
+          "target_sample_count": 24000,
+          "upload_after_ms": 1780670483928,
+          "started_at_ms": 1780670482428,
+          "completed_at_ms": 1780670483652,
+          "uploading": false,
+          "uploaded": true,
+          "error": null,
+          "armed": false
+        },
+        "artifacts": {
+          "wav_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144121_f8c14c03_final_control_predictive_180hz.wav",
+          "json_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144121_f8c14c03_final_control_predictive_180hz.json"
+        }
+      },
+      "raw_audio_score": {
+        "sample_rate": 48000,
+        "sample_count": 9600,
+        "frequency_hz": 180.0,
+        "tone_bin_hz": 180.0,
+        "tone_mag_dbfs": -86.14281187620982,
+        "tone_complex_real": 4.854853158855686e-05,
+        "tone_complex_imag": 8.58311414208437e-06,
+        "tone_complex_magnitude": 4.930141750275698e-05,
+        "tone_complex_phase_deg": 10.02597796619521,
+        "wideband_rms_dbfs": -56.99150104147016,
+        "window_start_sec": 0.15,
+        "window_duration_sec": 0.2,
+        "band_source": "raw_audio",
+        "wav_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260605-144121_f8c14c03_final_control_predictive_180hz.wav",
+        "error": null,
+        "band_low_hz": null,
+        "band_high_hz": null
+      }
+    },
+    "predictive_tracker_summary": {
+      "current_candidate": {
+        "frequency_hz": 180.0,
+        "amplitude": 0.022237127803584247,
+        "phase_deg": 306.70675965531115
+      },
+      "horizon_sec": 0.2,
+      "amplitude_step": 0.003,
+      "use_complex_step": true,
+      "normalize_complex_step": true,
+      "complex_step_gain": 0.25,
+      "complex_step_max_update_magnitude": 0.01,
+      "update_count": 23,
+      "fallback_count": 92,
+      "last_update_reason": "low_confidence",
+      "phase_bias_deg": null,
+      "last_phase_deg": 76.06059290881905,
+      "last_elapsed_sec": 8.60332908295095,
+      "last_tone_mag_dbfs": -57.89839613043134,
+      "best_tone_mag_dbfs": null,
+      "freeze_until_elapsed_sec": 30.05445095784962,
+      "freeze_reason": "low_confidence",
+      "phase_rate_deg_per_sec": null
+    },
+    "reduction_db": -24.348563679669837,
+    "tone_reduction_db": -36.62434832375067,
+    "priority_score": -36.62434832375067
+  },
+  "success_gate": {
+    "ok": false,
+    "failed_checks": [
+      "reduction",
+      "instant_worsening"
+    ],
+    "target_reduction_db": 10.0,
+    "required_duration_sec": 10.0,
+    "max_instant_worsening_db": 1.0,
+    "max_peak_dbfs": -3.0,
+    "reduction_db": -36.62434832375067,
+    "tone_reduction_db": -36.62434832375067,
+    "duration_sec": 30.0,
+    "candidate_rms_max_dbfs": -20.83472946548655,
+    "control_rms_max_dbfs": -52.456731772625375,
+    "candidate_peak_max_dbfs": -16.695038105241657
+  },
+  "success_10db_for_10s": false,
+  "artifacts": {
+    "config": "runs/phone_predictive_180hz/20260605-144054_phone_quiet_spot_search/config.json",
+    "samples": "runs/phone_predictive_180hz/20260605-144054_phone_quiet_spot_search/phone_mic_samples.jsonl",
+    "report": "runs/phone_predictive_180hz/20260605-144054_phone_quiet_spot_search/report.json"
+  }
+}
