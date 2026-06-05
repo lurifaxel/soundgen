@@ -96,6 +96,64 @@ function rmsDbfsFromFloat32(buffer) {
   };
 }
 
+function int16ToFloat32Samples(buffer) {
+  const source = new Int16Array(buffer);
+  const frames = new Float32Array(source.length);
+  for (let index = 0; index < source.length; index += 1) {
+    frames[index] = source[index] / 32768;
+  }
+  return frames;
+}
+
+function describeAudioBufferData(data) {
+  if (!data) {
+    return "<empty>";
+  }
+  if (data instanceof ArrayBuffer) {
+    return `ArrayBuffer(${data.byteLength})`;
+  }
+  if (ArrayBuffer.isView(data)) {
+    return `${data.constructor?.name || "TypedArray"}(${data.byteLength})`;
+  }
+  if (typeof data === "object") {
+    const byteLength = Number(data.byteLength || data.length || 0);
+    return `${data.constructor?.name || "Object"}(${Number.isFinite(byteLength) ? byteLength : "?"})`;
+  }
+  return typeof data;
+}
+
+function bufferDataToFloat32Frames(data, encoding) {
+  if (!data) {
+    return null;
+  }
+  if (encoding === "int16") {
+    if (data instanceof ArrayBuffer) {
+      return int16ToFloat32Samples(data);
+    }
+    if (ArrayBuffer.isView(data)) {
+      if (data instanceof Int16Array) {
+        const frames = new Float32Array(data.length);
+        for (let index = 0; index < data.length; index += 1) {
+          frames[index] = data[index] / 32768;
+        }
+        return frames;
+      }
+      if (data instanceof Float32Array) {
+        return new Float32Array(data);
+      }
+      const bytes = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
+      return int16ToFloat32Samples(bytes);
+    }
+  }
+  if (data instanceof ArrayBuffer) {
+    return new Float32Array(data);
+  }
+  if (ArrayBuffer.isView(data)) {
+    return new Float32Array(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength));
+  }
+  return null;
+}
+
 function clamp01(value) {
   return Math.max(0, Math.min(1, Number(value)));
 }
@@ -491,16 +549,31 @@ function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureC
   const { stream: micStream } = useAudioStream({
     sampleRate: 48000,
     channels: 1,
-    encoding: "float32",
+    encoding: "int16",
     onBuffer: (buffer) => {
       micBufferCountRef.current += 1;
       const sampleRate = Number(buffer.sampleRate || 48000);
       const analysisSampleRate = sampleRate / LOW_FREQ_DECIMATION;
-      const levels = rmsDbfsFromFloat32(buffer.data);
-      const frames = new Float32Array(buffer.data);
+      const bufferDataDescription = describeAudioBufferData(buffer.data);
+      let frames = null;
+      try {
+        frames = bufferDataToFloat32Frames(buffer.data, "int16");
+      } catch (error) {
+        console.log(
+          `[mic-buffer] event=${micBufferCountRef.current} parse_error=${String(error?.message || error)} data=${bufferDataDescription}`,
+        );
+        return;
+      }
+      if (!frames || !frames.length) {
+        console.log(
+          `[mic-buffer] event=${micBufferCountRef.current} frames=0 sample_rate=${sampleRate} data=${bufferDataDescription}`,
+        );
+        return;
+      }
+      const levels = rmsDbfsFromFloat32(frames);
       if (micBufferCountRef.current <= 5 || micBufferCountRef.current % 50 === 0) {
         console.log(
-          `[mic-buffer] event=${micBufferCountRef.current} frames=${frames.length} sample_rate=${sampleRate}`,
+          `[mic-buffer] event=${micBufferCountRef.current} frames=${frames.length} sample_rate=${sampleRate} data=${bufferDataDescription}`,
         );
       }
       const analysisSamples = micAnalysisSamplesRef.current;
