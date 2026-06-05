@@ -284,6 +284,7 @@ function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureC
     label: null,
     sample_rate: 48000,
     target_sample_count: 0,
+    upload_after_ms: null,
     samples: [],
     uploading: false,
     uploaded: false,
@@ -304,6 +305,7 @@ function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureC
       sample_rate: rawCaptureRef.current.sample_rate,
       sample_count: rawCaptureRef.current.samples.length,
       target_sample_count: rawCaptureRef.current.target_sample_count,
+      upload_after_ms: rawCaptureRef.current.upload_after_ms,
       started_at_ms: rawCaptureRef.current.started_at_ms,
       completed_at_ms: rawCaptureRef.current.completed_at_ms,
       uploading: rawCaptureRef.current.uploading,
@@ -321,6 +323,7 @@ function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureC
         label: null,
         sample_rate: 48000,
         target_sample_count: 0,
+        upload_after_ms: null,
         samples: [],
         uploading: false,
         uploaded: false,
@@ -355,6 +358,7 @@ function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureC
       label: config.label,
       sample_rate: config.sample_rate,
       target_sample_count: config.target_sample_count,
+      upload_after_ms: Date.now() + Math.max(1000, (Number(config.target_duration_sec) + 1.0) * 1000),
       samples: [],
       uploading: false,
       uploaded: false,
@@ -369,8 +373,15 @@ function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureC
     return next;
   }
 
-  async function uploadRawCaptureIfNeeded(capture) {
-    if (!capture || capture.uploaded || capture.uploading || !capture.capture_id || !capture.samples.length) {
+  async function uploadRawCaptureIfNeeded(capture, { force = false } = {}) {
+    if (
+      !capture
+      || capture.uploaded
+      || capture.uploading
+      || !capture.capture_id
+      || (!force && !capture.samples.length)
+      || (capture.samples.length < capture.target_sample_count && !force)
+    ) {
       return;
     }
     console.log(
@@ -390,6 +401,7 @@ function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureC
         sample_rate: capture.sample_rate,
         sample_count: capture.samples.length,
         target_sample_count: capture.target_sample_count,
+        upload_after_ms: capture.upload_after_ms,
         started_at_ms: capture.started_at_ms,
         completed_at_ms: null,
         uploaded: false,
@@ -432,6 +444,7 @@ function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureC
           sample_rate: capture.sample_rate,
           sample_count: capture.samples.length,
           target_sample_count: capture.target_sample_count,
+          upload_after_ms: capture.upload_after_ms,
           started_at_ms: capture.started_at_ms,
           completed_at_ms: capture.completed_at_ms,
           uploaded: true,
@@ -456,6 +469,7 @@ function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureC
           sample_rate: capture.sample_rate,
           sample_count: capture.samples.length,
           target_sample_count: capture.target_sample_count,
+          upload_after_ms: capture.upload_after_ms,
           started_at_ms: capture.started_at_ms,
           completed_at_ms: null,
           uploaded: false,
@@ -548,6 +562,15 @@ function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureC
           if (rawSamples.length >= targetSampleCount && !rawCapture.uploading) {
             void uploadRawCaptureIfNeeded(rawCapture);
           }
+        }
+        const uploadAfterMs = Number(rawCapture.upload_after_ms || 0);
+        if (
+          !rawCapture.uploading
+          && rawSamples.length > 0
+          && uploadAfterMs > 0
+          && Date.now() >= uploadAfterMs
+        ) {
+          void uploadRawCaptureIfNeeded(rawCapture, { force: true });
         }
       }
       const next = {
@@ -683,7 +706,7 @@ function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureC
     }
     const flushAfterMs = Math.max(1000, (normalized.target_duration_sec + 1.0) * 1000);
     const timer = setTimeout(() => {
-      void uploadRawCaptureIfNeeded(rawCaptureRef.current);
+      void uploadRawCaptureIfNeeded(rawCaptureRef.current, { force: true });
     }, flushAfterMs);
     return () => {
       clearTimeout(timer);

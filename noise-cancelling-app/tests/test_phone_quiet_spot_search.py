@@ -213,7 +213,7 @@ def test_success_gate_rejects_loud_or_short_candidate() -> None:
     assert result["failed_checks"] == ["duration", "instant_worsening", "peak"]
 
 
-def test_build_final_hold_raw_capture_config_scopes_capture_to_hold_window() -> None:
+def test_build_final_hold_raw_capture_config_uses_bounded_capture_window() -> None:
     candidate = quiet.Candidate(frequency_hz=180.0, amplitude=0.012, phase_deg=144.0)
 
     config = quiet.build_final_hold_raw_capture_config(
@@ -228,8 +228,7 @@ def test_build_final_hold_raw_capture_config_scopes_capture_to_hold_window() -> 
     assert config["label"] == "final_hold_predictive_180hz"
     assert config["sample_rate"] == 48000
     assert config["capture_id"].startswith("raw_")
-    assert config["target_duration_sec"] > 30.0
-    assert config["target_duration_sec"] >= 31.0
+    assert config["target_duration_sec"] == 0.1
 
 
 def test_final_hold_raw_capture_wait_timeout_is_bounded() -> None:

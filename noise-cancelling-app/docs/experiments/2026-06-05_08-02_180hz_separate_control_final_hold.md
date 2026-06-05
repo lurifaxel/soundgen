@@ -43,11 +43,13 @@ Stop when the separate control and candidate captures both complete cleanly and 
 1. Inspect the target UI/device state.
 2. Create or update this note.
 3. Verify the actual hardware in use, and do not assume a device chain from memory or prior runs.
-4. Run the smallest meaningful rerun.
-5. Check that the raw WAV artifacts are complete before interpreting the hold result.
+4. Use the bounded 0.1-second raw-capture window for the separate control and candidate final hold.
+5. Run the smallest meaningful rerun.
+6. Check that the raw WAV artifacts are complete before interpreting the hold result.
 
 ## Expected Failure Mode
 The separate control still does not make the candidate hold trustworthy, which would mean the candidate or authority balance still needs work even with clean capture shape.
+If the raw WAV capture still does not upload, the final-hold capture window or lifecycle still needs work even though the control/candidate comparison itself is valid.
 
 ## Artifacts
 - `runs/phone_quiet_spot_search/.../report.json`
@@ -59,6 +61,7 @@ The separate control still does not make the candidate hold trustworthy, which w
 - Only the authority-calibration artifact was produced before the script stopped:
   - `runs/phone_quiet_spot_search/20260605-080230_phone_quiet_spot_search/authority_calibration/20260605-080231_phone_source_authority/report.json`
 - That report showed `all_have_authority: true`, but the raw tone fields were still effectively unmeasured during the calibration window, so the separate-control comparison never started.
+- The raw-capture path is now being hardened with a buffer-driven upload fallback and an explicit upload deadline in phone status, because the quiet-spot hold can outlive a timer-only trigger.
 
 ## Decision
 - `repeat`
@@ -67,4 +70,6 @@ The separate control still does not make the candidate hold trustworthy, which w
 The separate-control approach is still the right shape, but the current rerun did not make it past calibration, so the next step is to make the calibration window itself reliable enough to produce the final control/candidate comparison.
 
 ## Next Step
-Make the authority/calibration stage complete cleanly under the separate-control flow, then rerun the fixed `180 Hz` candidate with a separate final control capture and compare the result against the predictive run.
+Rerun the fixed `180 Hz` candidate with the bounded separate final control capture and compare the result against the predictive run.
+If the 10-second hold still does not produce raw WAV artifacts, run a 1-second lifecycle debug on the same code path to isolate whether the raw-capture upload itself is healthy.
+If the buffer-driven upload fallback still does not complete the capture, isolate the phone app raw-capture lifecycle from the hold logic and test it with the separate upload diagnostic path.

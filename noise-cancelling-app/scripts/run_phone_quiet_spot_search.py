@@ -487,15 +487,16 @@ def build_final_hold_raw_capture_config(
     settle_sec: float,
     score_sec: float,
     poll_sec: float,
+    capture_sec: float = 0.1,
 ) -> dict[str, Any]:
     capture_id = make_command_id("raw")
-    target_duration_sec = float(settle_sec) + float(score_sec) + max(0.5, float(poll_sec))
+    target_duration_sec = max(float(capture_sec), 0.1)
     return {
         "enabled": True,
         "capture_id": capture_id,
         "label": sanitize_capture_label(f"{phase_label}_{int(round(candidate.frequency_hz))}hz"),
         "sample_rate": 48000,
-        "target_duration_sec": max(0.1, target_duration_sec),
+        "target_duration_sec": target_duration_sec,
     }
 
 
