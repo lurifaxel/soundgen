@@ -290,7 +290,17 @@ def test_continuous_predictive_tracker_uses_complex_step_on_real_180hz_sample() 
     assert tracker.last_update_reason == "complex_step"
     assert tracker.update_count == 1
     assert quiet.candidate_key(next_candidate) != quiet.candidate_key(candidate)
+    current_complex = complex(
+        candidate.amplitude * np.cos(np.deg2rad(candidate.phase_deg)),
+        candidate.amplitude * np.sin(np.deg2rad(candidate.phase_deg)),
+    )
+    next_complex = complex(
+        next_candidate.amplitude * np.cos(np.deg2rad(next_candidate.phase_deg)),
+        next_candidate.amplitude * np.sin(np.deg2rad(next_candidate.phase_deg)),
+    )
+    assert abs(abs(next_complex - current_complex) - 0.0025) < 1e-9
     summary = tracker.summary()
     assert summary["use_complex_step"] is True
+    assert summary["normalize_complex_step"] is True
     assert summary["complex_step_gain"] == 0.25
     assert summary["complex_step_max_update_magnitude"] == 0.01

@@ -92,6 +92,7 @@ class ContinuousPredictiveTracker:
         min_confidence_db: float = 0.0,
         min_stability_score: float = 0.0,
         use_complex_step: bool = False,
+        normalize_complex_step: bool = True,
         complex_step_gain: float = 0.25,
         complex_step_max_update_magnitude: float = 0.01,
     ) -> None:
@@ -104,6 +105,7 @@ class ContinuousPredictiveTracker:
         self.min_confidence_db = float(min_confidence_db)
         self.min_stability_score = float(min_stability_score)
         self.use_complex_step = bool(use_complex_step)
+        self.normalize_complex_step = bool(normalize_complex_step)
         self.complex_step_gain = float(complex_step_gain)
         self.complex_step_max_update_magnitude = float(complex_step_max_update_magnitude)
         self.phase_bias_deg: float | None = None
@@ -134,7 +136,10 @@ class ContinuousPredictiveTracker:
             float(current_candidate.amplitude) * math.cos(math.radians(float(current_candidate.phase_deg))),
             float(current_candidate.amplitude) * math.sin(math.radians(float(current_candidate.phase_deg))),
         )
-        correction_complex = -float(self.complex_step_gain) * error_complex
+        if self.normalize_complex_step and abs(error_complex) > 1e-12:
+            correction_complex = -float(self.complex_step_gain) * 0.01 * (error_complex / abs(error_complex))
+        else:
+            correction_complex = -float(self.complex_step_gain) * error_complex
         correction_magnitude = abs(correction_complex)
         if correction_magnitude > float(self.complex_step_max_update_magnitude) and correction_magnitude > 1e-12:
             correction_complex *= float(self.complex_step_max_update_magnitude) / correction_magnitude
@@ -273,6 +278,7 @@ class ContinuousPredictiveTracker:
             "horizon_sec": self.horizon_sec,
             "amplitude_step": self.amplitude_step,
             "use_complex_step": self.use_complex_step,
+            "normalize_complex_step": self.normalize_complex_step,
             "complex_step_gain": self.complex_step_gain,
             "complex_step_max_update_magnitude": self.complex_step_max_update_magnitude,
             "update_count": self.update_count,
@@ -1706,6 +1712,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "final_hold_predictive_horizon_sec": args.final_hold_predictive_horizon_sec,
         "final_hold_predictive_amplitude_step": args.final_hold_predictive_amplitude_step,
         "final_hold_predictive_use_complex_step": bool(args.final_hold_predictive_track),
+        "final_hold_predictive_normalize_complex_step": bool(args.final_hold_predictive_track),
         "final_hold_predictive_complex_step_gain": complex_step_config.gain,
         "final_hold_predictive_complex_step_max_update_magnitude": complex_step_config.max_update_magnitude,
         "target_reduction_db": args.target_reduction_db,
@@ -2041,6 +2048,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                         min_confidence_db=0.5,
                         min_stability_score=0.0,
                         use_complex_step=True,
+                        normalize_complex_step=True,
                         complex_step_gain=complex_step_config.gain,
                         complex_step_max_update_magnitude=complex_step_config.max_update_magnitude,
                     )
