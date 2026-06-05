@@ -47,6 +47,24 @@ def test_should_replace_best_uses_reduction_db() -> None:
     assert quiet.should_replace_best({"reduction_db": None}, {"reduction_db": 0.2}) is False
 
 
+def test_should_replace_best_prefers_quieter_candidate_on_tie() -> None:
+    louder = {
+        "candidate": {"frequency_hz": 180.0, "amplitude": 0.09, "phase_deg": 354.15},
+        "reduction_db": 0.0,
+        "tone_reduction_db": 0.0,
+        "priority_score": 0.0009673600230762247,
+    }
+    quieter = {
+        "candidate": {"frequency_hz": 180.0, "amplitude": 0.045, "phase_deg": 354.15},
+        "reduction_db": 0.0,
+        "tone_reduction_db": 0.0,
+        "priority_score": 0.0009673600230762247,
+    }
+
+    assert quiet.should_replace_best(quieter, louder) is True
+    assert quiet.should_replace_best(louder, quieter) is False
+
+
 def test_top_unique_scores_keeps_best_per_candidate() -> None:
     scores = [
         {"candidate": {"frequency_hz": 80.0, "amplitude": 0.09, "phase_deg": 0.0}, "reduction_db": 2.0},
@@ -58,6 +76,27 @@ def test_top_unique_scores_keeps_best_per_candidate() -> None:
     selected = quiet.top_unique_scores(scores, 2)
 
     assert [score["reduction_db"] for score in selected] == [8.0, 4.0]
+
+
+def test_top_unique_scores_prefers_quieter_ties() -> None:
+    scores = [
+        {
+            "candidate": {"frequency_hz": 180.0, "amplitude": 0.09, "phase_deg": 354.15},
+            "reduction_db": 0.0,
+            "tone_reduction_db": 0.0,
+            "priority_score": 0.0009673600230762247,
+        },
+        {
+            "candidate": {"frequency_hz": 180.0, "amplitude": 0.045, "phase_deg": 354.15},
+            "reduction_db": 0.0,
+            "tone_reduction_db": 0.0,
+            "priority_score": 0.0009673600230762247,
+        },
+    ]
+
+    selected = quiet.top_unique_scores(scores, 1)
+
+    assert selected[0]["candidate"]["amplitude"] == 0.045
 
 
 def test_summarize_confirmation_uses_valid_reductions() -> None:

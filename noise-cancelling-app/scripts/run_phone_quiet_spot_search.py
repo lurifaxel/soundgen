@@ -1089,7 +1089,23 @@ def should_replace_best(score: dict[str, Any], best_score: dict[str, Any] | None
         return False
     priority = numeric_or_none(score.get("priority_score"))
     best_priority = numeric_or_none(best_score.get("priority_score"))
-    return priority is not None and (best_priority is None or priority > best_priority)
+    if priority is not None and best_priority is not None:
+        if priority > best_priority + 1e-9:
+            return True
+        if priority < best_priority - 1e-9:
+            return False
+    elif priority is not None:
+        return True
+    candidate = score.get("candidate") if isinstance(score.get("candidate"), dict) else None
+    best_candidate = best_score.get("candidate") if isinstance(best_score, dict) and isinstance(best_score.get("candidate"), dict) else None
+    candidate_amplitude = numeric_or_none(candidate.get("amplitude")) if isinstance(candidate, dict) else None
+    best_candidate_amplitude = numeric_or_none(best_candidate.get("amplitude")) if isinstance(best_candidate, dict) else None
+    if candidate_amplitude is not None and best_candidate_amplitude is not None:
+        if candidate_amplitude < best_candidate_amplitude - 1e-9:
+            return True
+        if candidate_amplitude > best_candidate_amplitude + 1e-9:
+            return False
+    return False
 
 
 def candidate_key(candidate: Candidate) -> tuple[float, float, float]:
@@ -1119,6 +1135,7 @@ def top_unique_scores(scores: list[dict[str, Any]], count: int) -> list[dict[str
             float(score["tone_reduction_db"]) if score.get("tone_reduction_db") is not None else float(score.get("reduction_db", float("-inf"))),
             float(score["reduction_db"]) if score.get("reduction_db") is not None else float("-inf"),
             float(score["priority_score"]) if score.get("priority_score") is not None else float("-inf"),
+            -float(score["candidate"]["amplitude"]) if isinstance(score.get("candidate"), dict) and isinstance(score["candidate"].get("amplitude"), (int, float)) else float("-inf"),
         ),
         reverse=True,
     )
