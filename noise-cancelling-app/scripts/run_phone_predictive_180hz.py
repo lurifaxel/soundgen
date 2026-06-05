@@ -5,11 +5,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+import numpy as np
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -70,6 +73,70 @@ def load_seed_candidate_from_report(path: str | None) -> tuple[dict[str, Any] | 
         },
     }
     return metadata["seed_candidate"], metadata
+
+
+def load_authority_seed_candidate_from_report(path: str | None) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    if not path:
+        return None, None
+    report_path = Path(path)
+    if not report_path.exists():
+        raise FileNotFoundError(f"missing authority report: {report_path}")
+    report = load_json(report_path)
+    if not isinstance(report, dict):
+        raise SystemExit(f"authority report is malformed: {report_path}")
+    frequencies = report.get("frequencies")
+    if not isinstance(frequencies, list) or not frequencies:
+        return None, None
+    summary_candidates = [entry for entry in frequencies if isinstance(entry, dict)]
+    if not summary_candidates:
+        return None, None
+    target_frequency = 180.0
+    summary = min(
+        summary_candidates,
+        key=lambda entry: abs(float(entry.get("frequency_hz", target_frequency)) - target_frequency),
+    )
+    source_tone_mag = summary.get("source_tone_mag_dbfs")
+    source_tone_phase = summary.get("source_tone_phase_deg")
+    best_anti_tone_mag = summary.get("best_anti_tone_mag_dbfs")
+    best_anti_tone_phase = summary.get("best_anti_tone_phase_deg")
+    best_anti_amplitude = summary.get("best_anti_amplitude")
+    if not all(isinstance(value, (int, float)) for value in (source_tone_mag, source_tone_phase, best_anti_tone_mag, best_anti_tone_phase, best_anti_amplitude)):
+        raise SystemExit(f"authority report contains an invalid frequency summary: {json.dumps(summary, indent=2)}")
+    config = report.get("config") if isinstance(report.get("config"), dict) else {}
+    authority_source_amplitude = float(config.get("source_amplitude") or 1.0)
+    target_source_amplitude = 0.04
+    amplitude_scale_db = 20.0 * math.log10(max(target_source_amplitude, 1e-12) / max(authority_source_amplitude, 1e-12))
+    target_source_tone_mag = float(source_tone_mag) + amplitude_scale_db
+    anti_gain_db = target_source_tone_mag - float(best_anti_tone_mag)
+    seed_amplitude = float(
+        np.clip(
+            float(best_anti_amplitude) * 10.0 ** (anti_gain_db / 20.0),
+            0.0,
+            0.18,
+        )
+    )
+    seed_phase = float((float(source_tone_phase) + 180.0 - float(best_anti_tone_phase)) % 360.0)
+    candidate = {
+        "frequency_hz": target_frequency,
+        "amplitude": seed_amplitude,
+        "phase_deg": seed_phase,
+    }
+    metadata = {
+        "authority_report": str(report_path),
+        "seed_source": "authority_report",
+        "seed_candidate": candidate,
+        "authority_frequency_hz": float(summary.get("frequency_hz", target_frequency)),
+        "source_tone_mag_dbfs": float(source_tone_mag),
+        "source_tone_phase_deg": float(source_tone_phase),
+        "best_anti_tone_mag_dbfs": float(best_anti_tone_mag),
+        "best_anti_tone_phase_deg": float(best_anti_tone_phase),
+        "best_anti_amplitude": float(best_anti_amplitude),
+        "authority_source_amplitude": authority_source_amplitude,
+        "target_source_amplitude": target_source_amplitude,
+        "target_source_tone_mag_dbfs": target_source_tone_mag,
+        "anti_gain_db": anti_gain_db,
+    }
+    return candidate, metadata
 
 
 def latest_run_dir(base_dir: Path) -> Path:
@@ -154,10 +221,15 @@ def build_health_command(args: argparse.Namespace) -> list[str]:
 
 
 def build_experiment_wrapper_command(args: argparse.Namespace) -> list[str]:
+    authority_report = getattr(args, "authority_report", None)
     seed_report = getattr(args, "seed_report", str(DEFAULT_SEED_REPORT))
-    seed_candidate, _seed_metadata = load_seed_candidate_from_report(seed_report)
+    seed_candidate, _seed_metadata = load_authority_seed_candidate_from_report(authority_report)
+    if seed_candidate is None:
+        seed_candidate, _seed_metadata = load_seed_candidate_from_report(seed_report)
     if seed_candidate is None:
         raise SystemExit(f"predictive 180 Hz launcher requires a usable seed report: {seed_report}")
+    seed_amplitude = f"{float(seed_candidate['amplitude']):g}"
+    seed_phase_deg = f"{float(seed_candidate['phase_deg']):g}"
     return [
         sys.executable,
         str(WRAPPER_SCRIPT),
@@ -193,14 +265,15 @@ def build_experiment_wrapper_command(args: argparse.Namespace) -> list[str]:
         "--source-amplitude",
         f"{args.source_amplitude:g}",
         "--skip-source-calibration",
+        "--skip-authority-seed",
         "--search-frequencies-hz",
         "180",
         "--search-mode",
         "grid",
         "--search-amplitudes",
-        args.search_amplitudes,
+        seed_amplitude,
         "--search-phases-deg",
-        args.search_phases_deg,
+        seed_phase_deg,
         "--spsa-rounds",
         str(args.spsa_rounds),
         "--baseline-sec",
@@ -211,10 +284,9 @@ def build_experiment_wrapper_command(args: argparse.Namespace) -> list[str]:
         "--seed-frequency-hz",
         f"{float(seed_candidate['frequency_hz']):g}",
         "--seed-amplitude",
-        f"{float(seed_candidate['amplitude']):g}",
+        seed_amplitude,
         "--seed-phase-deg",
-        f"{float(seed_candidate['phase_deg']):g}",
-        *(["--authority-report", args.authority_report] if getattr(args, "authority_report", None) else []),
+        seed_phase_deg,
         "--confirmation-candidates",
         str(args.confirmation_candidates),
         "--confirmation-repeats",

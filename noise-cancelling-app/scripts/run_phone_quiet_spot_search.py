@@ -1850,6 +1850,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "interleave_control": args.interleave_control,
         "secondary_path_ir": args.secondary_path_ir,
         "secondary_path_report": args.secondary_path_report,
+        "skip_authority_seed": bool(args.skip_authority_seed),
         "source_visibility_calibration": source_visibility_calibration,
         "algorithm_note": "Optimizer scores candidate anti-tones from phone RMS plus low-frequency telemetry; it does not read the source fixture frequency.",
     }
@@ -1857,15 +1858,22 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
 
     authority_seed_candidate: Candidate | None = None
     authority_seed: dict[str, Any] | None = None
-    if args.authority_report:
-        authority_seed_candidate, authority_seed = build_authority_seed_candidate(args)
-    else:
-        authority_seed_candidate, authority_seed = run_authority_self_calibration(
-            args=args,
-            run_dir=run_dir,
-        )
+    if not args.skip_authority_seed:
+        if args.authority_report:
+            authority_seed_candidate, authority_seed = build_authority_seed_candidate(args)
+        else:
+            authority_seed_candidate, authority_seed = run_authority_self_calibration(
+                args=args,
+                run_dir=run_dir,
+            )
     if authority_seed_candidate is not None and authority_seed is not None:
         config["authority_seed"] = authority_seed
+        (run_dir / "config.json").write_text(json.dumps(config, indent=2) + "\n")
+    elif args.skip_authority_seed:
+        config["authority_seed"] = {
+            "seed_source": "skipped",
+            "skip_authority_seed": True,
+        }
         (run_dir / "config.json").write_text(json.dumps(config, indent=2) + "\n")
 
     all_samples: list[dict[str, Any]] = []
@@ -2592,6 +2600,11 @@ def main() -> int:
     parser.add_argument("--secondary-path-ir", default=None)
     parser.add_argument("--secondary-path-report", default=None)
     parser.add_argument("--authority-report", default=None)
+    parser.add_argument(
+        "--skip-authority-seed",
+        action="store_true",
+        help="Do not run authority self-calibration or inject an authority-derived seed candidate.",
+    )
     parser.add_argument("--skip-source-calibration", action="store_true")
     parser.add_argument("--seed-frequency-hz", type=float, default=None)
     parser.add_argument("--seed-amplitude", type=float, default=None)
