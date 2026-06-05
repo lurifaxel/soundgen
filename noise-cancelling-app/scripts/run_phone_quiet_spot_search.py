@@ -500,7 +500,7 @@ def build_final_hold_raw_capture_config(
 
 
 def final_hold_raw_capture_wait_timeout_sec(*, settle_sec: float, hold_sec: float) -> float:
-    return max(45.0, float(settle_sec) + float(hold_sec) + 20.0)
+    return max(90.0, float(settle_sec) + float(hold_sec) + 20.0)
 
 
 def raw_capture_artifact_paths(phone_server_run_dir: Path, raw_capture: dict[str, Any]) -> dict[str, str]:

@@ -11,12 +11,14 @@
 - The best gated predictive hold improved from the earlier negative predictive collapse to a small positive tone reduction, but it still failed the `10 s` gate.
 - The fixed-hold interleaved comparison remains stronger than the gated predictive hold, which means the tracker is still dragging the candidate away from a better stationary solution.
 - The final-hold raw capture now completes when the timeout is long enough, so the report can be trusted as a full artifact set instead of a partial upload snapshot.
+- The interleaved fixed-hold path can still leave the final raw-capture artifact incomplete even when the telemetry result is strong, so the capture lifecycle is a separate concern from the hold score.
 
 ## What Seems Non-Viable
 - More sweep breadth is not the main fix.
 - Pure telemetry-driven hold scoring is still too coarse.
 - Aggressive continuous tracking without better authority balance still hurts this geometry.
 - A shorter raw-capture wait is not acceptable for the final hold because it can leave the report pointing at incomplete WAV artifacts.
+- Interleaved source-only control plus candidate raw-capture can still fail to complete cleanly, so the next trustworthy raw-audio comparison may need a different capture shape.
 
 ## What Still Looks Plausible
 - Smaller or rarer tracker updates around the repeatable candidate.
@@ -44,3 +46,4 @@
 - The gated tracker is better than the earlier fully collapsing predictor, but it is still worse than the fixed-hold comparison.
 - The raw-score candidate path remains the best baseline for further tuning.
 - The timeout fix makes the final-hold evidence complete enough to use as the new baseline.
+- The interleaved fixed-hold baseline still needs a more reliable raw-capture shape before it can be treated as the definitive raw-audio baseline.
