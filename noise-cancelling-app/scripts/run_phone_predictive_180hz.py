@@ -25,7 +25,7 @@ PREPARE_RUN_ROOT = ROOT / "runs" / "phone_testbed_setup"
 AUTHORITY_RUN_ROOT = ROOT / "runs" / "phone_source_authority"
 AUTHORITY_FRESH_RUN_ROOT = ROOT / "runs" / "phone_source_authority_fresh_180"
 DEFAULT_SOURCE_AMPLITUDE = 0.04
-DEFAULT_HEALTH_SOURCE_AMPLITUDE = 0.08
+DEFAULT_HEALTH_SOURCE_AMPLITUDE = 0.06
 
 
 def run_command(cmd: list[str], *, label: str, verbose: bool = False) -> subprocess.CompletedProcess[str]:
@@ -305,7 +305,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--verbose", action="store_true")
     parser.add_argument("--source-amplitude", type=float, default=DEFAULT_SOURCE_AMPLITUDE)
     parser.add_argument("--health-source-amplitude", type=float, default=DEFAULT_HEALTH_SOURCE_AMPLITUDE)
-    parser.add_argument("--health-source-amplitude-fallback", type=float, default=0.12)
+    parser.add_argument("--health-source-amplitude-fallback", type=float, default=0.10)
     parser.add_argument("--health-anti-amplitude", type=float, default=0.018)
     parser.add_argument("--health-settle-sec", type=float, default=0.2)
     parser.add_argument("--health-segment-sec", type=float, default=1.0)
