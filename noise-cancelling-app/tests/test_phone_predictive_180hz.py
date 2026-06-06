@@ -275,6 +275,19 @@ def test_load_report_pointer_returns_cached_setup_report(tmp_path) -> None:
     assert selected == report_path
 
 
+def test_load_report_pointer_returns_cached_experiment_report(tmp_path) -> None:
+    base_dir = tmp_path / "runs"
+    report_path = base_dir / "20260606-120000_phone_predictive_180hz" / "report.json"
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text("{}", encoding="utf-8")
+    pointer_path = base_dir / "latest_report.json"
+    pointer_path.write_text(json.dumps({"report_path": str(report_path)}), encoding="utf-8")
+
+    selected = predictive.load_report_pointer(base_dir, "latest_report.json")
+
+    assert selected == report_path
+
+
 def test_discover_latest_authority_seed_prefers_pointer(monkeypatch, tmp_path) -> None:
     fresh_root = tmp_path / "fresh"
     legacy_root = tmp_path / "legacy"

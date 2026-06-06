@@ -535,7 +535,11 @@ def main() -> int:
     experiment_cmd = build_experiment_wrapper_command(args)
     run_command(experiment_cmd, label="experiment", verbose=args.verbose)
 
-    run_dir = latest_run_dir(Path(args.experiment_run_root))
+    run_report_pointer = load_report_pointer(Path(args.experiment_run_root), "latest_report.json")
+    if run_report_pointer is None:
+        run_dir = latest_run_dir(Path(args.experiment_run_root))
+    else:
+        run_dir = run_report_pointer.parent
     report_path = run_dir / "report.json"
     if not report_path.exists():
         raise FileNotFoundError(f"missing report.json in {run_dir}")
