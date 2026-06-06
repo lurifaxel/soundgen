@@ -353,6 +353,12 @@ def build_experiment_wrapper_command(args: argparse.Namespace) -> list[str]:
         f"{args.final_hold_predictive_horizon_sec:g}",
         "--final-hold-predictive-amplitude-step",
         f"{args.final_hold_predictive_amplitude_step:g}",
+        "--final-hold-predictive-min-confidence-db",
+        "1.0",
+        "--target-reduction-db",
+        "5.0",
+        "--required-success-sec",
+        "5.0",
         "--interleave-control",
     ]
 

@@ -2203,7 +2203,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                         min_confidence_db=float(args.final_hold_predictive_min_confidence_db),
                         min_stability_score=0.0,
                         use_complex_step=True,
-                        normalize_complex_step=True,
+                        normalize_complex_step=False,
                         complex_step_gain=complex_step_config.gain,
                         complex_step_max_update_magnitude=complex_step_config.max_update_magnitude,
                     )

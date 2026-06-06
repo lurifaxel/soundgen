@@ -57,6 +57,9 @@ def test_predictive_wrapper_includes_final_hold_raw_capture_flag() -> None:
     cmd = predictive.build_experiment_wrapper_command(args)
 
     assert "--final-hold-raw-capture" in cmd
+    assert cmd[cmd.index("--target-reduction-db") + 1] == "5.0"
+    assert cmd[cmd.index("--required-success-sec") + 1] == "5.0"
+    assert cmd[cmd.index("--final-hold-predictive-min-confidence-db") + 1] == "1.0"
 
 
 def test_predictive_wrapper_enables_raw_audio_scoring() -> None:
