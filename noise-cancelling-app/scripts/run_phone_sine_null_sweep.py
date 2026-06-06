@@ -404,14 +404,14 @@ def main() -> int:
         baseline_trials: list[dict[str, Any]] = []
 
         source_stream = sd.OutputStream(
-            device=args.source_output_device,
+            device=source_device_index,
             channels=2,
             samplerate=44100,
             dtype="float32",
             callback=SineCallback(source_state, 44100),
         )
         anti_stream = sd.OutputStream(
-            device=args.anti_output_device,
+            device=anti_device_index,
             channels=2,
             samplerate=48000,
             dtype="float32",

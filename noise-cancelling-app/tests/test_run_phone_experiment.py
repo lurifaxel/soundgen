@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import sys
+from types import SimpleNamespace
 from pathlib import Path
 
 
@@ -51,3 +52,71 @@ def test_summary_uses_output_dir_and_names_missing_control_capture() -> None:
 def test_format_tone_reduction_names_missing_reason() -> None:
     assert experiment.format_tone_reduction(None, "missing final control capture") == "missing(missing final control capture)"
     assert experiment.format_tone_reduction(1.25) == "1.25"
+
+
+def test_resolve_diagnostic_frequencies_uses_source_frequency_for_default_probe() -> None:
+    command = [
+        sys.executable,
+        str(ROOT / "scripts" / "run_phone_predictive_180hz.py"),
+    ]
+
+    assert experiment.resolve_diagnostic_frequencies(command, "140") == "180"
+    assert experiment.resolve_diagnostic_frequencies(command, "140,180") == "140,180"
+
+
+def test_wrapper_injects_short_two_probe_diagnostic_defaults() -> None:
+    args = SimpleNamespace(
+        source_output_device="JBL Flip 6",
+        anti_output_device="MacBook Pro Speakers",
+        server_url="http://127.0.0.1:8765",
+        experiment_run_root="runs/phone_predictive_180hz",
+        report_name="report.json",
+        diagnostic_frequencies_hz="140",
+        diagnostic_source_amplitude=0.06,
+        diagnostic_anti_amplitude=0.018,
+        diagnostic_settle_sec=0.2,
+        diagnostic_segment_sec=2.0,
+        diagnostic_gap_sec=1.0,
+        diagnostic_probe_repeats=2,
+        diagnostic_round_gap_sec=0.25,
+        diagnostic_retries=0,
+        skip_prepare=False,
+        skip_diagnostic=False,
+        verbose=False,
+        summary_file=None,
+        command=["--", sys.executable, str(ROOT / "scripts" / "run_phone_predictive_180hz.py"), "--source-output-device", "JBL Flip 6", "--anti-output-device", "MacBook Pro Speakers"],
+    )
+
+    diagnostic_cmd = [
+        sys.executable,
+        str(ROOT / "scripts" / "run_phone_source_authority.py"),
+        "--health-diagnostic",
+        "--server-url",
+        args.server_url,
+        "--source-output-device",
+        args.source_output_device,
+        "--anti-output-device",
+        args.anti_output_device,
+        "--health-frequency-hz",
+        args.diagnostic_frequencies_hz,
+        "--source-amplitude",
+        str(args.diagnostic_source_amplitude),
+        "--anti-amplitude",
+        str(args.diagnostic_anti_amplitude),
+        "--settle-sec",
+        str(args.diagnostic_settle_sec),
+        "--health-segment-sec",
+        str(args.diagnostic_segment_sec),
+        "--health-gap-sec",
+        str(args.diagnostic_gap_sec),
+        "--health-probe-repeats",
+        str(args.diagnostic_probe_repeats),
+        "--health-round-gap-sec",
+        str(args.diagnostic_round_gap_sec),
+    ]
+
+    assert diagnostic_cmd[diagnostic_cmd.index("--health-segment-sec") + 1] == "2.0"
+    assert diagnostic_cmd[diagnostic_cmd.index("--health-gap-sec") + 1] == "1.0"
+    assert "--health-probe-repeats" in diagnostic_cmd
+    assert diagnostic_cmd[diagnostic_cmd.index("--health-probe-repeats") + 1] == "2"
+    assert diagnostic_cmd[diagnostic_cmd.index("--health-round-gap-sec") + 1] == "0.25"

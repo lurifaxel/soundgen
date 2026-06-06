@@ -535,14 +535,14 @@ def run_health_diagnostic(args: argparse.Namespace) -> dict[str, Any]:
     wavfile.write(anti_waveform_path, args.anti_sample_rate, waveform_info["anti_wave"].astype(np.float32))
 
     source_stream = sd.OutputStream(
-        device=args.source_output_device,
+        device=source_device_index,
         channels=2,
         samplerate=args.source_sample_rate,
         dtype="float32",
         callback=SineCallback(source_state, args.source_sample_rate),
     )
     anti_stream = sd.OutputStream(
-        device=args.anti_output_device,
+        device=anti_device_index,
         channels=2,
         samplerate=args.anti_sample_rate,
         dtype="float32",
@@ -720,6 +720,21 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     run_dir = Path(args.output_dir) / started_at.strftime("%Y%m%d-%H%M%S_phone_source_authority")
     run_dir.mkdir(parents=True, exist_ok=True)
 
+    source_device_index, source_device_name = resolve_sounddevice_output_device_spec(
+        args.source_output_device,
+        role="source",
+    )
+    anti_device_index, anti_device_name = resolve_sounddevice_output_device_spec(
+        args.anti_output_device,
+        role="anti",
+    )
+    if source_device_index == anti_device_index:
+        raise RuntimeError(
+            "source and anti output devices resolve to the same physical output; "
+            f"source={args.source_output_device!r}->{source_device_index}:{source_device_name}, "
+            f"anti={args.anti_output_device!r}->{anti_device_index}:{anti_device_name}"
+        )
+
     post_phone_command(args.server_url, build_mic_meter_command(True))
     initial_status = wait_for_phone_mic_meter_ready(args.server_url)
     if initial_status.get("screen") != "phone-noise-source":
@@ -738,8 +753,13 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "started_utc": started_at.isoformat(),
         "server_url": args.server_url,
         "frequencies_hz": frequencies,
-        "source_output_device": args.source_output_device,
-        "anti_output_device": args.anti_output_device,
+        "source_output_device": source_device_index,
+        "source_output_device_spec": str(args.source_output_device),
+        "source_output_device_name": source_device_name,
+        "anti_output_device": anti_device_index,
+        "anti_output_device_spec": str(args.anti_output_device),
+        "anti_output_device_name": anti_device_name,
+        "same_output_device": source_device_index == anti_device_index,
         "source_amplitude": args.source_amplitude,
         "anti_amplitudes": anti_amplitudes,
         "source_sample_rate": args.source_sample_rate,
@@ -752,14 +772,14 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     (run_dir / "config.json").write_text(json.dumps(config, indent=2) + "\n")
 
     source_stream = sd.OutputStream(
-        device=args.source_output_device,
+        device=source_device_index,
         channels=2,
         samplerate=args.source_sample_rate,
         dtype="float32",
         callback=SineCallback(source_state, args.source_sample_rate),
     )
     anti_stream = sd.OutputStream(
-        device=args.anti_output_device,
+        device=anti_device_index,
         channels=2,
         samplerate=args.anti_sample_rate,
         dtype="float32",

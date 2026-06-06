@@ -183,6 +183,14 @@ def summarize_command(command: list[str]) -> dict[str, Any]:
     }
 
 
+def resolve_diagnostic_frequencies(command: list[str], diagnostic_frequencies_hz: str) -> str:
+    if diagnostic_frequencies_hz != "140":
+        return diagnostic_frequencies_hz
+    if len(command) >= 2 and Path(command[1]).name == "run_phone_predictive_180hz.py":
+        return "180"
+    return diagnostic_frequencies_hz
+
+
 def normalize_experiment_command(command: list[str], *, source_amplitude: float) -> list[str]:
     if len(command) < 2:
         return command
@@ -236,10 +244,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--diagnostic-frequencies-hz", default="140")
     parser.add_argument("--diagnostic-source-amplitude", type=float, default=0.06)
     parser.add_argument("--diagnostic-anti-amplitude", type=float, default=0.018)
-    parser.add_argument("--diagnostic-settle-sec", type=float, default=0.25)
+    parser.add_argument("--diagnostic-settle-sec", type=float, default=0.2)
     parser.add_argument("--diagnostic-segment-sec", type=float, default=2.0)
-    parser.add_argument("--diagnostic-gap-sec", type=float, default=2.0)
-    parser.add_argument("--diagnostic-retries", type=int, default=2, help="How many extra times to retry the health diagnostic if the source gate fails.")
+    parser.add_argument("--diagnostic-gap-sec", type=float, default=1.0)
+    parser.add_argument("--diagnostic-probe-repeats", type=int, default=2)
+    parser.add_argument("--diagnostic-round-gap-sec", type=float, default=0.25)
+    parser.add_argument("--diagnostic-retries", type=int, default=0, help="How many extra times to retry the health diagnostic if the source gate fails.")
     parser.add_argument("--skip-prepare", action="store_true")
     parser.add_argument("--skip-diagnostic", action="store_true")
     parser.add_argument("--verbose", action="store_true", help="Print child command output instead of keeping the wrapper quiet.")
@@ -283,6 +293,7 @@ def main() -> int:
     diag_report: dict[str, Any] = {}
     diag_report_path: str | None = None
     diag_attempts: list[dict[str, Any]] = []
+    diagnostic_frequencies_hz = args.diagnostic_frequencies_hz
 
     if not args.skip_prepare:
         run_command([sys.executable, str(PREPARE_SCRIPT)], label="prepare", verbose=args.verbose)
@@ -295,6 +306,7 @@ def main() -> int:
             raise SystemExit(f"hardware prep failed: {json.dumps(prep_summary, indent=2)}")
 
     if not args.skip_diagnostic:
+        diagnostic_frequencies_hz = resolve_diagnostic_frequencies(command, diagnostic_frequencies_hz)
         print(
             "[diagnostic-route]",
             f"source={args.source_output_device}:{source_output_device_name or 'unknown'}",
@@ -313,7 +325,7 @@ def main() -> int:
             "--anti-output-device",
             str(args.anti_output_device),
             "--health-frequency-hz",
-            args.diagnostic_frequencies_hz,
+            diagnostic_frequencies_hz,
             "--source-amplitude",
             str(args.diagnostic_source_amplitude),
             "--anti-amplitude",
@@ -324,6 +336,10 @@ def main() -> int:
             str(args.diagnostic_segment_sec),
             "--health-gap-sec",
             str(args.diagnostic_gap_sec),
+            "--health-probe-repeats",
+            str(args.diagnostic_probe_repeats),
+            "--health-round-gap-sec",
+            str(args.diagnostic_round_gap_sec),
         ]
         diagnostic_attempts = max(1, int(args.diagnostic_retries) + 1)
         for attempt_index in range(diagnostic_attempts):
@@ -402,6 +418,9 @@ def main() -> int:
             "diagnostic_settle_sec": args.diagnostic_settle_sec,
             "diagnostic_segment_sec": args.diagnostic_segment_sec,
             "diagnostic_gap_sec": args.diagnostic_gap_sec,
+            "diagnostic_probe_repeats": args.diagnostic_probe_repeats,
+            "diagnostic_round_gap_sec": args.diagnostic_round_gap_sec,
+            "diagnostic_frequencies_hz": diagnostic_frequencies_hz,
         },
         "experiment_parameters": summarize_command(command),
         "command": command,

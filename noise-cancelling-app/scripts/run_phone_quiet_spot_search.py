@@ -1900,14 +1900,14 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     confirmed_best_summary: dict[str, Any] | None = None
 
     source_stream = sd.OutputStream(
-        device=args.source_output_device,
+        device=source_device_index,
         channels=2,
         samplerate=args.source_sample_rate,
         dtype="float32",
         callback=SineCallback(source_state, args.source_sample_rate, source_variance=source_variance),
     )
     anti_stream = sd.OutputStream(
-        device=args.anti_output_device,
+        device=anti_device_index,
         channels=2,
         samplerate=args.anti_sample_rate,
         dtype="float32",
