@@ -126,11 +126,29 @@ def summarize_report(report: dict[str, Any], *, run_dir: Path) -> dict[str, Any]
     }
     if "tone_reduction_db" in final_score:
         summary["final_tone_reduction_db"] = final_score.get("tone_reduction_db")
+        if final_score.get("tone_reduction_db") is None:
+            final_reason = None
+            if isinstance(success_gate.get("reason"), str):
+                final_reason = str(success_gate.get("reason"))
+            elif isinstance(final_score.get("local_control_score"), dict):
+                control = final_score["local_control_score"]
+                if control.get("sample_count") in (None, 0):
+                    final_reason = "missing final control capture"
+            if final_reason is not None:
+                summary["final_tone_reduction_db_reason"] = final_reason
     if "tone_reduction_db" in best_score:
         summary["best_tone_reduction_db"] = best_score.get("tone_reduction_db")
     if "all_have_authority" in report:
         summary["all_have_authority"] = report.get("all_have_authority")
     return summary
+
+
+def format_tone_reduction(value: Any, reason: Any = None) -> str:
+    if value is None and isinstance(reason, str) and reason:
+        return f"missing({reason})"
+    if value is None:
+        return "missing"
+    return str(value)
 
 
 def summarize_setup(report: dict[str, Any], *, run_dir: Path) -> dict[str, Any]:
@@ -233,9 +251,6 @@ def parse_args() -> argparse.Namespace:
 def main() -> int:
     args = parse_args()
     started_at = datetime.now(timezone.utc)
-    wrapper_root = Path(args.experiment_run_root)
-    summary_file = Path(args.summary_file) if args.summary_file else wrapper_root / f"{started_at.strftime('%Y%m%d-%H%M%S')}_phone_experiment_summary.json"
-
     if not args.command:
         raise SystemExit("missing experiment command; pass it after `--`")
     command = list(args.command)
@@ -244,6 +259,8 @@ def main() -> int:
     if not command:
         raise SystemExit("missing experiment command; pass it after `--`")
     command = normalize_experiment_command(command, source_amplitude=args.diagnostic_source_amplitude)
+    wrapper_root = Path(_command_option(command, "--output-dir") or args.experiment_run_root)
+    summary_file = Path(args.summary_file) if args.summary_file else wrapper_root / f"{started_at.strftime('%Y%m%d-%H%M%S')}_phone_experiment_summary.json"
 
     source_output_device_index, source_output_device_name = resolve_sounddevice_output_device_spec(
         args.source_output_device,
@@ -394,7 +411,7 @@ def main() -> int:
     print(
         "final:",
         f"ok={experiment_summary.get('ok')}",
-        f"final_tone_reduction_db={experiment_summary.get('final_tone_reduction_db')}",
+        f"final_tone_reduction_db={format_tone_reduction(experiment_summary.get('final_tone_reduction_db'), experiment_summary.get('final_tone_reduction_db_reason'))}",
         f"best_tone_reduction_db={experiment_summary.get('best_tone_reduction_db')}",
         f"source_device={source_output_device_name or args.source_output_device}",
         f"anti_device={anti_output_device_name or args.anti_output_device}",

@@ -213,6 +213,32 @@ def test_success_gate_rejects_loud_or_short_candidate() -> None:
     assert result["failed_checks"] == ["duration", "instant_worsening", "peak"]
 
 
+def test_success_gate_names_missing_final_control_capture() -> None:
+    final_score = {
+        "duration_sec": 5.0,
+        "reduction_db": None,
+        "tone_reduction_db": None,
+        "rms_max_dbfs": -20.0,
+        "peak_max_dbfs": -10.0,
+        "local_control_score": {
+            "sample_count": 0,
+            "rms_max_dbfs": None,
+        },
+    }
+
+    result = quiet.evaluate_success_gate(
+        final_score,
+        target_reduction_db=10.0,
+        required_duration_sec=10.0,
+        max_instant_worsening_db=1.0,
+        max_peak_dbfs=-3.0,
+    )
+
+    assert result["ok"] is False
+    assert result["reason"] == "missing final control capture"
+    assert result["failed_checks"][0] == "control_capture"
+
+
 def test_build_final_hold_raw_capture_config_uses_bounded_capture_window() -> None:
     candidate = quiet.Candidate(frequency_hz=180.0, amplitude=0.012, phase_deg=144.0)
 

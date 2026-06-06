@@ -1290,6 +1290,7 @@ def evaluate_success_gate(
         return {
             "ok": False,
             "reason": "missing final score",
+            "failed_checks": ["final_score"],
         }
     control = final_score.get("local_control_score")
     tone_reduction = numeric_or_none(final_score.get("tone_reduction_db"))
@@ -1298,6 +1299,8 @@ def evaluate_success_gate(
     candidate_rms_max = numeric_or_none(final_score.get("rms_max_dbfs"))
     candidate_peak_max = numeric_or_none(final_score.get("peak_max_dbfs"))
     control_rms_max = numeric_or_none(control.get("rms_max_dbfs")) if isinstance(control, dict) else None
+    control_sample_count = numeric_or_none(control.get("sample_count")) if isinstance(control, dict) else None
+    control_missing = control_sample_count == 0
 
     reduction_ok = reduction is not None and reduction >= target_reduction_db
     duration_ok = duration is not None and duration >= required_duration_sec
@@ -1307,7 +1310,7 @@ def evaluate_success_gate(
         and candidate_rms_max <= control_rms_max + max_instant_worsening_db
     )
     peak_ok = candidate_peak_max is None or candidate_peak_max <= max_peak_dbfs
-    ok = bool(reduction_ok and duration_ok and instant_worsening_ok and peak_ok)
+    ok = bool(reduction_ok and duration_ok and instant_worsening_ok and peak_ok and not control_missing)
 
     failed_checks = [
         name
@@ -1319,9 +1322,18 @@ def evaluate_success_gate(
         )
         if not passed
     ]
+    if control_missing:
+        failed_checks.insert(0, "control_capture")
+
+    reason: str | None = None
+    if control_missing:
+        reason = "missing final control capture"
+    elif not ok:
+        reason = "success gate failed"
     return {
         "ok": ok,
         "failed_checks": failed_checks,
+        "reason": reason,
         "target_reduction_db": target_reduction_db,
         "required_duration_sec": required_duration_sec,
         "max_instant_worsening_db": max_instant_worsening_db,
