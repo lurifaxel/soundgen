@@ -18,6 +18,7 @@ Some items below are from older LG_H870 phone-tone or phone-reference experiment
 - In the current JBL/Mac/phone geometry, `180 Hz` is the strongest repeatable quiet-spot candidate we have, but the best short result is still only about `5.08 dB`, below the original `6 dB` pass threshold.
 - The path-aware seed for `180 Hz` can look good in confirmation around `0.045 @ 354.15 deg`, but the final predictive hold can still collapse badly. Treat the seed as a starting point, not as proof of a stable hold.
 - In the latest seeded predictive run, the tracker updated but froze under `low_confidence` after ten updates. That is a tracker/authority problem, not just a missing search neighborhood.
+- In the failed `180 Hz` predictive hold, tone confidence clustered around `0.54` while the tracker gate was set to `1.0`. That gate was too strict for the saved artifacts, and it caused the tracker to freeze instead of iterating.
 - Promoting the replay-winning normalized complex-step update into the live tracker did not fix the live `180 Hz` hold. The rerun still collapsed badly and the tracker only managed four updates before freezing repeatedly.
 - Preferring the quieter candidate on ties improved the live `180 Hz` hold compared with the louder tie-break, but it still did not produce a stable quiet spot. When scores are flat, select the quieter amplitude.
 - The verified 6-second predictive `180 Hz` hold worsened the raw-audio metric by a large margin. That means the remaining problem is controller quality and feedback sensitivity, not just the harness.
