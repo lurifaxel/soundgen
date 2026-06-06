@@ -275,6 +275,38 @@ def test_load_report_pointer_returns_cached_setup_report(tmp_path) -> None:
     assert selected == report_path
 
 
+def test_discover_latest_authority_seed_prefers_pointer(monkeypatch, tmp_path) -> None:
+    fresh_root = tmp_path / "fresh"
+    legacy_root = tmp_path / "legacy"
+    monkeypatch.setattr(predictive, "AUTHORITY_FRESH_RUN_ROOT", fresh_root)
+    monkeypatch.setattr(predictive, "AUTHORITY_RUN_ROOT", legacy_root)
+
+    seed_pointer = fresh_root / "latest_seed.json"
+    seed_pointer.parent.mkdir(parents=True, exist_ok=True)
+    seed_pointer.write_text(
+        json.dumps(
+            {
+                "report_path": str(fresh_root / "20260606-120000_phone_source_authority" / "report.json"),
+                "seed_source": "authority_report",
+                "seed_candidate": {
+                    "frequency_hz": 180.0,
+                    "amplitude": 0.05,
+                    "phase_deg": 120.0,
+                },
+                "source_output_device_spec": "JBL Flip 6",
+                "source_output_device_name": "Huset JBL Flip 6",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    candidate, metadata = predictive.discover_latest_authority_seed("JBL Flip 6")
+
+    assert candidate == {"frequency_hz": 180.0, "amplitude": 0.05, "phase_deg": 120.0}
+    assert metadata is not None
+    assert metadata["seed_source"] == "authority_report"
+
+
 def test_discover_latest_authority_report_skips_health_diagnostics(monkeypatch, tmp_path) -> None:
     fresh_root = tmp_path / "fresh"
     legacy_root = tmp_path / "legacy"

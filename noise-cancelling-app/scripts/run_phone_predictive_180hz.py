@@ -97,6 +97,44 @@ def _load_authority_report_pointer(pointer_path: Path, source_output_device: str
     return str(report_path)
 
 
+def _load_authority_seed_pointer(pointer_path: Path, source_output_device: str | None) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    if not pointer_path.exists():
+        return None, None
+    try:
+        pointer = load_json(pointer_path)
+    except (OSError, json.JSONDecodeError):
+        return None, None
+    candidate = pointer.get("seed_candidate")
+    if not isinstance(candidate, dict):
+        return None, None
+    if source_output_device:
+        source_device = source_output_device.casefold()
+        source_device_fields = (
+            pointer.get("source_output_device_spec"),
+            pointer.get("source_output_device_name"),
+        )
+        if not any(isinstance(field, str) and source_device in field.casefold() for field in source_device_fields):
+            return None, None
+    frequency_hz = candidate.get("frequency_hz")
+    amplitude = candidate.get("amplitude")
+    phase_deg = candidate.get("phase_deg")
+    if not all(isinstance(value, (int, float)) for value in (frequency_hz, amplitude, phase_deg)):
+        return None, None
+    metadata = {
+        "seed_report": str(pointer.get("report_path") or pointer_path),
+        "seed_source": pointer.get("seed_source") or "latest_seed_pointer",
+        "seed_candidate": {
+            "frequency_hz": float(frequency_hz),
+            "amplitude": float(amplitude),
+            "phase_deg": float(phase_deg),
+        },
+        "authority_frequency_hz": pointer.get("authority_frequency_hz"),
+        "source_output_device_spec": pointer.get("source_output_device_spec"),
+        "source_output_device_name": pointer.get("source_output_device_name"),
+    }
+    return metadata["seed_candidate"], metadata
+
+
 def discover_latest_authority_report(source_output_device: str | None = None) -> str | None:
     for base_dir in (AUTHORITY_FRESH_RUN_ROOT, AUTHORITY_RUN_ROOT):
         selected = _load_authority_report_pointer(base_dir / "latest_report.json", source_output_device)
@@ -123,6 +161,18 @@ def discover_latest_authority_report(source_output_device: str | None = None) ->
         return None
     candidates.sort(key=lambda path: path.stat().st_mtime, reverse=True)
     return str(candidates[0])
+
+
+def discover_latest_authority_seed(source_output_device: str | None = None) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    for base_dir in (AUTHORITY_FRESH_RUN_ROOT, AUTHORITY_RUN_ROOT):
+        seed_candidate, metadata = _load_authority_seed_pointer(base_dir / "latest_seed.json", source_output_device)
+        if seed_candidate is not None and metadata is not None:
+            return seed_candidate, metadata
+
+    authority_report = discover_latest_authority_report(source_output_device)
+    if authority_report is None:
+        return None, None
+    return load_authority_seed_candidate_from_report(authority_report)
 
 
 def load_seed_candidate_from_report(path: str | None) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
@@ -317,9 +367,12 @@ def build_health_command(args: argparse.Namespace) -> list[str]:
 
 
 def build_experiment_wrapper_command(args: argparse.Namespace) -> list[str]:
-    authority_report = getattr(args, "authority_report", None) or discover_latest_authority_report(args.source_output_device)
+    authority_report = getattr(args, "authority_report", None)
     seed_report = getattr(args, "seed_report", str(DEFAULT_SEED_REPORT))
-    seed_candidate, _seed_metadata = load_authority_seed_candidate_from_report(authority_report)
+    if authority_report is not None:
+        seed_candidate, _seed_metadata = load_authority_seed_candidate_from_report(authority_report)
+    else:
+        seed_candidate, _seed_metadata = discover_latest_authority_seed(args.source_output_device)
     if seed_candidate is None:
         seed_candidate, _seed_metadata = load_seed_candidate_from_report(seed_report)
     if seed_candidate is None:

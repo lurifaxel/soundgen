@@ -12,6 +12,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from types import SimpleNamespace
 
 import sounddevice as sd
 import numpy as np
@@ -21,7 +22,15 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from run_phone_quiet_spot_search import Candidate, SineCallback, ToneState, collect_score, mic_rms_dbfs, parse_float_list
+from run_phone_quiet_spot_search import (
+    Candidate,
+    SineCallback,
+    ToneState,
+    build_authority_seed_candidate_from_report,
+    collect_score,
+    mic_rms_dbfs,
+    parse_float_list,
+)
 from src.phone_noise_lab import (
     build_mic_meter_command,
     generate_tone_wave,
@@ -29,6 +38,10 @@ from src.phone_noise_lab import (
     resolve_sounddevice_output_device_spec,
     wait_for_phone_mic_meter_ready,
 )
+
+
+def _write_json(path: Path, payload: dict[str, Any]) -> None:
+    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
 
 def summarize_frequency(
@@ -471,6 +484,36 @@ def write_latest_report_pointer(run_root: Path, report_path: Path) -> None:
     )
 
 
+def build_latest_seed_payload(report_path: Path, report: dict[str, Any]) -> dict[str, Any] | None:
+    config = report.get("config") if isinstance(report.get("config"), dict) else {}
+    candidate, calibration = build_authority_seed_candidate_from_report(
+        SimpleNamespace(
+            source_frequency_hz=180.0,
+            source_amplitude=float(config.get("source_amplitude") or 0.04),
+            min_search_amplitude=0.0,
+            max_search_amplitude=0.18,
+        ),
+        report,
+        authority_report_path=str(report_path),
+        seed_source="authority_report",
+    )
+    if candidate is None or calibration is None:
+        return None
+    return {
+        "report_path": str(report_path),
+        "seed_candidate": calibration["seed_candidate"],
+        "seed_source": calibration.get("seed_source"),
+        "source_output_device_spec": config.get("source_output_device_spec"),
+        "source_output_device_name": config.get("source_output_device_name"),
+        "authority_frequency_hz": calibration.get("authority_frequency_hz"),
+        "updated_utc": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+def write_latest_seed_pointer(run_root: Path, payload: dict[str, Any]) -> None:
+    _write_json(run_root / "latest_seed.json", payload)
+
+
 def run_health_diagnostic(args: argparse.Namespace) -> dict[str, Any]:
     started_at = datetime.now(timezone.utc)
     run_dir = Path(args.output_dir) / started_at.strftime("%Y%m%d-%H%M%S_phone_health_diagnostic")
@@ -888,6 +931,9 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     )
     (run_dir / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     write_latest_report_pointer(Path(args.output_dir), run_dir / "report.json")
+    seed_payload = build_latest_seed_payload(run_dir / "report.json", report)
+    if seed_payload is not None:
+        write_latest_seed_pointer(Path(args.output_dir), seed_payload)
     print(json.dumps(report, indent=2), flush=True)
     return report
 

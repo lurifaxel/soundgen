@@ -145,6 +145,33 @@ def test_run_health_diagnostic_uses_resolved_output_indices(monkeypatch, tmp_pat
     assert report["config"]["anti_output_device"] == 3
 
 
+def test_build_latest_seed_payload_extracts_seed_candidate(tmp_path) -> None:
+    report_path = tmp_path / "report.json"
+    payload = {
+        "config": {
+            "source_amplitude": 0.04,
+            "source_output_device_spec": "JBL Flip 6",
+            "source_output_device_name": "Huset JBL Flip 6",
+        },
+        "frequencies": [
+            {
+                "frequency_hz": 180.0,
+                "source_tone_mag_dbfs": -7.0,
+                "source_tone_phase_deg": 25.0,
+                "best_anti_tone_mag_dbfs": -5.5,
+                "best_anti_tone_phase_deg": 110.0,
+                "best_anti_amplitude": 0.05,
+            }
+        ],
+    }
+
+    seed_payload = authority.build_latest_seed_payload(report_path, payload)
+
+    assert seed_payload is not None
+    assert seed_payload["source_output_device_spec"] == "JBL Flip 6"
+    assert seed_payload["seed_candidate"]["frequency_hz"] == 180.0
+
+
 def test_run_uses_resolved_output_indices(monkeypatch, tmp_path) -> None:
     devices: list[int] = []
 
