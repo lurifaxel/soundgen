@@ -71,7 +71,38 @@ def is_usable_authority_report(report: dict[str, Any]) -> bool:
     return any(isinstance(entry, dict) for entry in frequencies)
 
 
+def _load_authority_report_pointer(pointer_path: Path, source_output_device: str | None) -> str | None:
+    if not pointer_path.exists():
+        return None
+    try:
+        pointer = load_json(pointer_path)
+    except (OSError, json.JSONDecodeError):
+        return None
+    report_path_value = pointer.get("report_path")
+    if not isinstance(report_path_value, str) or not report_path_value:
+        return None
+    report_path = Path(report_path_value)
+    if not report_path.exists():
+        return None
+    try:
+        report = load_json(report_path)
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(report, dict):
+        return None
+    if not is_usable_authority_report(report):
+        return None
+    if not report_matches_source_device(report, source_output_device):
+        return None
+    return str(report_path)
+
+
 def discover_latest_authority_report(source_output_device: str | None = None) -> str | None:
+    for base_dir in (AUTHORITY_FRESH_RUN_ROOT, AUTHORITY_RUN_ROOT):
+        selected = _load_authority_report_pointer(base_dir / "latest_report.json", source_output_device)
+        if selected is not None:
+            return selected
+
     candidates: list[Path] = []
     for base_dir in (AUTHORITY_FRESH_RUN_ROOT, AUTHORITY_RUN_ROOT):
         if not base_dir.exists():

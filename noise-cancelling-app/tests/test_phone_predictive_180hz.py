@@ -358,6 +358,60 @@ def test_discover_latest_authority_report_skips_mismatched_source_device(monkeyp
     assert selected == str(right_report)
 
 
+def test_discover_latest_authority_report_prefers_pointer(monkeypatch, tmp_path) -> None:
+    fresh_root = tmp_path / "fresh"
+    legacy_root = tmp_path / "legacy"
+    monkeypatch.setattr(predictive, "AUTHORITY_FRESH_RUN_ROOT", fresh_root)
+    monkeypatch.setattr(predictive, "AUTHORITY_RUN_ROOT", legacy_root)
+
+    pointed_report = fresh_root / "20260606-120000_phone_source_authority" / "report.json"
+    older_report = fresh_root / "20260606-115000_phone_source_authority" / "report.json"
+    write_report(
+        pointed_report,
+        {
+            "config": {
+                "source_output_device_spec": "JBL Flip 6",
+                "source_output_device_name": "Huset JBL Flip 6",
+            },
+            "frequencies": [
+                {
+                    "frequency_hz": 180,
+                    "source_tone_mag_dbfs": -7.0,
+                    "source_tone_phase_deg": 25.0,
+                    "best_anti_tone_mag_dbfs": -5.5,
+                    "best_anti_tone_phase_deg": 110.0,
+                    "best_anti_amplitude": 0.05,
+                }
+            ],
+        },
+    )
+    write_report(
+        older_report,
+        {
+            "config": {
+                "source_output_device_spec": "JBL Flip 6",
+                "source_output_device_name": "Huset JBL Flip 6",
+            },
+            "frequencies": [
+                {
+                    "frequency_hz": 180,
+                    "source_tone_mag_dbfs": -8.0,
+                    "source_tone_phase_deg": 20.0,
+                    "best_anti_tone_mag_dbfs": -6.5,
+                    "best_anti_tone_phase_deg": 105.0,
+                    "best_anti_amplitude": 0.04,
+                }
+            ],
+        },
+    )
+    pointer = fresh_root / "latest_report.json"
+    pointer.write_text(json.dumps({"report_path": str(pointed_report)}), encoding="utf-8")
+
+    selected = predictive.discover_latest_authority_report("JBL Flip 6")
+
+    assert selected == str(pointed_report)
+
+
 def test_main_can_skip_prepare(monkeypatch, tmp_path, capsys) -> None:
     run_root = tmp_path / "runs" / "phone_predictive_180hz"
     run_dir = run_root / "20260606-120000_phone_predictive_180hz"

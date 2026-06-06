@@ -456,6 +456,21 @@ def render_health_diagnostic_summary_svg(report: dict[str, Any], run_dir: Path) 
     return trace_path
 
 
+def write_latest_report_pointer(run_root: Path, report_path: Path) -> None:
+    pointer_path = run_root / "latest_report.json"
+    pointer_path.write_text(
+        json.dumps(
+            {
+                "report_path": str(report_path),
+                "updated_utc": datetime.now(timezone.utc).isoformat(),
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+
 def run_health_diagnostic(args: argparse.Namespace) -> dict[str, Any]:
     started_at = datetime.now(timezone.utc)
     run_dir = Path(args.output_dir) / started_at.strftime("%Y%m%d-%H%M%S_phone_health_diagnostic")
@@ -711,6 +726,7 @@ def run_health_diagnostic(args: argparse.Namespace) -> dict[str, Any]:
     if svg_path is not None:
         report["artifacts"]["summary_svg"] = str(svg_path)
     (run_dir / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+    write_latest_report_pointer(Path(args.output_dir), run_dir / "report.json")
     print(json.dumps(report, indent=2), flush=True)
     return report
 
@@ -871,6 +887,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         }
     )
     (run_dir / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+    write_latest_report_pointer(Path(args.output_dir), run_dir / "report.json")
     print(json.dumps(report, indent=2), flush=True)
     return report
 
