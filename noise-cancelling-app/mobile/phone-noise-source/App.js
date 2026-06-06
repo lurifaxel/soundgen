@@ -801,6 +801,7 @@ function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureC
     }, flushAfterMs);
     return () => {
       clearTimeout(timer);
+      void uploadRawCaptureIfNeeded(rawCaptureRef.current, { force: true });
     };
   }, [rawCaptureConfigKey]);
 
