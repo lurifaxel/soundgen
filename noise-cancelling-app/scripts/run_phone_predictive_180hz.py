@@ -215,6 +215,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--health-gap-sec", type=float, default=2.0)
     parser.add_argument("--health-retries", type=int, default=2)
     parser.add_argument("--run-health-diagnostic", action="store_true")
+    parser.add_argument("--skip-prepare", action="store_true")
     parser.add_argument(
         "--seed-report",
         default=str(DEFAULT_SEED_REPORT),
@@ -367,14 +368,17 @@ def main() -> int:
     args = parse_args()
     started_at = datetime.now(timezone.utc)
 
-    run_command([sys.executable, str(PREPARE_SCRIPT)], label="prepare", verbose=args.verbose)
-    prep_run_dir = latest_run_dir(PREPARE_RUN_ROOT)
-    prep_report_path = prep_run_dir / "setup_report.json"
-    if not prep_report_path.exists():
-        raise FileNotFoundError(f"missing setup_report.json in {prep_run_dir}")
-    prep_report = load_json(prep_report_path)
-    if not bool(prep_report.get("ok")):
-        raise SystemExit(f"hardware prep failed: {json.dumps(prep_report, indent=2)}")
+    prep_report_path: Path | None = None
+    prep_report: dict[str, Any] = {}
+    if not args.skip_prepare:
+        run_command([sys.executable, str(PREPARE_SCRIPT)], label="prepare", verbose=args.verbose)
+        prep_run_dir = latest_run_dir(PREPARE_RUN_ROOT)
+        prep_report_path = prep_run_dir / "setup_report.json"
+        if not prep_report_path.exists():
+            raise FileNotFoundError(f"missing setup_report.json in {prep_run_dir}")
+        prep_report = load_json(prep_report_path)
+        if not bool(prep_report.get("ok")):
+            raise SystemExit(f"hardware prep failed: {json.dumps(prep_report, indent=2)}")
 
     diag_report: dict[str, Any] | None = None
     diag_run_dir: Path | None = None
@@ -410,7 +414,7 @@ def main() -> int:
     report = load_json(report_path)
     summary = {
         "started_utc": started_at.isoformat(),
-        "prep_report": str(prep_report_path),
+        "prep_report": str(prep_report_path) if prep_report_path is not None else None,
         "diagnostic_report": str(diag_run_dir / "report.json") if diag_run_dir is not None else None,
         "run_dir": str(run_dir),
         "report": str(report_path),
