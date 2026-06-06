@@ -1536,7 +1536,8 @@ def score_candidate(
     }
     score["phone_telemetry"] = telemetry
     priority_score = score["tone_reduction_db"] if score["tone_reduction_db"] is not None else score["reduction_db"]
-    if isinstance(priority_score, (int, float)):
+    has_raw_audio_score = isinstance(score.get("raw_audio_score"), dict)
+    if isinstance(priority_score, (int, float)) and not has_raw_audio_score:
         stability = numeric_or_none(score.get("tone_stability_mean"))
         confidence = numeric_or_none(score.get("tone_confidence_mean_db"))
         clipping_fraction = numeric_or_none(score.get("tone_clipping_fraction"))

@@ -537,5 +537,69 @@ def test_score_candidate_uses_raw_audio_scores_when_enabled(monkeypatch, tmp_pat
 
     assert score["reduction_db"] == 5.0
     assert score["tone_reduction_db"] == 8.0
+    assert score["priority_score"] == 8.0
     assert score["local_control_score"]["raw_audio_score"]["tone_mag_dbfs"] == -50.0
     assert score["raw_audio_score"]["tone_mag_dbfs"] == -58.0
+
+
+def test_score_candidate_does_not_penalize_raw_audio_priority_for_low_telemetry_confidence(monkeypatch, tmp_path) -> None:
+    calls: list[str] = []
+
+    class DummyToneState:
+        def __init__(self) -> None:
+            self.state = quiet.Candidate(frequency_hz=180.0, amplitude=0.0, phase_deg=0.0)
+
+        def set(self, frequency_hz: float, amplitude: float, phase_deg: float) -> None:
+            self.state = quiet.Candidate(frequency_hz=frequency_hz, amplitude=amplitude, phase_deg=phase_deg)
+
+        def snapshot(self) -> quiet.Candidate:
+            return self.state
+
+    control_score = {
+        "phase": "phase_control",
+        "candidate": {"frequency_hz": 180.0, "amplitude": 0.0, "phase_deg": 0.0},
+        "rms_mean_dbfs": -60.0,
+        "tone_mag_mean_dbfs": -40.0,
+        "tone_confidence_mean_db": 12.0,
+        "tone_stability_mean": 0.9,
+        "tone_clipping_fraction": 0.0,
+        "raw_audio_score": {
+            "wideband_rms_dbfs": -75.0,
+            "tone_mag_dbfs": -50.0,
+        },
+    }
+    candidate_score = {
+        "phase": "phase_candidate",
+        "candidate": {"frequency_hz": 180.0, "amplitude": 0.01, "phase_deg": 10.0},
+        "rms_mean_dbfs": -55.0,
+        "tone_mag_mean_dbfs": -35.0,
+        "tone_confidence_mean_db": 0.1,
+        "tone_stability_mean": 0.0,
+        "tone_clipping_fraction": 0.0,
+        "raw_audio_score": {
+            "wideband_rms_dbfs": -80.0,
+            "tone_mag_dbfs": -58.0,
+        },
+    }
+    phase_scores = [control_score, candidate_score]
+
+    monkeypatch.setattr(quiet, "collect_phase_score", lambda **kwargs: phase_scores.pop(0))
+
+    score = quiet.score_candidate(
+        candidate=quiet.Candidate(frequency_hz=180.0, amplitude=0.01, phase_deg=10.0),
+        anti_state=DummyToneState(),
+        server_url="http://127.0.0.1:8765",
+        settle_sec=0.0,
+        score_sec=1.0,
+        poll_sec=0.25,
+        baseline_rms=-70.0,
+        baseline_tone_mag=-60.0,
+        interleave_control=True,
+        all_samples=[],
+        phase_prefix="test",
+        raw_capture_enabled=True,
+        phone_server_run_dir=tmp_path,
+    )
+
+    assert score["tone_reduction_db"] == 8.0
+    assert score["priority_score"] == 8.0
