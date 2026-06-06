@@ -310,7 +310,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--health-settle-sec", type=float, default=0.2)
     parser.add_argument("--health-segment-sec", type=float, default=1.0)
     parser.add_argument("--health-gap-sec", type=float, default=1.0)
-    parser.add_argument("--health-retries", type=int, default=1)
+    parser.add_argument("--health-retries", type=int, default=0)
     parser.add_argument("--run-health-diagnostic", action="store_true")
     parser.add_argument("--skip-prepare", action="store_true")
     parser.add_argument(
