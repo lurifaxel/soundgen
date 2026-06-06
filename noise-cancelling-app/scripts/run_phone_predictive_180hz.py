@@ -25,7 +25,7 @@ PREPARE_RUN_ROOT = ROOT / "runs" / "phone_testbed_setup"
 AUTHORITY_RUN_ROOT = ROOT / "runs" / "phone_source_authority"
 AUTHORITY_FRESH_RUN_ROOT = ROOT / "runs" / "phone_source_authority_fresh_180"
 DEFAULT_SOURCE_AMPLITUDE = 0.04
-DEFAULT_HEALTH_SOURCE_AMPLITUDE = 0.12
+DEFAULT_HEALTH_SOURCE_AMPLITUDE = 0.10
 
 
 def run_command(cmd: list[str], *, label: str, verbose: bool = False) -> subprocess.CompletedProcess[str]:
@@ -209,6 +209,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--verbose", action="store_true")
     parser.add_argument("--source-amplitude", type=float, default=DEFAULT_SOURCE_AMPLITUDE)
     parser.add_argument("--health-source-amplitude", type=float, default=DEFAULT_HEALTH_SOURCE_AMPLITUDE)
+    parser.add_argument("--health-source-amplitude-fallback", type=float, default=0.14)
     parser.add_argument("--health-anti-amplitude", type=float, default=0.018)
     parser.add_argument("--health-settle-sec", type=float, default=0.25)
     parser.add_argument("--health-segment-sec", type=float, default=2.0)
@@ -383,26 +384,44 @@ def main() -> int:
     diag_report: dict[str, Any] | None = None
     diag_run_dir: Path | None = None
     if args.run_health_diagnostic:
-        health_cmd = build_health_command(args)
+        health_amplitudes = [float(args.health_source_amplitude)]
+        fallback_amplitude = float(args.health_source_amplitude_fallback)
+        if fallback_amplitude > 0.0 and all(abs(fallback_amplitude - amplitude) > 1e-12 for amplitude in health_amplitudes):
+            health_amplitudes.append(fallback_amplitude)
         diagnostic_attempts = max(1, int(args.health_retries) + 1)
-        for attempt_index in range(diagnostic_attempts):
-            attempt_label = f"diagnostic[{attempt_index + 1}/{diagnostic_attempts}]"
-            run_command(health_cmd, label=attempt_label, verbose=args.verbose)
-            diag_run_dir = latest_run_dir(AUTHORITY_RUN_ROOT)
-            diag_report = load_json(diag_run_dir / "report.json")
-            if diag_report.get("mode") != "health_diagnostic":
-                if attempt_index < diagnostic_attempts - 1:
-                    continue
-                raise SystemExit(f"unexpected diagnostic report: {json.dumps(diag_report, indent=2)}")
-            if not bool(diag_report.get("source_visible", False)):
-                if attempt_index < diagnostic_attempts - 1:
-                    print(
-                        f"[diagnostic] source below visibility gate; retrying ({attempt_index + 1}/{diagnostic_attempts})",
-                        flush=True,
-                    )
-                    continue
-                raise SystemExit(f"health check below source visibility gate: {json.dumps(diag_report, indent=2)}")
-            break
+        attempt_counter = 0
+        for health_amplitude in health_amplitudes:
+            health_cmd = build_health_command(args)
+            if abs(health_amplitude - float(args.health_source_amplitude)) > 1e-12:
+                amplitude_index = health_cmd.index("--source-amplitude") + 1
+                health_cmd[amplitude_index] = f"{health_amplitude:g}"
+            for attempt_index in range(diagnostic_attempts):
+                attempt_counter += 1
+                attempt_label = f"diagnostic[{attempt_counter}]"
+                run_command(health_cmd, label=attempt_label, verbose=args.verbose)
+                diag_run_dir = latest_run_dir(AUTHORITY_RUN_ROOT)
+                diag_report = load_json(diag_run_dir / "report.json")
+                if diag_report.get("mode") != "health_diagnostic":
+                    if attempt_index < diagnostic_attempts - 1:
+                        continue
+                    raise SystemExit(f"unexpected diagnostic report: {json.dumps(diag_report, indent=2)}")
+                if not bool(diag_report.get("source_visible", False)):
+                    if attempt_index < diagnostic_attempts - 1:
+                        print(
+                            f"[diagnostic] source below visibility gate; retrying ({attempt_index + 1}/{diagnostic_attempts})",
+                            flush=True,
+                        )
+                        continue
+                    if health_amplitude != health_amplitudes[-1]:
+                        print(
+                            f"[diagnostic] source still faint at {health_amplitude:g}; trying {health_amplitudes[-1]:g}",
+                            flush=True,
+                        )
+                        break
+                    raise SystemExit(f"health check below source visibility gate: {json.dumps(diag_report, indent=2)}")
+                break
+            if diag_report is not None and bool(diag_report.get("source_visible", False)):
+                break
 
     experiment_cmd = build_experiment_wrapper_command(args)
     run_command(experiment_cmd, label="experiment", verbose=args.verbose)
