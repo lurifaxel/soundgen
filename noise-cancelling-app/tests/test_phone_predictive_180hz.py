@@ -24,6 +24,11 @@ sys.modules[quiet_spec.name] = quiet_spot
 quiet_spec.loader.exec_module(quiet_spot)
 
 
+def write_report(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+
 def test_predictive_wrapper_includes_final_hold_raw_capture_flag() -> None:
     args = SimpleNamespace(
         source_output_device="JBL Flip 6",
@@ -110,7 +115,7 @@ def test_predictive_wrapper_uses_secondary_path_report_seed(monkeypatch) -> None
         seed_report=str(ROOT / "runs" / "phone_secondary_path_calibration_test" / "report.json"),
     )
 
-    monkeypatch.setattr(predictive, "discover_latest_authority_report", lambda: None)
+    monkeypatch.setattr(predictive, "discover_latest_authority_report", lambda *_args, **_kwargs: None)
     cmd = predictive.build_experiment_wrapper_command(args)
 
     report = json.loads(Path(args.seed_report).read_text(encoding="utf-8"))
@@ -172,8 +177,44 @@ def test_predictive_wrapper_prefers_authority_report_seed_when_available() -> No
     assert cmd[cmd.index("--search-phases-deg") + 1] == f"{expected_seed.phase_deg:g}"
 
 
-def test_predictive_wrapper_auto_discovers_fresh_authority_report() -> None:
-    authority_report = ROOT / "runs" / "phone_source_authority_fresh_180" / "20260605-144318_phone_source_authority" / "report.json"
+def test_predictive_wrapper_auto_discovers_fresh_authority_report(monkeypatch, tmp_path) -> None:
+    fresh_root = tmp_path / "fresh"
+    legacy_root = tmp_path / "legacy"
+    authority_report = fresh_root / "20260605-144318_phone_source_authority" / "report.json"
+    health_report = fresh_root / "20260606-075319_phone_health_diagnostic" / "report.json"
+    write_report(
+        health_report,
+        {
+            "config": {
+                "source_output_device_spec": "JBL Flip 6",
+                "source_output_device_name": "Huset JBL Flip 6",
+            },
+            "source_visible": True,
+            "anti_visible": True,
+        },
+    )
+    write_report(
+        authority_report,
+        {
+            "config": {
+                "source_output_device_spec": "JBL Flip 6",
+                "source_output_device_name": "Huset JBL Flip 6",
+                "source_amplitude": 0.04,
+            },
+            "frequencies": [
+                {
+                    "frequency_hz": 180,
+                    "source_tone_mag_dbfs": -7.0,
+                    "source_tone_phase_deg": 25.0,
+                    "best_anti_tone_mag_dbfs": -5.5,
+                    "best_anti_tone_phase_deg": 110.0,
+                    "best_anti_amplitude": 0.05,
+                }
+            ],
+        },
+    )
+    monkeypatch.setattr(predictive, "AUTHORITY_FRESH_RUN_ROOT", fresh_root)
+    monkeypatch.setattr(predictive, "AUTHORITY_RUN_ROOT", legacy_root)
     args = SimpleNamespace(
         source_output_device="JBL Flip 6",
         anti_output_device="MacBook Pro Speakers",
@@ -215,3 +256,100 @@ def test_predictive_wrapper_auto_discovers_fresh_authority_report() -> None:
     assert "--skip-authority-seed" in cmd
     assert cmd[cmd.index("--search-amplitudes") + 1] == f"{expected_seed.amplitude:g}"
     assert cmd[cmd.index("--search-phases-deg") + 1] == f"{expected_seed.phase_deg:g}"
+    assert predictive.discover_latest_authority_report("JBL Flip 6") == str(authority_report)
+
+
+def test_discover_latest_authority_report_skips_health_diagnostics(monkeypatch, tmp_path) -> None:
+    fresh_root = tmp_path / "fresh"
+    legacy_root = tmp_path / "legacy"
+    monkeypatch.setattr(predictive, "AUTHORITY_FRESH_RUN_ROOT", fresh_root)
+    monkeypatch.setattr(predictive, "AUTHORITY_RUN_ROOT", legacy_root)
+
+    health_report = fresh_root / "20260606-075319_phone_health_diagnostic" / "report.json"
+    usable_report = fresh_root / "20260605-144318_phone_source_authority" / "report.json"
+    write_report(
+        health_report,
+        {
+            "config": {
+                "source_output_device_spec": "JBL Flip 6",
+                "source_output_device_name": "Huset JBL Flip 6",
+            },
+            "source_visible": True,
+            "anti_visible": True,
+        },
+    )
+    write_report(
+        usable_report,
+        {
+            "config": {
+                "source_output_device_spec": "JBL Flip 6",
+                "source_output_device_name": "Huset JBL Flip 6",
+            },
+            "frequencies": [
+                {
+                    "frequency_hz": 180,
+                    "source_tone_mag_dbfs": -8.0,
+                    "source_tone_phase_deg": 30.0,
+                    "best_anti_tone_mag_dbfs": -6.0,
+                    "best_anti_tone_phase_deg": 120.0,
+                    "best_anti_amplitude": 0.04,
+                }
+            ],
+        },
+    )
+
+    selected = predictive.discover_latest_authority_report("JBL Flip 6")
+
+    assert selected == str(usable_report)
+
+
+def test_discover_latest_authority_report_skips_mismatched_source_device(monkeypatch, tmp_path) -> None:
+    fresh_root = tmp_path / "fresh"
+    legacy_root = tmp_path / "legacy"
+    monkeypatch.setattr(predictive, "AUTHORITY_FRESH_RUN_ROOT", fresh_root)
+    monkeypatch.setattr(predictive, "AUTHORITY_RUN_ROOT", legacy_root)
+
+    wrong_report = fresh_root / "20260605-144318_phone_source_authority" / "report.json"
+    right_report = legacy_root / "20260605-144319_phone_source_authority" / "report.json"
+    write_report(
+        wrong_report,
+        {
+            "config": {
+                "source_output_device_spec": "JBL Flip 5",
+                "source_output_device_name": "JBL Flip 5",
+            },
+            "frequencies": [
+                {
+                    "frequency_hz": 180,
+                    "source_tone_mag_dbfs": -8.0,
+                    "source_tone_phase_deg": 30.0,
+                    "best_anti_tone_mag_dbfs": -6.0,
+                    "best_anti_tone_phase_deg": 120.0,
+                    "best_anti_amplitude": 0.04,
+                }
+            ],
+        },
+    )
+    write_report(
+        right_report,
+        {
+            "config": {
+                "source_output_device_spec": "JBL Flip 6",
+                "source_output_device_name": "Huset JBL Flip 6",
+            },
+            "frequencies": [
+                {
+                    "frequency_hz": 180,
+                    "source_tone_mag_dbfs": -7.0,
+                    "source_tone_phase_deg": 25.0,
+                    "best_anti_tone_mag_dbfs": -5.5,
+                    "best_anti_tone_phase_deg": 110.0,
+                    "best_anti_amplitude": 0.05,
+                }
+            ],
+        },
+    )
+
+    selected = predictive.discover_latest_authority_report("JBL Flip 6")
+
+    assert selected == str(right_report)

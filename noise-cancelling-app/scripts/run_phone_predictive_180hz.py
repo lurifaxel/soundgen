@@ -47,18 +47,51 @@ def load_json(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def discover_latest_authority_report() -> str | None:
+def report_matches_source_device(report: dict[str, Any], source_output_device: str | None) -> bool:
+    if not source_output_device:
+        return True
+    config = report.get("config")
+    if not isinstance(config, dict):
+        return False
+    source_device_fields = (
+        config.get("source_output_device_spec"),
+        config.get("source_output_device_name"),
+    )
+    source_device = source_output_device.casefold()
+    for field in source_device_fields:
+        if isinstance(field, str) and source_device in field.casefold():
+            return True
+    return False
+
+
+def is_usable_authority_report(report: dict[str, Any]) -> bool:
+    frequencies = report.get("frequencies")
+    if not isinstance(frequencies, list) or not frequencies:
+        return False
+    return any(isinstance(entry, dict) for entry in frequencies)
+
+
+def discover_latest_authority_report(source_output_device: str | None = None) -> str | None:
+    candidates: list[Path] = []
     for base_dir in (AUTHORITY_FRESH_RUN_ROOT, AUTHORITY_RUN_ROOT):
         if not base_dir.exists():
             continue
-        try:
-            run_dir = latest_run_dir(base_dir)
-        except FileNotFoundError:
-            continue
-        report_path = run_dir / "report.json"
-        if report_path.exists():
-            return str(report_path)
-    return None
+        for report_path in base_dir.rglob("report.json"):
+            try:
+                report = load_json(report_path)
+            except (OSError, json.JSONDecodeError):
+                continue
+            if not isinstance(report, dict):
+                continue
+            if not is_usable_authority_report(report):
+                continue
+            if not report_matches_source_device(report, source_output_device):
+                continue
+            candidates.append(report_path)
+    if not candidates:
+        return None
+    candidates.sort(key=lambda path: path.stat().st_mtime, reverse=True)
+    return str(candidates[0])
 
 
 def load_seed_candidate_from_report(path: str | None) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
@@ -236,7 +269,7 @@ def build_health_command(args: argparse.Namespace) -> list[str]:
 
 
 def build_experiment_wrapper_command(args: argparse.Namespace) -> list[str]:
-    authority_report = getattr(args, "authority_report", None) or discover_latest_authority_report()
+    authority_report = getattr(args, "authority_report", None) or discover_latest_authority_report(args.source_output_device)
     seed_report = getattr(args, "seed_report", str(DEFAULT_SEED_REPORT))
     seed_candidate, _seed_metadata = load_authority_seed_candidate_from_report(authority_report)
     if seed_candidate is None:
