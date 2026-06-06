@@ -378,7 +378,11 @@ def main() -> int:
         for attempt_index in range(diagnostic_attempts):
             attempt_label = f"diagnostic[{attempt_index + 1}/{diagnostic_attempts}]"
             run_command(diagnostic_cmd, label=attempt_label, verbose=args.verbose)
-            diag_run_dir = latest_run_dir(ROOT / "runs" / "phone_source_authority")
+            diag_report_pointer = load_report_pointer(ROOT / "runs" / "phone_source_authority", "latest_report.json")
+            if diag_report_pointer is None:
+                diag_run_dir = latest_run_dir(ROOT / "runs" / "phone_source_authority")
+            else:
+                diag_run_dir = diag_report_pointer.parent
             diag_report = load_json(diag_run_dir / "report.json")
             diag_report_path = str(diag_run_dir / "report.json")
             diag_summary = summarize_report(diag_report, run_dir=diag_run_dir)
