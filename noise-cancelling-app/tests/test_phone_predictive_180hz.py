@@ -475,3 +475,80 @@ def test_main_can_skip_prepare(monkeypatch, tmp_path, capsys) -> None:
     assert calls == ["experiment"]
     output = capsys.readouterr().out
     assert "\"prep_report\": null" in output
+
+
+def test_main_can_skip_prepare_even_with_health_diagnostic(monkeypatch, tmp_path) -> None:
+    run_root = tmp_path / "runs" / "phone_predictive_180hz"
+    run_dir = run_root / "20260606-120000_phone_predictive_180hz"
+    report_path = run_dir / "report.json"
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text(
+        json.dumps(
+            {
+                "success_gate": {"ok": True},
+                "final_score": {"reduction_db": 6.0, "tone_reduction_db": 6.0},
+            }
+        ),
+        encoding="utf-8",
+    )
+    diag_report_path = tmp_path / "authority" / "20260606-120100_phone_source_authority" / "report.json"
+    diag_report_path.parent.mkdir(parents=True, exist_ok=True)
+    diag_report_path.write_text(
+        json.dumps(
+            {
+                "mode": "health_diagnostic",
+                "source_visible": True,
+                "all_have_authority": True,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    calls: list[str] = []
+
+    def fake_run_command(cmd, *, label, verbose=False):  # noqa: ANN001, ANN201
+        calls.append(label)
+        return None
+
+    monkeypatch.setattr(predictive, "run_command", fake_run_command)
+    monkeypatch.setattr(predictive, "latest_run_dir", lambda base_dir: diag_report_path.parent if "source_authority" in str(base_dir) else run_dir)
+    monkeypatch.setattr(predictive, "load_json", lambda _path: {"mode": "health_diagnostic", "source_visible": True, "all_have_authority": True} if "authority" in str(_path) else {"success_gate": {"ok": True}, "final_score": {"reduction_db": 6.0, "tone_reduction_db": 6.0}})
+    monkeypatch.setattr(predictive, "build_experiment_wrapper_command", lambda _args: [sys.executable, "-c", "print('ok')"])
+    monkeypatch.setattr(
+        predictive,
+        "parse_args",
+        lambda: SimpleNamespace(
+            source_output_device="JBL Flip 6",
+            anti_output_device="MacBook Pro Speakers",
+            server_url="http://127.0.0.1:8765",
+            experiment_run_root=str(run_root),
+            summary_file=None,
+            verbose=False,
+            source_amplitude=0.04,
+            health_source_amplitude=0.10,
+            health_source_amplitude_fallback=0.14,
+            health_anti_amplitude=0.018,
+            health_settle_sec=0.25,
+            health_segment_sec=2.0,
+            health_gap_sec=2.0,
+            health_retries=0,
+            run_health_diagnostic=True,
+            skip_prepare=True,
+            seed_report=str(ROOT / "runs" / "phone_secondary_path_calibration_test" / "report.json"),
+            authority_report=None,
+            source_frequency_hz=180.0,
+            spsa_rounds=0,
+            baseline_sec=1.0,
+            score_sec=1.0,
+            confirmation_candidates=1,
+            confirmation_repeats=1,
+            confirmation_score_sec=1.0,
+            final_hold_sec=5.0,
+            final_hold_segment_sec=5.0,
+            final_hold_predictive_horizon_sec=0.2,
+            final_hold_predictive_amplitude_step=0.003,
+        ),
+    )
+
+    assert predictive.main() == 0
+    assert calls == ["diagnostic[1]", "experiment"]

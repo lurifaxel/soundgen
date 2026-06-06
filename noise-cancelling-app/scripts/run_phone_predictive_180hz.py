@@ -411,6 +411,8 @@ def main() -> int:
         prep_report = load_json(prep_report_path)
         if not bool(prep_report.get("ok")):
             raise SystemExit(f"hardware prep failed: {json.dumps(prep_report, indent=2)}")
+    else:
+        prep_run_dir = None
 
     diag_report: dict[str, Any] | None = None
     diag_run_dir: Path | None = None
@@ -465,6 +467,7 @@ def main() -> int:
     summary = {
         "started_utc": started_at.isoformat(),
         "prep_report": str(prep_report_path) if prep_report_path is not None else None,
+        "prep_skipped": bool(args.skip_prepare),
         "diagnostic_report": str(diag_run_dir / "report.json") if diag_run_dir is not None else None,
         "run_dir": str(run_dir),
         "report": str(report_path),
