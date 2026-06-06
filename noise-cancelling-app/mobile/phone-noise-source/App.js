@@ -435,15 +435,17 @@ function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureC
     return next;
   }
 
-  async function uploadRawCaptureIfNeeded(capture) {
+  async function uploadRawCaptureIfNeeded(capture, { force = false } = {}) {
     if (
       !capture
       || capture.uploaded
       || capture.uploading
       || !capture.capture_id
       || !capture.samples.length
-      || capture.samples.length < capture.target_sample_count
     ) {
+      return;
+    }
+    if (!force && capture.samples.length < capture.target_sample_count) {
       return;
     }
     console.log(
@@ -795,7 +797,7 @@ function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureC
     }
     const flushAfterMs = Math.max(1000, (normalized.target_duration_sec + 1.0) * 1000);
     const timer = setTimeout(() => {
-      void uploadRawCaptureIfNeeded(rawCaptureRef.current);
+      void uploadRawCaptureIfNeeded(rawCaptureRef.current, { force: true });
     }, flushAfterMs);
     return () => {
       clearTimeout(timer);
