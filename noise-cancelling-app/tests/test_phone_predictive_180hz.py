@@ -262,6 +262,19 @@ def test_predictive_wrapper_auto_discovers_fresh_authority_report(monkeypatch, t
     assert predictive.discover_latest_authority_report("JBL Flip 6") == str(authority_report)
 
 
+def test_load_report_pointer_returns_cached_setup_report(tmp_path) -> None:
+    base_dir = tmp_path / "runs"
+    report_path = base_dir / "20260606-120000_phone_testbed_setup" / "setup_report.json"
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text("{}", encoding="utf-8")
+    pointer_path = base_dir / "latest_setup_report.json"
+    pointer_path.write_text(json.dumps({"report_path": str(report_path)}), encoding="utf-8")
+
+    selected = predictive.load_report_pointer(base_dir, "latest_setup_report.json")
+
+    assert selected == report_path
+
+
 def test_discover_latest_authority_report_skips_health_diagnostics(monkeypatch, tmp_path) -> None:
     fresh_root = tmp_path / "fresh"
     legacy_root = tmp_path / "legacy"

@@ -134,3 +134,16 @@ def test_load_report_pointer_returns_report_path(tmp_path) -> None:
     selected = experiment.load_report_pointer(base_dir, "latest_setup_report.json")
 
     assert selected == report_path
+
+
+def test_latest_report_pointer_returns_report_path(tmp_path) -> None:
+    base_dir = tmp_path / "runs"
+    report_path = base_dir / "20260606-120000_phone_predictive_180hz" / "report.json"
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text("{}", encoding="utf-8")
+    pointer_path = base_dir / "latest_report.json"
+    pointer_path.write_text(json.dumps({"report_path": str(report_path)}), encoding="utf-8")
+
+    selected = experiment.load_report_pointer(base_dir, "latest_report.json")
+
+    assert selected == report_path
