@@ -40,6 +40,21 @@ def latest_run_dir(base_dir: Path) -> Path:
     return candidates[0]
 
 
+def load_report_pointer(base_dir: Path, pointer_name: str) -> Path | None:
+    pointer_path = base_dir / pointer_name
+    if not pointer_path.exists():
+        return None
+    try:
+        pointer = load_json(pointer_path)
+    except (OSError, json.JSONDecodeError):
+        return None
+    report_path = pointer.get("report_path")
+    if not isinstance(report_path, str) or not report_path:
+        return None
+    candidate = Path(report_path)
+    return candidate if candidate.exists() else None
+
+
 def parse_float_list(value: str) -> list[float]:
     return [float(part.strip()) for part in value.split(",") if part.strip()]
 
@@ -230,6 +245,20 @@ def inject_argument(command: list[str], flag: str, value: str) -> list[str]:
     return normalized
 
 
+def write_latest_report_pointer(root: Path, report_path: Path) -> None:
+    (root / "latest_report.json").write_text(
+        json.dumps(
+            {
+                "report_path": str(report_path),
+                "updated_utc": datetime.now(timezone.utc).isoformat(),
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server-url", default="http://127.0.0.1:8765")
@@ -297,8 +326,12 @@ def main() -> int:
 
     if not args.skip_prepare:
         run_command([sys.executable, str(PREPARE_SCRIPT)], label="prepare", verbose=args.verbose)
-        prep_run_dir = latest_run_dir(PREPARE_RUN_ROOT)
-        prep_report_path = prep_run_dir / "setup_report.json"
+        prep_report_path = load_report_pointer(PREPARE_RUN_ROOT, "latest_setup_report.json")
+        if prep_report_path is None:
+            prep_run_dir = latest_run_dir(PREPARE_RUN_ROOT)
+            prep_report_path = prep_run_dir / "setup_report.json"
+        else:
+            prep_run_dir = prep_report_path.parent
         if not prep_report_path.exists():
             raise FileNotFoundError(f"missing setup_report.json in {prep_run_dir}")
         prep_summary = summarize_setup(load_json(prep_report_path), run_dir=prep_run_dir)
@@ -389,12 +422,17 @@ def main() -> int:
         command = inject_argument(command, "--authority-report", diag_report_path)
     run_command(command, label="experiment", verbose=args.verbose)
 
-    run_dir = latest_run_dir(wrapper_root)
+    report_pointer = load_report_pointer(wrapper_root, "latest_report.json")
+    if report_pointer is None:
+        run_dir = latest_run_dir(wrapper_root)
+    else:
+        run_dir = report_pointer.parent
     report_path = run_dir / args.report_name
     if not report_path.exists():
         raise FileNotFoundError(f"missing {args.report_name} in {run_dir}")
     report = load_json(report_path)
     experiment_summary = summarize_report(report, run_dir=run_dir)
+    write_latest_report_pointer(wrapper_root, report_path)
 
     wrapper_summary = {
         "started_utc": started_at.isoformat(),

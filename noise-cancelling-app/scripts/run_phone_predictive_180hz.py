@@ -226,6 +226,21 @@ def latest_run_dir(base_dir: Path) -> Path:
     return candidates[0]
 
 
+def load_report_pointer(base_dir: Path, pointer_name: str) -> Path | None:
+    pointer_path = base_dir / pointer_name
+    if not pointer_path.exists():
+        return None
+    try:
+        pointer = load_json(pointer_path)
+    except (OSError, json.JSONDecodeError):
+        return None
+    report_path = pointer.get("report_path")
+    if not isinstance(report_path, str) or not report_path:
+        return None
+    candidate = Path(report_path)
+    return candidate if candidate.exists() else None
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-output-device", default="JBL Flip 6")
@@ -404,8 +419,12 @@ def main() -> int:
     prep_report: dict[str, Any] = {}
     if not args.skip_prepare:
         run_command([sys.executable, str(PREPARE_SCRIPT)], label="prepare", verbose=args.verbose)
-        prep_run_dir = latest_run_dir(PREPARE_RUN_ROOT)
-        prep_report_path = prep_run_dir / "setup_report.json"
+        prep_report_path = load_report_pointer(PREPARE_RUN_ROOT, "latest_setup_report.json")
+        if prep_report_path is None:
+            prep_run_dir = latest_run_dir(PREPARE_RUN_ROOT)
+            prep_report_path = prep_run_dir / "setup_report.json"
+        else:
+            prep_run_dir = prep_report_path.parent
         if not prep_report_path.exists():
             raise FileNotFoundError(f"missing setup_report.json in {prep_run_dir}")
         prep_report = load_json(prep_report_path)
@@ -432,7 +451,11 @@ def main() -> int:
                 attempt_counter += 1
                 attempt_label = f"diagnostic[{attempt_counter}]"
                 run_command(health_cmd, label=attempt_label, verbose=args.verbose)
-                diag_run_dir = latest_run_dir(AUTHORITY_RUN_ROOT)
+                diag_report_pointer = load_report_pointer(AUTHORITY_RUN_ROOT, "latest_report.json")
+                if diag_report_pointer is None:
+                    diag_run_dir = latest_run_dir(AUTHORITY_RUN_ROOT)
+                else:
+                    diag_run_dir = diag_report_pointer.parent
                 diag_report = load_json(diag_run_dir / "report.json")
                 if diag_report.get("mode") != "health_diagnostic":
                     if attempt_index < diagnostic_attempts - 1:

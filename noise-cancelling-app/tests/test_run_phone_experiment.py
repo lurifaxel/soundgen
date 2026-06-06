@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 from types import SimpleNamespace
 from pathlib import Path
@@ -120,3 +121,16 @@ def test_wrapper_injects_short_two_probe_diagnostic_defaults() -> None:
     assert "--health-probe-repeats" in diagnostic_cmd
     assert diagnostic_cmd[diagnostic_cmd.index("--health-probe-repeats") + 1] == "2"
     assert diagnostic_cmd[diagnostic_cmd.index("--health-round-gap-sec") + 1] == "0.25"
+
+
+def test_load_report_pointer_returns_report_path(tmp_path) -> None:
+    base_dir = tmp_path / "runs"
+    report_path = base_dir / "20260606-120000_phone_testbed_setup" / "setup_report.json"
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text("{}", encoding="utf-8")
+    pointer_path = base_dir / "latest_setup_report.json"
+    pointer_path.write_text(json.dumps({"report_path": str(report_path)}), encoding="utf-8")
+
+    selected = experiment.load_report_pointer(base_dir, "latest_setup_report.json")
+
+    assert selected == report_path

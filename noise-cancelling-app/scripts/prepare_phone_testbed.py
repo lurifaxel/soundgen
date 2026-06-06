@@ -68,6 +68,16 @@ def _write_json(path: Path, payload: dict[str, Any]) -> None:
     path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
 
+def _write_latest_pointer(root: Path, report_path: Path) -> None:
+    _write_json(
+        root / "latest_setup_report.json",
+        {
+            "report_path": str(report_path),
+            "updated_utc": datetime.now(timezone.utc).isoformat(),
+        },
+    )
+
+
 def _start_phone_server(run_dir: Path, host: str, port: int, public_base_url: str) -> subprocess.Popen[str]:
     cmd = [
         sys.executable,
@@ -204,6 +214,7 @@ def main() -> int:
     }
     report["created_utc"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     _write_json(run_dir / "setup_report.json", report)
+    _write_latest_pointer(Path(args.run_dir), run_dir / "setup_report.json")
     print(json.dumps(report, indent=2), flush=True)
     return 0 if report["ok"] else 1
 

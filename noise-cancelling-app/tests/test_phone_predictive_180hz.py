@@ -412,6 +412,19 @@ def test_discover_latest_authority_report_prefers_pointer(monkeypatch, tmp_path)
     assert selected == str(pointed_report)
 
 
+def test_load_report_pointer_returns_cached_setup_report(tmp_path) -> None:
+    base_dir = tmp_path / "runs"
+    report_path = base_dir / "20260606-120000_phone_testbed_setup" / "setup_report.json"
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text("{}", encoding="utf-8")
+    pointer_path = base_dir / "latest_setup_report.json"
+    pointer_path.write_text(json.dumps({"report_path": str(report_path)}), encoding="utf-8")
+
+    selected = predictive.load_report_pointer(base_dir, "latest_setup_report.json")
+
+    assert selected == report_path
+
+
 def test_main_can_skip_prepare(monkeypatch, tmp_path, capsys) -> None:
     run_root = tmp_path / "runs" / "phone_predictive_180hz"
     run_dir = run_root / "20260606-120000_phone_predictive_180hz"
