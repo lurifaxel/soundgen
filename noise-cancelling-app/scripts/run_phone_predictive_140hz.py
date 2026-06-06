@@ -17,7 +17,7 @@ DEFAULT_SOURCE_AMPLITUDE = 0.06
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source-output-device", default="JBL Flip 5")
+    parser.add_argument("--source-output-device", default="JBL Flip 6")
     parser.add_argument("--anti-output-device", default="MacBook Pro Speakers")
     parser.add_argument("--server-url", default="http://127.0.0.1:8765")
     parser.add_argument(

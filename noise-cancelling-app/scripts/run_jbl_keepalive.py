@@ -27,7 +27,7 @@ from src.phone_noise_lab import generate_tone_wave, make_command_id, resolve_sou
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output-device", default="JBL Flip 5")
+    parser.add_argument("--output-device", default="JBL Flip 6")
     parser.add_argument("--frequency-hz", type=float, default=180.0)
     parser.add_argument("--amplitude", type=float, default=0.005)
     parser.add_argument("--burst-sec", type=float, default=2.0)

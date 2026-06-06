@@ -26,7 +26,7 @@ quiet_spec.loader.exec_module(quiet_spot)
 
 def test_predictive_wrapper_includes_final_hold_raw_capture_flag() -> None:
     args = SimpleNamespace(
-        source_output_device="JBL Flip 5",
+        source_output_device="JBL Flip 6",
         anti_output_device="MacBook Pro Speakers",
         server_url="http://127.0.0.1:8765",
         experiment_run_root="runs/phone_predictive_180hz",
@@ -56,7 +56,7 @@ def test_predictive_wrapper_includes_final_hold_raw_capture_flag() -> None:
 
 def test_predictive_wrapper_enables_raw_audio_scoring() -> None:
     args = SimpleNamespace(
-        source_output_device="JBL Flip 5",
+        source_output_device="JBL Flip 6",
         anti_output_device="MacBook Pro Speakers",
         server_url="http://127.0.0.1:8765",
         experiment_run_root="runs/phone_predictive_180hz",
@@ -86,7 +86,7 @@ def test_predictive_wrapper_enables_raw_audio_scoring() -> None:
 
 def test_predictive_wrapper_uses_secondary_path_report_seed() -> None:
     args = SimpleNamespace(
-        source_output_device="JBL Flip 5",
+        source_output_device="JBL Flip 6",
         anti_output_device="MacBook Pro Speakers",
         server_url="http://127.0.0.1:8765",
         experiment_run_root="runs/phone_predictive_180hz",
@@ -129,7 +129,7 @@ def test_predictive_wrapper_uses_secondary_path_report_seed() -> None:
 def test_predictive_wrapper_prefers_authority_report_seed_when_available() -> None:
     authority_report = ROOT / "runs" / "phone_source_authority" / "20260605-064636_phone_source_authority" / "report.json"
     args = SimpleNamespace(
-        source_output_device="JBL Flip 5",
+        source_output_device="JBL Flip 6",
         anti_output_device="MacBook Pro Speakers",
         server_url="http://127.0.0.1:8765",
         experiment_run_root="runs/phone_predictive_180hz",

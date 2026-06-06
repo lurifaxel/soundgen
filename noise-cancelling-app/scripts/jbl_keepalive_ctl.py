@@ -27,7 +27,7 @@ def parse_args() -> argparse.Namespace:
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--output-device", default="JBL Flip 5")
+    common.add_argument("--output-device", default="JBL Flip 6")
     common.add_argument("--frequency-hz", type=float, default=180.0)
     common.add_argument("--amplitude", type=float, default=0.005)
     common.add_argument("--burst-sec", type=float, default=2.0)

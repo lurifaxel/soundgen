@@ -67,7 +67,7 @@ def latest_run_dir(base_dir: Path) -> Path:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source-output-device", default="JBL Flip 5")
+    parser.add_argument("--source-output-device", default="JBL Flip 6")
     parser.add_argument("--anti-output-device", default="MacBook Pro Speakers")
     parser.add_argument("--server-url", default="http://127.0.0.1:8765")
     parser.add_argument("--output-dir", default="runs/phone_140hz_learning_trial")

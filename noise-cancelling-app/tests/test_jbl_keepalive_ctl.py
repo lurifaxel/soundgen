@@ -24,9 +24,9 @@ def test_start_keepalive_writes_pid_and_state(tmp_path: Path, monkeypatch) -> No
     spawned: dict[str, object] = {}
 
     def fake_resolve(device_spec: int | str, *, role: str) -> tuple[int, str]:
-        assert device_spec == "JBL Flip 5"
+        assert device_spec == "JBL Flip 6"
         assert role == "keepalive"
-        return 3, "JBL Flip 5"
+        return 3, "JBL Flip 6"
 
     def fake_popen(cmd, **kwargs):  # noqa: ANN001
         spawned["cmd"] = cmd
@@ -37,7 +37,7 @@ def test_start_keepalive_writes_pid_and_state(tmp_path: Path, monkeypatch) -> No
     monkeypatch.setattr(ctl.subprocess, "Popen", fake_popen)
 
     args = Namespace(
-        output_device="JBL Flip 5",
+        output_device="JBL Flip 6",
         frequency_hz=180.0,
         amplitude=0.005,
         burst_sec=2.0,
@@ -54,7 +54,7 @@ def test_start_keepalive_writes_pid_and_state(tmp_path: Path, monkeypatch) -> No
     assert pid_path.read_text(encoding="utf-8").strip() == "4321"
     report = json.loads(report_path.read_text(encoding="utf-8"))
     assert report["pid"] == 4321
-    assert report["output_device_name"] == "JBL Flip 5"
+    assert report["output_device_name"] == "JBL Flip 6"
     assert spawned["cmd"][1].endswith("run_jbl_keepalive.py")
 
 
