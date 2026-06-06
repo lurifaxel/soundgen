@@ -23,6 +23,7 @@ QUIET_SPOT_SCRIPT = ROOT / "scripts" / "run_phone_quiet_spot_search.py"
 DEFAULT_SEED_REPORT = ROOT / "runs" / "phone_secondary_path_calibration_test" / "report.json"
 PREPARE_RUN_ROOT = ROOT / "runs" / "phone_testbed_setup"
 AUTHORITY_RUN_ROOT = ROOT / "runs" / "phone_source_authority"
+AUTHORITY_FRESH_RUN_ROOT = ROOT / "runs" / "phone_source_authority_fresh_180"
 DEFAULT_SOURCE_AMPLITUDE = 0.04
 DEFAULT_HEALTH_SOURCE_AMPLITUDE = 0.12
 
@@ -44,6 +45,20 @@ def run_command(cmd: list[str], *, label: str, verbose: bool = False) -> subproc
 
 def load_json(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def discover_latest_authority_report() -> str | None:
+    for base_dir in (AUTHORITY_FRESH_RUN_ROOT, AUTHORITY_RUN_ROOT):
+        if not base_dir.exists():
+            continue
+        try:
+            run_dir = latest_run_dir(base_dir)
+        except FileNotFoundError:
+            continue
+        report_path = run_dir / "report.json"
+        if report_path.exists():
+            return str(report_path)
+    return None
 
 
 def load_seed_candidate_from_report(path: str | None) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
@@ -221,7 +236,7 @@ def build_health_command(args: argparse.Namespace) -> list[str]:
 
 
 def build_experiment_wrapper_command(args: argparse.Namespace) -> list[str]:
-    authority_report = getattr(args, "authority_report", None)
+    authority_report = getattr(args, "authority_report", None) or discover_latest_authority_report()
     seed_report = getattr(args, "seed_report", str(DEFAULT_SEED_REPORT))
     seed_candidate, _seed_metadata = load_authority_seed_candidate_from_report(authority_report)
     if seed_candidate is None:
