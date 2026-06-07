@@ -827,52 +827,77 @@ def latest_run_dir(base_dir: Path) -> Path:
     return candidates[0]
 
 
-def run_source_visibility_self_calibration(
-    *,
-    args: argparse.Namespace,
-    run_dir: Path,
-) -> tuple[float | None, dict[str, Any] | None]:
-    calibration_root = run_dir / "source_visibility_calibration"
-    calibration_root.mkdir(parents=True, exist_ok=True)
-    visibility_script = ROOT / "scripts" / "run_phone_source_visibility.py"
-    visibility_amplitudes = parse_float_list(
-        getattr(
-            args,
-            "calibration_source_amplitudes",
-            "0.00,0.01,0.02,0.04,0.06,0.08",
-        )
-    )
-    visibility_cmd = [
-        sys.executable,
-        str(visibility_script),
-        "--server-url",
-        args.server_url,
-        "--source-output-device",
-        str(args.source_output_device),
-        "--source-frequency-hz",
-        f"{float(args.source_frequency_hz):g}",
-        "--source-amplitudes",
-        ",".join(f"{amplitude:g}" for amplitude in visibility_amplitudes),
-        "--output-dir",
-        str(calibration_root),
-    ]
-    print("running self-calibration source visibility sweep", flush=True)
-    result = subprocess.run(visibility_cmd, capture_output=True, text=True)
-    if result.returncode != 0:
-        if result.stdout:
-            print(f"[source-calibration] stdout:\n{result.stdout}", flush=True)
-        if result.stderr:
-            print(f"[source-calibration] stderr:\n{result.stderr}", flush=True)
-        raise subprocess.CalledProcessError(result.returncode, visibility_cmd, output=result.stdout, stderr=result.stderr)
+def load_report_pointer(base_dir: Path, pointer_name: str) -> Path | None:
+    pointer_path = base_dir / pointer_name
+    if not pointer_path.exists():
+        return None
+    try:
+        pointer = json.loads(pointer_path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    report_path = pointer.get("report_path")
+    if not isinstance(report_path, str) or not report_path:
+        return None
+    candidate = Path(report_path)
+    return candidate if candidate.exists() else None
 
-    calibration_run_dir = latest_run_dir(calibration_root)
-    calibration_report_path = calibration_run_dir / "report.json"
-    if not calibration_report_path.exists():
-        raise FileNotFoundError(f"missing source visibility report.json in {calibration_run_dir}")
-    calibration_report = json.loads(calibration_report_path.read_text(encoding="utf-8"))
-    if not isinstance(calibration_report, dict):
-        raise SystemExit("source visibility calibration produced a malformed report")
-    visible_amplitudes = calibration_report.get("visible_amplitudes")
+
+def report_matches_source_device(report: dict[str, Any], source_output_device: str) -> bool:
+    config = report.get("config")
+    if not isinstance(config, dict):
+        return False
+    source_device_fields = (
+        config.get("source_output_device_spec"),
+        config.get("source_output_device_name"),
+    )
+    source_device = source_output_device.casefold()
+    for field in source_device_fields:
+        if isinstance(field, str) and source_device in field.casefold():
+            return True
+    return False
+
+
+def select_cached_source_visibility_amplitude(
+    *,
+    source_output_device: str,
+    cache_roots: list[Path],
+) -> tuple[float | None, Path | None, dict[str, Any] | None]:
+    seen_reports: set[Path] = set()
+    candidate_reports: list[Path] = []
+    for base_dir in cache_roots:
+        cached_report_path = load_report_pointer(base_dir, "latest_report.json")
+        if cached_report_path is not None and cached_report_path not in seen_reports:
+            candidate_reports.append(cached_report_path)
+            seen_reports.add(cached_report_path)
+        if not base_dir.exists():
+            continue
+        for report_path in base_dir.rglob("report.json"):
+            if report_path in seen_reports:
+                continue
+            if "source_visibility" not in report_path.as_posix():
+                continue
+            try:
+                report = json.loads(report_path.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            if not isinstance(report, dict) or not report_matches_source_device(report, source_output_device):
+                continue
+            candidate_reports.append(report_path)
+            seen_reports.add(report_path)
+
+    if not candidate_reports:
+        return None, None, None
+
+    candidate_reports.sort(key=lambda path: path.stat().st_mtime, reverse=True)
+    report_path = candidate_reports[0]
+    try:
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+    except Exception:
+        return None, report_path, None
+    if not isinstance(report, dict):
+        return None, report_path, None
+
+    visible_amplitudes = report.get("visible_amplitudes")
     chosen_amplitude = None
     if isinstance(visible_amplitudes, list) and visible_amplitudes:
         numeric_visible = [numeric_or_none(amplitude) for amplitude in visible_amplitudes]
@@ -880,7 +905,7 @@ def run_source_visibility_self_calibration(
         if numeric_visible:
             chosen_amplitude = float(min(numeric_visible))
     if chosen_amplitude is None:
-        results = calibration_report.get("results") if isinstance(calibration_report.get("results"), list) else []
+        results = report.get("results") if isinstance(report.get("results"), list) else []
         visible_results = []
         for result_entry in results:
             if not isinstance(result_entry, dict):
@@ -891,17 +916,52 @@ def run_source_visibility_self_calibration(
                     visible_results.append(float(amplitude))
         if visible_results:
             chosen_amplitude = float(min(visible_results))
+
     calibration = {
-        "calibration_source_amplitudes": visibility_amplitudes,
-        "calibration_run_dir": str(calibration_run_dir),
-        "calibration_report": str(calibration_report_path),
-        "calibration_command": visibility_cmd,
+        "calibration_source_amplitudes": report.get("config", {}).get("source_amplitudes") if isinstance(report.get("config"), dict) else None,
+        "calibration_run_dir": str(report_path.parent),
+        "calibration_report": str(report_path),
+        "calibration_command": None,
         "selected_source_amplitude": chosen_amplitude,
-        "seed_source": "self_calibration_source_visibility",
+        "seed_source": "cached_source_visibility",
     }
     if chosen_amplitude is None:
+        calibration["seed_source"] = "cached_source_visibility_missing_selection"
+    return chosen_amplitude, report_path, calibration
+
+
+def run_source_visibility_self_calibration(
+    *,
+    args: argparse.Namespace,
+    run_dir: Path,
+) -> tuple[float | None, dict[str, Any] | None]:
+    calibration_root = run_dir / "source_visibility_calibration"
+    calibration_root.mkdir(parents=True, exist_ok=True)
+    run_root = run_dir.parent.parent
+    selected_amplitude, calibration_report_path, calibration = select_cached_source_visibility_amplitude(
+        source_output_device=str(args.source_output_device),
+        cache_roots=[
+            calibration_root,
+            run_root / "phone_source_visibility",
+            run_root / "phone_quiet_spot_search",
+        ],
+    )
+    if calibration is None or selected_amplitude is None:
+        calibration = {
+            "calibration_source_amplitudes": [],
+            "calibration_run_dir": None,
+            "calibration_report": None,
+            "calibration_command": None,
+            "selected_source_amplitude": None,
+            "seed_source": "missing_source_visibility_cache",
+        }
+        print("[source-calibration] no cached visibility report found; using default source amplitude", flush=True)
         return None, calibration
-    return chosen_amplitude, calibration
+    print(
+        f"[source-calibration] using cached amplitude {selected_amplitude:g} from {calibration_report_path}",
+        flush=True,
+    )
+    return selected_amplitude, calibration
 
 
 def collect_score(

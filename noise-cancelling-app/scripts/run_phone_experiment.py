@@ -108,6 +108,146 @@ def load_json(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def report_matches_source_device(report: dict[str, Any], source_output_device: str) -> bool:
+    config = report.get("config")
+    if not isinstance(config, dict):
+        return False
+    source_device_fields = (
+        config.get("source_output_device_spec"),
+        config.get("source_output_device_name"),
+    )
+    source_device = source_output_device.casefold()
+    for field in source_device_fields:
+        if isinstance(field, str) and source_device in field.casefold():
+            return True
+    return False
+
+
+def select_cached_source_visibility_amplitude(
+    *,
+    source_output_device: str,
+    cache_roots: list[Path],
+) -> tuple[float | None, Path | None, dict[str, Any] | None]:
+    seen_reports: set[Path] = set()
+    candidate_reports: list[Path] = []
+    for base_dir in cache_roots:
+        cached_report_path = load_report_pointer(base_dir, "latest_report.json")
+        if cached_report_path is not None and cached_report_path not in seen_reports:
+            candidate_reports.append(cached_report_path)
+            seen_reports.add(cached_report_path)
+        if not base_dir.exists():
+            continue
+        for report_path in base_dir.rglob("report.json"):
+            if report_path in seen_reports:
+                continue
+            if "source_visibility" not in report_path.as_posix():
+                continue
+            try:
+                report = load_json(report_path)
+            except (OSError, json.JSONDecodeError):
+                continue
+            if not isinstance(report, dict) or not report_matches_source_device(report, source_output_device):
+                continue
+            candidate_reports.append(report_path)
+            seen_reports.add(report_path)
+
+    if not candidate_reports:
+        return None, None, None
+
+    candidate_reports.sort(key=lambda path: path.stat().st_mtime, reverse=True)
+    report_path = candidate_reports[0]
+    try:
+        report = load_json(report_path)
+    except (OSError, json.JSONDecodeError):
+        return None, report_path, None
+    if not isinstance(report, dict):
+        return None, report_path, None
+
+    visible_amplitudes = report.get("visible_amplitudes")
+    chosen_amplitude = None
+    if isinstance(visible_amplitudes, list) and visible_amplitudes:
+        numeric_visible: list[float] = []
+        for amplitude in visible_amplitudes:
+            try:
+                numeric_visible.append(float(amplitude))
+            except (TypeError, ValueError):
+                continue
+        if numeric_visible:
+            chosen_amplitude = float(min(numeric_visible))
+    if chosen_amplitude is None:
+        results = report.get("results") if isinstance(report.get("results"), list) else []
+        visible_results: list[float] = []
+        for result_entry in results:
+            if not isinstance(result_entry, dict):
+                continue
+            if result_entry.get("visible") and isinstance(result_entry.get("candidate"), dict):
+                try:
+                    amplitude = float(result_entry["candidate"].get("amplitude"))
+                except (TypeError, ValueError):
+                    continue
+                visible_results.append(amplitude)
+        if visible_results:
+            chosen_amplitude = float(min(visible_results))
+
+    calibration = {
+        "calibration_source_amplitudes": report.get("config", {}).get("source_amplitudes") if isinstance(report.get("config"), dict) else None,
+        "calibration_run_dir": str(report_path.parent),
+        "calibration_report": str(report_path),
+        "calibration_command": None,
+        "selected_source_amplitude": chosen_amplitude,
+        "seed_source": "cached_source_visibility",
+    }
+    if chosen_amplitude is None:
+        calibration["seed_source"] = "cached_source_visibility_missing_selection"
+    return chosen_amplitude, report_path, calibration
+
+
+def run_source_visibility_self_calibration(
+    *,
+    source_output_device: str,
+    server_url: str,
+    source_frequency_hz: float,
+    experiment_run_root: str,
+    verbose: bool = False,
+) -> tuple[float | None, dict[str, Any] | None]:
+    calibration_root = Path(experiment_run_root) / "source_visibility_calibration"
+    calibration_root.mkdir(parents=True, exist_ok=True)
+    run_root = Path(experiment_run_root).parent
+    selected_amplitude, calibration_report_path, calibration = select_cached_source_visibility_amplitude(
+        source_output_device=source_output_device,
+        cache_roots=[
+            calibration_root,
+            run_root / "phone_source_visibility",
+            run_root / "phone_quiet_spot_search",
+        ],
+    )
+    if calibration is None or selected_amplitude is None:
+        calibration = {
+            "calibration_source_amplitudes": [],
+            "calibration_run_dir": None,
+            "calibration_report": None,
+            "calibration_command": None,
+            "selected_source_amplitude": None,
+            "seed_source": "missing_source_visibility_cache",
+        }
+        if verbose:
+            print("[source-calibration] no cached visibility report found; using default diagnostic amplitude", flush=True)
+        else:
+            print("[source-calibration] no cached visibility report found; using default diagnostic amplitude", flush=True)
+        return None, calibration
+    if verbose:
+        print(
+            f"[source-calibration] using cached amplitude {selected_amplitude:g} from {calibration_report_path}",
+            flush=True,
+        )
+    else:
+        print(
+            f"[source-calibration] using cached amplitude {selected_amplitude:g} from {calibration_report_path}",
+            flush=True,
+        )
+    return selected_amplitude, calibration
+
+
 def summarize_report(report: dict[str, Any], *, run_dir: Path) -> dict[str, Any]:
     if report.get("mode") == "health_diagnostic":
         return {
@@ -319,6 +459,7 @@ def main() -> int:
     diag_report: dict[str, Any] = {}
     diag_report_path: str | None = None
     diag_attempts: list[dict[str, Any]] = []
+    source_visibility_calibration: dict[str, Any] | None = None
     diagnostic_frequencies_hz = args.diagnostic_frequencies_hz
 
     if not args.skip_prepare:
@@ -336,6 +477,15 @@ def main() -> int:
             raise SystemExit(f"hardware prep failed: {json.dumps(prep_summary, indent=2)}")
 
     if not args.skip_diagnostic:
+        selected_source_amplitude, source_visibility_calibration = run_source_visibility_self_calibration(
+            source_output_device=args.source_output_device,
+            server_url=args.server_url,
+            source_frequency_hz=float(_command_float(command, "--source-frequency-hz") or 180.0),
+            experiment_run_root=args.experiment_run_root,
+            verbose=args.verbose,
+        )
+        if selected_source_amplitude is not None:
+            args.diagnostic_source_amplitude = float(selected_source_amplitude)
         diagnostic_frequencies_hz = resolve_diagnostic_frequencies(command, diagnostic_frequencies_hz)
         print(
             "[diagnostic-route]",
@@ -440,6 +590,7 @@ def main() -> int:
         "prepare": prep_summary,
         "diagnostic": diag_summary,
         "diagnostic_attempts": diag_attempts,
+        "source_visibility_calibration": source_visibility_calibration,
         "experiment": experiment_summary,
         "setup_report": prep_summary.get("report") if prep_summary else None,
         "diagnostic_artifacts": diag_report.get("artifacts") if diag_report.get("mode") == "health_diagnostic" else None,

@@ -172,3 +172,102 @@ def test_cached_diagnostic_report_pointer_returns_report_path(tmp_path) -> None:
     selected = experiment.load_report_pointer(base_dir, "latest_report.json")
 
     assert selected == report_path
+
+
+def test_source_visibility_self_calibration_uses_cached_report(monkeypatch, tmp_path) -> None:
+    cache_root = tmp_path / "runs" / "phone_source_visibility"
+    report_path = cache_root / "20260607-130000_phone_source_visibility" / "report.json"
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text(
+        json.dumps(
+            {
+                "config": {
+                    "source_output_device_spec": "JBL Flip 6",
+                    "source_output_device_name": "Huset JBL Flip 6",
+                    "source_amplitudes": [0.04, 0.08],
+                },
+                "visible_amplitudes": [0.08, 0.04],
+                "results": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    def fail_if_called(*_args, **_kwargs):  # noqa: ANN001, ANN201
+        raise AssertionError("source visibility calibration should use the cached report")
+
+    monkeypatch.setattr(experiment.subprocess, "run", fail_if_called)
+
+    selected, calibration = experiment.run_source_visibility_self_calibration(
+        source_output_device="JBL Flip 6",
+        server_url="http://127.0.0.1:8765",
+        source_frequency_hz=180.0,
+        experiment_run_root=str(tmp_path / "runs" / "phone_predictive_180hz"),
+        verbose=False,
+    )
+
+    assert selected == 0.04
+    assert calibration is not None
+    assert calibration["seed_source"] == "cached_source_visibility"
+    assert calibration["calibration_report"] == str(report_path)
+
+
+def test_main_self_calibrates_source_amplitude_before_diagnostic(monkeypatch, tmp_path) -> None:
+    run_root = tmp_path / "runs" / "phone_predictive_180hz"
+    run_dir = run_root / "20260606-120000_phone_predictive_180hz"
+    report_path = run_dir / "report.json"
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text("{}", encoding="utf-8")
+    diag_report_path = tmp_path / "authority" / "20260606-120100_phone_source_authority" / "report.json"
+    diag_report_path.parent.mkdir(parents=True, exist_ok=True)
+    diag_report_path.write_text(
+        json.dumps(
+            {
+                "mode": "health_diagnostic",
+                "source_visible": True,
+                "all_have_authority": True,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    calls: list[tuple[str, list[str]]] = []
+
+    def fake_run_command(cmd, *, label, verbose=False):  # noqa: ANN001, ANN201
+        calls.append((label, cmd))
+        return None
+
+    monkeypatch.setattr(experiment, "run_command", fake_run_command)
+    monkeypatch.setattr(experiment, "resolve_sounddevice_output_device_spec", lambda device_spec, role: (1 if role == "source" else 2, f"{device_spec}"))
+    monkeypatch.setattr(experiment, "run_source_visibility_self_calibration", lambda *, source_output_device, server_url, source_frequency_hz, experiment_run_root, verbose=False: (0.08, {"selected_source_amplitude": 0.08}))
+    monkeypatch.setattr(experiment, "load_report_pointer", lambda base_dir, pointer_name: diag_report_path if "source_authority" in str(base_dir) else report_path)
+    monkeypatch.setattr(experiment, "load_json", lambda _path: {"mode": "health_diagnostic", "source_visible": True, "all_have_authority": True} if "authority" in str(_path) else {"success_gate": {"ok": True}, "final_score": {"reduction_db": 6.0, "tone_reduction_db": 6.0}})
+    monkeypatch.setattr(
+        experiment,
+        "parse_args",
+        lambda: SimpleNamespace(
+            source_output_device="JBL Flip 6",
+            anti_output_device="MacBook Pro Speakers",
+            server_url="http://127.0.0.1:8765",
+            experiment_run_root=str(run_root),
+            report_name="report.json",
+            diagnostic_frequencies_hz="140",
+            diagnostic_source_amplitude=0.06,
+            diagnostic_anti_amplitude=0.018,
+            diagnostic_settle_sec=0.2,
+            diagnostic_segment_sec=2.0,
+            diagnostic_gap_sec=1.0,
+            diagnostic_probe_repeats=2,
+            diagnostic_round_gap_sec=0.25,
+            diagnostic_retries=0,
+            skip_prepare=True,
+            skip_diagnostic=False,
+            verbose=False,
+            summary_file=None,
+            command=["--", sys.executable, str(ROOT / "scripts" / "run_phone_predictive_180hz.py")],
+        ),
+    )
+
+    assert experiment.main() == 0
+    diagnostic_cmd = next(cmd for label, cmd in calls if label == "diagnostic[1/1]")
+    assert diagnostic_cmd[diagnostic_cmd.index("--source-amplitude") + 1] == "0.08"

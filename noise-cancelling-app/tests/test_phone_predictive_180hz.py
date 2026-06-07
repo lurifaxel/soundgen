@@ -635,7 +635,9 @@ def test_main_can_skip_prepare_even_with_health_diagnostic(monkeypatch, tmp_path
 
     monkeypatch.setattr(predictive, "run_command", fake_run_command)
     monkeypatch.setattr(predictive, "latest_run_dir", lambda base_dir: diag_report_path.parent if "source_authority" in str(base_dir) else run_dir)
+    monkeypatch.setattr(predictive, "load_report_pointer", lambda base_dir, pointer_name: diag_report_path if "source_authority" in str(base_dir) else report_path)
     monkeypatch.setattr(predictive, "load_json", lambda _path: {"mode": "health_diagnostic", "source_visible": True, "all_have_authority": True} if "authority" in str(_path) else {"success_gate": {"ok": True}, "final_score": {"reduction_db": 6.0, "tone_reduction_db": 6.0}})
+    monkeypatch.setattr(predictive, "run_source_visibility_self_calibration", lambda *, args: (0.08, {"selected_source_amplitude": 0.08}))
     monkeypatch.setattr(predictive, "build_experiment_wrapper_command", lambda _args: [sys.executable, "-c", "print('ok')"])
     monkeypatch.setattr(
         predictive,
@@ -675,3 +677,119 @@ def test_main_can_skip_prepare_even_with_health_diagnostic(monkeypatch, tmp_path
 
     assert predictive.main() == 0
     assert calls == ["diagnostic[1]", "experiment"]
+
+
+def test_main_self_calibrates_health_source_amplitude_before_diagnostic(monkeypatch, tmp_path) -> None:
+    run_root = tmp_path / "runs" / "phone_predictive_180hz"
+    run_dir = run_root / "20260606-120000_phone_predictive_180hz"
+    report_path = run_dir / "report.json"
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text(
+        json.dumps(
+            {
+                "success_gate": {"ok": True},
+                "final_score": {"reduction_db": 6.0, "tone_reduction_db": 6.0},
+            }
+        ),
+        encoding="utf-8",
+    )
+    diag_report_path = tmp_path / "authority" / "20260606-120100_phone_source_authority" / "report.json"
+    diag_report_path.parent.mkdir(parents=True, exist_ok=True)
+    diag_report_path.write_text(
+        json.dumps(
+            {
+                "mode": "health_diagnostic",
+                "source_visible": True,
+                "all_have_authority": True,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    calls: list[tuple[str, list[str]]] = []
+
+    def fake_run_command(cmd, *, label, verbose=False):  # noqa: ANN001, ANN201
+        calls.append((label, cmd))
+        return None
+
+    monkeypatch.setattr(predictive, "run_command", fake_run_command)
+    monkeypatch.setattr(predictive, "load_report_pointer", lambda base_dir, pointer_name: diag_report_path if "source_authority" in str(base_dir) else report_path)
+    monkeypatch.setattr(predictive, "load_json", lambda _path: {"mode": "health_diagnostic", "source_visible": True, "all_have_authority": True} if "authority" in str(_path) else {"success_gate": {"ok": True}, "final_score": {"reduction_db": 6.0, "tone_reduction_db": 6.0}})
+    monkeypatch.setattr(predictive, "run_source_visibility_self_calibration", lambda *, args: (0.08, {"selected_source_amplitude": 0.08}))
+    monkeypatch.setattr(predictive, "build_experiment_wrapper_command", lambda _args: [sys.executable, "-c", "print('ok')"])
+    monkeypatch.setattr(
+        predictive,
+        "parse_args",
+        lambda: SimpleNamespace(
+            source_output_device="JBL Flip 6",
+            anti_output_device="MacBook Pro Speakers",
+            server_url="http://127.0.0.1:8765",
+            experiment_run_root=str(run_root),
+            summary_file=None,
+            verbose=False,
+            source_amplitude=0.04,
+            health_source_amplitude=0.06,
+            health_source_amplitude_fallback=0.10,
+            health_anti_amplitude=0.018,
+            health_settle_sec=0.1,
+            health_segment_sec=0.75,
+            health_gap_sec=0.75,
+            health_retries=0,
+            run_health_diagnostic=True,
+            skip_prepare=True,
+            seed_report=str(ROOT / "runs" / "phone_secondary_path_calibration_test" / "report.json"),
+            authority_report=None,
+            source_frequency_hz=180.0,
+            spsa_rounds=0,
+            baseline_sec=1.0,
+            score_sec=1.0,
+            confirmation_candidates=1,
+            confirmation_repeats=1,
+            confirmation_score_sec=1.0,
+            final_hold_sec=5.0,
+            final_hold_segment_sec=5.0,
+            final_hold_predictive_horizon_sec=0.2,
+            final_hold_predictive_amplitude_step=0.003,
+        ),
+    )
+
+    assert predictive.main() == 0
+    diagnostic_cmd = next(cmd for label, cmd in calls if label == "diagnostic[1]")
+    assert diagnostic_cmd[diagnostic_cmd.index("--source-amplitude") + 1] == "0.08"
+
+
+def test_source_visibility_self_calibration_selects_visible_amplitude(monkeypatch, tmp_path) -> None:
+    run_root = tmp_path / "runs" / "phone_predictive_180hz"
+    calibration_run_dir = run_root / "source_visibility_calibration" / "20260607-133900_phone_source_visibility"
+    calibration_run_dir.mkdir(parents=True, exist_ok=True)
+    (calibration_run_dir / "report.json").write_text(
+        json.dumps(
+            {
+                "config": {
+                    "source_output_device_spec": "JBL Flip 6",
+                    "source_output_device_name": "Huset JBL Flip 6",
+                },
+                "visible_amplitudes": [0.04, 0.08],
+                "results": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    def fail_if_called(*_args, **_kwargs):  # noqa: ANN001, ANN201
+        raise AssertionError("source visibility calibration should use the cached report")
+
+    monkeypatch.setattr(predictive.subprocess, "run", fail_if_called)
+
+    candidate, calibration = predictive.run_source_visibility_self_calibration(
+        args=SimpleNamespace(
+            experiment_run_root=str(run_root),
+            server_url="http://127.0.0.1:8765",
+            source_output_device="JBL Flip 6",
+            source_frequency_hz=180.0,
+        )
+    )
+
+    assert candidate == 0.04
+    assert calibration is not None
+    assert calibration["seed_source"] == "cached_source_visibility"

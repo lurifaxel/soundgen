@@ -99,6 +99,46 @@ def test_top_unique_scores_prefers_quieter_ties() -> None:
     assert selected[0]["candidate"]["amplitude"] == 0.045
 
 
+def test_source_visibility_self_calibration_uses_cached_report(monkeypatch, tmp_path) -> None:
+    run_dir = tmp_path / "runs" / "phone_quiet_spot_search" / "20260607-130000_phone_quiet_spot_search"
+    calibration_run_dir = run_dir / "source_visibility_calibration" / "20260607-130010_phone_source_visibility"
+    calibration_run_dir.mkdir(parents=True, exist_ok=True)
+    (calibration_run_dir / "report.json").write_text(
+        json.dumps(
+            {
+                "config": {
+                    "source_output_device_spec": "JBL Flip 6",
+                    "source_output_device_name": "Huset JBL Flip 6",
+                    "source_amplitudes": [0.04, 0.08],
+                },
+                "visible_amplitudes": [0.08, 0.04],
+                "results": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    def fail_if_called(*_args, **_kwargs):  # noqa: ANN001, ANN201
+        raise AssertionError("source visibility calibration should use the cached report")
+
+    monkeypatch.setattr(quiet.subprocess, "run", fail_if_called)
+
+    selected, calibration = quiet.run_source_visibility_self_calibration(
+        args=SimpleNamespace(
+            server_url="http://127.0.0.1:8765",
+            source_output_device="JBL Flip 6",
+            source_frequency_hz=180.0,
+            calibration_source_amplitudes="0.00,0.01,0.02,0.04,0.06,0.08",
+        ),
+        run_dir=run_dir,
+    )
+
+    assert selected == 0.04
+    assert calibration is not None
+    assert calibration["seed_source"] == "cached_source_visibility"
+    assert calibration["calibration_report"] == str(calibration_run_dir / "report.json")
+
+
 def test_summarize_confirmation_uses_valid_reductions() -> None:
     candidate = quiet.Candidate(frequency_hz=80.0, amplitude=0.09, phase_deg=0.0)
 

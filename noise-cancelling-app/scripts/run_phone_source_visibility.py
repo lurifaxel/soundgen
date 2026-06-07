@@ -149,6 +149,17 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         },
     }
     (run_dir / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+    (Path(args.output_dir) / "latest_report.json").write_text(
+        json.dumps(
+            {
+                "report_path": str(run_dir / "report.json"),
+                "updated_utc": started_at.isoformat(),
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
     print(json.dumps(report, indent=2), flush=True)
     return report
 
