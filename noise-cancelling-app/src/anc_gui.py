@@ -435,7 +435,7 @@ class AncLabApp(tk.Tk):
         )
         self.phone_source_probe_combo.pack(side="right", fill="x", expand=True, padx=(8, 0))
         self._slider(card, "Probe frequency (Hz)", self.phone_source_probe_frequency, 80.0, 300.0, 1.0)
-        self._slider(card, "Probe amplitude", self.phone_source_probe_amplitude, 0.0, 1.0, 0.01)
+        self._slider(card, "Tone volume", self.phone_source_probe_amplitude, 0.0, 1.0, 0.01)
         self._slider(card, "Warmup (sec)", self.phone_source_probe_warmup, 0.0, 5.0, 0.25)
         self._slider(card, "Measure (sec)", self.phone_source_probe_measure, 0.5, 5.0, 0.25)
         self._slider(card, "Poll (sec)", self.phone_source_probe_poll, 0.1, 1.0, 0.05)
