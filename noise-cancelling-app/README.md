@@ -174,8 +174,15 @@ The GUI gives you:
 The probe uses two software loudness controls:
 
 - `Tone volume` changes the generated tone amplitude before playback.
+- For JBL source runs, this is the source loudness knob. It maps to the generated `--source-amplitude`.
 - `Mac output volume` changes the macOS system output level before the tone reaches the selected speaker.
 - The JBL itself does not expose a separate software volume control in the current toolchain, so any speaker-side knob remains a manual hardware setting.
+
+For the actual source scripts:
+
+- `--source-amplitude` is the JBL source tone level.
+- `--mac-output-volume` is the Mac system loudness used by the speaker probe.
+- Use both when you want the source to be audible and the phone-side dB result to be meaningful.
 
 It also has a phone-tone control card:
 

@@ -61,6 +61,9 @@ Some items below are from older LG_H870 phone-tone or phone-reference experiment
 - For speaker probes, there are three loudness layers: tone amplitude in software, Mac system output volume, and physical speaker loudness in the room.
 - In the current setup, `SwitchAudioSource` can select the JBL output and mute/unmute it, but it does not expose a JBL-specific volume control.
 - For the JBL probe path, use `Tone volume` for digital amplitude and `Mac output volume` for macOS loudness; any JBL physical knob remains a manual hardware setting.
+- For the JBL source path, `--source-amplitude` is the real software loudness control. It is the source tone volume.
+- For the Mac probe path, `--mac-output-volume` sets the system loudness before the tone reaches the selected speaker.
+- The GUI should label those controls distinctly so the JBL source amplitude is not confused with the Mac output volume.
 - Python modules used by both scripts and package-style imports need dual-mode imports or a repo-root `sys.path` setup; direct commands such as `python src/noise_canceller.py --gui` do not automatically make `src.*` package imports available.
 - Android phone mic dBFS is relative to the phone audio pipeline, not room SPL. Use deltas, not absolute values, as the experiment metric.
 - If the shell does not have `adb` on `PATH`, use the Android SDK binary path directly for recovery work; device access can still be healthy even when the shell path is not.
