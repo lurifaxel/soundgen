@@ -403,6 +403,21 @@ def normalize_experiment_command(command: list[str], *, source_amplitude: float)
     return normalized
 
 
+def infer_wrapper_root(command: list[str]) -> Path:
+    output_dir = _command_option(command, "--output-dir")
+    if output_dir is not None:
+        return Path(output_dir)
+    if len(command) >= 2:
+        script_name = Path(command[1]).name
+        if script_name == "run_phone_predictive_180hz.py":
+            return ROOT / "runs" / "phone_predictive_180hz"
+        if script_name == "run_phone_quiet_spot_search.py":
+            return ROOT / "runs" / "phone_quiet_spot_search"
+        if script_name == "run_phone_source_authority.py":
+            return ROOT / "runs" / "phone_source_authority"
+    return ROOT / "runs" / "phone_quiet_spot_search"
+
+
 def inject_argument(command: list[str], flag: str, value: str) -> list[str]:
     normalized = list(command)
     try:
@@ -470,7 +485,7 @@ def main() -> int:
     if not command:
         raise SystemExit("missing experiment command; pass it after `--`")
     command = normalize_experiment_command(command, source_amplitude=args.diagnostic_source_amplitude)
-    wrapper_root = Path(_command_option(command, "--output-dir") or args.experiment_run_root)
+    wrapper_root = infer_wrapper_root(command)
     summary_file = Path(args.summary_file) if args.summary_file else wrapper_root / f"{started_at.strftime('%Y%m%d-%H%M%S')}_phone_experiment_summary.json"
 
     source_output_device_index, source_output_device_name = resolve_sounddevice_output_device_spec(

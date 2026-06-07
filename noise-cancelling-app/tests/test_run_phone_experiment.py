@@ -135,6 +135,15 @@ def test_normalize_experiment_command_keeps_source_calibration_enabled() -> None
     assert normalized[normalized.index("--source-amplitude") + 1] == "0.04"
 
 
+def test_infer_wrapper_root_prefers_predictive_default_root() -> None:
+    command = [
+        sys.executable,
+        str(ROOT / "scripts" / "run_phone_predictive_180hz.py"),
+    ]
+
+    assert experiment.infer_wrapper_root(command) == ROOT / "runs" / "phone_predictive_180hz"
+
+
 def test_load_report_pointer_returns_report_path(tmp_path) -> None:
     base_dir = tmp_path / "runs"
     report_path = base_dir / "20260606-120000_phone_testbed_setup" / "setup_report.json"
