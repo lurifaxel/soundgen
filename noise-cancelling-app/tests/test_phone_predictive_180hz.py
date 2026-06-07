@@ -623,7 +623,7 @@ def test_parse_args_uses_shorter_predictive_amplitude_step(monkeypatch) -> None:
 
     args = predictive.parse_args()
 
-    assert args.final_hold_predictive_amplitude_step == 0.0015
+    assert args.final_hold_predictive_amplitude_step == 0.004
 
 
 def test_parse_args_uses_louder_health_anti_amplitude(monkeypatch) -> None:
