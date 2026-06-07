@@ -28,6 +28,9 @@ Some items below are from older LG_H870 phone-tone or phone-reference experiment
 - This avoids steering from a nearby peak that is stronger than the actual target tone.
 - The offline replay harness must use the same tracker builder as the live hold.
 - Otherwise replay can validate a stale tracker path that is no longer what hardware will run.
+- A 30 second hold can contain many repeated heartbeat samples with one telemetry timestamp.
+- The tracker must reject repeated telemetry keys.
+- Otherwise it integrates the same measurement repeatedly and creates artificial drift.
 - Promoting the replay-winning normalized complex-step update into the live tracker did not fix the live `180 Hz` hold. The rerun still collapsed badly and the tracker only managed four updates before freezing repeatedly.
 - Preferring the quieter candidate on ties improved the live `180 Hz` hold compared with the louder tie-break, but it still did not produce a stable quiet spot. When scores are flat, select the quieter amplitude.
 - The verified 6-second predictive `180 Hz` hold worsened the raw-audio metric by a large margin. That means the remaining problem is controller quality and feedback sensitivity, not just the harness.

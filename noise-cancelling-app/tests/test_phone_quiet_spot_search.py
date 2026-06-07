@@ -530,9 +530,42 @@ def test_continuous_predictive_tracker_replay_updates_without_amplitude_saturati
 
     summary = tracker.summary()
 
-    assert summary["update_count"] == len(samples)
-    assert summary["fallback_count"] == 0
+    assert summary["update_count"] == 1
+    assert summary["fallback_count"] == len(samples) - 1
+    assert summary["stale_sample_count"] == len(samples) - 1
     assert current_candidate.amplitude < 0.18
+
+
+def test_continuous_predictive_tracker_rejects_repeated_telemetry_key() -> None:
+    candidate = quiet.Candidate(frequency_hz=180.0, amplitude=0.004, phase_deg=30.0)
+    tracker = quiet.build_continuous_predictive_tracker(
+        initial_candidate=candidate,
+        horizon_sec=0.2,
+        amplitude_step=0.003,
+        min_amplitude=0.0,
+        max_amplitude=0.18,
+        source_frequency_hz=180.0,
+        min_confidence_db=0.5,
+        complex_step_config=quiet.ComplexStepConfig(),
+    )
+    sample = {
+        "phone_updated_utc": "2026-06-06T15:48:15Z",
+        "low_frequency_telemetry": {
+            "updated_at_ms": 1780760860425,
+            "frequency_hz": 180.0,
+            "magnitude_dbfs": -70.0,
+            "phase_deg": 41.0,
+            "confidence_db": 1.0,
+        },
+    }
+
+    first = tracker.update(sample, elapsed_sec=0.0, current_candidate=candidate)
+    second = tracker.update(sample, elapsed_sec=0.5, current_candidate=first or candidate)
+
+    assert first is not None
+    assert second is None
+    assert tracker.summary()["stale_sample_count"] == 1
+    assert tracker.summary()["last_update_reason"] == "stale_telemetry"
 
 
 def test_continuous_predictive_tracker_prefers_target_band_over_nearby_peak() -> None:
@@ -554,6 +587,7 @@ def test_continuous_predictive_tracker_prefers_target_band_over_nearby_peak() ->
             "confidence_db": 2.0,
         },
         "raw_low_frequency_telemetry": {
+            "updated_at_ms": 1780760860425,
             "step_hz": 5.0,
             "band_levels": [
                 {"frequency_hz": 180.0, "magnitude_dbfs": -70.0, "phase_deg": 41.0},
@@ -568,6 +602,7 @@ def test_continuous_predictive_tracker_prefers_target_band_over_nearby_peak() ->
     assert selected["source"] == "target_band"
     assert selected["frequency_hz"] == 180.0
     assert selected["phase_deg"] == 41.0
+    assert selected["updated_at_ms"] == 1780760860425
 
 
 def test_continuous_predictive_tracker_freezes_below_confidence_gate() -> None:

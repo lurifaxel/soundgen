@@ -119,6 +119,8 @@ class ContinuousPredictiveTracker:
         self.update_count = 0
         self.fallback_count = 0
         self.last_update_reason = "initial"
+        self.last_telemetry_key: tuple[Any, Any] | None = None
+        self.stale_sample_count = 0
 
     def _complex_step_update(
         self,
@@ -185,10 +187,18 @@ class ContinuousPredictiveTracker:
                     "frequency_hz": float(band_frequency),
                     "phase_deg": float(band_phase),
                     "magnitude_dbfs": float(band_magnitude),
+                    "updated_at_ms": telemetry.get("updated_at_ms"),
                     "source": "target_band",
                 }
         telemetry = sample.get("low_frequency_telemetry")
         return telemetry if isinstance(telemetry, dict) else None
+
+    def _telemetry_freshness_key(self, sample: dict[str, Any], telemetry: dict[str, Any]) -> tuple[Any, Any] | None:
+        phone_updated_utc = sample.get("phone_updated_utc")
+        telemetry_updated_at_ms = telemetry.get("updated_at_ms")
+        if phone_updated_utc is None and telemetry_updated_at_ms is None:
+            return None
+        return phone_updated_utc, telemetry_updated_at_ms
 
     def update(self, sample: dict[str, Any], elapsed_sec: float, current_candidate: Candidate) -> Candidate | None:
         telemetry = self._target_frequency_telemetry(sample)
@@ -200,6 +210,14 @@ class ContinuousPredictiveTracker:
             self.freeze_until_elapsed_sec = max(self.freeze_until_elapsed_sec, elapsed_sec + self.horizon_sec * 0.5)
             self.freeze_reason = "missing_telemetry"
             self.last_update_reason = "missing_telemetry"
+            return None
+        telemetry_key = self._telemetry_freshness_key(sample, telemetry)
+        if telemetry_key is not None and telemetry_key == self.last_telemetry_key:
+            self.fallback_count += 1
+            self.stale_sample_count += 1
+            self.freeze_until_elapsed_sec = max(self.freeze_until_elapsed_sec, elapsed_sec + self.horizon_sec * 0.5)
+            self.freeze_reason = "stale_telemetry"
+            self.last_update_reason = "stale_telemetry"
             return None
 
         tone_phase = numeric_or_none(telemetry.get("phase_deg"))
@@ -241,6 +259,7 @@ class ContinuousPredictiveTracker:
             self.last_phase_deg = tone_phase
             self.last_elapsed_sec = elapsed_sec
             self.last_tone_mag_dbfs = tone_mag
+            self.last_telemetry_key = telemetry_key
             self.update_count += 1
             if candidate_key(next_candidate) == candidate_key(current_candidate):
                 return None
@@ -308,6 +327,7 @@ class ContinuousPredictiveTracker:
         self.last_phase_deg = tone_phase
         self.last_elapsed_sec = elapsed_sec
         self.last_tone_mag_dbfs = tone_mag
+        self.last_telemetry_key = telemetry_key
         self.update_count += 1
         if candidate_key(next_candidate) == candidate_key(current_candidate):
             return None
@@ -333,6 +353,8 @@ class ContinuousPredictiveTracker:
             "freeze_until_elapsed_sec": self.freeze_until_elapsed_sec,
             "freeze_reason": self.freeze_reason,
             "phase_rate_deg_per_sec": self.phase_rate_deg_per_sec,
+            "last_telemetry_key": list(self.last_telemetry_key) if self.last_telemetry_key is not None else None,
+            "stale_sample_count": self.stale_sample_count,
         }
 
 
