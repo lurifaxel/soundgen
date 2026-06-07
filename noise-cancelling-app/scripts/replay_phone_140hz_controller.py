@@ -50,7 +50,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--complex-gain",
         type=float,
-        default=0.5,
+        default=0.75,
         help="Bounded gain used by the complex tone-error replay update.",
     )
     parser.add_argument("--summary-file", default=None)
