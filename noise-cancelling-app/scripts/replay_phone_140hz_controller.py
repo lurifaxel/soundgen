@@ -20,7 +20,15 @@ SCRIPTS = ROOT / "scripts"
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
-from run_phone_quiet_spot_search import Candidate, ContinuousPredictiveTracker, candidate_key, clamp, normalize_phase_deg, signed_phase_delta_deg
+from run_phone_quiet_spot_search import (
+    Candidate,
+    ComplexStepConfig,
+    build_continuous_predictive_tracker,
+    candidate_key,
+    clamp,
+    normalize_phase_deg,
+    signed_phase_delta_deg,
+)
 from src.phone_noise_lab import summarize_raw_audio_window
 
 
@@ -119,6 +127,12 @@ def summarize_phase_window(samples: list[dict[str, Any]], *, phase: str, window_
         "phase_deg": tone_phase_mean,
         "stability": {"stability_score": tone_stability_mean},
     }
+    raw_low_frequency_telemetry = first.get("raw_low_frequency_telemetry")
+    target_tone_telemetry = first.get("target_tone_telemetry")
+    if len(samples) == 1 and isinstance(raw_low_frequency_telemetry, dict):
+        low_frequency_telemetry = raw_low_frequency_telemetry
+    if len(samples) == 1 and isinstance(target_tone_telemetry, dict):
+        low_frequency_telemetry = target_tone_telemetry
     return {
         "phase": phase,
         "window_index": window_index,
@@ -139,6 +153,8 @@ def summarize_phase_window(samples: list[dict[str, Any]], *, phase: str, window_
         "tone_stability_mean": tone_stability_mean,
         "low_frequency_telemetry": low_frequency_telemetry,
         "tone_telemetry": low_frequency_telemetry,
+        "raw_low_frequency_telemetry": raw_low_frequency_telemetry,
+        "target_tone_telemetry": target_tone_telemetry,
         "phone_updated_utc": last.get("phone_updated_utc"),
         "samples": samples,
     }
@@ -746,20 +762,23 @@ def _collect_report_raw_capture_pairs(
             candidate_raw_capture = best_retests[0].get("raw_capture")
 
         if isinstance(control_raw_capture, dict) and isinstance(candidate_raw_capture, dict):
-            control_window = summarize_raw_capture_window(
-                control_raw_capture,
-                phase="raw_control",
-                window_index=0,
-                frequency_hz=frequency_hz,
-                window_sec=window_sec,
-            )
-            candidate_window = summarize_raw_capture_window(
-                candidate_raw_capture,
-                phase="raw_candidate",
-                window_index=0,
-                frequency_hz=frequency_hz,
-                window_sec=window_sec,
-            )
+            try:
+                control_window = summarize_raw_capture_window(
+                    control_raw_capture,
+                    phase="raw_control",
+                    window_index=0,
+                    frequency_hz=frequency_hz,
+                    window_sec=window_sec,
+                )
+                candidate_window = summarize_raw_capture_window(
+                    candidate_raw_capture,
+                    phase="raw_candidate",
+                    window_index=0,
+                    frequency_hz=frequency_hz,
+                    window_sec=window_sec,
+                )
+            except FileNotFoundError:
+                return []
             paired = pair_window_scores([control_window], [candidate_window])
             return [
                 {
@@ -794,20 +813,23 @@ def _collect_report_raw_capture_pairs(
             control_score.get("raw_capture") if isinstance(control_score, dict) else None
         )
         if isinstance(control_raw_capture, dict) and isinstance(candidate_raw_capture, dict):
-            control_window = summarize_raw_capture_window(
-                control_raw_capture,
-                phase="raw_control",
-                window_index=0,
-                frequency_hz=frequency_hz,
-                window_sec=window_sec,
-            )
-            candidate_window = summarize_raw_capture_window(
-                candidate_raw_capture,
-                phase="raw_candidate",
-                window_index=0,
-                frequency_hz=frequency_hz,
-                window_sec=window_sec,
-            )
+            try:
+                control_window = summarize_raw_capture_window(
+                    control_raw_capture,
+                    phase="raw_control",
+                    window_index=0,
+                    frequency_hz=frequency_hz,
+                    window_sec=window_sec,
+                )
+                candidate_window = summarize_raw_capture_window(
+                    candidate_raw_capture,
+                    phase="raw_candidate",
+                    window_index=0,
+                    frequency_hz=frequency_hz,
+                    window_sec=window_sec,
+                )
+            except FileNotFoundError:
+                return []
             paired = pair_window_scores([control_window], [candidate_window])
             return [
                 {
@@ -861,7 +883,10 @@ def _collect_complex_tone_updates(
                         phase_deg=float(candidate_payload.get("phase_deg") or 0.0),
                     )
                 if candidate is not None:
-                    return [complex_tone_error_update(candidate, candidate_score, gain=gain)]
+                    try:
+                        return [complex_tone_error_update(candidate, candidate_score, gain=gain)]
+                    except ValueError:
+                        return []
     final_score = run_report.get("final_score")
     if not isinstance(final_score, dict):
         return []
@@ -874,7 +899,10 @@ def _collect_complex_tone_updates(
         amplitude=float(candidate_payload.get("amplitude", 0.0)),
         phase_deg=float(candidate_payload.get("phase_deg", 0.0)),
     )
-    return [complex_tone_error_update(candidate, raw_audio_score, gain=gain)]
+    try:
+        return [complex_tone_error_update(candidate, raw_audio_score, gain=gain)]
+    except ValueError:
+        return []
 
 
 def main() -> int:
@@ -909,7 +937,7 @@ def main() -> int:
         phase_deg=float(first_candidate_payload.get("phase_deg", 0.0)),
     )
 
-    tracker = ContinuousPredictiveTracker(
+    tracker = build_continuous_predictive_tracker(
         initial_candidate=initial_candidate,
         horizon_sec=float(config.get("final_hold_predictive_horizon_sec", 0.15)),
         amplitude_step=float(config.get("final_hold_predictive_amplitude_step", 0.0025)),
@@ -917,7 +945,7 @@ def main() -> int:
         max_amplitude=float(config.get("max_search_amplitude", 0.18)),
         source_frequency_hz=float(config.get("source_fixture_frequency_hz", initial_candidate.frequency_hz)),
         min_confidence_db=float(args.min_confidence_db),
-        min_stability_score=float(args.min_stability_score),
+        complex_step_config=ComplexStepConfig(gain=float(args.complex_gain)),
     )
 
     replay_windows = chunk_phase_samples(phase_samples, float(args.window_sec)) if phase_samples else []

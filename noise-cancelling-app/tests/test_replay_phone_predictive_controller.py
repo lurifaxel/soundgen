@@ -30,6 +30,31 @@ def test_chunk_phase_samples_groups_by_window() -> None:
     assert [len(chunk) for chunk in chunks] == [2, 2]
 
 
+def test_summarize_phase_window_preserves_single_sample_target_band() -> None:
+    sample = {
+        "elapsed_sec": 0.1,
+        "candidate": {"frequency_hz": 180.0, "amplitude": 0.004, "phase_deg": 30.0},
+        "tone_mag_dbfs": -56.0,
+        "tone_confidence_db": 0.5,
+        "tone_phase_deg": 304.0,
+        "raw_low_frequency_telemetry": {
+            "frequency_hz": 190.0,
+            "magnitude_dbfs": -56.0,
+            "phase_deg": 304.0,
+            "band_levels": [
+                {"frequency_hz": 180.0, "magnitude_dbfs": -70.0, "phase_deg": 41.0},
+                {"frequency_hz": 190.0, "magnitude_dbfs": -56.0, "phase_deg": 304.0},
+            ],
+        },
+        "target_tone_telemetry": None,
+    }
+
+    window = replay.summarize_phase_window([sample], phase="final_hold_predictive", window_index=0, window_sec=0.0)
+
+    assert window["raw_low_frequency_telemetry"]["band_levels"][0]["frequency_hz"] == 180.0
+    assert window["low_frequency_telemetry"]["band_levels"][0]["phase_deg"] == 41.0
+
+
 def test_pair_window_scores_computes_reduction() -> None:
     control_windows = [
         {"rms_mean_dbfs": -50.0, "tone_mag_mean_dbfs": -35.0, "window_sec": 1.0},
@@ -114,6 +139,25 @@ def test_collect_report_raw_capture_pairs_uses_final_hold_raw_captures() -> None
     assert 0.19 <= float(pair["control_window"]["raw_audio_score"]["window_duration_sec"]) <= 0.21
 
 
+def test_collect_report_raw_capture_pairs_skips_missing_final_hold_wavs() -> None:
+    report = {
+        "final_score": {
+            "raw_capture": {
+                "artifacts": {"wav_path": "runs/missing_candidate.wav"},
+            },
+            "local_control_score": {
+                "raw_capture": {
+                    "artifacts": {"wav_path": "runs/missing_control.wav"},
+                },
+            },
+        },
+    }
+
+    pairs = replay._collect_report_raw_capture_pairs(report, frequency_hz=180.0, window_sec=0.2)
+
+    assert pairs == []
+
+
 def test_complex_tone_error_update_reduces_predicted_residual_on_real_180hz_capture() -> None:
     report_path = ROOT / "runs" / "phone_predictive_180hz" / "20260604-170914_phone_quiet_spot_search" / "report.json"
     report = json.loads(report_path.read_text(encoding="utf-8"))
@@ -127,6 +171,19 @@ def test_complex_tone_error_update_reduces_predicted_residual_on_real_180hz_capt
     assert 0.0 <= float(update["next_candidate"]["amplitude"]) <= 0.18
     assert 0.0 <= float(update["next_candidate"]["phase_deg"]) < 360.0
     assert float(update["correction_complex_magnitude"]) > 0.0
+
+
+def test_collect_complex_tone_updates_skips_scores_without_complex_coefficients() -> None:
+    report = {
+        "final_score": {
+            "candidate": {"frequency_hz": 180.0, "amplitude": 0.01, "phase_deg": 30.0},
+            "raw_audio_score": {"tone_mag_dbfs": -60.0},
+        },
+    }
+
+    updates = replay._collect_complex_tone_updates(report, gain=0.25)
+
+    assert updates == []
 
 
 def test_collect_control_law_variants_returns_ten_named_passes() -> None:
