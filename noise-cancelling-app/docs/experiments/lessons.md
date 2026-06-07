@@ -20,6 +20,9 @@ Some items below are from older LG_H870 phone-tone or phone-reference experiment
 - In the latest seeded predictive run, the tracker updated but froze under `low_confidence` after ten updates. That is a tracker/authority problem, not just a missing search neighborhood.
 - In the failed `180 Hz` predictive hold, tone confidence clustered around `0.54` while the tracker gate was set to `1.0`. That gate was too strict for the saved artifacts, and it caused the tracker to freeze instead of iterating.
 - The replay-winning normalized complex-step tracker was not actually wired into the live predictive hold at first. Making that path explicit is a real software improvement, because the live hold now uses the same update family that replay favored.
+- With the lower confidence gate, normalized complex-step replay no longer freezes.
+- The uncapped step can still drive amplitude to the maximum.
+- Cap the live complex step from the configured amplitude step, so replay can update continuously without saturating.
 - Promoting the replay-winning normalized complex-step update into the live tracker did not fix the live `180 Hz` hold. The rerun still collapsed badly and the tracker only managed four updates before freezing repeatedly.
 - Preferring the quieter candidate on ties improved the live `180 Hz` hold compared with the louder tie-break, but it still did not produce a stable quiet spot. When scores are flat, select the quieter amplitude.
 - The verified 6-second predictive `180 Hz` hold worsened the raw-audio metric by a large margin. That means the remaining problem is controller quality and feedback sensitivity, not just the harness.

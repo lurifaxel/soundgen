@@ -306,6 +306,10 @@ def build_continuous_predictive_tracker(
     min_confidence_db: float,
     complex_step_config: ComplexStepConfig,
 ) -> ContinuousPredictiveTracker:
+    live_max_update_magnitude = min(
+        float(complex_step_config.max_update_magnitude),
+        max(0.0, float(amplitude_step)) * 0.25,
+    )
     return ContinuousPredictiveTracker(
         initial_candidate=initial_candidate,
         horizon_sec=horizon_sec,
@@ -318,7 +322,7 @@ def build_continuous_predictive_tracker(
         use_complex_step=True,
         normalize_complex_step=True,
         complex_step_gain=complex_step_config.gain,
-        complex_step_max_update_magnitude=complex_step_config.max_update_magnitude,
+        complex_step_max_update_magnitude=live_max_update_magnitude,
     )
 
 

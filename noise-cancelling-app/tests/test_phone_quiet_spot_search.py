@@ -494,7 +494,45 @@ def test_build_continuous_predictive_tracker_uses_normalized_complex_step() -> N
     assert summary["use_complex_step"] is True
     assert summary["normalize_complex_step"] is True
     assert summary["complex_step_gain"] == quiet.ComplexStepConfig().gain
-    assert summary["complex_step_max_update_magnitude"] == quiet.ComplexStepConfig().max_update_magnitude
+    assert summary["complex_step_max_update_magnitude"] == 0.000625
+
+
+def test_continuous_predictive_tracker_replay_updates_without_amplitude_saturation() -> None:
+    run_dir = ROOT / "runs" / "phone_predictive_180hz" / "20260606-154817_phone_quiet_spot_search"
+    report = json.loads((run_dir / "report.json").read_text(encoding="utf-8"))
+    seed = quiet.Candidate(**report["final_score"]["candidate"])
+    samples = [
+        json.loads(line)
+        for line in (run_dir / "phone_mic_samples.jsonl").read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    samples = [sample for sample in samples if sample.get("phase") == "final_hold_predictive"]
+    tracker = quiet.build_continuous_predictive_tracker(
+        initial_candidate=seed,
+        horizon_sec=0.2,
+        amplitude_step=0.003,
+        min_amplitude=0.0,
+        max_amplitude=0.18,
+        source_frequency_hz=180.0,
+        min_confidence_db=0.5,
+        complex_step_config=quiet.ComplexStepConfig(),
+    )
+    current_candidate = seed
+
+    for sample in samples:
+        next_candidate = tracker.update(
+            sample,
+            elapsed_sec=float(sample["elapsed_sec"]),
+            current_candidate=current_candidate,
+        )
+        if next_candidate is not None:
+            current_candidate = next_candidate
+
+    summary = tracker.summary()
+
+    assert summary["update_count"] == len(samples)
+    assert summary["fallback_count"] == 0
+    assert current_candidate.amplitude < 0.18
 
 
 def test_continuous_predictive_tracker_freezes_below_confidence_gate() -> None:
