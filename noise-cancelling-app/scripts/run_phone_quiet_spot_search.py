@@ -295,6 +295,33 @@ class ContinuousPredictiveTracker:
         }
 
 
+def build_continuous_predictive_tracker(
+    *,
+    initial_candidate: Candidate,
+    horizon_sec: float,
+    amplitude_step: float,
+    min_amplitude: float,
+    max_amplitude: float,
+    source_frequency_hz: float,
+    min_confidence_db: float,
+    complex_step_config: ComplexStepConfig,
+) -> ContinuousPredictiveTracker:
+    return ContinuousPredictiveTracker(
+        initial_candidate=initial_candidate,
+        horizon_sec=horizon_sec,
+        amplitude_step=amplitude_step,
+        min_amplitude=min_amplitude,
+        max_amplitude=max_amplitude,
+        source_frequency_hz=source_frequency_hz,
+        min_confidence_db=min_confidence_db,
+        min_stability_score=0.0,
+        use_complex_step=True,
+        normalize_complex_step=True,
+        complex_step_gain=complex_step_config.gain,
+        complex_step_max_update_magnitude=complex_step_config.max_update_magnitude,
+    )
+
+
 class SineCallback:
     def __init__(
         self,
@@ -2205,7 +2232,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                             )
                             if control_raw_audio_score is not None:
                                 control_score["raw_audio_score"] = control_raw_audio_score
-                    predictive_tracker = ContinuousPredictiveTracker(
+                    predictive_tracker = build_continuous_predictive_tracker(
                         initial_candidate=best_candidate,
                         horizon_sec=args.final_hold_predictive_horizon_sec,
                         amplitude_step=args.final_hold_predictive_amplitude_step,
@@ -2213,11 +2240,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                         max_amplitude=args.max_search_amplitude,
                         source_frequency_hz=best_candidate.frequency_hz,
                         min_confidence_db=float(args.final_hold_predictive_min_confidence_db),
-                        min_stability_score=0.0,
-                        use_complex_step=True,
-                        normalize_complex_step=False,
-                        complex_step_gain=complex_step_config.gain,
-                        complex_step_max_update_magnitude=complex_step_config.max_update_magnitude,
+                        complex_step_config=complex_step_config,
                     )
                     anti_state.set(best_candidate.frequency_hz, best_candidate.amplitude, best_candidate.phase_deg)
                     print(f"holding continuous predictive candidate {best_candidate}", flush=True)

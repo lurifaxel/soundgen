@@ -476,6 +476,27 @@ def test_continuous_predictive_tracker_uses_complex_step_on_real_180hz_sample() 
     assert summary["complex_step_max_update_magnitude"] == 0.01
 
 
+def test_build_continuous_predictive_tracker_uses_normalized_complex_step() -> None:
+    candidate = quiet.Candidate(frequency_hz=180.0, amplitude=0.004, phase_deg=30.0)
+    tracker = quiet.build_continuous_predictive_tracker(
+        initial_candidate=candidate,
+        horizon_sec=0.5,
+        amplitude_step=0.0025,
+        min_amplitude=0.0,
+        max_amplitude=0.18,
+        source_frequency_hz=180.0,
+        min_confidence_db=0.5,
+        complex_step_config=quiet.ComplexStepConfig(),
+    )
+
+    summary = tracker.summary()
+
+    assert summary["use_complex_step"] is True
+    assert summary["normalize_complex_step"] is True
+    assert summary["complex_step_gain"] == quiet.ComplexStepConfig().gain
+    assert summary["complex_step_max_update_magnitude"] == quiet.ComplexStepConfig().max_update_magnitude
+
+
 def test_continuous_predictive_tracker_freezes_below_confidence_gate() -> None:
     candidate = quiet.Candidate(frequency_hz=180.0, amplitude=0.004, phase_deg=30.0)
     tracker = quiet.ContinuousPredictiveTracker(
