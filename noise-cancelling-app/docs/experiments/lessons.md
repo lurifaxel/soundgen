@@ -25,6 +25,8 @@ Some items below are from older LG_H870 phone-tone or phone-reference experiment
 - Cap the live complex step from the configured amplitude step, so replay can update continuously without saturating.
 - The complex-step live path still needs the same best-candidate bookkeeping as the phase-based path.
 - Otherwise the tracker can skip its relock logic and only appear to adapt.
+- A relock should decay amplitude a little instead of snapping back to the exact best candidate amplitude.
+- That gives the tracker a small overshoot buffer when tone magnitude worsens.
 - PortAudio visibility is a hard prerequisite for live 180 Hz validation.
 - If `JBL Flip 6` does not resolve in `sounddevice`, stop before the hold phase.
 - A broad low-frequency peak can land near `190 Hz` during a `180 Hz` hold.

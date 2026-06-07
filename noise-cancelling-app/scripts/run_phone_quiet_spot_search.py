@@ -59,6 +59,7 @@ class SourceVarianceConfig:
 class ComplexStepConfig:
     gain: float = 0.25
     max_update_magnitude: float = 0.01
+    relock_amplitude_decay: float = 0.95
 
 
 class ToneState:
@@ -95,6 +96,7 @@ class ContinuousPredictiveTracker:
         normalize_complex_step: bool = True,
         complex_step_gain: float = 0.25,
         complex_step_max_update_magnitude: float = 0.01,
+        relock_amplitude_decay: float = 0.95,
     ) -> None:
         self.current_candidate = initial_candidate
         self.horizon_sec = float(horizon_sec)
@@ -108,6 +110,7 @@ class ContinuousPredictiveTracker:
         self.normalize_complex_step = bool(normalize_complex_step)
         self.complex_step_gain = float(complex_step_gain)
         self.complex_step_max_update_magnitude = float(complex_step_max_update_magnitude)
+        self.relock_amplitude_decay = float(relock_amplitude_decay)
         self.phase_bias_deg: float | None = None
         self.phase_rate_deg_per_sec: float | None = None
         self.last_phase_deg: float | None = None
@@ -302,7 +305,11 @@ class ContinuousPredictiveTracker:
             self.freeze_reason = "tone_above_best"
             next_candidate = Candidate(
                 frequency_hz=self.best_candidate.frequency_hz,
-                amplitude=clamp(self.best_candidate.amplitude, self.min_amplitude, self.max_amplitude),
+                amplitude=clamp(
+                    self.best_candidate.amplitude * self.relock_amplitude_decay,
+                    self.min_amplitude,
+                    self.max_amplitude,
+                ),
                 phase_deg=normalize_phase_deg(self.best_candidate.phase_deg),
             )
             self.last_update_reason = "tone_above_best_relock"
@@ -370,6 +377,7 @@ def build_continuous_predictive_tracker(
         float(complex_step_config.max_update_magnitude),
         max(0.0, float(amplitude_step)) * 0.25,
     )
+    relock_amplitude_decay = float(getattr(complex_step_config, "relock_amplitude_decay", 0.95))
     return ContinuousPredictiveTracker(
         initial_candidate=initial_candidate,
         horizon_sec=horizon_sec,
@@ -383,6 +391,7 @@ def build_continuous_predictive_tracker(
         normalize_complex_step=True,
         complex_step_gain=complex_step_config.gain,
         complex_step_max_update_magnitude=live_max_update_magnitude,
+        relock_amplitude_decay=relock_amplitude_decay,
     )
 
 
