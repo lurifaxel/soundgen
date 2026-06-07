@@ -114,6 +114,7 @@ class ContinuousPredictiveTracker:
         self.last_elapsed_sec: float | None = None
         self.last_tone_mag_dbfs: float | None = None
         self.best_tone_mag_dbfs: float | None = None
+        self.best_candidate: Candidate = initial_candidate
         self.freeze_until_elapsed_sec: float = 0.0
         self.freeze_reason: str | None = None
         self.update_count = 0
@@ -249,48 +250,65 @@ class ContinuousPredictiveTracker:
             self.last_update_reason = "low_stability"
             return None
 
+        next_candidate = current_candidate
+        used_complex_step = False
         if self.use_complex_step and tone_phase is not None and tone_mag is not None:
             next_candidate = self._complex_step_update(
                 tone_phase_deg=float(tone_phase),
                 tone_mag_dbfs=float(tone_mag),
                 current_candidate=current_candidate,
             )
-            self.current_candidate = next_candidate
-            self.last_phase_deg = tone_phase
-            self.last_elapsed_sec = elapsed_sec
-            self.last_tone_mag_dbfs = tone_mag
-            self.last_telemetry_key = telemetry_key
-            self.update_count += 1
-            if candidate_key(next_candidate) == candidate_key(current_candidate):
-                return None
-            return next_candidate
+            used_complex_step = True
+        else:
+            if self.phase_bias_deg is None:
+                self.phase_bias_deg = signed_phase_delta_deg(tone_phase + 180.0, current_candidate.phase_deg)
 
-        if self.phase_bias_deg is None:
-            self.phase_bias_deg = signed_phase_delta_deg(tone_phase + 180.0, current_candidate.phase_deg)
-
-        phase_rate_deg_per_sec = 0.0
-        if self.last_phase_deg is not None and self.last_elapsed_sec is not None:
-            elapsed_delta = elapsed_sec - self.last_elapsed_sec
-            if elapsed_delta > 1e-9:
-                phase_rate_deg_per_sec = signed_phase_delta_deg(self.last_phase_deg, tone_phase) / elapsed_delta
-                if self.phase_rate_deg_per_sec is None:
-                    self.phase_rate_deg_per_sec = phase_rate_deg_per_sec
+            phase_rate_deg_per_sec = 0.0
+            if self.last_phase_deg is not None and self.last_elapsed_sec is not None:
+                elapsed_delta = elapsed_sec - self.last_elapsed_sec
+                if elapsed_delta > 1e-9:
+                    phase_rate_deg_per_sec = signed_phase_delta_deg(self.last_phase_deg, tone_phase) / elapsed_delta
+                    if self.phase_rate_deg_per_sec is None:
+                        self.phase_rate_deg_per_sec = phase_rate_deg_per_sec
+                    else:
+                        self.phase_rate_deg_per_sec = 0.75 * float(self.phase_rate_deg_per_sec) + 0.25 * phase_rate_deg_per_sec
                 else:
-                    self.phase_rate_deg_per_sec = 0.75 * float(self.phase_rate_deg_per_sec) + 0.25 * phase_rate_deg_per_sec
-            else:
-                phase_rate_deg_per_sec = float(self.phase_rate_deg_per_sec or 0.0)
-        elif self.phase_rate_deg_per_sec is not None:
-            phase_rate_deg_per_sec = float(self.phase_rate_deg_per_sec)
+                    phase_rate_deg_per_sec = float(self.phase_rate_deg_per_sec or 0.0)
+            elif self.phase_rate_deg_per_sec is not None:
+                phase_rate_deg_per_sec = float(self.phase_rate_deg_per_sec)
 
-        predicted_source_phase_deg = normalize_phase_deg(
-            tone_phase + phase_rate_deg_per_sec * self.horizon_sec
-        )
-        next_phase_deg = normalize_phase_deg(
-            predicted_source_phase_deg + 180.0 + float(self.phase_bias_deg)
-        )
+            predicted_source_phase_deg = normalize_phase_deg(
+                tone_phase + phase_rate_deg_per_sec * self.horizon_sec
+            )
+            next_phase_deg = normalize_phase_deg(
+                predicted_source_phase_deg + 180.0 + float(self.phase_bias_deg)
+            )
+            next_candidate = Candidate(
+                frequency_hz=self.source_frequency_hz,
+                amplitude=current_candidate.amplitude,
+                phase_deg=next_phase_deg,
+            )
+            self.last_update_reason = "phase_only"
 
-        next_amplitude = current_candidate.amplitude
-        if tone_mag is not None and self.last_tone_mag_dbfs is not None:
+        if confidence is not None and confidence < self.min_confidence_db + 0.25:
+            self.freeze_until_elapsed_sec = max(self.freeze_until_elapsed_sec, elapsed_sec + self.horizon_sec * 0.5)
+            self.freeze_reason = "low_confidence_backoff"
+
+        if self.best_tone_mag_dbfs is None or (tone_mag is not None and tone_mag < self.best_tone_mag_dbfs - 1e-9):
+            self.best_tone_mag_dbfs = tone_mag
+            self.best_candidate = current_candidate
+        elif tone_mag is not None and self.best_tone_mag_dbfs is not None and tone_mag > self.best_tone_mag_dbfs + 0.2:
+            self.freeze_until_elapsed_sec = max(self.freeze_until_elapsed_sec, elapsed_sec + self.horizon_sec)
+            self.freeze_reason = "tone_above_best"
+            next_candidate = Candidate(
+                frequency_hz=self.best_candidate.frequency_hz,
+                amplitude=clamp(self.best_candidate.amplitude, self.min_amplitude, self.max_amplitude),
+                phase_deg=normalize_phase_deg(self.best_candidate.phase_deg),
+            )
+            self.last_update_reason = "tone_above_best_relock"
+        elif used_complex_step:
+            self.last_update_reason = "complex_step"
+        elif tone_mag is not None and self.last_tone_mag_dbfs is not None:
             tone_delta_db = tone_mag - self.last_tone_mag_dbfs
             if tone_delta_db > 0.15:
                 self.freeze_until_elapsed_sec = max(self.freeze_until_elapsed_sec, elapsed_sec + self.horizon_sec * 0.35)
@@ -300,29 +318,7 @@ class ContinuousPredictiveTracker:
                 self.last_update_reason = "tone_fell_hold"
             else:
                 self.last_update_reason = "steady_hold"
-        else:
-            self.last_update_reason = "phase_only"
 
-        if confidence is not None and confidence < self.min_confidence_db + 0.25:
-            self.freeze_until_elapsed_sec = max(self.freeze_until_elapsed_sec, elapsed_sec + self.horizon_sec * 0.5)
-            self.freeze_reason = "low_confidence_backoff"
-
-        if self.best_tone_mag_dbfs is None or (tone_mag is not None and tone_mag < self.best_tone_mag_dbfs - 1e-9):
-            self.best_tone_mag_dbfs = tone_mag
-        elif tone_mag is not None and self.best_tone_mag_dbfs is not None and tone_mag > self.best_tone_mag_dbfs + 0.2:
-            self.freeze_until_elapsed_sec = max(self.freeze_until_elapsed_sec, elapsed_sec + self.horizon_sec)
-            self.freeze_reason = "tone_above_best"
-            next_amplitude = clamp(
-                next_amplitude * 0.95,
-                self.min_amplitude,
-                self.max_amplitude,
-            )
-
-        next_candidate = Candidate(
-            frequency_hz=self.source_frequency_hz,
-            amplitude=next_amplitude,
-            phase_deg=next_phase_deg,
-        )
         self.current_candidate = next_candidate
         self.last_phase_deg = tone_phase
         self.last_elapsed_sec = elapsed_sec
@@ -350,6 +346,7 @@ class ContinuousPredictiveTracker:
             "last_elapsed_sec": self.last_elapsed_sec,
             "last_tone_mag_dbfs": self.last_tone_mag_dbfs,
             "best_tone_mag_dbfs": self.best_tone_mag_dbfs,
+            "best_candidate": self.best_candidate.__dict__,
             "freeze_until_elapsed_sec": self.freeze_until_elapsed_sec,
             "freeze_reason": self.freeze_reason,
             "phase_rate_deg_per_sec": self.phase_rate_deg_per_sec,

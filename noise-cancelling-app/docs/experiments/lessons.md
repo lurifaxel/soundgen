@@ -23,6 +23,8 @@ Some items below are from older LG_H870 phone-tone or phone-reference experiment
 - With the lower confidence gate, normalized complex-step replay no longer freezes.
 - The uncapped step can still drive amplitude to the maximum.
 - Cap the live complex step from the configured amplitude step, so replay can update continuously without saturating.
+- The complex-step live path still needs the same best-candidate bookkeeping as the phase-based path.
+- Otherwise the tracker can skip its relock logic and only appear to adapt.
 - A broad low-frequency peak can land near `190 Hz` during a `180 Hz` hold.
 - The tracker should prefer the target-frequency band when available.
 - This avoids steering from a nearby peak that is stronger than the actual target tone.
