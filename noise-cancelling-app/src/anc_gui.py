@@ -244,7 +244,7 @@ class AncLabApp(tk.Tk):
         self.quiet_spot_source_amplitude = tk.DoubleVar(value=0.16)
         self.quiet_spot_target_reduction = tk.DoubleVar(value=6.0)
         self.quiet_spot_required_sec = tk.DoubleVar(value=10.0)
-        self.phone_source_probe_status = tk.StringVar(value="Phone source probe not started.")
+        self.phone_source_probe_status = tk.StringVar(value="Speaker source probe not started.")
         self.quiet_spot_status = tk.StringVar(value="Quiet-spot demo not started.")
 
         self.anc_input = tk.StringVar()
@@ -418,10 +418,10 @@ class AncLabApp(tk.Tk):
         ttk.Button(btn_row2, text="Stop phone server", command=self.stop_phone_server).pack(side="left", expand=True, fill="x")
 
     def _build_phone_source_probe_card(self, parent: tk.Widget) -> None:
-        card = self._card(parent, "Phone source probe")
+        card = self._card(parent, "Speaker source probe")
         ttk.Label(
             card,
-            text="Pick a speaker, send a short tone, and read the phone-side dB delta from the microphone meter.",
+            text="Pick JBL Flip 5 or MacBook Pro Speakers, send a short tone, and read the phone-side dB delta from the microphone meter.",
             wraplength=360,
         ).pack(anchor="w", pady=(0, 8))
         source_row = ttk.Frame(card)
@@ -837,7 +837,7 @@ class AncLabApp(tk.Tk):
     def run_phone_source_probe(self) -> None:
         handle = self._processes.get("phone_source_probe")
         if handle is not None and handle.process.poll() is None:
-            self._log("phone source probe already running.")
+            self._log("speaker source probe already running.")
             return
         if not self._prepare_phone_demo():
             self.phone_source_probe_status.set("Phone path is not ready yet; probe not started.")
@@ -845,11 +845,11 @@ class AncLabApp(tk.Tk):
         try:
             cmd, run_dir = self._phone_source_probe_cmd()
         except Exception as exc:
-            self._log(f"Cannot start phone source probe: {exc}")
-            self.phone_source_probe_status.set(f"Phone source probe not started: {exc}")
+            self._log(f"Cannot start speaker source probe: {exc}")
+            self.phone_source_probe_status.set(f"Speaker source probe not started: {exc}")
             return
-        self.phone_source_probe_status.set(f"Running phone source probe. Artifacts will go to {run_dir}.")
-        self._start_process("phone_source_probe", cmd, "phone source probe")
+        self.phone_source_probe_status.set(f"Running speaker source probe. Artifacts will go to {run_dir}.")
+        self._start_process("phone_source_probe", cmd, "speaker source probe")
 
     def stop_all(self) -> None:
         self.stop_noise()
@@ -1399,9 +1399,9 @@ class AncLabApp(tk.Tk):
         PHONE_SOURCE_VISIBILITY_RUN_DIR.mkdir(parents=True, exist_ok=True)
         try:
             subprocess.run(["open", str(PHONE_SOURCE_VISIBILITY_RUN_DIR)], check=False)
-            self._log(f"Opened phone source probe report dir: {PHONE_SOURCE_VISIBILITY_RUN_DIR}")
+            self._log(f"Opened speaker source probe report dir: {PHONE_SOURCE_VISIBILITY_RUN_DIR}")
         except Exception as exc:  # pragma: no cover - UI convenience only
-            self._log(f"Could not open phone source probe report dir: {exc}")
+            self._log(f"Could not open speaker source probe report dir: {exc}")
 
     def _latest_phone_source_probe_report(self) -> Path | None:
         latest_pointer = PHONE_SOURCE_VISIBILITY_RUN_DIR / "latest_report.json"
@@ -1421,12 +1421,12 @@ class AncLabApp(tk.Tk):
     def _log_phone_source_probe_report_summary(self, report_path: Path | None = None) -> None:
         report_path = report_path or self._latest_phone_source_probe_report()
         if report_path is None or not report_path.exists():
-            self._log("Phone source probe finished, but no report.json was found.")
+            self._log("Speaker source probe finished, but no report.json was found.")
             return
         try:
             report = json.loads(report_path.read_text(encoding="utf-8"))
         except Exception as exc:
-            self._log(f"Phone source probe report could not be read: {exc}")
+            self._log(f"Speaker source probe report could not be read: {exc}")
             return
         lines = format_phone_source_visibility_report_lines(report)
         for line in lines:
