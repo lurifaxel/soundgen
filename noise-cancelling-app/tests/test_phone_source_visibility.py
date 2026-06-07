@@ -53,6 +53,7 @@ def test_source_visibility_enables_and_disables_mic_meter(tmp_path: Path, monkey
 
     monkeypatch.setattr(source_visibility, "post_phone_command", fake_post_phone_command)
     monkeypatch.setattr(source_visibility, "fetch_heartbeat", lambda *_args, **_kwargs: {"screen": "phone-noise-source", "mic_meter": {"ok": True}})
+    monkeypatch.setattr(source_visibility, "wait_for_phone_mic_meter_ready", lambda *_args, **_kwargs: {"screen": "phone-noise-source", "mic_meter": {"ok": True}})
     monkeypatch.setattr(source_visibility, "collect_score", fake_collect_score)
     monkeypatch.setattr(source_visibility, "resolve_sounddevice_output_device_spec", lambda *_args, **_kwargs: (3, "JBL Flip 5"))
     monkeypatch.setattr(source_visibility, "ensure_macos_output_volume", lambda volume: {"ok": True, "volume": volume})

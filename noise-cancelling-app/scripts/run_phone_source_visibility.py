@@ -25,6 +25,7 @@ from run_phone_quiet_spot_search import (
     parse_float_list,
 )
 from src.phone_noise_lab import resolve_sounddevice_output_device_spec
+from src.phone_noise_lab import wait_for_phone_mic_meter_ready
 from src.phone_lab_setup import ensure_macos_output_volume
 
 
@@ -64,6 +65,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     initial_status = fetch_heartbeat(args.server_url)
     if initial_status.get("screen") != "phone-noise-source":
         raise RuntimeError(f"phone is not on expected app screen: {initial_status}")
+    initial_status = wait_for_phone_mic_meter_ready(args.server_url)
 
     source_state = ToneState(args.source_frequency_hz, 0.0, 0.0)
     all_samples: list[dict[str, Any]] = []
