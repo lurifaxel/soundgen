@@ -2313,6 +2313,13 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 best_candidate = predictive_seed_candidate
 
             if best_candidate is not None:
+                anti_floor = max(0.0, float(args.final_hold_anti_floor))
+                if anti_floor > 0.0 and float(best_candidate.amplitude) < anti_floor:
+                    best_candidate = Candidate(
+                        frequency_hz=best_candidate.frequency_hz,
+                        amplitude=anti_floor,
+                        phase_deg=best_candidate.phase_deg,
+                    )
                 hold_segments: list[dict[str, Any]] = []
                 current_hold_candidate = best_candidate
                 best_hold_candidate = best_candidate
@@ -2818,6 +2825,7 @@ def main() -> int:
     parser.add_argument("--final-hold-predictive-horizon-sec", type=float, default=0.25)
     parser.add_argument("--final-hold-predictive-amplitude-step", type=float, default=0.004)
     parser.add_argument("--final-hold-predictive-min-confidence-db", type=float, default=4.5)
+    parser.add_argument("--final-hold-anti-floor", type=float, default=0.0)
     parser.add_argument("--target-reduction-db", type=float, default=10.0)
     parser.add_argument("--required-success-sec", type=float, default=10.0)
     parser.add_argument("--max-instant-worsening-db", type=float, default=1.0)
