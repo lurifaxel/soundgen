@@ -534,7 +534,7 @@ def test_build_continuous_predictive_tracker_uses_normalized_complex_step() -> N
     assert summary["use_complex_step"] is True
     assert summary["normalize_complex_step"] is True
     assert summary["complex_step_gain"] == quiet.ComplexStepConfig().gain
-    assert summary["complex_step_max_update_magnitude"] == 0.000625
+    assert summary["complex_step_max_update_magnitude"] == 0.0025
 
 
 def test_continuous_predictive_tracker_replay_updates_without_amplitude_saturation() -> None:

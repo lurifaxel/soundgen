@@ -381,7 +381,7 @@ def build_continuous_predictive_tracker(
 ) -> ContinuousPredictiveTracker:
     live_max_update_magnitude = min(
         float(complex_step_config.max_update_magnitude),
-        max(0.0, float(amplitude_step)) * 0.25,
+        max(0.0, float(amplitude_step)),
     )
     relock_amplitude_decay = float(getattr(complex_step_config, "relock_amplitude_decay", 0.95))
     return ContinuousPredictiveTracker(
