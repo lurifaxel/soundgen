@@ -60,6 +60,8 @@ class ComplexStepConfig:
     gain: float = 0.25
     max_update_magnitude: float = 0.01
     relock_amplitude_decay: float = 0.95
+    confidence_backoff_margin_db: float = 0.02
+    tone_above_best_margin_db: float = 0.5
 
 
 class ToneState:
@@ -97,6 +99,8 @@ class ContinuousPredictiveTracker:
         complex_step_gain: float = 0.25,
         complex_step_max_update_magnitude: float = 0.01,
         relock_amplitude_decay: float = 0.95,
+        confidence_backoff_margin_db: float = 0.02,
+        tone_above_best_margin_db: float = 0.5,
     ) -> None:
         self.current_candidate = initial_candidate
         self.horizon_sec = float(horizon_sec)
@@ -111,6 +115,8 @@ class ContinuousPredictiveTracker:
         self.complex_step_gain = float(complex_step_gain)
         self.complex_step_max_update_magnitude = float(complex_step_max_update_magnitude)
         self.relock_amplitude_decay = float(relock_amplitude_decay)
+        self.confidence_backoff_margin_db = float(confidence_backoff_margin_db)
+        self.tone_above_best_margin_db = float(tone_above_best_margin_db)
         self.phase_bias_deg: float | None = None
         self.phase_rate_deg_per_sec: float | None = None
         self.last_phase_deg: float | None = None
@@ -293,14 +299,14 @@ class ContinuousPredictiveTracker:
             )
             self.last_update_reason = "phase_only"
 
-        if confidence is not None and confidence < self.min_confidence_db + 0.25:
+        if confidence is not None and confidence < self.min_confidence_db + self.confidence_backoff_margin_db:
             self.freeze_until_elapsed_sec = max(self.freeze_until_elapsed_sec, elapsed_sec + self.horizon_sec * 0.5)
             self.freeze_reason = "low_confidence_backoff"
 
         if self.best_tone_mag_dbfs is None or (tone_mag is not None and tone_mag < self.best_tone_mag_dbfs - 1e-9):
             self.best_tone_mag_dbfs = tone_mag
             self.best_candidate = current_candidate
-        elif tone_mag is not None and self.best_tone_mag_dbfs is not None and tone_mag > self.best_tone_mag_dbfs + 0.2:
+        elif tone_mag is not None and self.best_tone_mag_dbfs is not None and tone_mag > self.best_tone_mag_dbfs + self.tone_above_best_margin_db:
             self.freeze_until_elapsed_sec = max(self.freeze_until_elapsed_sec, elapsed_sec + self.horizon_sec)
             self.freeze_reason = "tone_above_best"
             next_candidate = Candidate(
@@ -2733,7 +2739,7 @@ def main() -> int:
     parser.add_argument("--min-search-frequency-hz", type=float, default=40.0)
     parser.add_argument("--max-search-frequency-hz", type=float, default=260.0)
     parser.add_argument("--min-search-amplitude", type=float, default=0.0)
-    parser.add_argument("--max-search-amplitude", type=float, default=0.18)
+    parser.add_argument("--max-search-amplitude", type=float, default=0.30)
     parser.add_argument("--settle-sec", type=float, default=0.8)
     parser.add_argument("--source-warmup-sec", type=float, default=10.0)
     parser.add_argument("--score-sec", type=float, default=1.2)

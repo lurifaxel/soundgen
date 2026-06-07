@@ -123,6 +123,18 @@ def test_wrapper_injects_short_two_probe_diagnostic_defaults() -> None:
     assert diagnostic_cmd[diagnostic_cmd.index("--health-round-gap-sec") + 1] == "0.25"
 
 
+def test_normalize_experiment_command_keeps_source_calibration_enabled() -> None:
+    command = [
+        sys.executable,
+        str(ROOT / "scripts" / "run_phone_quiet_spot_search.py"),
+    ]
+
+    normalized = experiment.normalize_experiment_command(command, source_amplitude=0.04)
+
+    assert "--skip-source-calibration" not in normalized
+    assert normalized[normalized.index("--source-amplitude") + 1] == "0.04"
+
+
 def test_load_report_pointer_returns_report_path(tmp_path) -> None:
     base_dir = tmp_path / "runs"
     report_path = base_dir / "20260606-120000_phone_testbed_setup" / "setup_report.json"

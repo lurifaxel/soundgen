@@ -491,7 +491,7 @@ def build_latest_seed_payload(report_path: Path, report: dict[str, Any]) -> dict
             source_frequency_hz=180.0,
             source_amplitude=float(config.get("source_amplitude") or 0.04),
             min_search_amplitude=0.0,
-            max_search_amplitude=0.18,
+            max_search_amplitude=0.30,
         ),
         report,
         authority_report_path=str(report_path),
@@ -947,7 +947,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--anti-output-device", required=True)
     parser.add_argument("--source-amplitude", type=float, default=0.06)
     parser.add_argument("--anti-amplitude", type=float, default=0.018)
-    parser.add_argument("--anti-amplitudes", default="0.03,0.06,0.09,0.12,0.18")
+    parser.add_argument("--anti-amplitudes", default="0.03,0.06,0.09,0.12,0.18,0.24,0.30")
     parser.add_argument("--source-sample-rate", type=int, default=44100)
     parser.add_argument("--anti-sample-rate", type=int, default=48000)
     parser.add_argument("--settle-sec", type=float, default=1.0)

@@ -225,9 +225,6 @@ def normalize_experiment_command(command: list[str], *, source_amplitude: float)
             normalized[source_index + 1] = source_value
         else:
             normalized.append(source_value)
-
-    if "--skip-source-calibration" not in normalized:
-        normalized[2:2] = ["--skip-source-calibration"]
     return normalized
 
 

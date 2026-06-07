@@ -57,6 +57,7 @@ def test_predictive_wrapper_includes_final_hold_raw_capture_flag() -> None:
     cmd = predictive.build_experiment_wrapper_command(args)
 
     assert "--final-hold-raw-capture" in cmd
+    assert "--skip-source-calibration" not in cmd
     assert cmd[cmd.index("--target-reduction-db") + 1] == "5.0"
     assert cmd[cmd.index("--required-success-sec") + 1] == "5.0"
     assert cmd[cmd.index("--final-hold-predictive-min-confidence-db") + 1] == "0.5"
@@ -178,6 +179,41 @@ def test_predictive_wrapper_prefers_authority_report_seed_when_available() -> No
     assert "--skip-authority-seed" in cmd
     assert cmd[cmd.index("--search-amplitudes") + 1] == f"{expected_seed.amplitude:g}"
     assert cmd[cmd.index("--search-phases-deg") + 1] == f"{expected_seed.phase_deg:g}"
+
+
+def test_authority_seed_candidate_can_use_wider_amplitude_ceiling() -> None:
+    report = {
+        "config": {
+            "source_amplitude": 0.04,
+            "source_output_device_spec": "JBL Flip 6",
+            "source_output_device_name": "Huset JBL Flip 6",
+        },
+        "frequencies": [
+            {
+                "frequency_hz": 180.0,
+                "source_tone_mag_dbfs": -10.0,
+                "source_tone_phase_deg": 25.0,
+                "best_anti_tone_mag_dbfs": -50.0,
+                "best_anti_tone_phase_deg": 110.0,
+                "best_anti_amplitude": 0.5,
+            }
+        ],
+    }
+
+    candidate, calibration = quiet_spot.build_authority_seed_candidate_from_report(
+        SimpleNamespace(
+            source_frequency_hz=180.0,
+            source_amplitude=0.04,
+            min_search_amplitude=0.0,
+            max_search_amplitude=0.30,
+        ),
+        report,
+        authority_report_path="report.json",
+    )
+
+    assert candidate is not None
+    assert calibration is not None
+    assert candidate.amplitude == 0.30
 
 
 def test_predictive_wrapper_auto_discovers_fresh_authority_report(monkeypatch, tmp_path) -> None:
@@ -546,6 +582,22 @@ def test_main_can_skip_prepare(monkeypatch, tmp_path, capsys) -> None:
     assert calls == ["experiment"]
     output = capsys.readouterr().out
     assert "\"prep_report\": null" in output
+
+
+def test_parse_args_uses_shorter_predictive_amplitude_step(monkeypatch) -> None:
+    monkeypatch.setattr(sys, "argv", ["run_phone_predictive_180hz.py"])
+
+    args = predictive.parse_args()
+
+    assert args.final_hold_predictive_amplitude_step == 0.0015
+
+
+def test_parse_args_uses_louder_health_anti_amplitude(monkeypatch) -> None:
+    monkeypatch.setattr(sys, "argv", ["run_phone_predictive_180hz.py"])
+
+    args = predictive.parse_args()
+
+    assert args.health_anti_amplitude == 0.03
 
 
 def test_main_can_skip_prepare_even_with_health_diagnostic(monkeypatch, tmp_path) -> None:

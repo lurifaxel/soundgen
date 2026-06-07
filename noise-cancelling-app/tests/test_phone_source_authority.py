@@ -240,3 +240,21 @@ def test_run_uses_resolved_output_indices(monkeypatch, tmp_path) -> None:
     assert devices == [0, 3]
     assert report["config"]["source_output_device"] == 0
     assert report["config"]["anti_output_device"] == 3
+
+
+def test_parse_args_widens_anti_amplitude_calibration(monkeypatch) -> None:
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "run_phone_source_authority.py",
+            "--source-output-device",
+            "JBL Flip 5",
+            "--anti-output-device",
+            "MacBook Pro Speakers",
+        ],
+    )
+
+    args = authority.parse_args()
+
+    assert args.anti_amplitudes.endswith("0.24,0.30")

@@ -306,7 +306,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--source-amplitude", type=float, default=DEFAULT_SOURCE_AMPLITUDE)
     parser.add_argument("--health-source-amplitude", type=float, default=DEFAULT_HEALTH_SOURCE_AMPLITUDE)
     parser.add_argument("--health-source-amplitude-fallback", type=float, default=0.10)
-    parser.add_argument("--health-anti-amplitude", type=float, default=0.018)
+    parser.add_argument("--health-anti-amplitude", type=float, default=0.03)
     parser.add_argument("--health-settle-sec", type=float, default=0.1)
     parser.add_argument("--health-segment-sec", type=float, default=0.75)
     parser.add_argument("--health-gap-sec", type=float, default=0.75)
@@ -333,7 +333,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--final-hold-sec", type=float, default=5.0)
     parser.add_argument("--final-hold-segment-sec", type=float, default=5.0)
     parser.add_argument("--final-hold-predictive-horizon-sec", type=float, default=0.2)
-    parser.add_argument("--final-hold-predictive-amplitude-step", type=float, default=0.003)
+    parser.add_argument("--final-hold-predictive-amplitude-step", type=float, default=0.0015)
     parser.add_argument("--source-frequency-hz", type=float, default=180.0)
     return parser.parse_args()
 
@@ -413,7 +413,6 @@ def build_experiment_wrapper_command(args: argparse.Namespace) -> list[str]:
         f"{args.source_frequency_hz:g}",
         "--source-amplitude",
         f"{args.source_amplitude:g}",
-        "--skip-source-calibration",
         "--skip-authority-seed",
         "--search-frequencies-hz",
         "180",

@@ -616,6 +616,38 @@ def test_continuous_predictive_tracker_relocks_to_best_candidate_on_tone_worseni
     assert tracker.summary()["best_candidate"] == candidate.__dict__
 
 
+def test_continuous_predictive_tracker_updates_on_marginal_confidence() -> None:
+    candidate = quiet.Candidate(frequency_hz=180.0, amplitude=0.004, phase_deg=30.0)
+    tracker = quiet.ContinuousPredictiveTracker(
+        initial_candidate=candidate,
+        horizon_sec=0.5,
+        amplitude_step=0.0025,
+        min_amplitude=0.0,
+        max_amplitude=0.18,
+        source_frequency_hz=180.0,
+        min_confidence_db=0.5,
+        min_stability_score=0.0,
+        use_complex_step=True,
+        complex_step_gain=0.25,
+        complex_step_max_update_magnitude=0.01,
+    )
+    sample = {
+        "phone_updated_utc": "2026-06-07T12:52:00Z",
+        "low_frequency_telemetry": {
+            "updated_at_ms": 1780841520000,
+            "frequency_hz": 180.0,
+            "magnitude_dbfs": -70.0,
+            "phase_deg": 41.0,
+            "confidence_db": 0.54,
+        },
+    }
+
+    next_candidate = tracker.update(sample, elapsed_sec=0.0, current_candidate=candidate)
+
+    assert next_candidate is not None
+    assert tracker.freeze_reason != "low_confidence_backoff"
+
+
 def test_continuous_predictive_tracker_prefers_target_band_over_nearby_peak() -> None:
     tracker = quiet.build_continuous_predictive_tracker(
         initial_candidate=quiet.Candidate(frequency_hz=180.0, amplitude=0.004, phase_deg=30.0),
