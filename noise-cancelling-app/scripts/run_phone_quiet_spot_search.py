@@ -310,7 +310,7 @@ class ContinuousPredictiveTracker:
                     self.min_amplitude,
                     self.max_amplitude,
                 ),
-                phase_deg=normalize_phase_deg(self.best_candidate.phase_deg),
+                phase_deg=normalize_phase_deg(current_candidate.phase_deg),
             )
             self.last_update_reason = "tone_above_best_relock"
         elif used_complex_step:
