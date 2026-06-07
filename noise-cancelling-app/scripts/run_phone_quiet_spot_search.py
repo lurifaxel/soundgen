@@ -57,7 +57,7 @@ class SourceVarianceConfig:
 
 @dataclass(frozen=True)
 class ComplexStepConfig:
-    gain: float = 0.25
+    gain: float = 0.5
     max_update_magnitude: float = 0.01
     relock_amplitude_decay: float = 0.95
     confidence_backoff_margin_db: float = 0.02
