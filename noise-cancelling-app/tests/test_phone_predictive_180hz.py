@@ -58,6 +58,7 @@ def test_predictive_wrapper_includes_final_hold_raw_capture_flag() -> None:
 
     assert "--final-hold-raw-capture" in cmd
     assert "--skip-source-calibration" not in cmd
+    assert cmd[cmd.index("--final-control-sec") + 1] == "30"
     assert cmd[cmd.index("--target-reduction-db") + 1] == "5.0"
     assert cmd[cmd.index("--required-success-sec") + 1] == "5.0"
     assert cmd[cmd.index("--final-hold-predictive-min-confidence-db") + 1] == "0.5"

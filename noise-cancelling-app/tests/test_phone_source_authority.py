@@ -143,6 +143,7 @@ def test_run_health_diagnostic_uses_resolved_output_indices(monkeypatch, tmp_pat
     assert devices == [0, 3]
     assert report["config"]["source_output_device"] == 0
     assert report["config"]["anti_output_device"] == 3
+    assert report["calibrated_anti_amplitude"] > 0.018
 
 
 def test_build_latest_seed_payload_extracts_seed_candidate(tmp_path) -> None:

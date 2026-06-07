@@ -160,6 +160,24 @@ def _median_segment_summary(summaries: list[dict[str, Any]]) -> dict[str, Any]:
     return summary
 
 
+def _adjust_measured_amplitude(
+    *,
+    amplitude: float,
+    measured_delta_db: float | None,
+    target_delta_db: float,
+    max_amplitude: float,
+    min_scale: float = 1.25,
+) -> float:
+    next_amplitude = float(amplitude)
+    if not isinstance(measured_delta_db, (int, float)) or float(measured_delta_db) < float(target_delta_db):
+        if isinstance(measured_delta_db, (int, float)):
+            scale = max(min_scale, 10.0 ** ((float(target_delta_db) - float(measured_delta_db)) / 20.0))
+        else:
+            scale = min_scale
+        next_amplitude = min(float(max_amplitude), float(amplitude) * float(scale))
+    return next_amplitude
+
+
 def _round_visible(
     *,
     rms_delta_db: float | None,
@@ -548,6 +566,10 @@ def run_health_diagnostic(args: argparse.Namespace) -> dict[str, Any]:
     probe_rounds: list[dict[str, Any]] = []
     probe_repeats = max(1, int(args.health_probe_repeats))
     probe_round_gap_sec = max(0.0, float(args.health_round_gap_sec))
+    anti_target_delta_db = float(getattr(args, "health_anti_target_db", 3.0))
+    anti_retry_count = max(0, int(getattr(args, "health_anti_retries", 1)))
+    anti_max_amplitude = float(getattr(args, "health_anti_max_amplitude", max(0.06, float(args.anti_amplitude))))
+    calibrated_anti_amplitudes: list[float] = []
 
     config = {
         "started_utc": started_at.isoformat(),
@@ -571,6 +593,9 @@ def run_health_diagnostic(args: argparse.Namespace) -> dict[str, Any]:
         "confidence_visibility_gate_db": args.health_confidence_gate_db,
         "health_probe_repeats": probe_repeats,
         "health_round_gap_sec": probe_round_gap_sec,
+        "health_anti_target_db": anti_target_delta_db,
+        "health_anti_retries": anti_retry_count,
+        "health_anti_max_amplitude": anti_max_amplitude,
     }
     (run_dir / "config.json").write_text(json.dumps(config, indent=2) + "\n")
 
@@ -651,31 +676,80 @@ def run_health_diagnostic(args: argparse.Namespace) -> dict[str, Any]:
                 all_samples.extend(ambient_gap.pop("samples"))
 
                 print(f"health diagnostic {frequency_hz:.1f} Hz round {round_label}: anti", flush=True)
-                anti_state.set(frequency_hz, args.anti_amplitude, 0.0)
-                time.sleep(args.settle_sec)
-                anti_score = collect_score(
-                    server_url=args.server_url,
-                    duration_sec=args.health_segment_sec,
-                    poll_sec=args.poll_sec,
-                    phase=f"anti_{probe_index + 1}",
-                    candidate=Candidate(frequency_hz, args.anti_amplitude, 0.0),
-                )
-                all_samples.extend(anti_score.pop("samples"))
+                anti_attempts: list[dict[str, Any]] = []
+                calibrated_anti_amplitude = float(args.anti_amplitude)
+                anti_score: dict[str, Any] | None = None
+                anti_rms_delta_db: float | None = None
+                anti_tone_delta_db: float | None = None
+                for anti_retry_index in range(anti_retry_count + 1):
+                    anti_state.set(frequency_hz, calibrated_anti_amplitude, 0.0)
+                    time.sleep(args.settle_sec)
+                    anti_score = collect_score(
+                        server_url=args.server_url,
+                        duration_sec=args.health_segment_sec,
+                        poll_sec=args.poll_sec,
+                        phase=f"anti_{probe_index + 1}_{anti_retry_index + 1}",
+                        candidate=Candidate(frequency_hz, calibrated_anti_amplitude, 0.0),
+                    )
+                    all_samples.extend(anti_score.pop("samples"))
+
+                    anti_rms_delta_db = None
+                    if ambient_gap.get("rms_mean_dbfs") is not None and anti_score.get("rms_mean_dbfs") is not None:
+                        anti_rms_delta_db = float(anti_score["rms_mean_dbfs"]) - float(ambient_gap["rms_mean_dbfs"])
+
+                    anti_tone_delta_db = None
+                    if ambient_gap.get("tone_mag_mean_dbfs") is not None and anti_score.get("tone_mag_mean_dbfs") is not None:
+                        anti_tone_delta_db = float(anti_score["tone_mag_mean_dbfs"]) - float(ambient_gap["tone_mag_mean_dbfs"])
+
+                    anti_attempts.append(
+                        {
+                            "attempt_index": anti_retry_index + 1,
+                            "anti_amplitude": calibrated_anti_amplitude,
+                            "summary": summarize_health_segment(anti_score),
+                            "anti_rms_delta_db": anti_rms_delta_db,
+                            "anti_tone_delta_db": anti_tone_delta_db,
+                            "anti_visible": _round_visible(
+                                rms_delta_db=anti_rms_delta_db,
+                                tone_delta_db=anti_tone_delta_db,
+                                tone_confidence_db=anti_score.get("tone_confidence_mean_db"),
+                                rms_gate_db=args.health_rms_visibility_gate_db,
+                                tone_gate_db=args.health_visibility_gate_db,
+                                confidence_gate_db=args.health_confidence_gate_db,
+                            ),
+                        }
+                    )
+                    anti_visible_now = bool(anti_attempts[-1]["anti_visible"])
+                    if anti_visible_now and (
+                        (anti_rms_delta_db is not None and anti_rms_delta_db >= anti_target_delta_db)
+                        or (anti_tone_delta_db is not None and anti_tone_delta_db >= anti_target_delta_db)
+                    ):
+                        break
+                    next_anti_amplitude = _adjust_measured_amplitude(
+                        amplitude=calibrated_anti_amplitude,
+                        measured_delta_db=anti_rms_delta_db if anti_rms_delta_db is not None else anti_tone_delta_db,
+                        target_delta_db=anti_target_delta_db,
+                        max_amplitude=anti_max_amplitude,
+                    )
+                    if next_anti_amplitude == calibrated_anti_amplitude:
+                        break
+                    print(
+                        f"  anti amplitude still low at {calibrated_anti_amplitude:.3f}; trying {next_anti_amplitude:.3f}",
+                        flush=True,
+                    )
+                    calibrated_anti_amplitude = next_anti_amplitude
+                if anti_score is None:
+                    raise RuntimeError("anti calibration did not produce a score")
+
                 anti_state.set(frequency_hz, 0.0, 0.0)
 
                 source_rms_delta_db = None
                 if ambient_start.get("rms_mean_dbfs") is not None and source_score.get("rms_mean_dbfs") is not None:
                     source_rms_delta_db = float(source_score["rms_mean_dbfs"]) - float(ambient_start["rms_mean_dbfs"])
-                anti_rms_delta_db = None
-                if ambient_gap.get("rms_mean_dbfs") is not None and anti_score.get("rms_mean_dbfs") is not None:
-                    anti_rms_delta_db = float(anti_score["rms_mean_dbfs"]) - float(ambient_gap["rms_mean_dbfs"])
-
                 source_tone_delta_db = None
                 if ambient_start.get("tone_mag_mean_dbfs") is not None and source_score.get("tone_mag_mean_dbfs") is not None:
                     source_tone_delta_db = float(source_score["tone_mag_mean_dbfs"]) - float(ambient_start["tone_mag_mean_dbfs"])
-                anti_tone_delta_db = None
-                if ambient_gap.get("tone_mag_mean_dbfs") is not None and anti_score.get("tone_mag_mean_dbfs") is not None:
-                    anti_tone_delta_db = float(anti_score["tone_mag_mean_dbfs"]) - float(ambient_gap["tone_mag_mean_dbfs"])
+
+                anti_visible = bool(anti_attempts[-1]["anti_visible"]) if anti_attempts else False
 
                 probe_rounds.append(
                     {
@@ -688,6 +762,8 @@ def run_health_diagnostic(args: argparse.Namespace) -> dict[str, Any]:
                         "anti_rms_delta_db": anti_rms_delta_db,
                         "source_tone_delta_db": source_tone_delta_db,
                         "anti_tone_delta_db": anti_tone_delta_db,
+                        "calibrated_anti_amplitude": calibrated_anti_amplitude,
+                        "anti_attempts": anti_attempts,
                         "source_visible": _round_visible(
                             rms_delta_db=source_rms_delta_db,
                             tone_delta_db=source_tone_delta_db,
@@ -706,6 +782,7 @@ def run_health_diagnostic(args: argparse.Namespace) -> dict[str, Any]:
                         ),
                     }
                 )
+                calibrated_anti_amplitudes.append(calibrated_anti_amplitude)
 
                 if probe_index < probe_repeats - 1:
                     time.sleep(probe_round_gap_sec)
@@ -726,6 +803,7 @@ def run_health_diagnostic(args: argparse.Namespace) -> dict[str, Any]:
     anti_rms_delta_db = _median_or_none([round_record.get("anti_rms_delta_db") for round_record in anti_rounds])
     source_tone_delta_db = _median_or_none([round_record.get("source_tone_delta_db") for round_record in source_rounds])
     anti_tone_delta_db = _median_or_none([round_record.get("anti_tone_delta_db") for round_record in anti_rounds])
+    calibrated_anti_amplitude = _median_or_none([round_record.get("calibrated_anti_amplitude") for round_record in anti_rounds])
 
     consensus_threshold = max(1, int(math.ceil(probe_repeats / 2.0)))
     source_visible = sum(1 for round_record in source_rounds if bool(round_record.get("source_visible"))) >= consensus_threshold
@@ -745,6 +823,8 @@ def run_health_diagnostic(args: argparse.Namespace) -> dict[str, Any]:
         "anti_delta_db": anti_rms_delta_db,
         "source_tone_delta_db": source_tone_delta_db,
         "anti_tone_delta_db": anti_tone_delta_db,
+        "calibrated_anti_amplitude": calibrated_anti_amplitude,
+        "calibrated_anti_amplitudes": calibrated_anti_amplitudes,
         "visibility_gate_db": args.health_visibility_gate_db,
         "rms_visibility_gate_db": args.health_rms_visibility_gate_db,
         "confidence_visibility_gate_db": args.health_confidence_gate_db,
@@ -956,7 +1036,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--health-frequency-hz", type=float, default=140.0)
     parser.add_argument("--health-segment-sec", type=float, default=2.0)
     parser.add_argument("--health-gap-sec", type=float, default=2.0)
-    parser.add_argument("--health-probe-repeats", type=int, default=3)
+    parser.add_argument("--health-probe-repeats", type=int, default=1)
     parser.add_argument("--health-round-gap-sec", type=float, default=0.5)
     parser.add_argument("--health-visibility-gate-db", type=float, default=1.0)
     parser.add_argument("--health-rms-visibility-gate-db", type=float, default=5.0)

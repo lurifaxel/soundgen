@@ -78,7 +78,7 @@ def test_wrapper_injects_short_two_probe_diagnostic_defaults() -> None:
         diagnostic_settle_sec=0.2,
         diagnostic_segment_sec=2.0,
         diagnostic_gap_sec=1.0,
-        diagnostic_probe_repeats=2,
+        diagnostic_probe_repeats=1,
         diagnostic_round_gap_sec=0.25,
         diagnostic_retries=0,
         skip_prepare=False,
@@ -119,7 +119,7 @@ def test_wrapper_injects_short_two_probe_diagnostic_defaults() -> None:
     assert diagnostic_cmd[diagnostic_cmd.index("--health-segment-sec") + 1] == "2.0"
     assert diagnostic_cmd[diagnostic_cmd.index("--health-gap-sec") + 1] == "1.0"
     assert "--health-probe-repeats" in diagnostic_cmd
-    assert diagnostic_cmd[diagnostic_cmd.index("--health-probe-repeats") + 1] == "2"
+    assert diagnostic_cmd[diagnostic_cmd.index("--health-probe-repeats") + 1] == "1"
     assert diagnostic_cmd[diagnostic_cmd.index("--health-round-gap-sec") + 1] == "0.25"
 
 

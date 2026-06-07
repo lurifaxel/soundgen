@@ -258,6 +258,7 @@ def summarize_report(report: dict[str, Any], *, run_dir: Path) -> dict[str, Any]
             "target_tone_frequency_hz": report.get("config", {}).get("frequency_hz"),
             "source_delta_db": report.get("source_delta_db"),
             "anti_delta_db": report.get("anti_delta_db"),
+            "calibrated_anti_amplitude": report.get("calibrated_anti_amplitude"),
             "source_tone_delta_db": report.get("source_tone_delta_db"),
             "anti_tone_delta_db": report.get("anti_tone_delta_db"),
             "source_visible": report.get("source_visible"),
@@ -447,7 +448,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--diagnostic-settle-sec", type=float, default=0.2)
     parser.add_argument("--diagnostic-segment-sec", type=float, default=2.0)
     parser.add_argument("--diagnostic-gap-sec", type=float, default=1.0)
-    parser.add_argument("--diagnostic-probe-repeats", type=int, default=2)
+    parser.add_argument("--diagnostic-probe-repeats", type=int, default=1)
     parser.add_argument("--diagnostic-round-gap-sec", type=float, default=0.25)
     parser.add_argument("--diagnostic-retries", type=int, default=0, help="How many extra times to retry the health diagnostic if the source gate fails.")
     parser.add_argument("--skip-prepare", action="store_true")
@@ -656,6 +657,10 @@ def main() -> int:
             anti_ready = False
         if not (source_ready and anti_ready):
             raise SystemExit(f"health check below visibility gate: {json.dumps(diag_summary, indent=2)}")
+        calibrated_anti_amplitude = diag_summary.get("calibrated_anti_amplitude")
+        if isinstance(calibrated_anti_amplitude, (int, float)):
+            diagnostic_anti_amplitude = max(diagnostic_anti_amplitude, float(calibrated_anti_amplitude))
+            args.diagnostic_anti_amplitude = diagnostic_anti_amplitude
 
     if diag_report_path and Path(command[1]).name == "run_phone_quiet_spot_search.py" and "--authority-report" not in command:
         command = inject_argument(command, "--authority-report", diag_report_path)

@@ -578,6 +578,8 @@ def build_experiment_wrapper_command(args: argparse.Namespace) -> list[str]:
         str(args.confirmation_repeats),
         "--confirmation-score-sec",
         f"{args.confirmation_score_sec:g}",
+        "--final-control-sec",
+        f"{args.final_hold_sec:g}",
         "--final-hold-sec",
         f"{args.final_hold_sec:g}",
         "--final-hold-segment-sec",
@@ -673,6 +675,10 @@ def main() -> int:
                 break
             if diag_report is not None and bool(diag_report.get("source_visible", False)):
                 break
+            if isinstance(diag_report, dict):
+                calibrated_anti_amplitude = diag_report.get("calibrated_anti_amplitude")
+                if isinstance(calibrated_anti_amplitude, (int, float)):
+                    args.health_anti_amplitude = max(float(args.health_anti_amplitude), float(calibrated_anti_amplitude))
 
     experiment_cmd = build_experiment_wrapper_command(args)
     run_command(experiment_cmd, label="experiment", verbose=args.verbose)
