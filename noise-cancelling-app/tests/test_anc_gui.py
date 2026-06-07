@@ -86,6 +86,10 @@ def test_format_phone_source_visibility_report_lines_reports_tone_delta() -> Non
             "results": [
                 {
                     "candidate": {"amplitude": 0.06},
+                    "source_rms_dbfs": -32.5,
+                    "source_tone_mag_dbfs": -24.0,
+                    "ambient_rms_dbfs": -40.0,
+                    "ambient_tone_mag_dbfs": -30.0,
                     "tone_delta_db": 9.5,
                     "rms_delta_db": 7.25,
                     "visible": True,
@@ -97,6 +101,8 @@ def test_format_phone_source_visibility_report_lines_reports_tone_delta() -> Non
 
     assert any("JBL Flip 5" in line for line in lines)
     assert any("mac volume=70" in line for line in lines)
+    assert any("phone source rms=-32.5 dBFS" in line for line in lines)
+    assert any("phone source tone=-24.0 dBFS" in line for line in lines)
     assert any("tone delta=9.5" in line for line in lines)
     assert any("visible=True" in line for line in lines)
     assert any("Visible amplitudes: 0.060" in line for line in lines)

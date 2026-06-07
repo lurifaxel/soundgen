@@ -177,6 +177,7 @@ The probe uses two software loudness controls:
 - For JBL source runs, this is the source loudness knob. It maps to the generated `--source-amplitude`.
 - `Mac output volume` changes the macOS system output level before the tone reaches the selected speaker.
 - The JBL itself does not expose a separate software volume control in the current toolchain, so any speaker-side knob remains a manual hardware setting.
+- The probe report shows the absolute phone-side `rms_mean_dbfs` and `tone_mag_mean_dbfs`, plus the delta against ambient.
 
 For the actual source scripts:
 

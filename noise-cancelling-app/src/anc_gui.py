@@ -145,6 +145,10 @@ def format_phone_source_visibility_report_lines(report: dict[str, object]) -> li
     frequency_hz = float(config.get("source_frequency_hz", 0.0) or 0.0)
     amplitude = float(candidate.get("amplitude", 0.0) or 0.0)
     mac_volume = config.get("mac_output_volume")
+    source_rms_dbfs = first_result.get("source_rms_dbfs")
+    source_tone_dbfs = first_result.get("source_tone_mag_dbfs")
+    ambient_rms_dbfs = first_result.get("ambient_rms_dbfs")
+    ambient_tone_dbfs = first_result.get("ambient_tone_mag_dbfs")
     tone_delta_db = first_result.get("tone_delta_db")
     rms_delta_db = first_result.get("rms_delta_db")
     visible = first_result.get("visible")
@@ -156,7 +160,9 @@ def format_phone_source_visibility_report_lines(report: dict[str, object]) -> li
     return [
         "Phone source probe finished: "
         f"{source_name} @ {frequency_hz:.1f} Hz, amp {amplitude:.3f}, "
-        f"mac volume={mac_volume}, tone delta={tone_delta_db} dB, rms delta={rms_delta_db} dB, visible={bool(visible)}.",
+        f"mac volume={mac_volume}, phone source rms={source_rms_dbfs} dBFS, phone source tone={source_tone_dbfs} dBFS, "
+        f"ambient rms={ambient_rms_dbfs} dBFS, ambient tone={ambient_tone_dbfs} dBFS, "
+        f"tone delta={tone_delta_db} dB, rms delta={rms_delta_db} dB, visible={bool(visible)}.",
         f"Visible amplitudes: {visible_text}.",
     ]
 
