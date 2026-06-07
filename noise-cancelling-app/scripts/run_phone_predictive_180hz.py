@@ -403,8 +403,9 @@ def load_authority_seed_candidate_from_report(path: str | None) -> tuple[dict[st
     return candidate, metadata
 
 
-def latest_run_dir(base_dir: Path) -> Path:
-    candidates = [path for path in base_dir.iterdir() if path.is_dir()]
+def latest_run_dir(base_dir: Path, *, exclude_names: set[str] | None = None) -> Path:
+    exclude_names = exclude_names or set()
+    candidates = [path for path in base_dir.iterdir() if path.is_dir() and path.name not in exclude_names]
     if not candidates:
         raise FileNotFoundError(f"no run subdirectory found under {base_dir}")
     candidates.sort(key=lambda path: path.stat().st_mtime, reverse=True)
@@ -512,7 +513,8 @@ def build_experiment_wrapper_command(args: argparse.Namespace) -> list[str]:
         seed_candidate, _seed_metadata = load_seed_candidate_from_report(seed_report)
     if seed_candidate is None:
         raise SystemExit(f"predictive 180 Hz launcher requires a usable seed report: {seed_report}")
-    seed_amplitude = f"{float(seed_candidate['amplitude']):g}"
+    seed_amplitude_value = max(float(seed_candidate["amplitude"]), float(args.health_anti_amplitude))
+    seed_amplitude = f"{seed_amplitude_value:g}"
     seed_phase_deg = f"{float(seed_candidate['phase_deg']):g}"
     return [
         sys.executable,
@@ -677,7 +679,7 @@ def main() -> int:
 
     run_report_pointer = load_report_pointer(Path(args.experiment_run_root), "latest_report.json")
     if run_report_pointer is None:
-        run_dir = latest_run_dir(Path(args.experiment_run_root))
+        run_dir = latest_run_dir(Path(args.experiment_run_root), exclude_names={"source_visibility_calibration"})
     else:
         run_dir = run_report_pointer.parent
     report_path = run_dir / "report.json"

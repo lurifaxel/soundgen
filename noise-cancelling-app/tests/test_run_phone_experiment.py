@@ -174,6 +174,22 @@ def test_cached_diagnostic_report_pointer_returns_report_path(tmp_path) -> None:
     assert selected == report_path
 
 
+def test_adjust_diagnostic_amplitudes_raises_both_faint_source_and_anti() -> None:
+    source_next, anti_next = experiment.adjust_diagnostic_amplitudes(
+        diag_summary={
+            "source_delta_db": -6.306632840019937,
+            "anti_delta_db": 17.331134109335988,
+            "source_tone_delta_db": -6.306632840019937,
+            "anti_tone_delta_db": 7.305622171181973,
+        },
+        source_amplitude=0.06,
+        anti_amplitude=0.018,
+    )
+
+    assert round(source_next, 3) == 0.124
+    assert round(anti_next, 3) == 0.018
+
+
 def test_source_visibility_self_calibration_uses_cached_report(monkeypatch, tmp_path) -> None:
     cache_root = tmp_path / "runs" / "phone_source_visibility"
     report_path = cache_root / "20260607-130000_phone_source_visibility" / "report.json"
@@ -241,7 +257,20 @@ def test_main_self_calibrates_source_amplitude_before_diagnostic(monkeypatch, tm
     monkeypatch.setattr(experiment, "resolve_sounddevice_output_device_spec", lambda device_spec, role: (1 if role == "source" else 2, f"{device_spec}"))
     monkeypatch.setattr(experiment, "run_source_visibility_self_calibration", lambda *, source_output_device, server_url, source_frequency_hz, experiment_run_root, verbose=False: (0.08, {"selected_source_amplitude": 0.08}))
     monkeypatch.setattr(experiment, "load_report_pointer", lambda base_dir, pointer_name: diag_report_path if "source_authority" in str(base_dir) else report_path)
-    monkeypatch.setattr(experiment, "load_json", lambda _path: {"mode": "health_diagnostic", "source_visible": True, "all_have_authority": True} if "authority" in str(_path) else {"success_gate": {"ok": True}, "final_score": {"reduction_db": 6.0, "tone_reduction_db": 6.0}})
+    monkeypatch.setattr(
+        experiment,
+        "load_json",
+        lambda _path: {
+            "mode": "health_diagnostic",
+            "source_visible": True,
+            "anti_visible": True,
+            "source_delta_db": 0.5,
+            "anti_delta_db": 0.5,
+            "all_have_authority": True,
+        }
+        if "authority" in str(_path)
+        else {"success_gate": {"ok": True}, "final_score": {"reduction_db": 6.0, "tone_reduction_db": 6.0}},
+    )
     monkeypatch.setattr(
         experiment,
         "parse_args",
@@ -269,5 +298,5 @@ def test_main_self_calibrates_source_amplitude_before_diagnostic(monkeypatch, tm
     )
 
     assert experiment.main() == 0
-    diagnostic_cmd = next(cmd for label, cmd in calls if label == "diagnostic[1/1]")
+    diagnostic_cmd = next(cmd for label, cmd in calls if label == "diagnostic[1]")
     assert diagnostic_cmd[diagnostic_cmd.index("--source-amplitude") + 1] == "0.08"

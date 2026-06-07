@@ -93,6 +93,39 @@ def test_predictive_wrapper_enables_raw_audio_scoring() -> None:
     assert "--score-raw-capture" in cmd
 
 
+def test_predictive_wrapper_clamps_hold_seed_to_health_anti_floor(monkeypatch) -> None:
+    args = SimpleNamespace(
+        source_output_device="JBL Flip 6",
+        anti_output_device="MacBook Pro Speakers",
+        server_url="http://127.0.0.1:8765",
+        experiment_run_root="runs/phone_predictive_180hz",
+        summary_file=None,
+        verbose=False,
+        source_amplitude=0.04,
+        health_anti_amplitude=0.018,
+        final_hold_sec=30.0,
+        final_hold_segment_sec=5.0,
+        final_hold_predictive_horizon_sec=0.2,
+        final_hold_predictive_amplitude_step=0.003,
+        search_amplitudes="0.03",
+        search_phases_deg="180",
+        spsa_rounds=0,
+        baseline_sec=1.0,
+        score_sec=1.0,
+        confirmation_candidates=1,
+        confirmation_repeats=1,
+        confirmation_score_sec=1.0,
+        source_frequency_hz=180.0,
+        seed_report=str(ROOT / "runs" / "phone_secondary_path_calibration_test" / "report.json"),
+    )
+
+    monkeypatch.setattr(predictive, "discover_latest_authority_report", lambda *_args, **_kwargs: None)
+    cmd = predictive.build_experiment_wrapper_command(args)
+
+    assert cmd[cmd.index("--seed-amplitude") + 1] == "0.018"
+    assert cmd[cmd.index("--search-amplitudes") + 1] == "0.018"
+
+
 def test_predictive_wrapper_uses_secondary_path_report_seed(monkeypatch) -> None:
     args = SimpleNamespace(
         source_output_device="JBL Flip 6",
@@ -130,9 +163,9 @@ def test_predictive_wrapper_uses_secondary_path_report_seed(monkeypatch) -> None
     assert "--seed-phase-deg" in cmd
     assert "--skip-authority-seed" in cmd
     assert f"{candidate['frequency_hz']:g}" in cmd
-    assert f"{candidate['amplitude']:g}" in cmd
+    assert "0.018" in cmd
     assert f"{candidate['phase_deg']:g}" in cmd
-    assert cmd[cmd.index("--search-amplitudes") + 1] == f"{candidate['amplitude']:g}"
+    assert cmd[cmd.index("--search-amplitudes") + 1] == "0.018"
     assert cmd[cmd.index("--search-phases-deg") + 1] == f"{candidate['phase_deg']:g}"
 
 
@@ -177,7 +210,7 @@ def test_predictive_wrapper_prefers_authority_report_seed_when_available() -> No
     )
 
     assert "--skip-authority-seed" in cmd
-    assert cmd[cmd.index("--search-amplitudes") + 1] == f"{expected_seed.amplitude:g}"
+    assert cmd[cmd.index("--search-amplitudes") + 1] == f"{max(expected_seed.amplitude, args.health_anti_amplitude):g}"
     assert cmd[cmd.index("--search-phases-deg") + 1] == f"{expected_seed.phase_deg:g}"
 
 
@@ -293,7 +326,7 @@ def test_predictive_wrapper_auto_discovers_fresh_authority_report(monkeypatch, t
     )
 
     assert "--skip-authority-seed" in cmd
-    assert cmd[cmd.index("--search-amplitudes") + 1] == f"{expected_seed.amplitude:g}"
+    assert cmd[cmd.index("--search-amplitudes") + 1] == f"{max(expected_seed.amplitude, args.health_anti_amplitude):g}"
     assert cmd[cmd.index("--search-phases-deg") + 1] == f"{expected_seed.phase_deg:g}"
     assert predictive.discover_latest_authority_report("JBL Flip 6") == str(authority_report)
 
@@ -541,7 +574,7 @@ def test_main_can_skip_prepare(monkeypatch, tmp_path, capsys) -> None:
         return None
 
     monkeypatch.setattr(predictive, "run_command", fake_run_command)
-    monkeypatch.setattr(predictive, "latest_run_dir", lambda _path: run_dir)
+    monkeypatch.setattr(predictive, "latest_run_dir", lambda _path, **_kwargs: run_dir)
     monkeypatch.setattr(predictive, "load_json", lambda _path: {"success_gate": {"ok": True}, "final_score": {"reduction_db": 6.0, "tone_reduction_db": 6.0}})
     monkeypatch.setattr(predictive, "build_experiment_wrapper_command", lambda _args: [sys.executable, "-c", "print('ok')"])
     monkeypatch.setattr(

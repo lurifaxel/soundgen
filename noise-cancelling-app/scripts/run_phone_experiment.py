@@ -32,8 +32,9 @@ if str(ROOT) not in sys.path:
 from src.phone_noise_lab import resolve_sounddevice_output_device_spec
 
 
-def latest_run_dir(base_dir: Path) -> Path:
-    candidates = [path for path in base_dir.iterdir() if path.is_dir()]
+def latest_run_dir(base_dir: Path, *, exclude_names: set[str] | None = None) -> Path:
+    exclude_names = exclude_names or set()
+    candidates = [path for path in base_dir.iterdir() if path.is_dir() and path.name not in exclude_names]
     if not candidates:
         raise FileNotFoundError(f"no run subdirectory found under {base_dir}")
     candidates.sort(key=lambda path: path.stat().st_mtime, reverse=True)
@@ -306,6 +307,39 @@ def format_tone_reduction(value: Any, reason: Any = None) -> str:
     return str(value)
 
 
+def adjust_diagnostic_amplitudes(
+    *,
+    diag_summary: dict[str, Any],
+    source_amplitude: float,
+    anti_amplitude: float,
+    source_max_amplitude: float = 0.14,
+    anti_max_amplitude: float = 0.06,
+    source_min_scale: float = 1.25,
+    anti_min_scale: float = 1.25,
+) -> tuple[float, float]:
+    next_source = float(source_amplitude)
+    next_anti = float(anti_amplitude)
+    source_delta_db = diag_summary.get("source_delta_db")
+    if not isinstance(source_delta_db, (int, float)):
+        source_delta_db = diag_summary.get("source_tone_delta_db")
+    if not isinstance(source_delta_db, (int, float)) or float(source_delta_db) < 0.0:
+        if isinstance(source_delta_db, (int, float)):
+            source_scale = max(source_min_scale, 10.0 ** ((0.0 - float(source_delta_db)) / 20.0))
+        else:
+            source_scale = source_min_scale
+        next_source = min(source_max_amplitude, float(source_amplitude) * float(source_scale))
+    anti_delta_db = diag_summary.get("anti_delta_db")
+    if not isinstance(anti_delta_db, (int, float)):
+        anti_delta_db = diag_summary.get("anti_tone_delta_db")
+    if not isinstance(anti_delta_db, (int, float)) or float(anti_delta_db) < 0.0:
+        if isinstance(anti_delta_db, (int, float)):
+            anti_scale = max(anti_min_scale, 10.0 ** ((0.0 - float(anti_delta_db)) / 20.0))
+        else:
+            anti_scale = anti_min_scale
+        next_anti = min(anti_max_amplitude, float(anti_amplitude) * float(anti_scale))
+    return next_source, next_anti
+
+
 def summarize_setup(report: dict[str, Any], *, run_dir: Path) -> dict[str, Any]:
     steps = report.get("steps") if isinstance(report.get("steps"), list) else []
     ok = bool(report.get("ok"))
@@ -461,6 +495,8 @@ def main() -> int:
     diag_attempts: list[dict[str, Any]] = []
     source_visibility_calibration: dict[str, Any] | None = None
     diagnostic_frequencies_hz = args.diagnostic_frequencies_hz
+    diagnostic_source_amplitude = float(args.diagnostic_source_amplitude)
+    diagnostic_anti_amplitude = float(args.diagnostic_anti_amplitude)
 
     if not args.skip_prepare:
         run_command([sys.executable, str(PREPARE_SCRIPT)], label="prepare", verbose=args.verbose)
@@ -486,6 +522,7 @@ def main() -> int:
         )
         if selected_source_amplitude is not None:
             args.diagnostic_source_amplitude = float(selected_source_amplitude)
+        diagnostic_source_amplitude = float(args.diagnostic_source_amplitude)
         diagnostic_frequencies_hz = resolve_diagnostic_frequencies(command, diagnostic_frequencies_hz)
         print(
             "[diagnostic-route]",
@@ -522,52 +559,103 @@ def main() -> int:
             str(args.diagnostic_round_gap_sec),
         ]
         diagnostic_attempts = max(1, int(args.diagnostic_retries) + 1)
-        for attempt_index in range(diagnostic_attempts):
-            attempt_label = f"diagnostic[{attempt_index + 1}/{diagnostic_attempts}]"
-            run_command(diagnostic_cmd, label=attempt_label, verbose=args.verbose)
-            diag_report_pointer = load_report_pointer(ROOT / "runs" / "phone_source_authority", "latest_report.json")
-            if diag_report_pointer is None:
-                diag_run_dir = latest_run_dir(ROOT / "runs" / "phone_source_authority")
-            else:
-                diag_run_dir = diag_report_pointer.parent
-            diag_report = load_json(diag_run_dir / "report.json")
-            diag_report_path = str(diag_run_dir / "report.json")
-            diag_summary = summarize_report(diag_report, run_dir=diag_run_dir)
-            diag_attempts.append(
-                {
-                    "attempt": attempt_index + 1,
-                    "run_dir": str(diag_run_dir),
-                    "report": diag_report_path,
-                    "summary": diag_summary,
-                }
-            )
-            if diag_report.get("mode") == "health_diagnostic":
-                if not diag_summary.get("source_visible", True):
+        max_visibility_rounds = 3
+        for visibility_round in range(max_visibility_rounds):
+            diagnostic_cmd[diagnostic_cmd.index("--source-amplitude") + 1] = f"{diagnostic_source_amplitude:g}"
+            diagnostic_cmd[diagnostic_cmd.index("--anti-amplitude") + 1] = f"{diagnostic_anti_amplitude:g}"
+            for attempt_index in range(diagnostic_attempts):
+                attempt_label = f"diagnostic[{visibility_round * diagnostic_attempts + attempt_index + 1}]"
+                run_command(diagnostic_cmd, label=attempt_label, verbose=args.verbose)
+                diag_report_pointer = load_report_pointer(ROOT / "runs" / "phone_source_authority", "latest_report.json")
+                if diag_report_pointer is None:
+                    diag_run_dir = latest_run_dir(ROOT / "runs" / "phone_source_authority")
+                else:
+                    diag_run_dir = diag_report_pointer.parent
+                diag_report = load_json(diag_run_dir / "report.json")
+                diag_report_path = str(diag_run_dir / "report.json")
+                diag_summary = summarize_report(diag_report, run_dir=diag_run_dir)
+                diag_attempts.append(
+                    {
+                        "attempt": visibility_round * diagnostic_attempts + attempt_index + 1,
+                        "source_amplitude": diagnostic_source_amplitude,
+                        "anti_amplitude": diagnostic_anti_amplitude,
+                        "run_dir": str(diag_run_dir),
+                        "report": diag_report_path,
+                        "summary": diag_summary,
+                    }
+                )
+                if diag_report.get("mode") == "health_diagnostic":
+                    source_delta_db = diag_summary.get("source_delta_db")
+                    anti_delta_db = diag_summary.get("anti_delta_db")
+                    source_ready = isinstance(source_delta_db, (int, float)) and float(source_delta_db) >= 0.0
+                    anti_ready = isinstance(anti_delta_db, (int, float)) and float(anti_delta_db) >= 0.0
+                    if source_ready and anti_ready:
+                        break
                     if attempt_index < diagnostic_attempts - 1:
                         print(
-                            f"[diagnostic] source below visibility gate; retrying ({attempt_index + 1}/{diagnostic_attempts}): "
+                            f"[diagnostic] visibility still below gate; retrying ({attempt_index + 1}/{diagnostic_attempts}): "
                             f"{json.dumps(diag_summary, indent=2)}",
                             flush=True,
                         )
                         continue
-                    raise SystemExit(f"health check below source visibility gate: {json.dumps(diag_summary, indent=2)}")
-                if not diag_summary.get("anti_visible", True):
+                    next_source_amplitude, next_anti_amplitude = adjust_diagnostic_amplitudes(
+                        diag_summary=diag_summary,
+                        source_amplitude=diagnostic_source_amplitude,
+                        anti_amplitude=diagnostic_anti_amplitude,
+                    )
+                    if next_source_amplitude == diagnostic_source_amplitude and next_anti_amplitude == diagnostic_anti_amplitude:
+                        raise SystemExit(f"health check below visibility gate: {json.dumps(diag_summary, indent=2)}")
                     print(
-                        f"[diagnostic] warning: anti path below visibility gate; continuing because source path is healthy: {json.dumps(diag_summary, indent=2)}",
+                        f"[diagnostic] adjusting amplitudes to source={next_source_amplitude:g} anti={next_anti_amplitude:g}",
                         flush=True,
                     )
-                break
-            elif not diag_summary.get("all_have_authority", True):
-                if attempt_index < diagnostic_attempts - 1:
+                    diagnostic_source_amplitude = next_source_amplitude
+                    diagnostic_anti_amplitude = next_anti_amplitude
+                    break
+                elif not diag_summary.get("all_have_authority", True):
+                    if attempt_index < diagnostic_attempts - 1:
+                        print(
+                            f"[diagnostic] hardware diagnostic failed; retrying ({attempt_index + 1}/{diagnostic_attempts}): "
+                            f"{json.dumps(diag_summary, indent=2)}",
+                            flush=True,
+                        )
+                        continue
+                    next_source_amplitude, next_anti_amplitude = adjust_diagnostic_amplitudes(
+                        diag_summary=diag_summary,
+                        source_amplitude=diagnostic_source_amplitude,
+                        anti_amplitude=diagnostic_anti_amplitude,
+                    )
+                    if next_source_amplitude == diagnostic_source_amplitude and next_anti_amplitude == diagnostic_anti_amplitude:
+                        raise SystemExit(f"hardware diagnostic failed: {json.dumps(diag_summary, indent=2)}")
                     print(
-                        f"[diagnostic] hardware diagnostic failed; retrying ({attempt_index + 1}/{diagnostic_attempts}): "
-                        f"{json.dumps(diag_summary, indent=2)}",
+                        f"[diagnostic] adjusting amplitudes to source={next_source_amplitude:g} anti={next_anti_amplitude:g}",
                         flush=True,
                     )
-                    continue
-                raise SystemExit(f"hardware diagnostic failed: {json.dumps(diag_summary, indent=2)}")
+                    diagnostic_source_amplitude = next_source_amplitude
+                    diagnostic_anti_amplitude = next_anti_amplitude
+                    break
+                else:
+                    break
+            if diag_report is not None:
+                source_delta_db = diag_summary.get("source_delta_db")
+                anti_delta_db = diag_summary.get("anti_delta_db")
+                source_ready = isinstance(source_delta_db, (int, float)) and float(source_delta_db) >= 0.0
+                anti_ready = isinstance(anti_delta_db, (int, float)) and float(anti_delta_db) >= 0.0
             else:
+                source_ready = False
+                anti_ready = False
+            if source_ready and anti_ready:
                 break
+        if diag_report is not None:
+            source_delta_db = diag_summary.get("source_delta_db")
+            anti_delta_db = diag_summary.get("anti_delta_db")
+            source_ready = isinstance(source_delta_db, (int, float)) and float(source_delta_db) >= 0.0
+            anti_ready = isinstance(anti_delta_db, (int, float)) and float(anti_delta_db) >= 0.0
+        else:
+            source_ready = False
+            anti_ready = False
+        if not (source_ready and anti_ready):
+            raise SystemExit(f"health check below visibility gate: {json.dumps(diag_summary, indent=2)}")
 
     if diag_report_path and Path(command[1]).name == "run_phone_quiet_spot_search.py" and "--authority-report" not in command:
         command = inject_argument(command, "--authority-report", diag_report_path)
@@ -575,7 +663,7 @@ def main() -> int:
 
     report_pointer = load_report_pointer(wrapper_root, "latest_report.json")
     if report_pointer is None:
-        run_dir = latest_run_dir(wrapper_root)
+        run_dir = latest_run_dir(wrapper_root, exclude_names={"source_visibility_calibration"})
     else:
         run_dir = report_pointer.parent
     report_path = run_dir / args.report_name
@@ -603,8 +691,8 @@ def main() -> int:
             "anti_output_device_name": anti_output_device_name,
             "same_output_device": same_output_device,
             "diagnostic_frequencies_hz": parse_float_list(args.diagnostic_frequencies_hz),
-            "diagnostic_source_amplitude": args.diagnostic_source_amplitude,
-            "diagnostic_anti_amplitude": args.diagnostic_anti_amplitude,
+            "diagnostic_source_amplitude": diagnostic_source_amplitude,
+            "diagnostic_anti_amplitude": diagnostic_anti_amplitude,
             "diagnostic_settle_sec": args.diagnostic_settle_sec,
             "diagnostic_segment_sec": args.diagnostic_segment_sec,
             "diagnostic_gap_sec": args.diagnostic_gap_sec,
