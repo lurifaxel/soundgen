@@ -160,7 +160,7 @@ tail -F /Users/axel/.codex/sessions/2026/05/22/rollout-2026-05-22T13-55-22-019e4
 Launch the desktop control panel:
 
 ```bash
-python src/noise_canceller.py --gui
+./.venv/bin/python src/noise_canceller.py --gui
 ```
 
 The GUI gives you:
