@@ -178,6 +178,7 @@ The probe uses two software loudness controls:
 - `Mac output volume` changes the macOS system output level before the tone reaches the selected speaker.
 - The JBL itself does not expose a separate software volume control in the current toolchain, so any speaker-side knob remains a manual hardware setting.
 - The probe report shows the absolute phone-side `rms_mean_dbfs` and `tone_mag_mean_dbfs`, plus the delta against ambient.
+- The probe also enables the phone mic meter automatically before measuring and disables it afterward.
 
 For the actual source scripts:
 

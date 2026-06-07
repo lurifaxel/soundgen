@@ -1,0 +1,86 @@
+from __future__ import annotations
+
+import importlib.util
+import json
+import sys
+from argparse import Namespace
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts" / "run_phone_source_visibility.py"
+sys.path.insert(0, str(ROOT / "scripts"))
+
+spec = importlib.util.spec_from_file_location("run_phone_source_visibility", SCRIPT)
+assert spec is not None and spec.loader is not None
+source_visibility = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = source_visibility
+spec.loader.exec_module(source_visibility)
+
+
+class _FakeStream:
+    def __init__(self, *args, **kwargs) -> None:  # noqa: ANN002, ANN003
+        self.args = args
+        self.kwargs = kwargs
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> bool:  # noqa: ANN001, ANN002, ANN003
+        return False
+
+
+def test_source_visibility_enables_and_disables_mic_meter(tmp_path: Path, monkeypatch) -> None:
+    calls: list[dict[str, object]] = []
+
+    def fake_post_phone_command(server_url: str, payload: dict[str, object], timeout_sec: float = 10.0) -> dict[str, object]:  # noqa: ANN001, ARG001
+        calls.append(payload)
+        return {"ok": True, "command": payload, "state": {}}
+
+    def fake_collect_score(**kwargs):  # noqa: ANN001
+        phase = kwargs["phase"]
+        if phase == "ambient":
+            return {
+                "rms_mean_dbfs": -40.0,
+                "tone_mag_mean_dbfs": -35.0,
+                "samples": [{"phase": phase}],
+            }
+        return {
+            "rms_mean_dbfs": -32.0,
+            "tone_mag_mean_dbfs": -24.0,
+            "samples": [{"phase": phase}],
+        }
+
+    monkeypatch.setattr(source_visibility, "post_phone_command", fake_post_phone_command)
+    monkeypatch.setattr(source_visibility, "fetch_heartbeat", lambda *_args, **_kwargs: {"screen": "phone-noise-source", "mic_meter": {"ok": True}})
+    monkeypatch.setattr(source_visibility, "collect_score", fake_collect_score)
+    monkeypatch.setattr(source_visibility, "resolve_sounddevice_output_device_spec", lambda *_args, **_kwargs: (3, "JBL Flip 5"))
+    monkeypatch.setattr(source_visibility, "ensure_macos_output_volume", lambda volume: {"ok": True, "volume": volume})
+    monkeypatch.setattr(source_visibility.sd, "OutputStream", _FakeStream)
+    monkeypatch.setattr(source_visibility.time, "sleep", lambda *_args, **_kwargs: None)
+
+    report = source_visibility.run(
+        Namespace(
+            server_url="http://127.0.0.1:8765",
+            source_output_device="JBL Flip 5",
+            source_frequency_hz=180.0,
+            source_amplitudes="0.04",
+            source_sample_rate=44_100,
+            mac_output_volume=70,
+            warmup_sec=0.0,
+            measure_sec=0.0,
+            poll_sec=0.0,
+            min_tone_delta_db=6.0,
+            min_confidence_db=6.0,
+            max_frequency_error_hz=5.0,
+            output_dir=str(tmp_path),
+        )
+    )
+
+    assert calls[0]["kind"] == "enable_mic_meter"
+    assert calls[-1]["kind"] == "disable_mic_meter"
+    assert report["results"][0]["visible"] is True
+    report_path = Path(report["artifacts"]["report"])
+    assert report_path.exists()
+    saved = json.loads(report_path.read_text(encoding="utf-8"))
+    assert saved["results"][0]["tone_delta_db"] == 11.0

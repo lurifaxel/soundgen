@@ -17,7 +17,9 @@ from run_phone_quiet_spot_search import (
     SineCallback,
     ToneState,
     collect_score,
+    build_mic_meter_command,
     fetch_heartbeat,
+    post_phone_command,
     low_frequency_estimate_from_status,
     numeric_or_none,
     parse_float_list,
@@ -35,10 +37,6 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         args.source_output_device,
         role="source",
     )
-
-    initial_status = fetch_heartbeat(args.server_url)
-    if initial_status.get("screen") != "phone-noise-source":
-        raise RuntimeError(f"phone is not on expected app screen: {initial_status}")
 
     amplitudes = parse_float_list(args.source_amplitudes)
     config = {
@@ -62,6 +60,11 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     mac_volume_result = ensure_macos_output_volume(args.mac_output_volume)
     print(f"mac output volume: {mac_volume_result}", flush=True)
 
+    post_phone_command(args.server_url, build_mic_meter_command(True))
+    initial_status = fetch_heartbeat(args.server_url)
+    if initial_status.get("screen") != "phone-noise-source":
+        raise RuntimeError(f"phone is not on expected app screen: {initial_status}")
+
     source_state = ToneState(args.source_frequency_hz, 0.0, 0.0)
     all_samples: list[dict[str, Any]] = []
     results: list[dict[str, Any]] = []
@@ -75,63 +78,69 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         callback=SineCallback(source_state, args.source_sample_rate),
     )
 
-    with stream:
-        source_state.set(args.source_frequency_hz, 0.0, 0.0)
-        print(f"source ambient baseline: warming {args.warmup_sec:.1f}s", flush=True)
-        time.sleep(args.warmup_sec)
-        ambient_score = collect_score(
-            server_url=args.server_url,
-            duration_sec=args.measure_sec,
-            poll_sec=args.poll_sec,
-            phase="ambient",
-            candidate=Candidate(args.source_frequency_hz, 0.0, 0.0),
-        )
-        all_samples.extend(ambient_score.pop("samples"))
-        print(
-            f"  ambient rms={ambient_score['rms_mean_dbfs']} tone={ambient_score['tone_mag_mean_dbfs']}",
-            flush=True,
-        )
-
-        for amplitude in amplitudes:
-            candidate = Candidate(args.source_frequency_hz, amplitude, 0.0)
-            source_state.set(candidate.frequency_hz, candidate.amplitude, candidate.phase_deg)
-            print(f"source amplitude {amplitude}: warming {args.warmup_sec:.1f}s", flush=True)
+    try:
+        with stream:
+            source_state.set(args.source_frequency_hz, 0.0, 0.0)
+            print(f"source ambient baseline: warming {args.warmup_sec:.1f}s", flush=True)
             time.sleep(args.warmup_sec)
-            score = collect_score(
+            ambient_score = collect_score(
                 server_url=args.server_url,
                 duration_sec=args.measure_sec,
                 poll_sec=args.poll_sec,
-                phase=f"source_{amplitude:g}",
-                candidate=candidate,
+                phase="ambient",
+                candidate=Candidate(args.source_frequency_hz, 0.0, 0.0),
             )
-            all_samples.extend(score.pop("samples"))
-            ambient_rms = numeric_or_none(ambient_score.get("rms_mean_dbfs")) if ambient_score is not None else None
-            ambient_tone = numeric_or_none(ambient_score.get("tone_mag_mean_dbfs")) if ambient_score is not None else None
-            source_rms = numeric_or_none(score.get("rms_mean_dbfs"))
-            source_tone = numeric_or_none(score.get("tone_mag_mean_dbfs"))
-            rms_delta_db = source_rms - ambient_rms if source_rms is not None and ambient_rms is not None else None
-            tone_delta_db = source_tone - ambient_tone if source_tone is not None and ambient_tone is not None else None
-            estimate = low_frequency_estimate_from_status(fetch_heartbeat(args.server_url))
-            visible = isinstance(tone_delta_db, (int, float)) and tone_delta_db >= args.min_tone_delta_db
-            result = {
-                "candidate": candidate.__dict__,
-                "ambient_score": ambient_score,
-                "warmup_estimate": estimate,
-                "frequency_error_hz": None,
-                "ambient_rms_dbfs": ambient_rms,
-                "ambient_tone_mag_dbfs": ambient_tone,
-                "source_rms_dbfs": source_rms,
-                "source_tone_mag_dbfs": source_tone,
-                "rms_delta_db": rms_delta_db,
-                "tone_delta_db": tone_delta_db,
-                "visible": bool(visible),
-                "score": score,
-            }
+            all_samples.extend(ambient_score.pop("samples"))
             print(
-                f"  estimate={estimate} rms={score['rms_mean_dbfs']} tone_delta={tone_delta_db} visible={visible}",
+                f"  ambient rms={ambient_score['rms_mean_dbfs']} tone={ambient_score['tone_mag_mean_dbfs']}",
                 flush=True,
             )
-            results.append(result)
+
+            for amplitude in amplitudes:
+                candidate = Candidate(args.source_frequency_hz, amplitude, 0.0)
+                source_state.set(candidate.frequency_hz, candidate.amplitude, candidate.phase_deg)
+                print(f"source amplitude {amplitude}: warming {args.warmup_sec:.1f}s", flush=True)
+                time.sleep(args.warmup_sec)
+                score = collect_score(
+                    server_url=args.server_url,
+                    duration_sec=args.measure_sec,
+                    poll_sec=args.poll_sec,
+                    phase=f"source_{amplitude:g}",
+                    candidate=candidate,
+                )
+                all_samples.extend(score.pop("samples"))
+                ambient_rms = numeric_or_none(ambient_score.get("rms_mean_dbfs")) if ambient_score is not None else None
+                ambient_tone = numeric_or_none(ambient_score.get("tone_mag_mean_dbfs")) if ambient_score is not None else None
+                source_rms = numeric_or_none(score.get("rms_mean_dbfs"))
+                source_tone = numeric_or_none(score.get("tone_mag_mean_dbfs"))
+                rms_delta_db = source_rms - ambient_rms if source_rms is not None and ambient_rms is not None else None
+                tone_delta_db = source_tone - ambient_tone if source_tone is not None and ambient_tone is not None else None
+                estimate = low_frequency_estimate_from_status(fetch_heartbeat(args.server_url))
+                visible = isinstance(tone_delta_db, (int, float)) and tone_delta_db >= args.min_tone_delta_db
+                result = {
+                    "candidate": candidate.__dict__,
+                    "ambient_score": ambient_score,
+                    "warmup_estimate": estimate,
+                    "frequency_error_hz": None,
+                    "ambient_rms_dbfs": ambient_rms,
+                    "ambient_tone_mag_dbfs": ambient_tone,
+                    "source_rms_dbfs": source_rms,
+                    "source_tone_mag_dbfs": source_tone,
+                    "rms_delta_db": rms_delta_db,
+                    "tone_delta_db": tone_delta_db,
+                    "visible": bool(visible),
+                    "score": score,
+                }
+                print(
+                    f"  estimate={estimate} rms={score['rms_mean_dbfs']} tone_delta={tone_delta_db} visible={visible}",
+                    flush=True,
+                )
+                results.append(result)
+    finally:
+        try:
+            post_phone_command(args.server_url, build_mic_meter_command(False))
+        except Exception as exc:  # noqa: BLE001 - best-effort cleanup.
+            print(f"failed to disable phone mic meter during cleanup: {exc}", flush=True)
 
     source_state.set(args.source_frequency_hz, 0.0, 0.0)
 
