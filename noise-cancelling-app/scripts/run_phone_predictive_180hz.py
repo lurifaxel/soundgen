@@ -593,7 +593,7 @@ def build_experiment_wrapper_command(args: argparse.Namespace) -> list[str]:
         "--final-hold-predictive-amplitude-step",
         f"{args.final_hold_predictive_amplitude_step:g}",
         "--final-hold-predictive-min-confidence-db",
-        "0.5",
+        "0.25",
         "--target-reduction-db",
         "5.0",
         "--required-success-sec",

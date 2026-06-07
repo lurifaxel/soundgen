@@ -62,7 +62,7 @@ def test_predictive_wrapper_includes_final_hold_raw_capture_flag() -> None:
     assert cmd[cmd.index("--final-hold-segment-sec") + 1] == "5"
     assert cmd[cmd.index("--target-reduction-db") + 1] == "5.0"
     assert cmd[cmd.index("--required-success-sec") + 1] == "5.0"
-    assert cmd[cmd.index("--final-hold-predictive-min-confidence-db") + 1] == "0.5"
+    assert cmd[cmd.index("--final-hold-predictive-min-confidence-db") + 1] == "0.25"
 
 
 def test_predictive_wrapper_enables_raw_audio_scoring() -> None:
