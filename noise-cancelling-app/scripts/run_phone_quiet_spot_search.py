@@ -2320,6 +2320,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                         amplitude=anti_floor,
                         phase_deg=best_candidate.phase_deg,
                     )
+                hold_min_amplitude = max(float(args.min_search_amplitude), anti_floor)
                 hold_segments: list[dict[str, Any]] = []
                 current_hold_candidate = best_candidate
                 best_hold_candidate = best_candidate
@@ -2382,7 +2383,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                         initial_candidate=best_candidate,
                         horizon_sec=args.final_hold_predictive_horizon_sec,
                         amplitude_step=args.final_hold_predictive_amplitude_step,
-                        min_amplitude=args.min_search_amplitude,
+                        min_amplitude=hold_min_amplitude,
                         max_amplitude=args.max_search_amplitude,
                         source_frequency_hz=best_candidate.frequency_hz,
                         min_confidence_db=float(args.final_hold_predictive_min_confidence_db),
@@ -2673,7 +2674,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                                 phase_decay=1.0,
                                 min_frequency_hz=args.min_search_frequency_hz,
                                 max_frequency_hz=args.max_search_frequency_hz,
-                                min_amplitude=args.min_search_amplitude,
+                                min_amplitude=hold_min_amplitude,
                                 max_amplitude=args.max_search_amplitude,
                                 anti_state=anti_state,
                                 server_url=args.server_url,
