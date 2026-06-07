@@ -467,7 +467,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--confirmation-repeats", type=int, default=1)
     parser.add_argument("--confirmation-score-sec", type=float, default=1.0)
     parser.add_argument("--final-hold-sec", type=float, default=5.0)
-    parser.add_argument("--final-hold-segment-sec", type=float, default=5.0)
+    parser.add_argument("--final-hold-segment-sec", type=float, default=1.0)
     parser.add_argument("--final-hold-predictive-horizon-sec", type=float, default=0.2)
     parser.add_argument("--final-hold-predictive-amplitude-step", type=float, default=0.004)
     parser.add_argument("--source-frequency-hz", type=float, default=180.0)

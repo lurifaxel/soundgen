@@ -59,6 +59,7 @@ def test_predictive_wrapper_includes_final_hold_raw_capture_flag() -> None:
     assert "--final-hold-raw-capture" in cmd
     assert "--skip-source-calibration" not in cmd
     assert cmd[cmd.index("--final-control-sec") + 1] == "30"
+    assert cmd[cmd.index("--final-hold-segment-sec") + 1] == "5"
     assert cmd[cmd.index("--target-reduction-db") + 1] == "5.0"
     assert cmd[cmd.index("--required-success-sec") + 1] == "5.0"
     assert cmd[cmd.index("--final-hold-predictive-min-confidence-db") + 1] == "0.5"
@@ -624,6 +625,14 @@ def test_parse_args_uses_shorter_predictive_amplitude_step(monkeypatch) -> None:
     args = predictive.parse_args()
 
     assert args.final_hold_predictive_amplitude_step == 0.004
+
+
+def test_parse_args_uses_shorter_predictive_hold_segments(monkeypatch) -> None:
+    monkeypatch.setattr(sys, "argv", ["run_phone_predictive_180hz.py"])
+
+    args = predictive.parse_args()
+
+    assert args.final_hold_segment_sec == 1.0
 
 
 def test_parse_args_uses_louder_health_anti_amplitude(monkeypatch) -> None:
