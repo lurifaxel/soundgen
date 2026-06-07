@@ -61,7 +61,10 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     mac_volume_result = ensure_macos_output_volume(args.mac_output_volume)
     print(f"mac output volume: {mac_volume_result}", flush=True)
 
-    post_phone_command(args.server_url, build_mic_meter_command(True))
+    post_phone_command(
+        args.server_url,
+        build_mic_meter_command(True, target_tone_frequency_hz=args.source_frequency_hz),
+    )
     initial_status = fetch_heartbeat(args.server_url)
     if initial_status.get("screen") != "phone-noise-source":
         raise RuntimeError(f"phone is not on expected app screen: {initial_status}")

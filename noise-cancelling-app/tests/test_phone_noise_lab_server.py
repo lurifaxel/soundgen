@@ -129,3 +129,27 @@ def test_server_preserves_phone_mic_meter_heartbeat(tmp_path: Path) -> None:
         server.shutdown()
         server.server_close()
         thread.join(timeout=5.0)
+
+
+def test_server_preserves_mic_meter_probe_frequency(tmp_path: Path) -> None:
+    server, thread = _start_server(tmp_path)
+    host, port = server.server_address
+    base_url = f"http://{host}:{port}"
+    try:
+        enabled = _post_json(
+            f"{base_url}/api/command",
+            {
+                "kind": "enable_mic_meter",
+                "target_tone_frequency_hz": 180.0,
+            },
+        )
+
+        assert enabled["command"]["kind"] == "enable_mic_meter"
+        assert enabled["command"]["target_tone_frequency_hz"] == 180.0
+
+        readback = _read_json(f"{base_url}/api/state")
+        assert readback["current_command"]["target_tone_frequency_hz"] == 180.0
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5.0)

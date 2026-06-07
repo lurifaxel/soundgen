@@ -113,7 +113,11 @@ class PhoneNoiseLabState:
         elif kind == "stop":
             command = build_stop_command()
         elif kind == "enable_mic_meter":
-            command = build_mic_meter_command(True, raw_capture=payload.get("raw_capture") if isinstance(payload.get("raw_capture"), dict) else None)
+            command = build_mic_meter_command(
+                True,
+                raw_capture=payload.get("raw_capture") if isinstance(payload.get("raw_capture"), dict) else None,
+                target_tone_frequency_hz=payload.get("target_tone_frequency_hz"),
+            )
         elif kind == "disable_mic_meter":
             command = build_mic_meter_command(False)
         else:

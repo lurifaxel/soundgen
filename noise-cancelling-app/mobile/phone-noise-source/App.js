@@ -45,6 +45,21 @@ function isMicMeterCommand(command) {
   return command && command.kind === "enable_mic_meter";
 }
 
+function micMeterToneFrequencyHz(command) {
+  if (!command || typeof command !== "object") {
+    return null;
+  }
+  const direct = Number(command.target_tone_frequency_hz);
+  if (Number.isFinite(direct) && direct > 0) {
+    return direct;
+  }
+  if (isPlayToneCommand(command)) {
+    const toneFrequency = Number(command.frequency_hz);
+    return Number.isFinite(toneFrequency) && toneFrequency > 0 ? toneFrequency : null;
+  }
+  return null;
+}
+
 function normalizeRawCaptureConfig(rawCaptureConfig) {
   if (!rawCaptureConfig || typeof rawCaptureConfig !== "object") {
     return null;
@@ -1059,9 +1074,7 @@ export default function App() {
   }, [serverUrl]);
 
   const stateSummary = currentState?.current_command || null;
-  const targetToneFrequencyHz = isPlayToneCommand(currentState?.current_command)
-    ? Number(currentState.current_command.frequency_hz)
-    : null;
+  const targetToneFrequencyHz = micMeterToneFrequencyHz(currentState?.current_command);
   const rawCaptureConfig = isMicMeterCommand(currentState?.current_command)
     ? normalizeRawCaptureConfig(currentState.current_command.raw_capture)
     : null;

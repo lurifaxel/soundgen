@@ -290,13 +290,19 @@ def build_stop_command() -> dict[str, object]:
     }
 
 
-def build_mic_meter_command(enabled: bool, *, raw_capture: dict[str, object] | None = None) -> dict[str, object]:
+def build_mic_meter_command(
+    enabled: bool,
+    *,
+    raw_capture: dict[str, object] | None = None,
+    target_tone_frequency_hz: float | None = None,
+) -> dict[str, object]:
     kind = "enable_mic_meter" if enabled else "disable_mic_meter"
     return {
         "command_id": make_command_id("mic_meter"),
         "kind": kind,
         "enabled": bool(enabled),
         "raw_capture": raw_capture if isinstance(raw_capture, dict) else None,
+        "target_tone_frequency_hz": float(target_tone_frequency_hz) if isinstance(target_tone_frequency_hz, (int, float)) else None,
         "created_utc": utc_timestamp(),
     }
 

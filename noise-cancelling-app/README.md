@@ -179,6 +179,7 @@ The probe uses two software loudness controls:
 - The JBL itself does not expose a separate software volume control in the current toolchain, so any speaker-side knob remains a manual hardware setting.
 - The probe report shows the absolute phone-side `rms_mean_dbfs` and `tone_mag_mean_dbfs`, plus the delta against ambient.
 - The probe also enables the phone mic meter automatically before measuring and disables it afterward.
+- The probe measures the exact requested frequency bin, not the generic low-frequency fallback, so the `tone delta` reflects the selected probe tone.
 
 For the actual source scripts:
 

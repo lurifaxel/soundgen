@@ -79,6 +79,7 @@ def test_source_visibility_enables_and_disables_mic_meter(tmp_path: Path, monkey
     )
 
     assert calls[0]["kind"] == "enable_mic_meter"
+    assert calls[0]["target_tone_frequency_hz"] == 180.0
     assert calls[-1]["kind"] == "disable_mic_meter"
     assert report["results"][0]["visible"] is True
     report_path = Path(report["artifacts"]["report"])

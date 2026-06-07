@@ -66,6 +66,7 @@ Some items below are from older LG_H870 phone-tone or phone-reference experiment
 - The GUI should label those controls distinctly so the JBL source amplitude is not confused with the Mac output volume.
 - The speaker source probe must enable the phone mic meter before measuring. Otherwise the run can succeed at the script level while still reporting `None` for the phone-side dB values.
 - The speaker source probe also has to wait for the mic meter to become ready after enabling it. If it starts ambient scoring too early, the report can show a real source tone but `None` for the ambient baseline.
+- The speaker source probe should measure the exact requested frequency bin. If it falls back to the low-frequency peak estimate, `tone delta` can collapse to zero even when the speaker is clearly audible.
 - Python modules used by both scripts and package-style imports need dual-mode imports or a repo-root `sys.path` setup; direct commands such as `python src/noise_canceller.py --gui` do not automatically make `src.*` package imports available.
 - Android phone mic dBFS is relative to the phone audio pipeline, not room SPL. Use deltas, not absolute values, as the experiment metric.
 - If the shell does not have `adb` on `PATH`, use the Android SDK binary path directly for recovery work; device access can still be healthy even when the shell path is not.
