@@ -610,6 +610,7 @@ def test_continuous_predictive_tracker_relocks_to_best_candidate_on_tone_worseni
     assert first is not None
     assert second is not None
     assert second.amplitude < candidate.amplitude
+    assert second.phase_deg == quiet.normalize_phase_deg(first.phase_deg)
     assert quiet.candidate_key(second) != quiet.candidate_key(first or candidate)
     assert tracker.summary()["last_update_reason"] == "tone_above_best_relock"
     assert tracker.summary()["best_candidate"] == candidate.__dict__
