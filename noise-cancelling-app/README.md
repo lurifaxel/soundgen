@@ -171,6 +171,12 @@ The GUI gives you:
 - device selectors for input/output routing
 - a speaker source probe card that lets you pick an output device, set tone volume and Mac output volume, and read the phone-side dB delta
 
+The probe uses two software loudness controls:
+
+- `Tone volume` changes the generated tone amplitude before playback.
+- `Mac output volume` changes the macOS system output level before the tone reaches the selected speaker.
+- The JBL itself does not expose a separate software volume control in the current toolchain, so any speaker-side knob remains a manual hardware setting.
+
 It also has a phone-tone control card:
 
 - start the local phone server
