@@ -58,6 +58,7 @@ def test_build_phone_source_visibility_cmd_uses_selected_output_device() -> None
         output_device=12,
         source_frequency_hz=140.0,
         source_amplitude=0.06,
+        mac_output_volume=70,
         server_url="http://127.0.0.1:8765",
         warmup_sec=0.5,
         measure_sec=1.5,
@@ -70,6 +71,7 @@ def test_build_phone_source_visibility_cmd_uses_selected_output_device() -> None
     assert cmd[1].endswith("scripts/run_phone_source_visibility.py")
     assert cmd[cmd.index("--source-output-device") + 1] == "12"
     assert cmd[cmd.index("--source-amplitudes") + 1] == "0.06"
+    assert cmd[cmd.index("--mac-output-volume") + 1] == "70"
     assert cmd[cmd.index("--output-dir") + 1] == str(PHONE_SOURCE_VISIBILITY_RUN_DIR)
 
 
@@ -79,6 +81,7 @@ def test_format_phone_source_visibility_report_lines_reports_tone_delta() -> Non
             "config": {
                 "source_output_device_name": "JBL Flip 5",
                 "source_frequency_hz": 140.0,
+                "mac_output_volume": 70,
             },
             "results": [
                 {
@@ -93,6 +96,7 @@ def test_format_phone_source_visibility_report_lines_reports_tone_delta() -> Non
     )
 
     assert any("JBL Flip 5" in line for line in lines)
+    assert any("mac volume=70" in line for line in lines)
     assert any("tone delta=9.5" in line for line in lines)
     assert any("visible=True" in line for line in lines)
     assert any("Visible amplitudes: 0.060" in line for line in lines)

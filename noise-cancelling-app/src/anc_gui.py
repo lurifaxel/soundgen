@@ -97,6 +97,7 @@ def build_phone_source_visibility_cmd(
     output_device: int,
     source_frequency_hz: float,
     source_amplitude: float,
+    mac_output_volume: int,
     server_url: str,
     warmup_sec: float,
     measure_sec: float,
@@ -118,6 +119,8 @@ def build_phone_source_visibility_cmd(
         str(float(source_amplitude)),
         "--source-sample-rate",
         str(int(source_sample_rate)),
+        "--mac-output-volume",
+        str(int(mac_output_volume)),
         "--warmup-sec",
         str(float(warmup_sec)),
         "--measure-sec",
@@ -141,6 +144,7 @@ def format_phone_source_visibility_report_lines(report: dict[str, object]) -> li
     source_name = str(config.get("source_output_device_name") or config.get("source_output_device_spec") or "unknown source")
     frequency_hz = float(config.get("source_frequency_hz", 0.0) or 0.0)
     amplitude = float(candidate.get("amplitude", 0.0) or 0.0)
+    mac_volume = config.get("mac_output_volume")
     tone_delta_db = first_result.get("tone_delta_db")
     rms_delta_db = first_result.get("rms_delta_db")
     visible = first_result.get("visible")
@@ -152,7 +156,7 @@ def format_phone_source_visibility_report_lines(report: dict[str, object]) -> li
     return [
         "Phone source probe finished: "
         f"{source_name} @ {frequency_hz:.1f} Hz, amp {amplitude:.3f}, "
-        f"tone delta={tone_delta_db} dB, rms delta={rms_delta_db} dB, visible={bool(visible)}.",
+        f"mac volume={mac_volume}, tone delta={tone_delta_db} dB, rms delta={rms_delta_db} dB, visible={bool(visible)}.",
         f"Visible amplitudes: {visible_text}.",
     ]
 
@@ -233,6 +237,7 @@ class AncLabApp(tk.Tk):
         self.phone_source_probe_output = tk.StringVar()
         self.phone_source_probe_frequency = tk.DoubleVar(value=140.0)
         self.phone_source_probe_amplitude = tk.DoubleVar(value=0.06)
+        self.phone_source_probe_mac_volume = tk.IntVar(value=70)
         self.phone_source_probe_warmup = tk.DoubleVar(value=0.5)
         self.phone_source_probe_measure = tk.DoubleVar(value=1.5)
         self.phone_source_probe_poll = tk.DoubleVar(value=0.25)
@@ -421,7 +426,7 @@ class AncLabApp(tk.Tk):
         card = self._card(parent, "Speaker source probe")
         ttk.Label(
             card,
-            text="Pick JBL Flip 5 or MacBook Pro Speakers, send a short tone, and read the phone-side dB delta from the microphone meter.",
+            text="Pick JBL Flip 5 or MacBook Pro Speakers, set tone volume and Mac output volume, send a short tone, and read the phone-side dB delta from the microphone meter.",
             wraplength=360,
         ).pack(anchor="w", pady=(0, 8))
         source_row = ttk.Frame(card)
@@ -436,6 +441,7 @@ class AncLabApp(tk.Tk):
         self.phone_source_probe_combo.pack(side="right", fill="x", expand=True, padx=(8, 0))
         self._slider(card, "Probe frequency (Hz)", self.phone_source_probe_frequency, 80.0, 300.0, 1.0)
         self._slider(card, "Tone volume", self.phone_source_probe_amplitude, 0.0, 1.0, 0.01)
+        self._slider(card, "Mac output volume", self.phone_source_probe_mac_volume, 0, 100, 1, is_int=True)
         self._slider(card, "Warmup (sec)", self.phone_source_probe_warmup, 0.0, 5.0, 0.25)
         self._slider(card, "Measure (sec)", self.phone_source_probe_measure, 0.5, 5.0, 0.25)
         self._slider(card, "Poll (sec)", self.phone_source_probe_poll, 0.1, 1.0, 0.05)
@@ -741,6 +747,7 @@ class AncLabApp(tk.Tk):
             output_device=source_idx,
             source_frequency_hz=float(self.phone_source_probe_frequency.get()),
             source_amplitude=float(self.phone_source_probe_amplitude.get()),
+            mac_output_volume=int(self.phone_source_probe_mac_volume.get()),
             server_url=server_url,
             warmup_sec=float(self.phone_source_probe_warmup.get()),
             measure_sec=float(self.phone_source_probe_measure.get()),

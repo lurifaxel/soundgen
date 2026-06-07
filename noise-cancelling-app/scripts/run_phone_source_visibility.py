@@ -23,6 +23,7 @@ from run_phone_quiet_spot_search import (
     parse_float_list,
 )
 from src.phone_noise_lab import resolve_sounddevice_output_device_spec
+from src.phone_lab_setup import ensure_macos_output_volume
 
 
 def run(args: argparse.Namespace) -> dict[str, Any]:
@@ -49,6 +50,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "source_frequency_hz": args.source_frequency_hz,
         "source_amplitudes": amplitudes,
         "source_sample_rate": args.source_sample_rate,
+        "mac_output_volume": args.mac_output_volume,
         "warmup_sec": args.warmup_sec,
         "measure_sec": args.measure_sec,
         "poll_sec": args.poll_sec,
@@ -56,6 +58,9 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "max_frequency_error_hz": args.max_frequency_error_hz,
     }
     (run_dir / "config.json").write_text(json.dumps(config, indent=2) + "\n")
+
+    mac_volume_result = ensure_macos_output_volume(args.mac_output_volume)
+    print(f"mac output volume: {mac_volume_result}", flush=True)
 
     source_state = ToneState(args.source_frequency_hz, 0.0, 0.0)
     all_samples: list[dict[str, Any]] = []
@@ -135,6 +140,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "run_dir": str(run_dir),
         "config": config,
         "initial_phone_status": initial_status,
+        "mac_output_volume_result": mac_volume_result,
         "ambient_score": ambient_score,
         "results": results,
         "visible_amplitudes": [
@@ -171,6 +177,7 @@ def main() -> int:
     parser.add_argument("--source-frequency-hz", type=float, default=80.0)
     parser.add_argument("--source-amplitudes", default="0.04,0.06,0.08,0.10,0.12")
     parser.add_argument("--source-sample-rate", type=int, default=44100)
+    parser.add_argument("--mac-output-volume", type=int, default=70)
     parser.add_argument("--warmup-sec", type=float, default=8.0)
     parser.add_argument("--measure-sec", type=float, default=3.0)
     parser.add_argument("--poll-sec", type=float, default=0.25)
