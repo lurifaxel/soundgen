@@ -139,23 +139,39 @@ def test_collect_report_raw_capture_pairs_uses_final_hold_raw_captures() -> None
     assert 0.19 <= float(pair["control_window"]["raw_audio_score"]["window_duration_sec"]) <= 0.21
 
 
-def test_collect_report_raw_capture_pairs_skips_missing_final_hold_wavs() -> None:
+def test_collect_report_raw_capture_pairs_falls_back_to_saved_raw_audio_scores() -> None:
     report = {
         "final_score": {
             "raw_capture": {
                 "artifacts": {"wav_path": "runs/missing_candidate.wav"},
             },
+            "sample_count": 9600,
+            "duration_sec": 0.2,
+            "rms_mean_dbfs": -30.0,
+            "tone_mag_mean_dbfs": -40.0,
+            "tone_phase_mean_deg": -63.43494882292201,
             "local_control_score": {
                 "raw_capture": {
                     "artifacts": {"wav_path": "runs/missing_control.wav"},
                 },
+                "sample_count": 9600,
+                "duration_sec": 0.2,
+                "rms_mean_dbfs": -20.0,
+                "tone_mag_mean_dbfs": -30.0,
+                "tone_phase_mean_deg": 26.56505117707799,
             },
         },
     }
 
     pairs = replay._collect_report_raw_capture_pairs(report, frequency_hz=180.0, window_sec=0.2)
 
-    assert pairs == []
+    assert len(pairs) == 1
+    pair = pairs[0]
+    assert pair["paired"] is not None
+    assert pair["paired"]["tone_reduction_db"] == 10.0
+    assert pair["control_window"]["raw_audio_score"]["tone_mag_dbfs"] == -30.0
+    assert pair["candidate_window"]["raw_audio_score"]["tone_mag_dbfs"] == -40.0
+    assert pair["control_window"]["raw_audio_score"]["band_source"] == "report_score"
 
 
 def test_complex_tone_error_update_reduces_predicted_residual_on_real_180hz_capture() -> None:

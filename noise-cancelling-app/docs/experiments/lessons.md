@@ -28,6 +28,8 @@ Some items below are from older LG_H870 phone-tone or phone-reference experiment
 - This avoids steering from a nearby peak that is stronger than the actual target tone.
 - The offline replay harness must use the same tracker builder as the live hold.
 - Otherwise replay can validate a stale tracker path that is no longer what hardware will run.
+- Saved tracker reports should fall back to the stored score summary when raw WAVs are missing.
+- That keeps replay and control-law analysis useful after cleanup removes the raw files.
 - A 30 second hold can contain many repeated heartbeat samples with one telemetry timestamp.
 - The tracker must reject repeated telemetry keys.
 - Otherwise it integrates the same measurement repeatedly and creates artificial drift.

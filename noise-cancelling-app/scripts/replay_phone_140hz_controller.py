@@ -103,6 +103,47 @@ def mean_or_none(values: list[float]) -> float | None:
     return float(sum(values) / len(values)) if values else None
 
 
+def _report_score_to_raw_audio_score(
+    score_summary: dict[str, Any],
+    *,
+    frequency_hz: float,
+) -> dict[str, Any] | None:
+    tone_mag_dbfs = score_summary.get("tone_mag_mean_dbfs")
+    wideband_rms_dbfs = score_summary.get("rms_mean_dbfs")
+    tone_phase_deg = score_summary.get("tone_phase_mean_deg")
+    if not isinstance(tone_mag_dbfs, (int, float)) or not isinstance(wideband_rms_dbfs, (int, float)) or not isinstance(tone_phase_deg, (int, float)):
+        return None
+    tone_magnitude = 10.0 ** (float(tone_mag_dbfs) / 20.0)
+    phase_radians = math.radians(float(tone_phase_deg))
+    sample_count = score_summary.get("sample_count")
+    if not isinstance(sample_count, (int, float)):
+        sample_count = 0
+    return {
+        "band_source": "report_score",
+        "wav_path": str((((score_summary.get("raw_capture") or {}).get("artifacts") or {}).get("wav_path") or "")),
+        "frequency_hz": float(frequency_hz),
+        "sample_rate": score_summary.get("sample_rate"),
+        "sample_count": int(sample_count),
+        "tone_bin_hz": score_summary.get("tone_bin_hz") or float(frequency_hz),
+        "tone_mag_dbfs": float(tone_mag_dbfs),
+        "wideband_rms_dbfs": float(wideband_rms_dbfs),
+        "tone_complex_real": float(tone_magnitude * math.cos(phase_radians)),
+        "tone_complex_imag": float(tone_magnitude * math.sin(phase_radians)),
+        "tone_complex_magnitude": float(tone_magnitude),
+        "tone_complex_phase_deg": float(tone_phase_deg),
+        "window_start_sec": score_summary.get("window_start_sec"),
+        "window_duration_sec": score_summary.get("window_duration_sec") or score_summary.get("duration_sec"),
+        "error": score_summary.get("error"),
+    }
+
+
+def _raw_audio_score_has_useful_metrics(raw_audio_score: dict[str, Any]) -> bool:
+    return all(
+        isinstance(raw_audio_score.get(key), (int, float))
+        for key in ("tone_mag_dbfs", "wideband_rms_dbfs", "tone_complex_phase_deg")
+    )
+
+
 def summarize_phase_window(samples: list[dict[str, Any]], *, phase: str, window_index: int, window_sec: float) -> dict[str, Any]:
     if not samples:
         raise ValueError("window samples must be non-empty")
@@ -167,15 +208,30 @@ def summarize_raw_capture_window(
     window_index: int,
     frequency_hz: float,
     window_sec: float = 0.2,
+    raw_audio_score: dict[str, Any] | None = None,
+    score_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     wav_path = str(raw_capture.get("wav_path") or "").strip()
-    if not wav_path:
-        raise ValueError("raw capture must include wav_path")
-    raw_audio_score = summarize_raw_audio_window(
-        wav_path,
-        frequency_hz=frequency_hz,
-        duration_sec=max(0.0, float(window_sec)),
-    )
+    if wav_path:
+        wav_file = Path(wav_path)
+        if wav_file.exists():
+            raw_audio_score = summarize_raw_audio_window(
+                wav_path,
+                frequency_hz=frequency_hz,
+                duration_sec=max(0.0, float(window_sec)),
+            )
+        elif not isinstance(raw_audio_score, dict) or not _raw_audio_score_has_useful_metrics(raw_audio_score):
+            raw_audio_score = None
+    if not isinstance(raw_audio_score, dict) or not _raw_audio_score_has_useful_metrics(raw_audio_score):
+        raw_audio_score = _report_score_to_raw_audio_score(
+            score_summary if isinstance(score_summary, dict) else raw_capture,
+            frequency_hz=frequency_hz,
+        )
+        if raw_audio_score is None:
+            raise ValueError("raw capture must include wav_path, raw_audio_score, or score_summary")
+    sample_count = raw_audio_score.get("sample_count")
+    if not isinstance(sample_count, (int, float)):
+        sample_count = 0
     candidate = {
         "frequency_hz": float(frequency_hz),
         "amplitude": None,
@@ -187,31 +243,31 @@ def summarize_raw_capture_window(
         "window_sec": None,
         "elapsed_start_sec": 0.0,
         "elapsed_end_sec": None,
-        "sample_count": int(raw_audio_score["sample_count"]),
+        "sample_count": int(sample_count),
         "candidate": candidate,
-        "rms_mean_dbfs": raw_audio_score["wideband_rms_dbfs"],
-        "rms_min_dbfs": raw_audio_score["wideband_rms_dbfs"],
-        "rms_max_dbfs": raw_audio_score["wideband_rms_dbfs"],
+        "rms_mean_dbfs": raw_audio_score.get("wideband_rms_dbfs"),
+        "rms_min_dbfs": raw_audio_score.get("wideband_rms_dbfs"),
+        "rms_max_dbfs": raw_audio_score.get("wideband_rms_dbfs"),
         "peak_max_dbfs": None,
-        "tone_mag_mean_dbfs": raw_audio_score["tone_mag_dbfs"],
-        "tone_mag_min_dbfs": raw_audio_score["tone_mag_dbfs"],
-        "tone_mag_max_dbfs": raw_audio_score["tone_mag_dbfs"],
+        "tone_mag_mean_dbfs": raw_audio_score.get("tone_mag_dbfs"),
+        "tone_mag_min_dbfs": raw_audio_score.get("tone_mag_dbfs"),
+        "tone_mag_max_dbfs": raw_audio_score.get("tone_mag_dbfs"),
         "tone_confidence_mean_db": None,
-        "tone_phase_mean_deg": raw_audio_score["tone_complex_phase_deg"],
+        "tone_phase_mean_deg": raw_audio_score.get("tone_complex_phase_deg"),
         "tone_stability_mean": None,
         "low_frequency_telemetry": {
             "frequency_hz": float(frequency_hz),
-            "magnitude_dbfs": raw_audio_score["tone_mag_dbfs"],
+            "magnitude_dbfs": raw_audio_score.get("tone_mag_dbfs"),
             "confidence_db": None,
-            "phase_deg": raw_audio_score["tone_complex_phase_deg"],
+            "phase_deg": raw_audio_score.get("tone_complex_phase_deg"),
             "stability": {"stability_score": None},
             "band_source": "raw_audio",
         },
         "tone_telemetry": {
             "frequency_hz": float(frequency_hz),
-            "magnitude_dbfs": raw_audio_score["tone_mag_dbfs"],
+            "magnitude_dbfs": raw_audio_score.get("tone_mag_dbfs"),
             "confidence_db": None,
-            "phase_deg": raw_audio_score["tone_complex_phase_deg"],
+            "phase_deg": raw_audio_score.get("tone_complex_phase_deg"),
             "stability": {"stability_score": None},
             "band_source": "raw_audio",
         },
@@ -477,11 +533,28 @@ def evaluate_control_law_variant(
         )
 
     if name == "error-window length":
-        resized_score = summarize_raw_audio_window(
-            str(raw_capture.get("wav_path") or ""),
-            frequency_hz=float(candidate.frequency_hz),
-            duration_sec=0.1,
-        )
+        wav_path = str(raw_capture.get("wav_path") or "").strip()
+        if wav_path and Path(wav_path).exists():
+            resized_score = summarize_raw_audio_window(
+                wav_path,
+                frequency_hz=float(candidate.frequency_hz),
+                duration_sec=0.1,
+            )
+        else:
+            resized_score = raw_audio_score
+        if not isinstance(resized_score, dict) or not _raw_audio_score_has_useful_metrics(resized_score):
+            next_candidate = candidate
+            return _variant_result(
+                name=name,
+                candidate=candidate,
+                raw_audio_score=raw_audio_score,
+                next_candidate=next_candidate,
+                baseline_tone_mag_dbfs=float(raw_audio_score["tone_mag_dbfs"]),
+                raw_window_sec=0.1,
+                notes="raw window unavailable; kept score summary",
+                applied_update=False,
+                variant_direction="shorter_window",
+            )
         resized_update = complex_tone_error_update(candidate, resized_score, gain=gain)
         next_candidate = Candidate(
             frequency_hz=float(resized_update["next_candidate"]["frequency_hz"]),
@@ -651,7 +724,10 @@ def collect_control_law_variants(
         amplitude=float(candidate_payload.get("amplitude") or 0.0),
         phase_deg=float(candidate_payload.get("phase_deg") or 0.0),
     )
-    baseline_tone_mag_dbfs = float(raw_audio_score.get("tone_mag_dbfs", float("nan")))
+    baseline_tone_mag_value = raw_audio_score.get("tone_mag_dbfs")
+    if not isinstance(baseline_tone_mag_value, (int, float)):
+        return []
+    baseline_tone_mag_dbfs = float(baseline_tone_mag_value)
     variant_names = [
         "phase-step rule",
         "amplitude-step rule",
@@ -808,6 +884,8 @@ def _collect_report_raw_capture_pairs(
     final_score = run_report.get("final_score")
     if isinstance(final_score, dict):
         control_score = final_score.get("local_control_score")
+        candidate_score = final_score.get("raw_audio_score")
+        control_score_audio = control_score.get("raw_audio_score") if isinstance(control_score, dict) else None
         candidate_raw_capture = _normalize_raw_capture_for_replay(final_score.get("raw_capture"))
         control_raw_capture = _normalize_raw_capture_for_replay(
             control_score.get("raw_capture") if isinstance(control_score, dict) else None
@@ -820,6 +898,8 @@ def _collect_report_raw_capture_pairs(
                     window_index=0,
                     frequency_hz=frequency_hz,
                     window_sec=window_sec,
+                    raw_audio_score=control_score_audio if isinstance(control_score_audio, dict) else None,
+                    score_summary=control_score if isinstance(control_score, dict) else None,
                 )
                 candidate_window = summarize_raw_capture_window(
                     candidate_raw_capture,
@@ -827,8 +907,12 @@ def _collect_report_raw_capture_pairs(
                     window_index=0,
                     frequency_hz=frequency_hz,
                     window_sec=window_sec,
+                    raw_audio_score=candidate_score if isinstance(candidate_score, dict) else None,
+                    score_summary=final_score if isinstance(final_score, dict) else None,
                 )
             except FileNotFoundError:
+                return []
+            except ValueError:
                 return []
             paired = pair_window_scores([control_window], [candidate_window])
             return [
