@@ -169,6 +169,7 @@ The GUI gives you:
 - sliders for tone, amplitude, phase, filter length, leak, output limit, and timing
 - checkboxes for LMS, tone calibration, and continuous tone online tuning
 - device selectors for input/output routing
+- a phone source probe card that lets you pick an output device, play a short tone, and read the phone-side dB delta
 
 It also has a phone-tone control card:
 

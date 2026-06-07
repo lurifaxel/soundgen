@@ -9,7 +9,14 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
 sys.path.insert(0, str(SRC))
 
-from anc_gui import PHONE_METRO_PROJECT_URL, build_phone_app_launch_cmd, format_phone_tone_measurement_lines  # noqa: E402
+from anc_gui import (  # noqa: E402
+    PHONE_METRO_PROJECT_URL,
+    PHONE_SOURCE_VISIBILITY_RUN_DIR,
+    build_phone_app_launch_cmd,
+    build_phone_source_visibility_cmd,
+    format_phone_source_visibility_report_lines,
+    format_phone_tone_measurement_lines,
+)
 
 
 def test_phone_app_launch_cmd_uses_project_url_without_categories() -> None:
@@ -44,3 +51,48 @@ def test_format_phone_tone_measurement_lines_reports_current_run_dbfs() -> None:
     assert any("not calibrated SPL" in line for line in lines)
     assert any("Human read:" in line for line in lines)
     assert any("clearly detected" in line for line in lines)
+
+
+def test_build_phone_source_visibility_cmd_uses_selected_output_device() -> None:
+    cmd = build_phone_source_visibility_cmd(
+        output_device=12,
+        source_frequency_hz=140.0,
+        source_amplitude=0.06,
+        server_url="http://127.0.0.1:8765",
+        warmup_sec=0.5,
+        measure_sec=1.5,
+        poll_sec=0.25,
+        source_sample_rate=44100,
+        min_tone_delta_db=6.0,
+    )
+
+    assert cmd[0] == sys.executable
+    assert cmd[1].endswith("scripts/run_phone_source_visibility.py")
+    assert cmd[cmd.index("--source-output-device") + 1] == "12"
+    assert cmd[cmd.index("--source-amplitudes") + 1] == "0.06"
+    assert cmd[cmd.index("--output-dir") + 1] == str(PHONE_SOURCE_VISIBILITY_RUN_DIR)
+
+
+def test_format_phone_source_visibility_report_lines_reports_tone_delta() -> None:
+    lines = format_phone_source_visibility_report_lines(
+        {
+            "config": {
+                "source_output_device_name": "JBL Flip 5",
+                "source_frequency_hz": 140.0,
+            },
+            "results": [
+                {
+                    "candidate": {"amplitude": 0.06},
+                    "tone_delta_db": 9.5,
+                    "rms_delta_db": 7.25,
+                    "visible": True,
+                }
+            ],
+            "visible_amplitudes": [0.06],
+        }
+    )
+
+    assert any("JBL Flip 5" in line for line in lines)
+    assert any("tone delta=9.5" in line for line in lines)
+    assert any("visible=True" in line for line in lines)
+    assert any("Visible amplitudes: 0.060" in line for line in lines)

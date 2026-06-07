@@ -32,6 +32,7 @@ NOISE_CANCELLER = ROOT / "src" / "noise_canceller.py"
 PHONE_APP_DIR = ROOT / "mobile" / "phone-noise-source"
 PHONE_METRO_PROJECT_URL = "http://127.0.0.1:8081"
 QUIET_SPOT_RUN_DIR = ROOT / "runs" / "phone_quiet_spot_search"
+PHONE_SOURCE_VISIBILITY_RUN_DIR = ROOT / "runs" / "phone_source_visibility_gui"
 
 
 def build_phone_app_launch_cmd(adb: str) -> list[str]:
@@ -88,6 +89,71 @@ def format_phone_tone_measurement_lines(stats: dict[str, object], frequency_hz: 
         f"during_rms={during_rms:.1f} dBFS, ambient_rms={before_rms:.1f} dBFS, "
         f"wideband_delta={wideband_delta:.1f} dB. This is Mac-mic dBFS, not calibrated SPL.",
         f"Human read: {tone_read}, but {loudness_read}.",
+    ]
+
+
+def build_phone_source_visibility_cmd(
+    *,
+    output_device: int,
+    source_frequency_hz: float,
+    source_amplitude: float,
+    server_url: str,
+    warmup_sec: float,
+    measure_sec: float,
+    poll_sec: float,
+    source_sample_rate: int,
+    min_tone_delta_db: float,
+    output_dir: Path = PHONE_SOURCE_VISIBILITY_RUN_DIR,
+) -> list[str]:
+    return [
+        sys.executable,
+        str(ROOT / "scripts" / "run_phone_source_visibility.py"),
+        "--server-url",
+        server_url,
+        "--source-output-device",
+        str(int(output_device)),
+        "--source-frequency-hz",
+        str(float(source_frequency_hz)),
+        "--source-amplitudes",
+        str(float(source_amplitude)),
+        "--source-sample-rate",
+        str(int(source_sample_rate)),
+        "--warmup-sec",
+        str(float(warmup_sec)),
+        "--measure-sec",
+        str(float(measure_sec)),
+        "--poll-sec",
+        str(float(poll_sec)),
+        "--min-tone-delta-db",
+        str(float(min_tone_delta_db)),
+        "--output-dir",
+        str(output_dir),
+    ]
+
+
+def format_phone_source_visibility_report_lines(report: dict[str, object]) -> list[str]:
+    config = report.get("config", {})
+    results = report.get("results", [])
+    if not isinstance(config, dict):
+        config = {}
+    first_result = results[0] if isinstance(results, list) and results and isinstance(results[0], dict) else {}
+    candidate = first_result.get("candidate", {}) if isinstance(first_result, dict) else {}
+    source_name = str(config.get("source_output_device_name") or config.get("source_output_device_spec") or "unknown source")
+    frequency_hz = float(config.get("source_frequency_hz", 0.0) or 0.0)
+    amplitude = float(candidate.get("amplitude", 0.0) or 0.0)
+    tone_delta_db = first_result.get("tone_delta_db")
+    rms_delta_db = first_result.get("rms_delta_db")
+    visible = first_result.get("visible")
+    visible_amplitudes = report.get("visible_amplitudes", [])
+    if isinstance(visible_amplitudes, list) and visible_amplitudes:
+        visible_text = ", ".join(f"{float(value):.3f}" for value in visible_amplitudes if isinstance(value, (int, float)))
+    else:
+        visible_text = "none"
+    return [
+        "Phone source probe finished: "
+        f"{source_name} @ {frequency_hz:.1f} Hz, amp {amplitude:.3f}, "
+        f"tone delta={tone_delta_db} dB, rms delta={rms_delta_db} dB, visible={bool(visible)}.",
+        f"Visible amplitudes: {visible_text}.",
     ]
 
 
@@ -164,12 +230,21 @@ class AncLabApp(tk.Tk):
         self.phone_lab_amplitude = tk.DoubleVar(value=0.2)
         self.phone_lab_duration = tk.DoubleVar(value=10.0)
         self.phone_lab_sample_rate = tk.IntVar(value=48000)
+        self.phone_source_probe_output = tk.StringVar()
+        self.phone_source_probe_frequency = tk.DoubleVar(value=140.0)
+        self.phone_source_probe_amplitude = tk.DoubleVar(value=0.06)
+        self.phone_source_probe_warmup = tk.DoubleVar(value=0.5)
+        self.phone_source_probe_measure = tk.DoubleVar(value=1.5)
+        self.phone_source_probe_poll = tk.DoubleVar(value=0.25)
+        self.phone_source_probe_min_tone_delta = tk.DoubleVar(value=6.0)
+        self.phone_source_probe_sample_rate = tk.IntVar(value=44100)
         self.quiet_spot_source_output = tk.StringVar()
         self.quiet_spot_anti_output = tk.StringVar()
         self.quiet_spot_source_frequency = tk.DoubleVar(value=140.0)
         self.quiet_spot_source_amplitude = tk.DoubleVar(value=0.16)
         self.quiet_spot_target_reduction = tk.DoubleVar(value=6.0)
         self.quiet_spot_required_sec = tk.DoubleVar(value=10.0)
+        self.phone_source_probe_status = tk.StringVar(value="Phone source probe not started.")
         self.quiet_spot_status = tk.StringVar(value="Quiet-spot demo not started.")
 
         self.anc_input = tk.StringVar()
@@ -234,6 +309,7 @@ class AncLabApp(tk.Tk):
 
         self._build_device_card(left)
         self._build_phone_lab_card(left)
+        self._build_phone_source_probe_card(left)
         self._build_quiet_spot_card(left)
         self._build_generator_card(left)
         self._build_anc_card(left)
@@ -340,6 +416,36 @@ class AncLabApp(tk.Tk):
         btn_row2.pack(fill="x", pady=(6, 0))
         ttk.Button(btn_row2, text="Stop tone", command=self.stop_phone_tone).pack(side="left", expand=True, fill="x", padx=(0, 6))
         ttk.Button(btn_row2, text="Stop phone server", command=self.stop_phone_server).pack(side="left", expand=True, fill="x")
+
+    def _build_phone_source_probe_card(self, parent: tk.Widget) -> None:
+        card = self._card(parent, "Phone source probe")
+        ttk.Label(
+            card,
+            text="Pick a speaker, send a short tone, and read the phone-side dB delta from the microphone meter.",
+            wraplength=360,
+        ).pack(anchor="w", pady=(0, 8))
+        source_row = ttk.Frame(card)
+        source_row.pack(fill="x", pady=(0, 4))
+        ttk.Label(source_row, text="Probe output").pack(side="left")
+        self.phone_source_probe_combo = ttk.Combobox(
+            source_row,
+            textvariable=self.phone_source_probe_output,
+            state="readonly",
+            width=24,
+        )
+        self.phone_source_probe_combo.pack(side="right", fill="x", expand=True, padx=(8, 0))
+        self._slider(card, "Probe frequency (Hz)", self.phone_source_probe_frequency, 80.0, 300.0, 1.0)
+        self._slider(card, "Probe amplitude", self.phone_source_probe_amplitude, 0.0, 1.0, 0.01)
+        self._slider(card, "Warmup (sec)", self.phone_source_probe_warmup, 0.0, 5.0, 0.25)
+        self._slider(card, "Measure (sec)", self.phone_source_probe_measure, 0.5, 5.0, 0.25)
+        self._slider(card, "Poll (sec)", self.phone_source_probe_poll, 0.1, 1.0, 0.05)
+        self._slider(card, "Visible threshold (dB)", self.phone_source_probe_min_tone_delta, 0.0, 12.0, 0.1, precision=1)
+        self._slider(card, "Sample rate", self.phone_source_probe_sample_rate, 8000, 96000, 1000, is_int=True)
+        ttk.Label(card, textvariable=self.phone_source_probe_status, wraplength=360).pack(anchor="w", pady=(6, 6))
+        btn_row = ttk.Frame(card)
+        btn_row.pack(fill="x")
+        ttk.Button(btn_row, text="Probe phone dB", command=self.run_phone_source_probe).pack(side="left", expand=True, fill="x", padx=(0, 6))
+        ttk.Button(btn_row, text="Open report dir", command=self.open_phone_source_probe_report_dir).pack(side="left", expand=True, fill="x")
 
     def _build_quiet_spot_card(self, parent: tk.Widget) -> None:
         card = self._card(parent, "Quiet-spot demo")
@@ -525,6 +631,8 @@ class AncLabApp(tk.Tk):
         self.device_combo["values"] = labels
         self.anc_input_combo["values"] = labels
         self.anc_output_combo["values"] = labels
+        if hasattr(self, "phone_source_probe_combo"):
+            self.phone_source_probe_combo["values"] = labels
         if hasattr(self, "quiet_spot_source_combo"):
             self.quiet_spot_source_combo["values"] = labels
         if hasattr(self, "quiet_spot_anti_combo"):
@@ -543,6 +651,7 @@ class AncLabApp(tk.Tk):
             self._set_combobox_by_index(self.device_combo, default_out)
             self._set_combobox_by_index(self.anc_output_combo, default_out)
             self._set_combobox_by_index(self.anc_input_combo, default_in)
+            self._set_phone_source_probe_device_defaults()
             self._set_quiet_spot_device_defaults()
             self._ensure_human_audible_default_output(speaker_index)
             self._sync_device_selection()
@@ -602,6 +711,15 @@ class AncLabApp(tk.Tk):
                 "JBL Flip 5 is not visible to macOS right now. Reconnect it before running the best-result quiet-spot demo."
             )
 
+    def _set_phone_source_probe_device_defaults(self) -> None:
+        source_index = self._find_device_index_by_hint("jbl", "flip")
+        if source_index < 0:
+            source_index = self._find_device_index_by_hint("macbook", "pro speakers")
+        if source_index < 0 and self._device_entries:
+            source_index = self._device_entries[0][0]
+        if source_index >= 0 and hasattr(self, "phone_source_probe_combo"):
+            self._set_combobox_by_index(self.phone_source_probe_combo, source_index)
+
     def _selected_device_index(self, combo: ttk.Combobox) -> int | None:
         label = combo.get()
         for index, device_label in self._device_entries:
@@ -612,6 +730,26 @@ class AncLabApp(tk.Tk):
     def _sync_device_selection(self) -> None:
         out_idx = self._selected_device_index(self.device_combo)
         self.device_text.set(f"Noise output: {out_idx if out_idx is not None else 'none'}")
+
+    def _phone_source_probe_cmd(self) -> tuple[list[str], Path]:
+        source_idx = self._selected_device_index(self.phone_source_probe_combo)
+        if source_idx is None:
+            raise RuntimeError("phone source probe needs an output device selected")
+        server_url = self.phone_lab_public_url.get().strip().rstrip("/") or "http://127.0.0.1:8765"
+        self.phone_lab_public_url.set(server_url)
+        cmd = build_phone_source_visibility_cmd(
+            output_device=source_idx,
+            source_frequency_hz=float(self.phone_source_probe_frequency.get()),
+            source_amplitude=float(self.phone_source_probe_amplitude.get()),
+            server_url=server_url,
+            warmup_sec=float(self.phone_source_probe_warmup.get()),
+            measure_sec=float(self.phone_source_probe_measure.get()),
+            poll_sec=float(self.phone_source_probe_poll.get()),
+            source_sample_rate=int(self.phone_source_probe_sample_rate.get()),
+            min_tone_delta_db=float(self.phone_source_probe_min_tone_delta.get()),
+            output_dir=PHONE_SOURCE_VISIBILITY_RUN_DIR,
+        )
+        return cmd, PHONE_SOURCE_VISIBILITY_RUN_DIR
 
     def _base_generator_cmd(self) -> list[str]:
         cmd = [sys.executable, str(NOISE_GENERATOR)]
@@ -696,9 +834,27 @@ class AncLabApp(tk.Tk):
         self.start_noise()
         self.start_anc()
 
+    def run_phone_source_probe(self) -> None:
+        handle = self._processes.get("phone_source_probe")
+        if handle is not None and handle.process.poll() is None:
+            self._log("phone source probe already running.")
+            return
+        if not self._prepare_phone_demo():
+            self.phone_source_probe_status.set("Phone path is not ready yet; probe not started.")
+            return
+        try:
+            cmd, run_dir = self._phone_source_probe_cmd()
+        except Exception as exc:
+            self._log(f"Cannot start phone source probe: {exc}")
+            self.phone_source_probe_status.set(f"Phone source probe not started: {exc}")
+            return
+        self.phone_source_probe_status.set(f"Running phone source probe. Artifacts will go to {run_dir}.")
+        self._start_process("phone_source_probe", cmd, "phone source probe")
+
     def stop_all(self) -> None:
         self.stop_noise()
         self.stop_anc()
+        self.stop_phone_source_probe()
         self.stop_quiet_spot_demo()
         self.stop_phone_tone()
         self.stop_phone_server()
@@ -1236,6 +1392,48 @@ class AncLabApp(tk.Tk):
     def stop_quiet_spot_demo(self) -> None:
         self._stop_process("quiet_spot_demo")
 
+    def stop_phone_source_probe(self) -> None:
+        self._stop_process("phone_source_probe")
+
+    def open_phone_source_probe_report_dir(self) -> None:
+        PHONE_SOURCE_VISIBILITY_RUN_DIR.mkdir(parents=True, exist_ok=True)
+        try:
+            subprocess.run(["open", str(PHONE_SOURCE_VISIBILITY_RUN_DIR)], check=False)
+            self._log(f"Opened phone source probe report dir: {PHONE_SOURCE_VISIBILITY_RUN_DIR}")
+        except Exception as exc:  # pragma: no cover - UI convenience only
+            self._log(f"Could not open phone source probe report dir: {exc}")
+
+    def _latest_phone_source_probe_report(self) -> Path | None:
+        latest_pointer = PHONE_SOURCE_VISIBILITY_RUN_DIR / "latest_report.json"
+        if latest_pointer.exists():
+            try:
+                payload = json.loads(latest_pointer.read_text(encoding="utf-8"))
+                report_path = Path(str(payload.get("report_path") or ""))
+                if report_path.exists():
+                    return report_path
+            except Exception:
+                pass
+        if not PHONE_SOURCE_VISIBILITY_RUN_DIR.exists():
+            return None
+        reports = sorted(PHONE_SOURCE_VISIBILITY_RUN_DIR.glob("*/report.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+        return reports[0] if reports else None
+
+    def _log_phone_source_probe_report_summary(self, report_path: Path | None = None) -> None:
+        report_path = report_path or self._latest_phone_source_probe_report()
+        if report_path is None or not report_path.exists():
+            self._log("Phone source probe finished, but no report.json was found.")
+            return
+        try:
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+        except Exception as exc:
+            self._log(f"Phone source probe report could not be read: {exc}")
+            return
+        lines = format_phone_source_visibility_report_lines(report)
+        for line in lines:
+            self._log(line)
+        if lines:
+            self.phone_source_probe_status.set(lines[0])
+
     def open_quiet_spot_report_dir(self) -> None:
         QUIET_SPOT_RUN_DIR.mkdir(parents=True, exist_ok=True)
         try:
@@ -1358,6 +1556,8 @@ class AncLabApp(tk.Tk):
             self._log(f"[{handle.log_prefix}] {line.rstrip()}")
         handle.process.wait()
         self._log(f"{handle.name} exited with code {handle.process.returncode}.")
+        if key == "phone_source_probe":
+            self.after(0, self._log_phone_source_probe_report_summary)
         if key == "quiet_spot_demo":
             self.after(0, self._log_quiet_spot_report_summary)
         self.after(0, self._set_status)
