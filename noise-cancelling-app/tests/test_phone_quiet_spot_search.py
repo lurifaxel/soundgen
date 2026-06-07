@@ -535,6 +535,41 @@ def test_continuous_predictive_tracker_replay_updates_without_amplitude_saturati
     assert current_candidate.amplitude < 0.18
 
 
+def test_continuous_predictive_tracker_prefers_target_band_over_nearby_peak() -> None:
+    tracker = quiet.build_continuous_predictive_tracker(
+        initial_candidate=quiet.Candidate(frequency_hz=180.0, amplitude=0.004, phase_deg=30.0),
+        horizon_sec=0.2,
+        amplitude_step=0.003,
+        min_amplitude=0.0,
+        max_amplitude=0.18,
+        source_frequency_hz=180.0,
+        min_confidence_db=0.5,
+        complex_step_config=quiet.ComplexStepConfig(),
+    )
+    sample = {
+        "low_frequency_telemetry": {
+            "frequency_hz": 190.0,
+            "magnitude_dbfs": -56.0,
+            "phase_deg": 304.0,
+            "confidence_db": 2.0,
+        },
+        "raw_low_frequency_telemetry": {
+            "step_hz": 5.0,
+            "band_levels": [
+                {"frequency_hz": 180.0, "magnitude_dbfs": -70.0, "phase_deg": 41.0},
+                {"frequency_hz": 190.0, "magnitude_dbfs": -56.0, "phase_deg": 304.0},
+            ],
+        },
+    }
+
+    selected = tracker._target_frequency_telemetry(sample)
+
+    assert selected is not None
+    assert selected["source"] == "target_band"
+    assert selected["frequency_hz"] == 180.0
+    assert selected["phase_deg"] == 41.0
+
+
 def test_continuous_predictive_tracker_freezes_below_confidence_gate() -> None:
     candidate = quiet.Candidate(frequency_hz=180.0, amplitude=0.004, phase_deg=30.0)
     tracker = quiet.ContinuousPredictiveTracker(

@@ -153,8 +153,45 @@ class ContinuousPredictiveTracker:
             phase_deg=float(next_phase_deg),
         )
 
-    def update(self, sample: dict[str, Any], elapsed_sec: float, current_candidate: Candidate) -> Candidate | None:
+    def _target_frequency_telemetry(self, sample: dict[str, Any]) -> dict[str, Any] | None:
+        target_telemetry = sample.get("target_tone_telemetry")
+        if isinstance(target_telemetry, dict):
+            return target_telemetry
+        for telemetry_key in ("raw_low_frequency_telemetry", "low_frequency_telemetry"):
+            telemetry = sample.get(telemetry_key)
+            if not isinstance(telemetry, dict):
+                continue
+            band_levels = telemetry.get("band_levels")
+            if not isinstance(band_levels, list):
+                continue
+            candidates = [band for band in band_levels if isinstance(band, dict)]
+            if not candidates:
+                continue
+            closest = min(
+                candidates,
+                key=lambda band: abs(
+                    float(numeric_or_none(band.get("frequency_hz")) or self.source_frequency_hz)
+                    - self.source_frequency_hz
+                ),
+            )
+            band_frequency = numeric_or_none(closest.get("frequency_hz"))
+            band_phase = numeric_or_none(closest.get("phase_deg"))
+            band_magnitude = numeric_or_none(closest.get("magnitude_dbfs"))
+            if band_frequency is None or band_phase is None or band_magnitude is None:
+                continue
+            step_hz = numeric_or_none(telemetry.get("step_hz")) or 5.0
+            if abs(float(band_frequency) - self.source_frequency_hz) <= max(1.0, float(step_hz)):
+                return {
+                    "frequency_hz": float(band_frequency),
+                    "phase_deg": float(band_phase),
+                    "magnitude_dbfs": float(band_magnitude),
+                    "source": "target_band",
+                }
         telemetry = sample.get("low_frequency_telemetry")
+        return telemetry if isinstance(telemetry, dict) else None
+
+    def update(self, sample: dict[str, Any], elapsed_sec: float, current_candidate: Candidate) -> Candidate | None:
+        telemetry = self._target_frequency_telemetry(sample)
         if elapsed_sec < self.freeze_until_elapsed_sec:
             self.last_update_reason = f"frozen:{self.freeze_reason or 'backoff'}"
             return None
@@ -166,8 +203,12 @@ class ContinuousPredictiveTracker:
             return None
 
         tone_phase = numeric_or_none(telemetry.get("phase_deg"))
-        tone_mag = numeric_or_none(sample.get("tone_mag_dbfs"))
-        confidence = numeric_or_none(sample.get("tone_confidence_db"))
+        tone_mag = numeric_or_none(telemetry.get("magnitude_dbfs"))
+        if tone_mag is None:
+            tone_mag = numeric_or_none(sample.get("tone_mag_dbfs"))
+        confidence = numeric_or_none(telemetry.get("confidence_db"))
+        if confidence is None and telemetry.get("source") != "target_band":
+            confidence = numeric_or_none(sample.get("tone_confidence_db"))
         stability = numeric_or_none(sample.get("tone_stability_score"))
 
         if tone_phase is None:
