@@ -113,7 +113,9 @@ def explore_mode(
         mic_meter = status.get("mic_meter", {})
 
         # Check if the requested source is active
-        active_config = mic_meter.get("active_mic_config", {})
+        active_config = mic_meter.get("active_mic_config")
+        if not isinstance(active_config, dict):
+            active_config = {}
         if active_config.get("audio_source") == source:
             raw_capture = mic_meter.get("raw_audio_capture", {})
             if raw_capture.get("capture_id") == capture_id and (raw_capture.get("uploaded") or raw_capture.get("error")):
@@ -202,7 +204,9 @@ def main() -> int:
     for res in results:
         src = res["source"]
         status = res["captured_status"] or {}
-        active_config = status.get("active_mic_config", {})
+        active_config = status.get("active_mic_config")
+        if not isinstance(active_config, dict):
+            active_config = {}
         active_src = active_config.get("audio_source", "unknown")
         effects = status.get("audio_effects", {})
         agc = "ON" if effects.get("agc_enabled") else "OFF"
