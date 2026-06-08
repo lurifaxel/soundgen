@@ -19,6 +19,12 @@
         },
         {
           "$ref": "#/$defs/idleCommand"
+        },
+        {
+          "$ref": "#/$defs/enableMicMeterCommand"
+        },
+        {
+          "$ref": "#/$defs/disableMicMeterCommand"
         }
       ]
     },
@@ -108,6 +114,67 @@
           "properties": {
             "kind": {
               "const": "idle"
+            }
+          }
+        }
+      ]
+    },
+    "enableMicMeterCommand": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/baseCommand"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "enable_mic_meter"
+            },
+            "target_tone_frequency_hz": {
+              "type": "number"
+            },
+            "mic_config": {
+              "type": "object",
+              "properties": {
+                "audio_source": {
+                  "type": "string"
+                }
+              }
+            },
+            "raw_capture": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "capture_id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "sample_rate": {
+                  "type": "integer"
+                },
+                "target_duration_sec": {
+                  "type": "number"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "disableMicMeterCommand": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/baseCommand"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "disable_mic_meter"
             }
           }
         }

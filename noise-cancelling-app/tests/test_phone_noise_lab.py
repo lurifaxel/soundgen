@@ -9,6 +9,7 @@ from scipy.io import wavfile
 ROOT = Path(__file__).resolve().parents[1]
 
 from src.phone_noise_lab import (
+    build_mic_meter_command,
     build_phone_tone_command,
     generate_tone_wave,
     summarize_raw_audio_band,
@@ -168,3 +169,25 @@ def test_summarize_raw_audio_window_extracts_stable_real_tone_windows() -> None:
     assert np.isfinite(first_window["tone_complex_phase_deg"])
     assert np.isfinite(later_window["tone_complex_phase_deg"])
     assert abs(float(first_window["tone_mag_dbfs"]) - float(later_window["tone_mag_dbfs"])) < 6.0
+
+
+def test_build_mic_meter_command_includes_mic_config() -> None:
+    command = build_mic_meter_command(
+        True,
+        mic_config={"audio_source": "unprocessed"},
+        raw_capture={"enabled": True, "capture_id": "test_id"},
+        target_tone_frequency_hz=180.0,
+    )
+
+    assert command["kind"] == "enable_mic_meter"
+    assert command["enabled"] is True
+    assert command["mic_config"] == {"audio_source": "unprocessed"}
+    assert command["raw_capture"]["capture_id"] == "test_id"
+    assert command["target_tone_frequency_hz"] == 180.0
+
+
+def test_build_mic_meter_command_handles_missing_mic_config() -> None:
+    command = build_mic_meter_command(False)
+    assert command["kind"] == "disable_mic_meter"
+    assert command["enabled"] is False
+    assert command["mic_config"] is None

@@ -333,7 +333,7 @@ function estimateLowFrequencyTelemetry(samples, sampleRate) {
   };
 }
 
-function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureConfig, rawCaptureConfigKey }) {
+function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureConfig, rawCaptureConfigKey, micConfig }) {
   const [localStatus, setLocalStatus] = useState({
     ok: false,
     rms_dbfs: -120,
@@ -567,6 +567,7 @@ function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureC
     sampleRate: 48000,
     channels: 1,
     encoding: "int16",
+    audioSource: micConfig?.audio_source || "default",
     onBuffer: (buffer) => {
       micBufferCountRef.current += 1;
       const sampleRate = Number(buffer.sampleRate || 48000);
@@ -687,6 +688,12 @@ function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureC
         updated_at_ms: Date.now(),
         detail: "Mic meter active",
         is_streaming: true,
+        active_mic_config: micConfig || { audio_source: "default" },
+        audio_effects: {
+          agc_enabled: false,
+          ns_enabled: false,
+          aec_enabled: false,
+        },
         low_frequency_estimate: lowFrequencyTelemetry ? {
           frequency_hz: lowFrequencyTelemetry.frequency_hz,
           magnitude_dbfs: lowFrequencyTelemetry.magnitude_dbfs,
@@ -836,7 +843,7 @@ function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureC
         Raw capture: {localStatus.raw_audio_capture ? `${localStatus.raw_audio_capture.capture_id} ${localStatus.raw_audio_capture.sample_count}/${localStatus.raw_audio_capture.target_sample_count} ${localStatus.raw_audio_capture.uploaded ? "uploaded" : localStatus.raw_audio_capture.uploading ? "uploading" : localStatus.raw_audio_capture.error ? "error" : "armed"}` : "<idle>"}
       </Text>
       <Text style={styles.commandLine}>
-        Mic stream: {localStatus.ok ? "streaming" : "stopped"}
+        Mic stream: {localStatus.ok ? "streaming" : "stopped"} | Source: {micConfig?.audio_source || "default"}
       </Text>
     </View>
   );
@@ -906,6 +913,8 @@ export default function App() {
             low_frequency_estimate: micStatusRef.current.low_frequency_estimate || null,
             low_frequency_telemetry: micStatusRef.current.low_frequency_telemetry || null,
             raw_audio_capture: micStatusRef.current.raw_audio_capture || null,
+            active_mic_config: micStatusRef.current.active_mic_config || null,
+            audio_effects: micStatusRef.current.audio_effects || null,
           },
         }),
       });
@@ -1078,9 +1087,12 @@ export default function App() {
   const rawCaptureConfig = isMicMeterCommand(currentState?.current_command)
     ? normalizeRawCaptureConfig(currentState.current_command.raw_capture)
     : null;
+  const micConfig = isMicMeterCommand(currentState?.current_command)
+    ? currentState.current_command.mic_config
+    : null;
   const rawCaptureConfigKey = rawCaptureConfig
-    ? `${String(currentState?.current_command?.command_id || rawCaptureConfig.capture_id)}:${rawCaptureConfig.capture_id}:${rawCaptureConfig.label}:${rawCaptureConfig.target_sample_count}`
-    : "disabled";
+    ? `${String(currentState?.current_command?.command_id || rawCaptureConfig.capture_id)}:${rawCaptureConfig.capture_id}:${rawCaptureConfig.label}:${rawCaptureConfig.target_sample_count}:${micConfig?.audio_source || "default"}`
+    : `disabled:${micConfig?.audio_source || "default"}`;
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -1180,6 +1192,7 @@ export default function App() {
               targetToneFrequencyHz={targetToneFrequencyHz}
               rawCaptureConfig={rawCaptureConfig}
               rawCaptureConfigKey={rawCaptureConfigKey}
+              micConfig={micConfig}
             />
           ) : null}
         </View>
