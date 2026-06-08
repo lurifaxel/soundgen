@@ -138,6 +138,22 @@ def explore_mode(
     }
 
 
+def build_prepare_command(args: argparse.Namespace, prep_dir: Path) -> list[str]:
+    return [
+        sys.executable,
+        str(PREPARE_SCRIPT),
+        "--run-dir",
+        str(prep_dir),
+        "--restart-phone-server",
+        "--server-url",
+        args.server_url,
+        "--public-base-url",
+        args.public_base_url,
+        "--server-port",
+        str(args.server_port),
+    ]
+
+
 def main() -> int:
     args = parse_args()
     started_at = datetime.now(timezone.utc)
@@ -150,18 +166,7 @@ def main() -> int:
     # Prepare the testbed
     prep_dir = run_dir / "prep"
     prep_dir.mkdir(parents=True, exist_ok=True)
-    prep_cmd = [
-        sys.executable,
-        str(PREPARE_SCRIPT),
-        "--run-dir",
-        str(prep_dir),
-        "--server-url",
-        args.server_url,
-        "--public-base-url",
-        args.public_base_url,
-        "--server-port",
-        str(args.server_port),
-    ]
+    prep_cmd = build_prepare_command(args, prep_dir)
     run_command(prep_cmd, label="prepare")
 
     # Get initial state

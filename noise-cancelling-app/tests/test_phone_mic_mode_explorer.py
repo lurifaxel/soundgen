@@ -50,3 +50,20 @@ def test_explore_mode_handles_null_active_mic_config(tmp_path: Path, monkeypatch
     assert calls[0]["kind"] == "enable_mic_meter"
     assert calls[0]["mic_config"] == {"audio_source": "default"}
     assert result["captured_status"]["active_mic_config"]["audio_source"] == "default"
+
+
+def test_build_prepare_command_requests_phone_server_restart(tmp_path: Path) -> None:
+    args = type(
+        "Args",
+        (),
+        {
+            "server_url": "http://127.0.0.1:8765",
+            "public_base_url": "http://127.0.0.1:8765",
+            "server_port": 8765,
+        },
+    )()
+
+    cmd = explorer.build_prepare_command(args, tmp_path / "prep")
+
+    assert "--restart-phone-server" in cmd
+    assert str(tmp_path / "prep") in cmd

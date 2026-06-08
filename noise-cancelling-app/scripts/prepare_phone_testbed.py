@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import signal
 import subprocess
 import sys
 import time
@@ -53,6 +55,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--no-route-mac-output", dest="route_mac_output", action="store_false")
     parser.add_argument("--start-phone-server", action="store_true", default=True)
     parser.add_argument("--no-start-phone-server", dest="start_phone_server", action="store_false")
+    parser.add_argument("--restart-phone-server", action="store_true", default=False)
     parser.add_argument("--start-phone-metro", action="store_true", default=True)
     parser.add_argument("--no-start-phone-metro", dest="start_phone_metro", action="store_false")
     parser.add_argument("--clear-phone-metro-cache", action="store_true", default=False)
@@ -105,6 +108,56 @@ def _start_phone_server(run_dir: Path, host: str, port: int, public_base_url: st
     return process
 
 
+def _stop_processes_on_port(port: int, *, timeout_sec: float = 5.0) -> dict[str, Any]:
+    """Stop any processes listening on a TCP port.
+
+    This is used to restart the phone noise lab server deterministically.
+    """
+
+    try:
+        probe = subprocess.run(
+            ["lsof", "-ti", f"tcp:{int(port)}"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except FileNotFoundError as exc:
+        raise RuntimeError("lsof is required to restart the phone server") from exc
+
+    if probe.returncode not in {0, 1}:
+        raise RuntimeError(f"lsof failed while checking tcp:{port}: {probe.stderr.strip() or probe.stdout.strip()}")
+
+    pids = [int(line.strip()) for line in probe.stdout.splitlines() if line.strip().isdigit()]
+    if not pids:
+        return {"ok": True, "detail": "no server to stop", "port": int(port)}
+
+    for pid in pids:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            continue
+
+    deadline = time.time() + float(timeout_sec)
+    while time.time() < deadline:
+        probe = subprocess.run(
+            ["lsof", "-ti", f"tcp:{int(port)}"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        remaining = [int(line.strip()) for line in probe.stdout.splitlines() if line.strip().isdigit()]
+        if not remaining:
+            return {"ok": True, "detail": "stopped", "port": int(port), "pids": pids}
+        time.sleep(0.1)
+
+    for pid in pids:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            continue
+    return {"ok": True, "detail": "killed after timeout", "port": int(port), "pids": pids}
+
+
 def _adb_reverse(port: int) -> dict[str, Any]:
     return ensure_adb_reverse(port)
 
@@ -149,7 +202,9 @@ def main() -> int:
 
     phone_server_proc = None
     if args.start_phone_server:
-        if wait_for_http_health(args.server_url, path="/api/health", timeout_sec=1.5):
+        if args.restart_phone_server:
+            record("phone_server", _stop_processes_on_port(args.server_port))
+        elif wait_for_http_health(args.server_url, path="/api/health", timeout_sec=1.5):
             record("phone_server", {"ok": True, "detail": "already healthy"})
         else:
             phone_server_proc = _start_phone_server(run_dir, args.server_host, args.server_port, args.public_base_url)
