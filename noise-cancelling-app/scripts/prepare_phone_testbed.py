@@ -204,6 +204,13 @@ def main() -> int:
     if args.start_phone_server:
         if args.restart_phone_server:
             record("phone_server", _stop_processes_on_port(args.server_port))
+            phone_server_proc = _start_phone_server(run_dir, args.server_host, args.server_port, args.public_base_url)
+            record("phone_server", {"ok": True, "detail": "restarting in background", "pid": phone_server_proc.pid})
+            if not wait_for_http_health(args.server_url, path="/api/health", timeout_sec=args.wait_sec):
+                record("phone_server_ready", {"ok": False, "detail": "server did not become healthy"})
+                _write_json(run_dir / "setup_report.json", report)
+                raise SystemExit("phone server did not become healthy")
+            record("phone_server_ready", {"ok": True, "detail": "healthy"})
         elif wait_for_http_health(args.server_url, path="/api/health", timeout_sec=1.5):
             record("phone_server", {"ok": True, "detail": "already healthy"})
         else:
