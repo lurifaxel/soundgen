@@ -12,6 +12,7 @@ from src.phone_noise_lab import (
     build_mic_meter_command,
     build_phone_tone_command,
     generate_tone_wave,
+    phone_app_is_ready,
     summarize_raw_audio_band,
     summarize_raw_audio_window,
     render_phone_noise_lab_summary_svg,
@@ -191,3 +192,28 @@ def test_build_mic_meter_command_handles_missing_mic_config() -> None:
     assert command["kind"] == "disable_mic_meter"
     assert command["enabled"] is False
     assert command["mic_config"] is None
+
+
+def test_phone_app_is_ready_requires_screen_connection_audio_and_meter() -> None:
+    assert (
+        phone_app_is_ready(
+            {
+                "screen": "phone-noise-source",
+                "connection_state": "connected",
+                "audio_primed": True,
+                "mic_meter": {"ok": True},
+            }
+        )
+        is True
+    )
+    assert (
+        phone_app_is_ready(
+            {
+                "screen": "phone-noise-source",
+                "connection_state": "connected",
+                "audio_primed": False,
+                "mic_meter": {"ok": True},
+            }
+        )
+        is False
+    )

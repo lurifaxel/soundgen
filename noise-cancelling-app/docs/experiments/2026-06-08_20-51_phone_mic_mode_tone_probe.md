@@ -59,18 +59,18 @@ The tone phase still reports no tone delta because the probe is too timid or the
 - `runs/phone_mic_mode_explorer/.../report.json`
 
 ## Results
-The explorer now waits for the requested mic source to become active before tone scoring. The tone probe uses the MacBook Pro Speakers by default and measures the exact requested tone frequency.
+The explorer now waits for the requested mic source to become active before tone scoring. The prep flow now also waits for the app to report `screen=phone-noise-source`, `connection_state=connected`, and `audio_primed=true`.
 
 Unit tests passed for the explorer, the phone noise lab server, and the prep flow.
 
 ## Decision
-Keep the tone probe, but require source confirmation before scoring.
+Keep the tone probe, but require app-ready confirmation before scoring.
 
 ## Conclusion
-The prior tone results were not trustworthy because the explorer could score before the requested mic source was confirmed. That gap is now closed in code, but the real-device rerun is still pending.
+The prior tone results were not trustworthy because the explorer could score before the requested mic source was confirmed. The white-screen symptom also showed that the prep gate was too weak. Both gaps are now closed in code, but the real-device rerun is still pending.
 
 ## Next Step
-Rerun the mic mode explorer on the real device and compare tone delta across modes after source confirmation.
+Rerun the mic mode explorer on the real device and compare tone delta across modes after app-ready and source confirmation.
 
 ## Notes
 The earlier explorer runs showed real source switching. The missing piece is a controlled tone measurement per source mode.

@@ -337,6 +337,15 @@ def phone_mic_meter_is_ready(status: dict[str, object]) -> bool:
     return isinstance(mic_meter, dict) and bool(mic_meter.get("ok"))
 
 
+def phone_app_is_ready(status: dict[str, object]) -> bool:
+    return (
+        str(status.get("screen") or "") == "phone-noise-source"
+        and str(status.get("connection_state") or "") == "connected"
+        and bool(status.get("audio_primed"))
+        and phone_mic_meter_is_ready(status)
+    )
+
+
 def phone_heartbeat_is_fresh(status: dict[str, object], *, max_age_sec: float = 5.0) -> bool:
     updated_utc = str(status.get("updated_utc") or "").strip()
     if not updated_utc:
@@ -370,6 +379,25 @@ def wait_for_phone_mic_meter_ready(
             return status
         time.sleep(poll_sec)
     raise RuntimeError(f"phone mic meter did not become ready before timeout: {last_status}")
+
+
+def wait_for_phone_app_ready(
+    server_url: str,
+    *,
+    timeout_sec: float = 15.0,
+    poll_sec: float = 0.25,
+    require_fresh: bool = False,
+    max_age_sec: float = 5.0,
+) -> dict[str, object]:
+    deadline = time.time() + float(timeout_sec)
+    last_status: dict[str, object] | None = None
+    while time.time() < deadline:
+        status = fetch_phone_heartbeat(server_url, timeout_sec=min(2.0, poll_sec * 4.0))
+        last_status = status
+        if phone_app_is_ready(status) and (not require_fresh or phone_heartbeat_is_fresh(status, max_age_sec=max_age_sec)):
+            return status
+        time.sleep(poll_sec)
+    raise RuntimeError(f"phone app did not become ready before timeout: {last_status}")
 
 
 def summarize_phone_noise_windows(

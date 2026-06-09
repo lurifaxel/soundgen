@@ -32,7 +32,7 @@ from src.phone_noise_lab import (
     make_command_id,
     resolve_sounddevice_output_device_spec,
     post_phone_command,
-    wait_for_phone_mic_meter_ready,
+    wait_for_phone_app_ready,
     write_json,
 )
 from src.phone_lab_setup import ensure_macos_output_volume
@@ -145,7 +145,7 @@ def measure_tone_response(
             target_tone_frequency_hz=tone_frequency_hz,
         ),
     )
-    wait_for_phone_mic_meter_ready(server_url)
+    wait_for_phone_app_ready(server_url)
     wait_for_requested_mic_source(server_url, source, timeout_sec=max(2.0, tone_warmup_sec + tone_measure_sec))
 
     tone_state = ToneState(tone_frequency_hz, 0.0, 0.0)
@@ -345,7 +345,7 @@ def main() -> int:
 
     # Wait for phone
     print("Waiting for phone to be ready...")
-    wait_for_phone_mic_meter_ready(args.server_url, timeout_sec=args.wait_sec)
+    wait_for_phone_app_ready(args.server_url, timeout_sec=args.wait_sec)
 
     results = []
     for source in args.sources:

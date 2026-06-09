@@ -114,7 +114,7 @@ def test_measure_tone_response_uses_requested_mic_source(monkeypatch) -> None:
     monkeypatch.setattr(explorer, "resolve_sounddevice_output_device_spec", lambda device, role: (2, "MacBook Pro Speakers"))
     monkeypatch.setattr(explorer, "ensure_macos_output_volume", lambda volume: {"ok": True, "current_volume": volume})
     monkeypatch.setattr(explorer, "post_phone_command", lambda server_url, payload: posts.append(payload) or {"ok": True})
-    monkeypatch.setattr(explorer, "wait_for_phone_mic_meter_ready", lambda server_url: {"ok": True})
+    monkeypatch.setattr(explorer, "wait_for_phone_app_ready", lambda server_url, **kwargs: {"ok": True})  # noqa: ARG005
     monkeypatch.setattr(explorer.sd, "OutputStream", lambda **kwargs: DummyStream())
     monkeypatch.setattr(
         explorer,

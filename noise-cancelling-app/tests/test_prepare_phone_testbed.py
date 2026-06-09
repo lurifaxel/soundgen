@@ -48,7 +48,7 @@ def test_restart_phone_server_starts_a_fresh_server(tmp_path: Path, monkeypatch)
     monkeypatch.setattr(prepare, "launch_phone_app", lambda *_args, **_kwargs: {"ok": True})
     monkeypatch.setattr(prepare, "wait_for_phone_foreground", lambda *_args, **_kwargs: (True, "ok"))
     monkeypatch.setattr(prepare, "ensure_phone_mic_meter", lambda *_args, **_kwargs: {"ok": True})
-    monkeypatch.setattr(prepare, "wait_for_phone_mic_meter_ready", lambda *_args, **_kwargs: {"ok": True})
+    monkeypatch.setattr(prepare, "wait_for_phone_app_ready", lambda *_args, **_kwargs: {"ok": True})
     monkeypatch.setattr(prepare, "run_setup_preflight", lambda *_args, **_kwargs: {"ok": True})
     monkeypatch.setattr(
         prepare,

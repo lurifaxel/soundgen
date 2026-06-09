@@ -34,7 +34,7 @@ from src.phone_lab_setup import (
     wait_for_http_health,
 )
 from src.phone_lab_preflight import wait_for_phone_foreground
-from src.phone_noise_lab import wait_for_phone_mic_meter_ready
+from src.phone_noise_lab import wait_for_phone_app_ready
 
 
 PHONE_SERVER_SCRIPT = ROOT / "scripts" / "phone_noise_lab_server.py"
@@ -251,7 +251,7 @@ def main() -> int:
     if args.enable_mic_meter:
         mic_meter_result = ensure_phone_mic_meter(args.server_url, enabled=True)
         record("mic_meter", mic_meter_result)
-        ready_status = wait_for_phone_mic_meter_ready(
+        ready_status = wait_for_phone_app_ready(
             args.server_url,
             timeout_sec=args.wait_sec,
             require_fresh=True,
