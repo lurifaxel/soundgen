@@ -6,6 +6,7 @@ import json
 import mimetypes
 import threading
 import sys
+import weakref
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -74,6 +75,8 @@ class PhoneNoiseLabState:
         }
         self.command_log_path = self.run_dir / "phone_command_log.jsonl"
         self.state_path = self.run_dir / "server_state.json"
+        self.condition = threading.Condition(self.lock)
+        self.subscribers: list[weakref.ref[PhoneNoiseLabHandler]] = []
         self.write_state()
 
     def write_state(self) -> None:
@@ -97,6 +100,22 @@ class PhoneNoiseLabState:
     def append_log(self, entry: dict[str, object]) -> None:
         with open(self.command_log_path, "a", encoding="utf-8") as f:
             f.write(json.dumps(entry) + "\n")
+
+    def _notify_subscribers(self) -> None:
+        """Wake up any handlers blocked in the SSE stream loop."""
+        with self.lock:
+            self.condition.notify_all()
+
+    def register_subscriber(self, handler_ref: "weakref.ref[PhoneNoiseLabHandler]") -> None:
+        with self.lock:
+            self.subscribers.append(handler_ref)
+
+    def unregister_subscriber(self, handler_ref: "weakref.ref[PhoneNoiseLabHandler]") -> None:
+        with self.lock:
+            try:
+                self.subscribers.remove(handler_ref)
+            except ValueError:
+                pass
 
     def record_command(self, payload: dict[str, object]) -> dict[str, object]:
         kind = str(payload.get("kind", "")).strip().lower()
@@ -135,6 +154,7 @@ class PhoneNoiseLabState:
             }
             self.append_log(entry)
             self.write_state()
+        self._notify_subscribers()
         return command
 
     def update_phone_client_status(self, payload: dict[str, object]) -> dict[str, object]:
@@ -149,8 +169,11 @@ class PhoneNoiseLabState:
             "updated_utc": utc_timestamp(),
         }
         with self.lock:
+            self.revision += 1
+            status["revision"] = int(self.revision)
             self.phone_client_status = status
             self.write_state()
+        self._notify_subscribers()
         return status
 
     def read_phone_client_status(self) -> dict[str, object]:
@@ -204,6 +227,7 @@ class PhoneNoiseLabState:
                 }
             )
             self.write_state()
+        self._notify_subscribers()
         return {
             **metadata,
             "wav_path": str(wav_path),
@@ -219,6 +243,8 @@ class PhoneNoiseLabServer(ThreadingHTTPServer):
 
 class PhoneNoiseLabHandler(BaseHTTPRequestHandler):
     server: PhoneNoiseLabServer
+    # HTTP/1.1 is required for chunked transfer encoding, which SSE relies on.
+    protocol_version = "HTTP/1.1"
 
     def log_message(self, format: str, *args) -> None:  # noqa: A003
         print(f"[phone-noise-lab] {self.address_string()} - {format % args}")
@@ -243,6 +269,9 @@ class PhoneNoiseLabHandler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/api/state":
             self._send_json(HTTPStatus.OK, self.server.state.snapshot())
+            return
+        if parsed.path == "/api/state-stream":
+            self._stream_state()
             return
         if parsed.path == "/api/phone-heartbeat":
             self._send_json(HTTPStatus.OK, {"ok": True, "status": self.server.state.read_phone_client_status()})
@@ -271,6 +300,46 @@ class PhoneNoiseLabHandler(BaseHTTPRequestHandler):
             self.wfile.write(data)
             return
         self.send_error(HTTPStatus.NOT_FOUND, "unknown endpoint")
+
+    @staticmethod
+    def _chunked(body: bytes) -> bytes:
+        # HTTP/1.1 chunked transfer encoding: hex-size CRLF body CRLF, terminated by a zero-size chunk.
+        return f"{len(body):x}\r\n".encode("ascii") + body + b"\r\n"
+
+    def _stream_state(self) -> None:
+        """Server-sent events stream of state snapshots, pushed on every revision change."""
+        try:
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache, no-transform")
+            self.send_header("Connection", "keep-alive")
+            self.send_header("Transfer-Encoding", "chunked")
+            self.send_header("X-Accel-Buffering", "no")
+            self.end_headers()
+        except (BrokenPipeError, ConnectionResetError):
+            return
+        handler_ref = weakref.ref(self)
+        state = self.server.state
+        state.register_subscriber(handler_ref)
+        last_revision = -1
+        try:
+            while True:
+                snapshot = state.snapshot()
+                if snapshot["revision"] != last_revision:
+                    last_revision = snapshot["revision"]
+                    payload = json.dumps(snapshot, indent=2).encode("utf-8")
+                    event = b"event: snapshot\ndata: " + payload + b"\n\n"
+                    try:
+                        self.wfile.write(self._chunked(event))
+                        self.wfile.flush()
+                    except (BrokenPipeError, ConnectionResetError, ValueError, OSError):
+                        return
+                with state.lock:
+                    state.condition.wait(timeout=15.0)
+                if self.wfile.closed:
+                    return
+        finally:
+            state.unregister_subscriber(handler_ref)
 
     def do_POST(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)

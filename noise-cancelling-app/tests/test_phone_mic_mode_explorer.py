@@ -150,8 +150,8 @@ def test_build_prepare_command_requests_phone_server_restart(tmp_path: Path) -> 
 
 def test_wait_for_requested_mic_source_requires_requested_source(monkeypatch) -> None:
     heartbeats = [
-        {"status": {"mic_meter": {"active_mic_config": {"audio_source": "default"}}}},
-        {"status": {"mic_meter": {"active_mic_config": {"audio_source": "mic"}}}},
+        {"status": {"mic_meter": {"active_mic_config": {"audio_source": "default"}, "is_streaming": False, "rms_dbfs": -120.0, "low_frequency_estimate": None}}},
+        {"status": {"mic_meter": {"active_mic_config": {"audio_source": "mic"}, "is_streaming": True, "rms_dbfs": -55.0, "low_frequency_estimate": {"frequency_hz": 200}}}},
     ]
 
     def fake_fetch_json(url: str, timeout_sec: float = 3.0) -> dict[str, object]:  # noqa: ARG001
@@ -195,7 +195,7 @@ def test_measure_tone_response_uses_requested_mic_source(monkeypatch) -> None:
         },
     )
     monkeypatch.setattr(explorer, "low_frequency_estimate_from_status", lambda status: {"frequency_hz": 50, "magnitude_dbfs": -72.0})
-    monkeypatch.setattr(explorer, "fetch_json", lambda url: {"status": {"mic_meter": {"active_mic_config": {"audio_source": "mic"}}}})
+    monkeypatch.setattr(explorer, "fetch_json", lambda url: {"status": {"mic_meter": {"active_mic_config": {"audio_source": "mic"}, "is_streaming": True, "rms_dbfs": -55.0, "low_frequency_estimate": {"frequency_hz": 200}}}})
     monkeypatch.setattr(explorer.time, "sleep", lambda *_args, **_kwargs: None)
 
     result = explorer.measure_tone_response(
@@ -217,3 +217,171 @@ def test_measure_tone_response_uses_requested_mic_source(monkeypatch) -> None:
     assert collect_phases == ["mic_tone_ambient", "mic_tone_0.04"]
     assert result["tone_delta_db"] == 15.0
     assert result["tone_visible"] is True
+
+
+# ---------------------------------------------------------------------------
+# Tests for the unsupported-source guard
+# ---------------------------------------------------------------------------
+
+
+def _reload_explorer() -> object:
+    """Reload the explorer module against the repo's scripts/ directory."""
+    import importlib
+    import sys
+
+    scripts_dir = str(ROOT / "scripts")
+    sys.path.insert(0, scripts_dir)
+    if "run_phone_mic_mode_explorer" in sys.modules:
+        return importlib.reload(sys.modules["run_phone_mic_mode_explorer"])
+    return importlib.import_module("run_phone_mic_mode_explorer")
+
+
+def test_default_audio_sources_excludes_unsupported() -> None:
+    explorer = _reload_explorer()
+    assert "mic" not in explorer.AUDIO_SOURCES
+    assert "camcorder" not in explorer.AUDIO_SOURCES
+    assert "default" in explorer.AUDIO_SOURCES
+
+
+def test_parse_args_drops_unsupported_sources(capsys) -> None:
+    explorer = _reload_explorer()
+    import sys
+
+    saved = sys.argv
+    try:
+        sys.argv = ["x", "--sources", "mic", "camcorder", "default", "unprocessed"]
+        args = explorer.parse_args()
+    finally:
+        sys.argv = saved
+    captured = capsys.readouterr()
+    assert "mic" in captured.out
+    assert "camcorder" in captured.out
+    assert "default" in args.sources
+    assert "unprocessed" in args.sources
+    assert "mic" not in args.sources
+    assert "camcorder" not in args.sources
+
+
+def test_parse_args_errors_when_only_unsupported_sources_passed(capsys) -> None:
+    explorer = _reload_explorer()
+    import sys
+
+    saved = sys.argv
+    try:
+        sys.argv = ["x", "--sources", "mic", "camcorder"]
+        try:
+            explorer.parse_args()
+        except SystemExit as exc:
+            assert exc.code == 2
+        else:
+            raise AssertionError("expected parser.error to call sys.exit(2)")
+    finally:
+        sys.argv = saved
+
+
+# ---------------------------------------------------------------------------
+# Tests for the matrix / broadband helpers
+# ---------------------------------------------------------------------------
+
+
+def test_band_levels_in_range_filters_and_extracts() -> None:
+    explorer = _reload_explorer()
+    telemetry = {
+        "band_levels": [
+            {"low_hz": 40, "high_hz": 80, "magnitude_dbfs": -90.0},
+            {"low_hz": 80, "high_hz": 120, "magnitude_dbfs": -70.0},
+            {"low_hz": 120, "high_hz": 180, "magnitude_dbfs": -85.0},
+            {"low_hz": 180, "high_hz": 260, "magnitude_dbfs": -60.0},
+            {"not": "a band"},
+        ]
+    }
+    out = explorer._band_levels_in_range(telemetry, 80.0, 200.0)
+    # The 40-80 band ends exactly at 80 (strict overlap), so it is excluded.
+    assert out == [-70.0, -85.0, -60.0]
+
+
+def test_compute_broadband_snr_returns_delta_in_db() -> None:
+    explorer = _reload_explorer()
+    ambient = {
+        "low_frequency_telemetry": {
+            "band_levels": [
+                {"low_hz": 80, "high_hz": 120, "magnitude_dbfs": -90.0},
+                {"low_hz": 120, "high_hz": 180, "magnitude_dbfs": -92.0},
+            ]
+        }
+    }
+    tone = {
+        "low_frequency_telemetry": {
+            "band_levels": [
+                {"low_hz": 80, "high_hz": 120, "magnitude_dbfs": -70.0},
+                {"low_hz": 120, "high_hz": 180, "magnitude_dbfs": -68.0},
+            ]
+        }
+    }
+    out = explorer.compute_broadband_snr(ambient, tone, low_hz=80.0, high_hz=200.0)
+    assert out["broadband_delta_db"] is not None
+    assert abs(out["broadband_delta_db"] - 22.0) < 1e-6
+    assert abs(out["ambient_band_mean_dbfs"] - (-91.0)) < 1e-6
+    assert abs(out["tone_band_mean_dbfs"] - (-69.0)) < 1e-6
+
+
+def test_compute_broadband_snr_handles_missing_band_levels() -> None:
+    explorer = _reload_explorer()
+    out = explorer.compute_broadband_snr({}, {}, low_hz=80.0, high_hz=4000.0)
+    assert out == {
+        "broadband_delta_db": None,
+        "ambient_band_mean_dbfs": None,
+        "tone_band_mean_dbfs": None,
+    }
+
+
+def test_parse_args_accepts_frequencies_and_repeats() -> None:
+    explorer = _reload_explorer()
+    import sys
+
+    saved = sys.argv
+    try:
+        sys.argv = [
+            "x",
+            "--frequencies",
+            "80",
+            "140",
+            "200",
+            "--repeats",
+            "2",
+            "--broadband-amplitude",
+            "0.02",
+            "--broadband-duration",
+            "0.4",
+            "--broadband-low-hz",
+            "100",
+            "--broadband-high-hz",
+            "3000",
+        ]
+        args = explorer.parse_args()
+    finally:
+        sys.argv = saved
+    assert args.frequencies == [80.0, 140.0, 200.0]
+    assert args.repeats == 2
+    assert args.broadband_amplitude == 0.02
+    assert args.broadband_duration == 0.4
+    assert args.broadband_low_hz == 100.0
+    assert args.broadband_high_hz == 3000.0
+
+
+def test_white_noise_callback_outputs_bounded_samples() -> None:
+    explorer = _reload_explorer()
+    state = explorer.WhiteNoiseState(0.5)
+    cb = explorer.WhiteNoiseCallback(state, 48000, low_hz=80.0, high_hz=4000.0, buffer_seconds=0.5)
+    import numpy as np
+
+    out = np.zeros((128, 2), dtype=np.float32)
+    cb(out, 128, None, None)
+    assert out.shape == (128, 2)
+    assert np.max(np.abs(out)) <= 0.5 + 1e-6
+    assert np.max(np.abs(out)) > 0.0
+    # Mute it and verify output goes to zero
+    state.set(0.0)
+    out[:] = 0.0
+    cb(out, 128, None, None)
+    assert np.max(np.abs(out)) == 0.0

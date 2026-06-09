@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import threading
+import time
 import urllib.request
 from pathlib import Path
 
@@ -176,3 +177,227 @@ def test_server_preserves_mic_meter_audio_source(tmp_path: Path) -> None:
         server.shutdown()
         server.server_close()
         thread.join(timeout=5.0)
+
+
+# ---------------------------------------------------------------------------
+# Tests for the /api/state-stream SSE endpoint
+# ---------------------------------------------------------------------------
+
+
+def _open_sse_raw(host: str, port: int, path: str, *, timeout_sec: float = 5.0) -> "socket.socket":
+    import socket
+    s = socket.create_connection((host, port), timeout=timeout_sec)
+    s.sendall(f"GET {path} HTTP/1.1\r\nHost: {host}:{port}\r\nConnection: keep-alive\r\n\r\n".encode("ascii"))
+    # Read and discard the headers.
+    buf = b""
+    while b"\r\n\r\n" not in buf:
+        chunk = s.recv(1024)
+        if not chunk:
+            break
+        buf += chunk
+    return s
+
+
+def _read_sse_events(sock, *, max_events: int = 5, total_timeout_sec: float = 5.0) -> list[str]:
+    """Read up to max_events snapshot payloads from an open SSE socket.
+    
+    Strips HTTP/1.1 chunked transfer encoding before parsing the SSE stream.
+    """
+    import socket
+    import time
+
+    chunks: list[str] = []
+    body_buf = b""
+    deadline = time.time() + total_timeout_sec
+    sock.settimeout(0.5)
+    while len(chunks) < max_events and time.time() < deadline:
+        try:
+            block = sock.recv(4096)
+        except socket.timeout:
+            continue
+        if not block:
+            break
+        body_buf += block
+        # Decode HTTP/1.1 chunked transfer encoding into the SSE body.
+        decoded_body, consumed = _decode_chunked(body_buf)
+        if consumed > 0:
+            body_buf = body_buf[consumed:]
+        if not decoded_body:
+            continue
+        for raw in decoded_body.split(b"\n\n"):
+            if not raw:
+                continue
+            text = raw.decode("utf-8", errors="replace")
+            if text.startswith("event: snapshot"):
+                lines = text.splitlines()
+                payload_parts: list[str] = []
+                in_data = False
+                for line in lines:
+                    if line.startswith("data: "):
+                        payload_parts.append(line[len("data: "):])
+                        in_data = True
+                    elif in_data:
+                        # Continuation of the same JSON payload (server uses indent=2).
+                        payload_parts.append(line)
+                if payload_parts:
+                    chunks.append("\n".join(payload_parts))
+                    if len(chunks) >= max_events:
+                        return chunks
+    return chunks
+
+
+def _decode_chunked(buf: bytes) -> tuple[bytes, int]:
+    """Decode HTTP/1.1 chunked transfer encoding.
+    Returns (decoded_body, bytes_consumed). Returns (b"", 0) if not enough data yet.
+    """
+    out = b""
+    pos = 0
+    while pos < len(buf):
+        eol = buf.find(b"\r\n", pos)
+        if eol < 0:
+            return out, pos
+        try:
+            size = int(buf[pos:eol], 16)
+        except ValueError:
+            return out, pos
+        if size == 0:
+            # End of chunked stream.
+            pos = eol + 4  # skip "0\r\n\r\n" if present
+            return out, min(pos, len(buf))
+        body_start = eol + 2
+        body_end = body_start + size
+        if body_end + 2 > len(buf):
+            # Not enough data yet.
+            return out, pos
+        out += buf[body_start:body_end]
+        pos = body_end + 2
+    return out, pos
+
+
+def test_state_stream_emits_initial_snapshot(tmp_path: Path) -> None:
+    server, _thread = _start_server(tmp_path)
+    host, port = server.server_address
+    sock = None
+    try:
+        # Retry the open+read a few times to absorb server-thread scheduling.
+        events: list[str] = []
+        for attempt in range(3):
+            sock = _open_sse_raw(host, port, "/api/state-stream", timeout_sec=3.0)
+            events = _read_sse_events(sock, max_events=1, total_timeout_sec=5.0)
+            if events:
+                break
+            sock.close()
+            sock = None
+            threading.Event().wait(0.5)
+    finally:
+        try:
+            if sock is not None:
+                sock.close()
+        except Exception:
+            pass
+        server.shutdown()
+        server.server_close()
+    assert len(events) >= 1, f"expected at least 1 initial snapshot, got {len(events)}"
+    payload = json.loads(events[0])
+    assert payload["revision"] >= 0
+    assert "current_command" in payload
+
+
+def test_state_stream_pushes_on_command_change(tmp_path: Path) -> None:
+    server, _thread = _start_server(tmp_path)
+    host, port = server.server_address
+    base = f"http://{host}:{port}"
+    events: list[dict] = []
+    stopped = threading.Event()
+    sock_holder: list = [None]
+
+    def consume():
+        try:
+            sock = _open_sse_raw(host, port, "/api/state-stream", timeout_sec=8.0)
+            sock_holder.append(sock)
+            while not stopped.is_set():
+                try:
+                    new_events = _read_sse_events(sock, max_events=10, total_timeout_sec=1.0)
+                except Exception:
+                    break
+                for ev in new_events:
+                    events.append(json.loads(ev))
+                if new_events:
+                    # Got events; continue immediately to fetch more.
+                    continue
+        except Exception:
+            pass
+
+    t = threading.Thread(target=consume, daemon=True)
+    t.start()
+    # Give the consumer a moment to subscribe.
+    threading.Event().wait(0.5)
+    # Trigger a command change.
+    _post_json(f"{base}/api/command", {"kind": "enable_mic_meter", "command_id": "t1", "mic_config": {"audio_source": "unprocessed"}})
+    _post_json(f"{base}/api/command", {"kind": "enable_mic_meter", "command_id": "t2", "mic_config": {"audio_source": "voice_performance"}})
+    # Wait until we see at least 3 snapshots (initial + 2 commands) or timeout.
+    deadline = threading.Event()
+    timer = threading.Timer(5.0, deadline.set)
+    timer.start()
+    while not deadline.is_set() and len(events) < 3:
+        threading.Event().wait(0.05)
+    stopped.set()
+    if sock_holder:
+        try:
+            sock_holder[0].close()
+        except Exception:
+            pass
+    server.shutdown()
+    server.server_close()
+    timer.cancel()
+    assert len(events) >= 3, f"expected >= 3 snapshots, got {len(events)}"
+    revisions = [e["revision"] for e in events]
+    assert revisions == sorted(revisions), f"revisions should be monotonic, got {revisions}"
+    sources = [e["current_command"].get("mic_config", {}).get("audio_source") for e in events]
+    assert "unprocessed" in sources
+    assert "voice_performance" in sources
+
+
+def test_state_stream_emits_initial_snapshot_and_pushes_on_command_change(tmp_path: Path) -> None:
+    """Deterministic single-thread SSE test: subscribe, post two commands,
+    verify the stream emits the initial snapshot plus one per command with
+    monotonic revisions and the right mic_config payload.
+    """
+    server, _thread = _start_server(tmp_path)
+    host, port = server.server_address
+    base = f"http://{host}:{port}"
+    sock = None
+    try:
+        # Retry the open until we see the initial event.
+        first: list[str] = []
+        for attempt in range(3):
+            sock = _open_sse_raw(host, port, "/api/state-stream", timeout_sec=3.0)
+            first = _read_sse_events(sock, max_events=1, total_timeout_sec=5.0)
+            if first:
+                break
+            sock.close()
+            sock = None
+            threading.Event().wait(0.5)
+        assert first, "did not receive initial SSE event"
+        initial = json.loads(first[0])
+        initial_revision = int(initial["revision"])
+        # Post two commands and expect two more pushes.
+        _post_json(f"{base}/api/command", {"kind": "enable_mic_meter", "command_id": "s1", "mic_config": {"audio_source": "unprocessed"}})
+        more = _read_sse_events(sock, max_events=2, total_timeout_sec=5.0)
+        assert more, "did not receive push after first command"
+        snap1 = json.loads(more[-1])
+        _post_json(f"{base}/api/command", {"kind": "enable_mic_meter", "command_id": "s2", "mic_config": {"audio_source": "voice_performance"}})
+        more2 = _read_sse_events(sock, max_events=2, total_timeout_sec=5.0)
+        assert more2, "did not receive push after second command"
+        snap2 = json.loads(more2[-1])
+    finally:
+        try:
+            sock.close()
+        except Exception:
+            pass
+        server.shutdown()
+        server.server_close()
+    assert int(snap1["revision"]) > initial_revision
+    assert int(snap2["revision"]) > int(snap1["revision"])
+    assert snap1["current_command"]["mic_config"]["audio_source"] == "unprocessed"
+    assert snap2["current_command"]["mic_config"]["audio_source"] == "voice_performance"

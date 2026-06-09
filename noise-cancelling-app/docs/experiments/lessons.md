@@ -168,6 +168,7 @@ Some items below are from older LG_H870 phone-tone or phone-reference experiment
 - Once raw scoring is aligned to the score window, it can disagree with the telemetry path enough to expose controller failure cleanly. In the latest `180 Hz` rerun, the raw-scored final hold was still worse than control by `12.4 dB`, so the issue is controller/authority stability, not capture plumbing.
 - The secondary-path calibration report is now a valid seed source for the 180 Hz launcher, but the report-derived direct anti-tone candidate still did not fix the live hold. Seed discovery is no longer the main blocker; controller/authority stability still is.
 - The JBL Flip 5 can still auto-power-off while connected to power. A short, very quiet periodic burst is a better keep-alive pattern than leaving the speaker silent during long work sessions.
+- On the LG H870 Android phone, the `mic` and `camcorder` `MediaRecorder.AudioSource` values are not accepted as live mic sources: the app stays on the previous source instead of switching, so the explorer's source-confirmation gate rejects them and the tone probe is skipped. The explorer's default source list and `--sources` parser now drop them with a warning; see `docs/experiments/2026-06-09_09-01_phone_mic_mode_full_sweep.md` for the full 7-source ranking.
 
 ## 1000 Hz Reference Band
 

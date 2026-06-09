@@ -333,6 +333,266 @@ function estimateLowFrequencyTelemetry(samples, sampleRate) {
   };
 }
 
+function MicRecorderHost({
+    audioSource,
+    micConfig,
+    targetToneFrequencyHz,
+    serverUrl,
+    onStatus,
+    setLocalStatus,
+    setStarting,
+    setStreaming,
+    micStatusRef,
+    micBufferCountRef,
+    micAnalysisSamplesRef,
+    lowFrequencyHistoryRef,
+    lastLowFrequencyUpdateRef,
+    lastTargetToneUpdateRef,
+    targetToneHistoryRef,
+    rawCaptureRef,
+    lastMicUiUpdateRef,
+    currentRawCaptureStatus,
+    uploadRawCaptureIfNeeded,
+  }) {
+      const { stream: micStream } = useAudioStream({
+        sampleRate: 48000,
+        channels: 1,
+        encoding: "int16",
+        audioSource: micConfig?.audio_source || "default",
+        onBuffer: (buffer) => {
+          micBufferCountRef.current += 1;
+          const sampleRate = Number(buffer.sampleRate || 48000);
+          const analysisSampleRate = sampleRate / LOW_FREQ_DECIMATION;
+          const bufferDataDescription = describeAudioBufferData(buffer.data);
+          let frames = null;
+          try {
+            frames = bufferDataToFloat32Frames(buffer.data, "int16");
+          } catch (error) {
+            console.log(
+              `[mic-buffer] event=${micBufferCountRef.current} parse_error=${String(error?.message || error)} data=${bufferDataDescription}`,
+            );
+            return;
+          }
+          if (!frames || !frames.length) {
+            console.log(
+              `[mic-buffer] event=${micBufferCountRef.current} frames=0 sample_rate=${sampleRate} data=${bufferDataDescription}`,
+            );
+            return;
+          }
+          const levels = rmsDbfsFromFloat32(frames);
+          if (micBufferCountRef.current <= 5 || micBufferCountRef.current % 50 === 0) {
+            console.log(
+              `[mic-buffer] event=${micBufferCountRef.current} frames=${frames.length} sample_rate=${sampleRate} data=${bufferDataDescription}`,
+            );
+          }
+          const analysisSamples = micAnalysisSamplesRef.current;
+          for (let index = 0; index < frames.length; index += LOW_FREQ_DECIMATION) {
+            analysisSamples.push(Number(frames[index]));
+          }
+          const maxSamples = Math.floor(analysisSampleRate * LOW_FREQ_WINDOW_SEC);
+          if (analysisSamples.length > maxSamples) {
+            analysisSamples.splice(0, analysisSamples.length - maxSamples);
+          }
+          let lowFrequencyTelemetry = micStatusRef.current.low_frequency_telemetry || null;
+          let targetToneTelemetry = micStatusRef.current.target_tone_telemetry || null;
+          if (
+            analysisSamples.length >= analysisSampleRate * 0.5 &&
+            Date.now() - lastLowFrequencyUpdateRef.current > LOW_FREQ_UPDATE_MS
+          ) {
+            lastLowFrequencyUpdateRef.current = Date.now();
+            const lowFrequencyEstimate = estimateLowFrequencyTelemetry(analysisSamples, analysisSampleRate);
+            if (lowFrequencyEstimate) {
+              const history = lowFrequencyHistoryRef.current;
+              history.push({
+                frequency_hz: lowFrequencyEstimate.frequency_hz,
+                magnitude_dbfs: lowFrequencyEstimate.magnitude_dbfs,
+                confidence_db: lowFrequencyEstimate.confidence_db,
+              });
+              while (history.length > 4) {
+                history.shift();
+              }
+              lowFrequencyTelemetry = {
+                ...lowFrequencyEstimate,
+                stability: computeStability(history),
+                updated_at_ms: Date.now(),
+              };
+            }
+          }
+          const targetFrequencyHz = Number(targetToneFrequencyHz);
+          if (Number.isFinite(targetFrequencyHz) && targetFrequencyHz > 0) {
+            if (Date.now() - lastTargetToneUpdateRef.current > LOW_FREQ_UPDATE_MS) {
+              lastTargetToneUpdateRef.current = Date.now();
+              const targetToneEstimate = estimateToneTelemetry(analysisSamples, analysisSampleRate, targetFrequencyHz);
+              if (targetToneEstimate) {
+                const history = targetToneHistoryRef.current;
+                history.push({
+                  frequency_hz: targetToneEstimate.frequency_hz,
+                  magnitude_dbfs: targetToneEstimate.magnitude_dbfs,
+                  confidence_db: targetToneEstimate.confidence_db,
+                });
+                while (history.length > TONE_HISTORY_MAX) {
+                  history.shift();
+                }
+                targetToneTelemetry = {
+                  ...targetToneEstimate,
+                  stability: computeStability(history),
+                  updated_at_ms: Date.now(),
+                };
+              }
+            }
+          } else {
+            targetToneTelemetry = null;
+          }
+          const rawCapture = rawCaptureRef.current;
+          if (rawCapture.capture_id && !rawCapture.uploaded) {
+            const rawSamples = rawCapture.samples;
+            if (!rawCapture.first_buffer_logged && frames.length > 0) {
+              rawCapture.first_buffer_logged = true;
+              console.log(
+                `[raw-capture] first buffer ${rawCapture.capture_id} (${frames.length} frames)`,
+              );
+            }
+            const targetSampleCount = Math.max(1, rawCapture.target_sample_count || 0);
+            const remaining = targetSampleCount - rawSamples.length;
+            if (remaining > 0) {
+              const chunk = Array.from(frames.slice(0, Math.min(frames.length, remaining)));
+              rawSamples.push(...chunk);
+              if (rawSamples.length >= targetSampleCount && !rawCapture.uploading) {
+                void uploadRawCaptureIfNeeded(rawCapture);
+              }
+            }
+            const uploadAfterMs = Number(rawCapture.upload_after_ms || 0);
+            if (
+              !rawCapture.uploading
+              && rawSamples.length > 0
+              && uploadAfterMs > 0
+              && Date.now() >= uploadAfterMs
+            ) {
+              void uploadRawCaptureIfNeeded(rawCapture);
+            }
+          }
+          const next = {
+            ok: true,
+            rms_dbfs: levels.rms_dbfs,
+            peak_dbfs: levels.peak_dbfs,
+            sample_rate: sampleRate,
+            updated_at_ms: Date.now(),
+            detail: "Mic meter active",
+            is_streaming: true,
+            active_mic_config: micConfig || { audio_source: "default" },
+            audio_effects: {
+              agc_enabled: false,
+              ns_enabled: false,
+              aec_enabled: false,
+            },
+            low_frequency_estimate: lowFrequencyTelemetry ? {
+              frequency_hz: lowFrequencyTelemetry.frequency_hz,
+              magnitude_dbfs: lowFrequencyTelemetry.magnitude_dbfs,
+              confidence_db: lowFrequencyTelemetry.confidence_db,
+              phase_deg: lowFrequencyTelemetry.phase_deg,
+            } : null,
+            low_frequency_telemetry: lowFrequencyTelemetry,
+            target_tone_estimate: targetToneTelemetry ? {
+              frequency_hz: targetToneTelemetry.frequency_hz,
+              target_frequency_hz: targetToneTelemetry.target_frequency_hz,
+              magnitude_dbfs: targetToneTelemetry.magnitude_dbfs,
+              confidence_db: targetToneTelemetry.confidence_db,
+              phase_deg: targetToneTelemetry.phase_deg,
+            } : null,
+            target_tone_telemetry: targetToneTelemetry,
+            raw_audio_capture: currentRawCaptureStatus(),
+          };
+          micStatusRef.current = next;
+          if (Date.now() - lastMicUiUpdateRef.current > 250) {
+            lastMicUiUpdateRef.current = Date.now();
+            setLocalStatus(next);
+            onStatus(next);
+          }
+        },
+      });
+
+      useEffect(() => {
+        let cancelled = false;
+
+        async function startMicMeter() {
+          try {
+            const permission = await requestRecordingPermissionsAsync();
+            if (!permission.granted) {
+              const next = {
+                ok: false,
+                rms_dbfs: -120,
+                peak_dbfs: -120,
+                sample_rate: 48000,
+                updated_at_ms: Date.now(),
+                detail: "Microphone permission denied",
+                is_streaming: false,
+                raw_audio_capture: currentRawCaptureStatus(),
+              };
+              micStatusRef.current = next;
+              setLocalStatus(next);
+              onStatus(next);
+              setStarting(false);
+              return;
+            }
+
+            await setAudioModeAsync({
+              allowsRecording: true,
+              playsInSilentMode: true,
+              shouldPlayInBackground: false,
+              interruptionMode: "mixWithOthers",
+            });
+            if (!cancelled) {
+              await micStream.start();
+              setStreaming(true);
+              const warmup = {
+                ok: true,
+                rms_dbfs: -120,
+                peak_dbfs: -120,
+                sample_rate: 48000,
+                updated_at_ms: Date.now(),
+                detail: "Mic meter warming up...",
+                is_streaming: true,
+                active_mic_config: { audio_source: audioSource },
+                audio_effects: { agc_enabled: false, ns_enabled: false, aec_enabled: false },
+                raw_audio_capture: currentRawCaptureStatus(),
+              };
+              micStatusRef.current = warmup;
+              setLocalStatus(warmup);
+              onStatus(warmup);
+            }
+          } catch (error) {
+            const next = {
+              ok: false,
+              rms_dbfs: -120,
+              peak_dbfs: -120,
+              sample_rate: 48000,
+              updated_at_ms: Date.now(),
+              detail: `Mic meter failed: ${String(error?.message || error)}`,
+              is_streaming: false,
+              raw_audio_capture: currentRawCaptureStatus(),
+            };
+            micStatusRef.current = next;
+            setLocalStatus(next);
+            onStatus(next);
+          } finally {
+            if (!cancelled) {
+              setStarting(false);
+            }
+          }
+        }
+
+        void startMicMeter();
+        return () => {
+          cancelled = true;
+          try {
+            micStream.stop();
+          } catch {
+            // Stream may already be stopped during hot reload.
+          }
+        };
+      }, [micStream, onStatus]);
+}
+
 function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureConfig, rawCaptureConfigKey, micConfig }) {
   const [localStatus, setLocalStatus] = useState({
     ok: false,
@@ -563,242 +823,6 @@ function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureC
     }
   }
 
-  const { stream: micStream } = useAudioStream({
-    sampleRate: 48000,
-    channels: 1,
-    encoding: "int16",
-    audioSource: micConfig?.audio_source || "default",
-    onBuffer: (buffer) => {
-      micBufferCountRef.current += 1;
-      const sampleRate = Number(buffer.sampleRate || 48000);
-      const analysisSampleRate = sampleRate / LOW_FREQ_DECIMATION;
-      const bufferDataDescription = describeAudioBufferData(buffer.data);
-      let frames = null;
-      try {
-        frames = bufferDataToFloat32Frames(buffer.data, "int16");
-      } catch (error) {
-        console.log(
-          `[mic-buffer] event=${micBufferCountRef.current} parse_error=${String(error?.message || error)} data=${bufferDataDescription}`,
-        );
-        return;
-      }
-      if (!frames || !frames.length) {
-        console.log(
-          `[mic-buffer] event=${micBufferCountRef.current} frames=0 sample_rate=${sampleRate} data=${bufferDataDescription}`,
-        );
-        return;
-      }
-      const levels = rmsDbfsFromFloat32(frames);
-      if (micBufferCountRef.current <= 5 || micBufferCountRef.current % 50 === 0) {
-        console.log(
-          `[mic-buffer] event=${micBufferCountRef.current} frames=${frames.length} sample_rate=${sampleRate} data=${bufferDataDescription}`,
-        );
-      }
-      const analysisSamples = micAnalysisSamplesRef.current;
-      for (let index = 0; index < frames.length; index += LOW_FREQ_DECIMATION) {
-        analysisSamples.push(Number(frames[index]));
-      }
-      const maxSamples = Math.floor(analysisSampleRate * LOW_FREQ_WINDOW_SEC);
-      if (analysisSamples.length > maxSamples) {
-        analysisSamples.splice(0, analysisSamples.length - maxSamples);
-      }
-      let lowFrequencyTelemetry = micStatusRef.current.low_frequency_telemetry || null;
-      let targetToneTelemetry = micStatusRef.current.target_tone_telemetry || null;
-      if (
-        analysisSamples.length >= analysisSampleRate * 0.5 &&
-        Date.now() - lastLowFrequencyUpdateRef.current > LOW_FREQ_UPDATE_MS
-      ) {
-        lastLowFrequencyUpdateRef.current = Date.now();
-        const lowFrequencyEstimate = estimateLowFrequencyTelemetry(analysisSamples, analysisSampleRate);
-        if (lowFrequencyEstimate) {
-          const history = lowFrequencyHistoryRef.current;
-          history.push({
-            frequency_hz: lowFrequencyEstimate.frequency_hz,
-            magnitude_dbfs: lowFrequencyEstimate.magnitude_dbfs,
-            confidence_db: lowFrequencyEstimate.confidence_db,
-          });
-          while (history.length > 4) {
-            history.shift();
-          }
-          lowFrequencyTelemetry = {
-            ...lowFrequencyEstimate,
-            stability: computeStability(history),
-            updated_at_ms: Date.now(),
-          };
-        }
-      }
-      const targetFrequencyHz = Number(targetToneFrequencyHz);
-      if (Number.isFinite(targetFrequencyHz) && targetFrequencyHz > 0) {
-        if (Date.now() - lastTargetToneUpdateRef.current > LOW_FREQ_UPDATE_MS) {
-          lastTargetToneUpdateRef.current = Date.now();
-          const targetToneEstimate = estimateToneTelemetry(analysisSamples, analysisSampleRate, targetFrequencyHz);
-          if (targetToneEstimate) {
-            const history = targetToneHistoryRef.current;
-            history.push({
-              frequency_hz: targetToneEstimate.frequency_hz,
-              magnitude_dbfs: targetToneEstimate.magnitude_dbfs,
-              confidence_db: targetToneEstimate.confidence_db,
-            });
-            while (history.length > TONE_HISTORY_MAX) {
-              history.shift();
-            }
-            targetToneTelemetry = {
-              ...targetToneEstimate,
-              stability: computeStability(history),
-              updated_at_ms: Date.now(),
-            };
-          }
-        }
-      } else {
-        targetToneTelemetry = null;
-      }
-      const rawCapture = rawCaptureRef.current;
-      if (rawCapture.capture_id && !rawCapture.uploaded) {
-        const rawSamples = rawCapture.samples;
-        if (!rawCapture.first_buffer_logged && frames.length > 0) {
-          rawCapture.first_buffer_logged = true;
-          console.log(
-            `[raw-capture] first buffer ${rawCapture.capture_id} (${frames.length} frames)`,
-          );
-        }
-        const targetSampleCount = Math.max(1, rawCapture.target_sample_count || 0);
-        const remaining = targetSampleCount - rawSamples.length;
-        if (remaining > 0) {
-          const chunk = Array.from(frames.slice(0, Math.min(frames.length, remaining)));
-          rawSamples.push(...chunk);
-          if (rawSamples.length >= targetSampleCount && !rawCapture.uploading) {
-            void uploadRawCaptureIfNeeded(rawCapture);
-          }
-        }
-        const uploadAfterMs = Number(rawCapture.upload_after_ms || 0);
-        if (
-          !rawCapture.uploading
-          && rawSamples.length > 0
-          && uploadAfterMs > 0
-          && Date.now() >= uploadAfterMs
-        ) {
-          void uploadRawCaptureIfNeeded(rawCapture);
-        }
-      }
-      const next = {
-        ok: true,
-        rms_dbfs: levels.rms_dbfs,
-        peak_dbfs: levels.peak_dbfs,
-        sample_rate: sampleRate,
-        updated_at_ms: Date.now(),
-        detail: "Mic meter active",
-        is_streaming: true,
-        active_mic_config: micConfig || { audio_source: "default" },
-        audio_effects: {
-          agc_enabled: false,
-          ns_enabled: false,
-          aec_enabled: false,
-        },
-        low_frequency_estimate: lowFrequencyTelemetry ? {
-          frequency_hz: lowFrequencyTelemetry.frequency_hz,
-          magnitude_dbfs: lowFrequencyTelemetry.magnitude_dbfs,
-          confidence_db: lowFrequencyTelemetry.confidence_db,
-          phase_deg: lowFrequencyTelemetry.phase_deg,
-        } : null,
-        low_frequency_telemetry: lowFrequencyTelemetry,
-        target_tone_estimate: targetToneTelemetry ? {
-          frequency_hz: targetToneTelemetry.frequency_hz,
-          target_frequency_hz: targetToneTelemetry.target_frequency_hz,
-          magnitude_dbfs: targetToneTelemetry.magnitude_dbfs,
-          confidence_db: targetToneTelemetry.confidence_db,
-          phase_deg: targetToneTelemetry.phase_deg,
-        } : null,
-        target_tone_telemetry: targetToneTelemetry,
-        raw_audio_capture: currentRawCaptureStatus(),
-      };
-      micStatusRef.current = next;
-      if (Date.now() - lastMicUiUpdateRef.current > 250) {
-        lastMicUiUpdateRef.current = Date.now();
-        setLocalStatus(next);
-        onStatus(next);
-      }
-    },
-  });
-
-  useEffect(() => {
-    let cancelled = false;
-
-    async function startMicMeter() {
-      try {
-        const permission = await requestRecordingPermissionsAsync();
-        if (!permission.granted) {
-          const next = {
-            ok: false,
-            rms_dbfs: -120,
-            peak_dbfs: -120,
-            sample_rate: 48000,
-            updated_at_ms: Date.now(),
-            detail: "Microphone permission denied",
-            is_streaming: false,
-            raw_audio_capture: currentRawCaptureStatus(),
-          };
-          micStatusRef.current = next;
-          setLocalStatus(next);
-          onStatus(next);
-          setStarting(false);
-          return;
-        }
-
-        await setAudioModeAsync({
-          allowsRecording: true,
-          playsInSilentMode: true,
-          shouldPlayInBackground: false,
-          interruptionMode: "mixWithOthers",
-        });
-        if (!cancelled) {
-          await micStream.start();
-          setStreaming(true);
-          const warmup = {
-            ok: true,
-            rms_dbfs: -120,
-            peak_dbfs: -120,
-            sample_rate: 48000,
-            updated_at_ms: Date.now(),
-            detail: "Mic meter warming up...",
-            is_streaming: true,
-            raw_audio_capture: currentRawCaptureStatus(),
-          };
-          micStatusRef.current = warmup;
-          setLocalStatus(warmup);
-          onStatus(warmup);
-        }
-      } catch (error) {
-        const next = {
-          ok: false,
-          rms_dbfs: -120,
-          peak_dbfs: -120,
-          sample_rate: 48000,
-          updated_at_ms: Date.now(),
-          detail: `Mic meter failed: ${String(error?.message || error)}`,
-          is_streaming: false,
-          raw_audio_capture: currentRawCaptureStatus(),
-        };
-        micStatusRef.current = next;
-        setLocalStatus(next);
-        onStatus(next);
-      } finally {
-        if (!cancelled) {
-          setStarting(false);
-        }
-      }
-    }
-
-    void startMicMeter();
-    return () => {
-      cancelled = true;
-      try {
-        micStream.stop();
-      } catch {
-        // Stream may already be stopped during hot reload.
-      }
-    };
-  }, [micStream, onStatus]);
-
   useEffect(() => {
     targetToneHistoryRef.current = [];
     lastTargetToneUpdateRef.current = 0;
@@ -828,7 +852,30 @@ function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureC
   }, [rawCaptureConfigKey]);
 
   return (
-    <View style={styles.micMeterPanel}>
+    <>
+      <MicRecorderHost
+        key={micConfig?.audio_source || "default"}
+        audioSource={micConfig?.audio_source || "default"}
+        micConfig={micConfig}
+        targetToneFrequencyHz={targetToneFrequencyHz}
+        serverUrl={serverUrl}
+        onStatus={onStatus}
+        setLocalStatus={setLocalStatus}
+        setStarting={setStarting}
+        setStreaming={setStreaming}
+        micStatusRef={micStatusRef}
+        micBufferCountRef={micBufferCountRef}
+        micAnalysisSamplesRef={micAnalysisSamplesRef}
+        lowFrequencyHistoryRef={lowFrequencyHistoryRef}
+        lastLowFrequencyUpdateRef={lastLowFrequencyUpdateRef}
+        lastTargetToneUpdateRef={lastTargetToneUpdateRef}
+        targetToneHistoryRef={targetToneHistoryRef}
+        rawCaptureRef={rawCaptureRef}
+        lastMicUiUpdateRef={lastMicUiUpdateRef}
+        currentRawCaptureStatus={currentRawCaptureStatus}
+        uploadRawCaptureIfNeeded={uploadRawCaptureIfNeeded}
+      />
+      <View style={styles.micMeterPanel}>
       <View style={styles.rowBetween}>
         <Text style={styles.commandLine}>Mic meter: {localStatus.detail}</Text>
         <Text style={styles.commandLine}>{starting ? "starting" : streaming ? "streaming" : "idle"}</Text>
@@ -846,6 +893,7 @@ function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureC
         Mic stream: {localStatus.ok ? "streaming" : "stopped"} | Source: {micConfig?.audio_source || "default"}
       </Text>
     </View>
+    </>
   );
 }
 
@@ -1062,40 +1110,136 @@ export default function App() {
           setConnectionDetail("Received stop command from Mac.");
         }
       }
+      return state;
     } catch (error) {
       setConnectionState("disconnected");
       setLastError(String(error?.message || error));
+      return null;
     }
   }
 
   useEffect(() => {
     let cancelled = false;
-    let timer = null;
+    let es = null;
+    let pollTimer = null;
+    let backoffMs = 1000;
 
-    async function tick() {
-      const url = normalizeUrl(serverUrl);
-      if (!url) {
-        return;
-      }
-      await refreshState(url);
-    }
-
-    async function start() {
-      if (!cancelled) {
-        await tick();
-        if (!cancelled) {
-          timer = setInterval(() => {
-            tick();
-          }, 500);
+    function applyState(state) {
+      // Reuse the existing refresh logic by faking an HTTP response object.
+      // refreshState reads the body via response.json() and runs the side
+      // effects (setCurrentState, setMicMeterFromCommand, etc.). We pass the
+      // parsed object directly so the heartbeat path still works.
+      const fake = {
+        ok: true,
+        status: 200,
+        headers: { get: () => "application/json" },
+        json: async () => state,
+        text: async () => JSON.stringify(state),
+      };
+      // refreshState is async; mirror the relevant parts inline.
+      setCurrentState(state);
+      setLastStateRefreshAt(new Date());
+      setConnectionState("connected");
+      setLastError("");
+      setConnectionDetail(`Connected to ${state.base_url}. Revision ${state.revision}.`);
+      void sendHeartbeat(normalizeUrl(serverUrl), state);
+      const revision = Number(state.revision ?? -1);
+      if (revision !== lastSeenRevisionRef.current) {
+        lastSeenRevisionRef.current = revision;
+        setLastCommandChangeAt(new Date());
+        const url = normalizeUrl(serverUrl);
+        if (isPlayToneCommand(state.current_command)) {
+          void playCommand(state.current_command);
+        } else if (state.current_command?.kind === "enable_mic_meter") {
+          setMicMeterFromCommand(true);
+        } else if (state.current_command?.kind === "disable_mic_meter") {
+          setMicMeterFromCommand(false);
+        } else if (state.current_command?.kind === "stop") {
+          void stopPlayback();
+          setConnectionDetail("Received stop command from Mac.");
         }
       }
     }
 
-    start();
+    async function start() {
+      const url = normalizeUrl(serverUrl);
+      if (!url || cancelled) {
+        return;
+      }
+      // Initial fetch to seed the UI.
+      try {
+        await refreshState(url);
+      } catch (error) {
+        // refreshState already updates connectionState on failure.
+      }
+      if (cancelled) {
+        return;
+      }
+      // Open the SSE stream. EventSource handles reconnect internally; we use
+      // its onerror handler to fall back to polling if the connection cannot
+      // be established (e.g. older server build).
+      const streamUrl = `${url}/api/state-stream`;
+      try {
+        es = new EventSource(streamUrl);
+        es.addEventListener("snapshot", (event) => {
+          if (cancelled) {
+            return;
+          }
+          try {
+            const data = JSON.parse(event.data);
+            applyState(data);
+            backoffMs = 1000;
+          } catch (error) {
+            console.log(`[state-stream] bad snapshot: ${String(error?.message || error)}`);
+          }
+        });
+        es.onerror = () => {
+          if (cancelled || !es) {
+            return;
+          }
+          console.log("[state-stream] error, falling back to polling");
+          try {
+            es.close();
+          } catch {
+            // ignore
+          }
+          es = null;
+          // Slow polling fallback so the UI still updates if SSE is unavailable.
+          pollTimer = setInterval(async () => {
+            if (cancelled) {
+              return;
+            }
+            const ok = await refreshState(url);
+            if (ok) {
+              backoffMs = Math.min(backoffMs * 2, 10000);
+            }
+          }, Math.max(backoffMs, 1000));
+        };
+      } catch (error) {
+        // EventSource constructor failed; use polling.
+        pollTimer = setInterval(() => {
+          if (cancelled) {
+            return;
+          }
+          void refreshState(url);
+        }, 1000);
+      }
+    }
+
+    void start();
     return () => {
       cancelled = true;
-      if (timer) {
-        clearInterval(timer);
+      if (es) {
+        try {
+          es.close();
+        } catch {
+          // ignore
+        }
+        es = null;
+      }
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
       }
       void stopPlayback();
     };
