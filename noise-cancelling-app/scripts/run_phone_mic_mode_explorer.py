@@ -13,17 +13,29 @@ from pathlib import Path
 from typing import Any
 import urllib.request
 
+import sounddevice as sd
+
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from run_phone_quiet_spot_search import (
+    Candidate,
+    SineCallback,
+    ToneState,
+    collect_score,
+    low_frequency_estimate_from_status,
+    numeric_or_none,
+)
 from src.phone_noise_lab import (
     build_mic_meter_command,
     make_command_id,
+    resolve_sounddevice_output_device_spec,
     post_phone_command,
     wait_for_phone_mic_meter_ready,
     write_json,
 )
+from src.phone_lab_setup import ensure_macos_output_volume
 
 PREPARE_SCRIPT = ROOT / "scripts" / "prepare_phone_testbed.py"
 
@@ -71,7 +83,106 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--capture-sec", type=float, default=0.5)
     parser.add_argument("--wait-sec", type=float, default=60.0)
     parser.add_argument("--sources", nargs="+", default=AUDIO_SOURCES, help="List of Android audio sources to explore")
+    parser.add_argument("--tone-output-device", default="MacBook Pro Speakers")
+    parser.add_argument("--tone-frequency-hz", type=float, default=180.0)
+    parser.add_argument("--tone-amplitude", type=float, default=0.04)
+    parser.add_argument("--tone-sample-rate", type=int, default=44100)
+    parser.add_argument("--tone-mac-output-volume", type=int, default=70)
+    parser.add_argument("--tone-warmup-sec", type=float, default=0.5)
+    parser.add_argument("--tone-measure-sec", type=float, default=1.5)
+    parser.add_argument("--tone-poll-sec", type=float, default=0.25)
+    parser.add_argument("--min-tone-delta-db", type=float, default=6.0)
     return parser.parse_args()
+
+
+def measure_tone_response(
+    source: str,
+    *,
+    server_url: str,
+    tone_output_device: str,
+    tone_frequency_hz: float,
+    tone_amplitude: float,
+    tone_sample_rate: int,
+    tone_mac_output_volume: int,
+    tone_warmup_sec: float,
+    tone_measure_sec: float,
+    tone_poll_sec: float,
+    min_tone_delta_db: float,
+) -> dict[str, Any]:
+    tone_device_index, tone_device_name = resolve_sounddevice_output_device_spec(
+        tone_output_device,
+        role="tone",
+    )
+    mac_volume_result = ensure_macos_output_volume(tone_mac_output_volume)
+    post_phone_command(
+        server_url,
+        build_mic_meter_command(
+            True,
+            mic_config={"audio_source": source},
+            target_tone_frequency_hz=tone_frequency_hz,
+        ),
+    )
+    wait_for_phone_mic_meter_ready(server_url)
+
+    tone_state = ToneState(tone_frequency_hz, 0.0, 0.0)
+    ambient_score: dict[str, Any] | None = None
+    tone_score: dict[str, Any] | None = None
+    stream = sd.OutputStream(
+        device=tone_device_index,
+        channels=2,
+        samplerate=tone_sample_rate,
+        dtype="float32",
+        callback=SineCallback(tone_state, tone_sample_rate),
+    )
+    with stream:
+        tone_state.set(tone_frequency_hz, 0.0, 0.0)
+        time.sleep(tone_warmup_sec)
+        ambient_score = collect_score(
+            server_url=server_url,
+            duration_sec=tone_measure_sec,
+            poll_sec=tone_poll_sec,
+            phase=f"{source}_tone_ambient",
+            candidate=Candidate(tone_frequency_hz, 0.0, 0.0),
+        )
+        tone_state.set(tone_frequency_hz, tone_amplitude, 0.0)
+        time.sleep(tone_warmup_sec)
+        tone_score = collect_score(
+            server_url=server_url,
+            duration_sec=tone_measure_sec,
+            poll_sec=tone_poll_sec,
+            phase=f"{source}_tone_{tone_amplitude:g}",
+            candidate=Candidate(tone_frequency_hz, tone_amplitude, 0.0),
+        )
+
+    ambient_rms = numeric_or_none(ambient_score.get("rms_mean_dbfs")) if ambient_score is not None else None
+    ambient_tone = numeric_or_none(ambient_score.get("tone_mag_mean_dbfs")) if ambient_score is not None else None
+    tone_rms = numeric_or_none(tone_score.get("rms_mean_dbfs")) if tone_score is not None else None
+    tone_tone = numeric_or_none(tone_score.get("tone_mag_mean_dbfs")) if tone_score is not None else None
+    rms_delta_db = tone_rms - ambient_rms if tone_rms is not None and ambient_rms is not None else None
+    tone_delta_db = tone_tone - ambient_tone if tone_tone is not None and ambient_tone is not None else None
+    heartbeat = fetch_json(f"{server_url}/api/phone-heartbeat")
+    estimate = low_frequency_estimate_from_status(heartbeat.get("status", {}))
+    visible = isinstance(tone_delta_db, (int, float)) and tone_delta_db >= min_tone_delta_db
+
+    return {
+        "tone_output_device": tone_device_index,
+        "tone_output_device_name": tone_device_name,
+        "tone_frequency_hz": float(tone_frequency_hz),
+        "tone_amplitude": float(tone_amplitude),
+        "tone_sample_rate": int(tone_sample_rate),
+        "tone_mac_output_volume": int(tone_mac_output_volume),
+        "tone_mac_output_volume_result": mac_volume_result,
+        "ambient_score": ambient_score,
+        "tone_score": tone_score,
+        "ambient_rms_dbfs": ambient_rms,
+        "ambient_tone_mag_dbfs": ambient_tone,
+        "tone_rms_dbfs": tone_rms,
+        "tone_tone_mag_dbfs": tone_tone,
+        "rms_delta_db": rms_delta_db,
+        "tone_delta_db": tone_delta_db,
+        "tone_visible": bool(visible),
+        "low_frequency_estimate": estimate,
+    }
 
 
 def explore_mode(
@@ -81,6 +192,15 @@ def explore_mode(
     sample_rate: int,
     capture_sec: float,
     wait_sec: float,
+    tone_output_device: str,
+    tone_frequency_hz: float,
+    tone_amplitude: float,
+    tone_sample_rate: int,
+    tone_mac_output_volume: int,
+    tone_warmup_sec: float,
+    tone_measure_sec: float,
+    tone_poll_sec: float,
+    min_tone_delta_db: float,
 ) -> dict[str, Any]:
     print(f"\n>>> Exploring mode: {source}", flush=True)
 
@@ -131,9 +251,25 @@ def explore_mode(
         heartbeat = fetch_json(f"{server_url}/api/phone-heartbeat")
         captured_status = heartbeat.get("status", {}).get("mic_meter")
 
+    print(f"[{source}] running tone probe...", flush=True)
+    tone_probe = measure_tone_response(
+        source,
+        server_url=server_url,
+        tone_output_device=tone_output_device,
+        tone_frequency_hz=tone_frequency_hz,
+        tone_amplitude=tone_amplitude,
+        tone_sample_rate=tone_sample_rate,
+        tone_mac_output_volume=tone_mac_output_volume,
+        tone_warmup_sec=tone_warmup_sec,
+        tone_measure_sec=tone_measure_sec,
+        tone_poll_sec=tone_poll_sec,
+        min_tone_delta_db=min_tone_delta_db,
+    )
+
     return {
         "source": source,
         "captured_status": captured_status,
+        "tone_probe": tone_probe,
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
     }
 
@@ -185,6 +321,15 @@ def main() -> int:
             sample_rate=sample_rate,
             capture_sec=args.capture_sec,
             wait_sec=args.wait_sec,
+            tone_output_device=args.tone_output_device,
+            tone_frequency_hz=args.tone_frequency_hz,
+            tone_amplitude=args.tone_amplitude,
+            tone_sample_rate=args.tone_sample_rate,
+            tone_mac_output_volume=args.tone_mac_output_volume,
+            tone_warmup_sec=args.tone_warmup_sec,
+            tone_measure_sec=args.tone_measure_sec,
+            tone_poll_sec=args.tone_poll_sec,
+            min_tone_delta_db=args.min_tone_delta_db,
         )
         results.append(result)
 
@@ -204,11 +349,12 @@ def main() -> int:
 
     # Summary table
     print("\nSummary:")
-    print(f"{'Source':<20} | {'Active Source':<20} | {'AGC':<5} | {'NS':<5} | {'AEC':<5} | {'Status'}")
-    print("-" * 85)
+    print(f"{'Source':<20} | {'Active Source':<20} | {'AGC':<5} | {'NS':<5} | {'AEC':<5} | {'Tone Δ':<8} | {'Status'}")
+    print("-" * 100)
     for res in results:
         src = res["source"]
         status = res["captured_status"] or {}
+        tone_probe = res.get("tone_probe") or {}
         active_config = status.get("active_mic_config")
         if not isinstance(active_config, dict):
             active_config = {}
@@ -218,8 +364,10 @@ def main() -> int:
         ns = "ON" if effects.get("ns_enabled") else "OFF"
         aec = "ON" if effects.get("aec_enabled") else "OFF"
         uploaded = "OK" if (status.get("raw_audio_capture") or {}).get("uploaded") else "FAIL"
+        tone_delta = tone_probe.get("tone_delta_db")
+        tone_delta_text = "n/a" if tone_delta is None else f"{float(tone_delta):.1f}"
 
-        print(f"{src:<20} | {active_src:<20} | {agc:<5} | {ns:<5} | {aec:<5} | {uploaded}")
+        print(f"{src:<20} | {active_src:<20} | {agc:<5} | {ns:<5} | {aec:<5} | {tone_delta_text:<8} | {uploaded}")
 
     return 0
 
