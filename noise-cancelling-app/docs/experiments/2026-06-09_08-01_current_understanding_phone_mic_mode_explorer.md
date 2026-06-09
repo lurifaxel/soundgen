@@ -11,17 +11,19 @@
 - The probe defaults to `MacBook Pro Speakers` for tone generation.
 - The prep path now waits for `screen=phone-noise-source`, `connection_state=connected`, `audio_primed=true`, and mic-meter readiness.
 - The tone phase now waits for the requested mic source before scoring.
+- The live rerun showed all three requested modes work, but `default` had the least-bad tone delta in this room.
 
 ## What Seems Non-Viable
 - Scoring a mic source before the requested source is confirmed.
 - Treating a stale heartbeat as proof that the app is ready.
+- Assuming `unprocessed` or `mic` will be better than `default` without a room-specific tone test.
 
 ## What Still Looks Plausible
-- `default`, `unprocessed`, `mic`, and other Android audio sources may still differ meaningfully once the app is fully ready.
-- Tone-delta ranking should be more informative than ambient RMS alone.
+- `default` remains the safest current choice for tone pickup in this room.
+- Tone-delta ranking is more informative than ambient RMS alone.
 
 ## Current Constraint
-- The real-device rerun is still needed to confirm whether the app-ready gate and source confirmation make the non-default modes trustworthy.
+- The current room and phone placement do not make the non-default sources outperform `default`.
 
 ## Algorithm Overview
 - The explorer prepares the phone, enables the mic meter, waits for app readiness, confirms the requested audio source, then scores ambient and tone windows.
@@ -32,17 +34,19 @@
 - `tone delta`: the tone magnitude difference between ambient and tone windows.
 
 ## Most Useful Next Experiments
-- Rerun `scripts/run_phone_mic_mode_explorer.py` with `default`, `unprocessed`, and `mic`.
-- Extend the run to the other Android sources only after the first three modes are trustworthy.
+- Re-run the tone probe after moving the phone or speaker if a different source mode is still worth checking.
+- Otherwise, stop spending time on Android mic-source exploration and move on to source placement or volume tuning.
 
 ## What To Change
 - Keep the readiness gates strict.
 - Compare modes by tone delta after source confirmation.
 - Keep the tone probe on the MacBook Pro Speakers by default.
+- Prefer `default` for now if the goal is stronger tone pickup in this room.
 
 ## What Not To Spend Time On
 - Ambient-only rankings without a tone source.
 - Scoring a mode before the app confirms the requested source.
+- Chasing `unprocessed` or `mic` as a universal improvement over `default`.
 
 ## Evidence Links
 - [2026-06-08_20-51_phone_mic_mode_tone_probe.md](/Users/axel/Dev/soundgen/noise-cancelling-app/docs/experiments/2026-06-08_20-51_phone_mic_mode_tone_probe.md)
@@ -51,4 +55,4 @@
 
 ## Notes
 - The white-screen symptom pointed to a readiness gate that was too weak.
-- The next rerun should tell us whether the non-default mic sources really work on-device.
+- The real-device rerun confirmed the modes work, but they do not improve tone pickup in this room.

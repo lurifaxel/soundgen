@@ -61,6 +61,47 @@ def test_explore_mode_handles_null_active_mic_config(tmp_path: Path, monkeypatch
     assert result["captured_status"]["active_mic_config"]["audio_source"] == "default"
 
 
+def test_explore_mode_handles_null_raw_audio_capture(tmp_path: Path, monkeypatch) -> None:
+    heartbeats = [
+        {"status": {"mic_meter": {"active_mic_config": {"audio_source": "default"}, "raw_audio_capture": None}}},
+        {"status": {"mic_meter": {"active_mic_config": {"audio_source": "default"}, "raw_audio_capture": {"capture_id": "raw_default", "uploaded": True}}}},
+    ]
+    last_heartbeat = heartbeats[-1]
+
+    def fake_post_phone_command(server_url: str, payload: dict[str, object], timeout_sec: float = 10.0) -> dict[str, object]:  # noqa: ARG001
+        return {"ok": True}
+
+    def fake_fetch_json(url: str, timeout_sec: float = 3.0) -> dict[str, object]:  # noqa: ARG001
+        nonlocal last_heartbeat
+        if heartbeats:
+            last_heartbeat = heartbeats.pop(0)
+        return last_heartbeat
+
+    monkeypatch.setattr(explorer, "post_phone_command", fake_post_phone_command)
+    monkeypatch.setattr(explorer, "fetch_json", fake_fetch_json)
+    monkeypatch.setattr(explorer, "make_command_id", lambda prefix: f"{prefix}_123")
+    monkeypatch.setattr(explorer.time, "sleep", lambda *_args, **_kwargs: None)
+
+    result = explorer.explore_mode(
+        "default",
+        server_url="http://127.0.0.1:8765",
+        sample_rate=48_000,
+        capture_sec=0.5,
+        wait_sec=1.0,
+        tone_output_device="MacBook Pro Speakers",
+        tone_frequency_hz=180.0,
+        tone_amplitude=0.04,
+        tone_sample_rate=44_100,
+        tone_mac_output_volume=70,
+        tone_warmup_sec=0.0,
+        tone_measure_sec=0.25,
+        tone_poll_sec=0.0,
+        min_tone_delta_db=6.0,
+    )
+
+    assert result["captured_status"]["raw_audio_capture"]["capture_id"] == "raw_default"
+
+
 def test_build_prepare_command_requests_phone_server_restart(tmp_path: Path) -> None:
     args = type(
         "Args",

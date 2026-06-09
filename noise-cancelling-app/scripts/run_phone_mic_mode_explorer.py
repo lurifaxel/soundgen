@@ -261,8 +261,10 @@ def explore_mode(
         if not isinstance(active_config, dict):
             active_config = {}
         if active_config.get("audio_source") == source:
-            raw_capture = mic_meter.get("raw_audio_capture", {})
-            if raw_capture.get("capture_id") == capture_id and (raw_capture.get("uploaded") or raw_capture.get("error")):
+            raw_capture = mic_meter.get("raw_audio_capture")
+            if isinstance(raw_capture, dict) and raw_capture.get("capture_id") == capture_id and (
+                raw_capture.get("uploaded") or raw_capture.get("error")
+            ):
                 captured_status = mic_meter
                 print(f"[{source}] capture completed (uploaded={raw_capture.get('uploaded')})", flush=True)
                 break

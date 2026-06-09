@@ -59,6 +59,12 @@ The tone phase still reports no tone delta because the probe is too timid or the
 - `runs/phone_mic_mode_explorer/.../report.json`
 
 ## Results
+The live rerun completed on the real device with all three requested modes:
+
+- `default` -> `default`, `Tone Δ = -5.3 dB`, `Status = OK`
+- `unprocessed` -> `unprocessed`, `Tone Δ = -23.1 dB`, `Status = OK`
+- `mic` -> `mic`, `Tone Δ = -14.1 dB`, `Status = OK`
+
 The explorer now waits for the requested mic source to become active before tone scoring. The prep flow now also waits for the app to report `screen=phone-noise-source`, `connection_state=connected`, and `audio_primed=true`.
 
 Unit tests passed for the explorer, the phone noise lab server, and the prep flow.
@@ -67,10 +73,10 @@ Unit tests passed for the explorer, the phone noise lab server, and the prep flo
 Keep the tone probe, but require app-ready confirmation before scoring.
 
 ## Conclusion
-The prior tone results were not trustworthy because the explorer could score before the requested mic source was confirmed. The white-screen symptom also showed that the prep gate was too weak. Both gaps are now closed in code, but the real-device rerun is still pending.
+The prior tone results were not trustworthy because the explorer could score before the requested mic source was confirmed. The white-screen symptom also showed that the prep gate was too weak. Both gaps are now closed in code. The rerun showed all three modes are actually selectable, but none improved tone pickup. `default` was least bad on tone delta.
 
 ## Next Step
-Rerun the mic mode explorer on the real device and compare tone delta across modes after app-ready and source confirmation.
+Decide whether to keep exploring Android mic sources or stop at `default`, since the non-default modes were worse for tone pickup in this room.
 
 ## Notes
-The earlier explorer runs showed real source switching. The missing piece is a controlled tone measurement per source mode.
+The earlier explorer runs showed real source switching. The missing piece was a controlled tone measurement per source mode, and that is now measured. The result does not support `unprocessed` or `mic` as better ambient-pickup modes in this room.
