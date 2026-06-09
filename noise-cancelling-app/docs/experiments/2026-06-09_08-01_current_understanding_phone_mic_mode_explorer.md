@@ -2,7 +2,7 @@
 
 ## Snapshot
 - Status: `active`
-- Last updated: `2026-06-09 08:01 UTC`
+- Last updated: `2026-06-09 08:35 UTC`
 - Scope: what the mic mode explorer has established about Android mic-source selection, app readiness, and tone scoring.
 
 ## What We Know
@@ -11,12 +11,14 @@
 - The probe defaults to `MacBook Pro Speakers` for tone generation.
 - The prep path now waits for `screen=phone-noise-source`, `connection_state=connected`, `audio_primed=true`, and mic-meter readiness.
 - The tone phase now waits for the requested mic source before scoring.
-- The live rerun showed all three requested modes work, but `default` had the least-bad tone delta in this room.
+- A clean disable-and-reenable reset between modes made the source switching stable across runs.
+- The final rerun showed all three requested modes work, but `default` still had the least-bad tone delta in this room.
 
 ## What Seems Non-Viable
 - Scoring a mic source before the requested source is confirmed.
 - Treating a stale heartbeat as proof that the app is ready.
 - Assuming `unprocessed` or `mic` will be better than `default` without a room-specific tone test.
+- Assuming the mode state is reliable without a reset between runs.
 
 ## What Still Looks Plausible
 - `default` remains the safest current choice for tone pickup in this room.
@@ -42,6 +44,7 @@
 - Compare modes by tone delta after source confirmation.
 - Keep the tone probe on the MacBook Pro Speakers by default.
 - Prefer `default` for now if the goal is stronger tone pickup in this room.
+- Keep the explicit disable-and-reenable reset between modes.
 
 ## What Not To Spend Time On
 - Ambient-only rankings without a tone source.
@@ -55,4 +58,4 @@
 
 ## Notes
 - The white-screen symptom pointed to a readiness gate that was too weak.
-- The real-device rerun confirmed the modes work, but they do not improve tone pickup in this room.
+- The real-device reruns confirmed the modes work, but they do not improve tone pickup in this room.

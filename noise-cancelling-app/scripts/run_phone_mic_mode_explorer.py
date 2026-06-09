@@ -97,6 +97,27 @@ def wait_for_requested_mic_source(
     )
 
 
+def wait_for_phone_state_command_kind(
+    server_url: str,
+    command_kind: str,
+    *,
+    timeout_sec: float,
+    poll_sec: float = 0.25,
+) -> dict[str, Any]:
+    deadline = time.time() + timeout_sec
+    last_status: dict[str, Any] | None = None
+    while time.time() < deadline:
+        state = fetch_json(f"{server_url}/api/state")
+        current_command = state.get("current_command", {})
+        if isinstance(current_command, dict) and current_command.get("kind") == command_kind:
+            return state if isinstance(state, dict) else {}
+        last_status = state if isinstance(state, dict) else None
+        time.sleep(poll_sec)
+    raise RuntimeError(
+        f"phone state did not report command kind {command_kind!r} before timeout: {last_status or '<missing>'}"
+    )
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server-port", type=int, default=8765)
@@ -230,6 +251,10 @@ def explore_mode(
 
     capture_id = make_command_id(f"raw_{source}")
     capture_label = f"explorer_{source}"
+
+    post_phone_command(server_url, build_mic_meter_command(False))
+    wait_for_phone_state_command_kind(server_url, "disable_mic_meter", timeout_sec=max(2.0, wait_sec / 3.0))
+    time.sleep(min(1.0, max(0.25, wait_sec / 12.0)))
 
     command = build_mic_meter_command(
         True,

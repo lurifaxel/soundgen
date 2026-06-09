@@ -18,6 +18,7 @@ spec.loader.exec_module(explorer)
 
 def test_explore_mode_handles_null_active_mic_config(tmp_path: Path, monkeypatch) -> None:
     heartbeats = [
+        {"status": {"mic_meter": {"ok": False, "active_mic_config": None, "raw_audio_capture": None}}},
         {"status": {"mic_meter": {"active_mic_config": None, "raw_audio_capture": {"capture_id": "raw_default", "uploaded": False}}}},
         {"status": {"mic_meter": {"active_mic_config": {"audio_source": "default"}, "raw_audio_capture": {"capture_id": "raw_default", "uploaded": True}}}},
     ]
@@ -30,6 +31,8 @@ def test_explore_mode_handles_null_active_mic_config(tmp_path: Path, monkeypatch
 
     def fake_fetch_json(url: str, timeout_sec: float = 3.0) -> dict[str, object]:  # noqa: ARG001
         nonlocal last_heartbeat
+        if url.endswith("/api/state"):
+            return {"current_command": {"kind": "disable_mic_meter"}}
         if heartbeats:
             last_heartbeat = heartbeats.pop(0)
         return last_heartbeat
@@ -56,13 +59,15 @@ def test_explore_mode_handles_null_active_mic_config(tmp_path: Path, monkeypatch
         min_tone_delta_db=6.0,
     )
 
-    assert calls[0]["kind"] == "enable_mic_meter"
-    assert calls[0]["mic_config"] == {"audio_source": "default"}
+    assert calls[0]["kind"] == "disable_mic_meter"
+    assert calls[1]["kind"] == "enable_mic_meter"
+    assert calls[1]["mic_config"] == {"audio_source": "default"}
     assert result["captured_status"]["active_mic_config"]["audio_source"] == "default"
 
 
 def test_explore_mode_handles_null_raw_audio_capture(tmp_path: Path, monkeypatch) -> None:
     heartbeats = [
+        {"status": {"mic_meter": {"ok": False, "active_mic_config": None, "raw_audio_capture": None}}},
         {"status": {"mic_meter": {"active_mic_config": {"audio_source": "default"}, "raw_audio_capture": None}}},
         {"status": {"mic_meter": {"active_mic_config": {"audio_source": "default"}, "raw_audio_capture": {"capture_id": "raw_default", "uploaded": True}}}},
     ]
@@ -73,6 +78,8 @@ def test_explore_mode_handles_null_raw_audio_capture(tmp_path: Path, monkeypatch
 
     def fake_fetch_json(url: str, timeout_sec: float = 3.0) -> dict[str, object]:  # noqa: ARG001
         nonlocal last_heartbeat
+        if url.endswith("/api/state"):
+            return {"current_command": {"kind": "disable_mic_meter"}}
         if heartbeats:
             last_heartbeat = heartbeats.pop(0)
         return last_heartbeat
@@ -100,6 +107,28 @@ def test_explore_mode_handles_null_raw_audio_capture(tmp_path: Path, monkeypatch
     )
 
     assert result["captured_status"]["raw_audio_capture"]["capture_id"] == "raw_default"
+
+
+def test_wait_for_phone_state_command_kind(monkeypatch) -> None:
+    states = [
+        {"current_command": {"kind": "enable_mic_meter"}},
+        {"current_command": {"kind": "disable_mic_meter"}},
+    ]
+
+    def fake_fetch_json(url: str, timeout_sec: float = 3.0) -> dict[str, object]:  # noqa: ARG001
+        return states.pop(0)
+
+    monkeypatch.setattr(explorer, "fetch_json", fake_fetch_json)
+    monkeypatch.setattr(explorer.time, "sleep", lambda *_args, **_kwargs: None)
+
+    status = explorer.wait_for_phone_state_command_kind(
+        "http://127.0.0.1:8765",
+        "disable_mic_meter",
+        timeout_sec=1.0,
+        poll_sec=0.0,
+    )
+
+    assert status["current_command"]["kind"] == "disable_mic_meter"
 
 
 def test_build_prepare_command_requests_phone_server_restart(tmp_path: Path) -> None:

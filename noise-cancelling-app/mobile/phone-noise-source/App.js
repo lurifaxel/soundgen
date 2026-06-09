@@ -998,6 +998,26 @@ export default function App() {
 
   function setMicMeterFromCommand(enabled) {
     setMicMeterEnabled(Boolean(enabled));
+    if (!enabled) {
+      const next = {
+        ok: false,
+        rms_dbfs: -120,
+        peak_dbfs: -120,
+        sample_rate: 48000,
+        updated_at_ms: Date.now(),
+        detail: "Mic meter disabled from the Mac control path.",
+        is_streaming: false,
+        active_mic_config: null,
+        audio_effects: null,
+        low_frequency_estimate: null,
+        low_frequency_telemetry: null,
+        target_tone_estimate: null,
+        target_tone_telemetry: null,
+        raw_audio_capture: null,
+      };
+      micStatusRef.current = next;
+      setMicStatus(next);
+    }
     setConnectionDetail(
       enabled
         ? "Mic meter enabled from the Mac control path."
