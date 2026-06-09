@@ -74,6 +74,29 @@ def fetch_json(url: str, timeout_sec: float = 3.0) -> dict[str, Any]:
         return {}
 
 
+def wait_for_requested_mic_source(
+    server_url: str,
+    source: str,
+    *,
+    timeout_sec: float,
+    poll_sec: float = 0.25,
+) -> dict[str, Any]:
+    deadline = time.time() + timeout_sec
+    last_status: dict[str, Any] | None = None
+    while time.time() < deadline:
+        heartbeat = fetch_json(f"{server_url}/api/phone-heartbeat")
+        status = heartbeat.get("status", {})
+        mic_meter = status.get("mic_meter", {})
+        active_config = mic_meter.get("active_mic_config")
+        if isinstance(active_config, dict) and active_config.get("audio_source") == source:
+            return mic_meter if isinstance(mic_meter, dict) else {}
+        last_status = mic_meter if isinstance(mic_meter, dict) else None
+        time.sleep(poll_sec)
+    raise RuntimeError(
+        f"mic source {source!r} did not become active before timeout: {last_status or '<missing>'}"
+    )
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server-port", type=int, default=8765)
@@ -123,6 +146,7 @@ def measure_tone_response(
         ),
     )
     wait_for_phone_mic_meter_ready(server_url)
+    wait_for_requested_mic_source(server_url, source, timeout_sec=max(2.0, tone_warmup_sec + tone_measure_sec))
 
     tone_state = ToneState(tone_frequency_hz, 0.0, 0.0)
     ambient_score: dict[str, Any] | None = None
@@ -252,19 +276,29 @@ def explore_mode(
         captured_status = heartbeat.get("status", {}).get("mic_meter")
 
     print(f"[{source}] running tone probe...", flush=True)
-    tone_probe = measure_tone_response(
-        source,
-        server_url=server_url,
-        tone_output_device=tone_output_device,
-        tone_frequency_hz=tone_frequency_hz,
-        tone_amplitude=tone_amplitude,
-        tone_sample_rate=tone_sample_rate,
-        tone_mac_output_volume=tone_mac_output_volume,
-        tone_warmup_sec=tone_warmup_sec,
-        tone_measure_sec=tone_measure_sec,
-        tone_poll_sec=tone_poll_sec,
-        min_tone_delta_db=min_tone_delta_db,
-    )
+    try:
+        tone_probe = measure_tone_response(
+            source,
+            server_url=server_url,
+            tone_output_device=tone_output_device,
+            tone_frequency_hz=tone_frequency_hz,
+            tone_amplitude=tone_amplitude,
+            tone_sample_rate=tone_sample_rate,
+            tone_mac_output_volume=tone_mac_output_volume,
+            tone_warmup_sec=tone_warmup_sec,
+            tone_measure_sec=tone_measure_sec,
+            tone_poll_sec=tone_poll_sec,
+            min_tone_delta_db=min_tone_delta_db,
+        )
+    except Exception as exc:
+        tone_probe = {
+            "tone_output_device_name": tone_output_device,
+            "tone_frequency_hz": float(tone_frequency_hz),
+            "tone_amplitude": float(tone_amplitude),
+            "tone_visible": False,
+            "error": str(exc),
+        }
+        print(f"[{source}] tone probe failed: {exc}", flush=True)
 
     return {
         "source": source,

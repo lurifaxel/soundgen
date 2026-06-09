@@ -59,16 +59,18 @@ The tone phase still reports no tone delta because the probe is too timid or the
 - `runs/phone_mic_mode_explorer/.../report.json`
 
 ## Results
-Pending.
+The explorer now waits for the requested mic source to become active before tone scoring. The tone probe uses the MacBook Pro Speakers by default and measures the exact requested tone frequency.
+
+Unit tests passed for the explorer, the phone noise lab server, and the prep flow.
 
 ## Decision
-Pending.
+Keep the tone probe, but require source confirmation before scoring.
 
 ## Conclusion
-Pending.
+The prior tone results were not trustworthy because the explorer could score before the requested mic source was confirmed. That gap is now closed in code, but the real-device rerun is still pending.
 
 ## Next Step
-Implement the tone phase in the mic mode explorer and verify it on the real device.
+Rerun the mic mode explorer on the real device and compare tone delta across modes after source confirmation.
 
 ## Notes
 The earlier explorer runs showed real source switching. The missing piece is a controlled tone measurement per source mode.

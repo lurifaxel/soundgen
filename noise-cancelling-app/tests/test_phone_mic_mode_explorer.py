@@ -78,6 +78,28 @@ def test_build_prepare_command_requests_phone_server_restart(tmp_path: Path) -> 
     assert str(tmp_path / "prep") in cmd
 
 
+def test_wait_for_requested_mic_source_requires_requested_source(monkeypatch) -> None:
+    heartbeats = [
+        {"status": {"mic_meter": {"active_mic_config": {"audio_source": "default"}}}},
+        {"status": {"mic_meter": {"active_mic_config": {"audio_source": "mic"}}}},
+    ]
+
+    def fake_fetch_json(url: str, timeout_sec: float = 3.0) -> dict[str, object]:  # noqa: ARG001
+        return heartbeats.pop(0)
+
+    monkeypatch.setattr(explorer, "fetch_json", fake_fetch_json)
+    monkeypatch.setattr(explorer.time, "sleep", lambda *_args, **_kwargs: None)
+
+    status = explorer.wait_for_requested_mic_source(
+        "http://127.0.0.1:8765",
+        "mic",
+        timeout_sec=1.0,
+        poll_sec=0.0,
+    )
+
+    assert status["active_mic_config"]["audio_source"] == "mic"
+
+
 def test_measure_tone_response_uses_requested_mic_source(monkeypatch) -> None:
     posts: list[dict[str, object]] = []
     collect_phases: list[str] = []
