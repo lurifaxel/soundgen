@@ -14,8 +14,8 @@ import {
   requestRecordingPermissionsAsync,
   setAudioModeAsync,
   useAudioPlayer,
-  useAudioStream,
 } from "expo-audio";
+import { usePcmMicStream } from "expo-pcm-mic-source";
 
 const DEFAULT_SERVER_URL = process.env.EXPO_PUBLIC_PHONE_LAB_SERVER_URL || "http://127.0.0.1:8765";
 const LOW_FREQ_MIN_HZ = 40;
@@ -354,7 +354,7 @@ function MicRecorderHost({
     currentRawCaptureStatus,
     uploadRawCaptureIfNeeded,
   }) {
-      const { stream: micStream } = useAudioStream({
+      const { stream: micStream } = usePcmMicStream({
         sampleRate: 48000,
         channels: 1,
         encoding: "int16",
@@ -591,6 +591,20 @@ function MicRecorderHost({
           }
         };
       }, [micStream, onStatus]);
+
+      useEffect(() => {
+        if (!micStream || typeof micStream.setAudioSource !== "function") {
+          return;
+        }
+        try {
+          // Reconfigure the same AudioRecord for the new source; do not recreate the host.
+          void micStream.setAudioSource(micConfig?.audio_source || "default");
+        } catch (error) {
+          console.log(
+            `[mic-source] setAudioSource failed for ${micConfig?.audio_source || "default"}: ${String(error?.message || error)}`,
+          );
+        }
+      }, [micStream, micConfig?.audio_source]);
 }
 
 function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureConfig, rawCaptureConfigKey, micConfig }) {
@@ -854,7 +868,6 @@ function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureC
   return (
     <>
       <MicRecorderHost
-        key={micConfig?.audio_source || "default"}
         audioSource={micConfig?.audio_source || "default"}
         micConfig={micConfig}
         targetToneFrequencyHz={targetToneFrequencyHz}
