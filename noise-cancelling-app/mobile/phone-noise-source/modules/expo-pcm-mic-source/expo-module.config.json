@@ -1,6 +1,7 @@
 {
   "platforms": ["android"],
   "android": {
-    "name": "ExpoPcmMicSource"
+    "name": "ExpoPcmMicSource",
+    "modules": ["expo.modules.pcm_mic_source.PcmMicSourceModule"]
   }
 }
