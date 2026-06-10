@@ -46,3 +46,11 @@ Out of scope per ADR. iOS `useAudioStream` is not on the critical path for this 
 ## Open (requires the phone + dev-client rebuild)
 - `npx expo run:android` (or `npm run android`) against the LG H870 to rebuild the dev client.
 - 1x5x1 smoke test per ADR confirmation checklist.
+
+## Update 2026-06-10 (server-side test)
+- Added `tests/test_pcm_mic_source_server.py` with a parametrized round-trip test, one per `MediaRecorder.AudioSource` value the module exposes. Asserts the server stores a WAV + metadata sidecar and the WAV decodes at the requested rate. Server-side only; cannot run the Android `AudioRecord` itself.
+
+## Update 2026-06-10 (on-device integration test)
+- Added `scripts/run_pcm_mic_source_smoke.py`: server-driven 1x5x1 smoke. Calls `prepare_phone_testbed.py`, then for each of the five sources arms a `~1s` raw capture, posts `enable_mic_meter` with `mic_config.audio_source = <source>`, polls the phone heartbeat until the capture uploads, and disables the meter before moving on. Writes a per-run `report.json` under the output dir.
+- Added `tests/test_pcm_mic_source_integration.py`: subprocesses the smoke and asserts, per source, that the WAV decodes at the requested rate, the label carries the source name, the recorded RMS is above `1e-4` (-80 dBFS silence floor), and the duration matches the requested window. Gated behind `ANC_RUN_PHONE_INTEGRATION=1` so the default `pytest tests/` does not need the phone.
+- How to run: `./.venv/bin/python scripts/run_pcm_mic_source_smoke.py --output-dir runs/pcm_mic_source_smoke` for a manual run, or `ANC_RUN_PHONE_INTEGRATION=1 ./.venv/bin/python -m pytest tests/test_pcm_mic_source_integration.py -v` for pytest. Either needs the LG H870 + dev client rebuilt with the new module.

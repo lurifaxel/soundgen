@@ -1,0 +1,250 @@
+#!/usr/bin/env python3
+"""Run a 1x5x1 on-device smoke for the new expo-pcm-mic-source module.
+
+For each of the five MediaRecorder.AudioSource values the module supports, the
+script arms a raw capture, posts `enable_mic_meter` with that source, waits for
+the WAV to land on the server, then disables the meter and moves on. The
+script writes a report.json with the per-source artifact paths so the pytest
+test (or a human) can assert against them.
+
+This is a server-driven smoke. The phone app does the actual AudioRecord work;
+we just sequence commands and read back what the server stored.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from src.phone_noise_lab import (
+    build_mic_meter_command,
+    make_command_id,
+    post_phone_command,
+    wait_for_phone_mic_meter_ready,
+)
+
+
+PCM_MIC_SOURCES = [
+    "default",
+    "unprocessed",
+    "voice_recognition",
+    "voice_communication",
+    "voice_performance",
+]
+
+# Capture window. Long enough to be meaningful (~1s) but short enough that
+# 5 sources finish in well under a minute.
+CAPTURE_DURATION_SEC = 1.0
+CAPTURE_SAMPLE_RATE = 48000
+
+# Floor for the recorded RMS, in absolute linear scale. The phone is sitting
+# on the desk; the test room is not silent. -50 dBFS = 0.00316. We use a much
+# looser floor of 1e-4 (-80 dBFS) so a very quiet room doesn't flake the test,
+# while still catching a true "no audio captured" failure (RMS = 0).
+RMS_FLOOR = 1e-4
+
+
+def utc_now_iso() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def run_command(cmd: list[str], *, label: str) -> subprocess.CompletedProcess[str]:
+    print(f"[{label}] running", flush=True)
+    result = subprocess.run(cmd, capture_output=True, text=True)
+    if result.returncode != 0:
+        if result.stdout:
+            print(f"[{label}] stdout:\n{result.stdout}", flush=True)
+        if result.stderr:
+            print(f"[{label}] stderr:\n{result.stderr}", flush=True)
+        raise subprocess.CalledProcessError(result.returncode, cmd, output=result.stdout, stderr=result.stderr)
+    return result
+
+
+def fetch_phone_status(server_url: str) -> dict[str, Any]:
+    with urllib.request.urlopen(f"{server_url.rstrip('/')}/api/phone-heartbeat", timeout=2.0) as response:
+        payload = json.loads(response.read().decode("utf-8"))
+    return payload.get("status") or {}
+
+
+def raw_capture_status(status: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not isinstance(status, dict):
+        return None
+    mic_meter = status.get("mic_meter")
+    if not isinstance(mic_meter, dict):
+        return None
+    capture = mic_meter.get("raw_audio_capture")
+    return capture if isinstance(capture, dict) else None
+
+
+def prepare_testbed(server_url: str, mac_output: str) -> None:
+    cmd = [
+        sys.executable,
+        str(ROOT / "scripts" / "prepare_phone_testbed.py"),
+        "--server-url",
+        server_url,
+        "--public-base-url",
+        server_url,
+        "--run-dir",
+        str(ROOT / "runs" / "pcm_mic_source_prep"),
+        "--mac-output",
+        mac_output,
+    ]
+    run_command(cmd, label="prepare-phone-testbed")
+
+
+def arm_capture_for_source(
+    server_url: str,
+    source: str,
+) -> dict[str, Any]:
+    """Send enable_mic_meter for a single source with a short raw_capture window."""
+    capture_id = f"smoke_{source}"
+    raw_capture = {
+        "capture_id": capture_id,
+        "label": f"pcm_mic_source_smoke/{source}",
+        "sample_rate": CAPTURE_SAMPLE_RATE,
+        "target_duration_sec": CAPTURE_DURATION_SEC,
+    }
+    command = build_mic_meter_command(
+        enabled=True,
+        mic_config={"audio_source": source},
+        raw_capture=raw_capture,
+    )
+    post_phone_command(server_url, command)
+    return {
+        "capture_id": capture_id,
+        "raw_capture": raw_capture,
+        "command_id": command["command_id"],
+    }
+
+
+def disable_mic_meter(server_url: str) -> None:
+    command = build_mic_meter_command(enabled=False)
+    try:
+        post_phone_command(server_url, command)
+    except Exception as exc:  # noqa: BLE001 - best effort cleanup
+        print(f"[disable] failed (non-fatal): {exc}", flush=True)
+
+
+def wait_for_capture_upload(
+    server_url: str,
+    capture_id: str,
+    *,
+    timeout_sec: float = 30.0,
+    poll_sec: float = 0.5,
+) -> dict[str, Any]:
+    """Poll the phone heartbeat for the raw_audio_capture to report uploaded=True."""
+    deadline = time.time() + float(timeout_sec)
+    last: dict[str, Any] | None = None
+    while time.time() < deadline:
+        try:
+            status = fetch_phone_status(server_url)
+            capture = raw_capture_status(status)
+            if capture and capture.get("capture_id") == capture_id:
+                last = capture
+                if capture.get("uploaded") is True:
+                    return capture
+                if capture.get("upload_error"):
+                    raise RuntimeError(
+                        f"raw capture {capture_id} failed server-side: {capture.get('upload_error')}",
+                    )
+        except urllib.error.URLError:
+            pass
+        time.sleep(poll_sec)
+    raise RuntimeError(f"raw capture {capture_id} did not upload before timeout: {last}")
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--server-url", default="http://127.0.0.1:8765")
+    parser.add_argument("--output-dir", required=True, help="Directory where the run dir will be created")
+    parser.add_argument("--mac-output", default="MacBook Pro Speakers")
+    parser.add_argument(
+        "--skip-prep",
+        action="store_true",
+        help="Skip prepare_phone_testbed.py (assume the testbed is already up).",
+    )
+    parser.add_argument(
+        "--timeout-sec",
+        type=float,
+        default=30.0,
+        help="Per-source wait for upload to complete.",
+    )
+    return parser.parse_args()
+
+
+def main() -> int:
+    args = parse_args()
+    output_dir = Path(args.output_dir).resolve()
+    output_dir.mkdir(parents=True, exist_ok=True)
+    run_dir = output_dir / utc_now_iso().replace(":", "").replace("-", "")
+    run_dir.mkdir(parents=True, exist_ok=True)
+
+    started_utc = utc_now_iso()
+    sources_report: list[dict[str, Any]] = []
+    if not args.skip_prep:
+        prepare_testbed(args.server_url, args.mac_output)
+
+    # Pre-flight: make sure the mic meter is in a known-disabled state.
+    disable_mic_meter(args.server_url)
+
+    for source in PCM_MIC_SOURCES:
+        print(f"[smoke] source={source} arming", flush=True)
+        armed = arm_capture_for_source(args.server_url, source)
+        capture_id = armed["capture_id"]
+        try:
+            wait_for_phone_mic_meter_ready(args.server_url, timeout_sec=15.0, require_fresh=True)
+            capture = wait_for_capture_upload(
+                args.server_url,
+                capture_id,
+                timeout_sec=args.timeout_sec,
+            )
+            artifact = capture.get("artifact") or {}
+            sources_report.append(
+                {
+                    "source": source,
+                    "capture_id": capture_id,
+                    "wav_path": artifact.get("wav_path") or capture.get("wav_path"),
+                    "metadata_path": artifact.get("metadata_path") or capture.get("metadata_path"),
+                    "sample_count": capture.get("sample_count"),
+                    "target_sample_count": capture.get("target_sample_count"),
+                    "label": capture.get("label"),
+                    "raw_capture": armed["raw_capture"],
+                },
+            )
+            print(f"[smoke] source={source} uploaded", flush=True)
+        finally:
+            disable_mic_meter(args.server_url)
+            # Small gap so the next source switch has a clean window.
+            time.sleep(0.5)
+
+    report = {
+        "ok": True,
+        "started_utc": started_utc,
+        "finished_utc": utc_now_iso(),
+        "server_url": args.server_url,
+        "rms_floor": RMS_FLOOR,
+        "capture_sample_rate": CAPTURE_SAMPLE_RATE,
+        "capture_duration_sec": CAPTURE_DURATION_SEC,
+        "sources": sources_report,
+    }
+    report_path = run_dir / "report.json"
+    report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print(f"[smoke] report written to {report_path}", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
