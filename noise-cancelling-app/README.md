@@ -128,6 +128,20 @@ If you want to manage it as a background process, use the wrapper:
 
 The wrapper writes its state and PID file under `runs/jbl_keepalive/`, so you can start it once, leave it running, and stop it later without guessing the process ID.
 
+For the 1x5x1 on-device smoke for the new `expo-pcm-mic-source` Android module (ADR 0001), rebuild the dev client first, then run the smoke or the gated integration test:
+
+```bash
+cd mobile/phone-noise-source && npx expo run:android
+cd ../..
+./.venv/bin/python scripts/run_pcm_mic_source_smoke.py \
+  --output-dir runs/pcm_mic_source_smoke
+# or, via pytest:
+ANC_RUN_PHONE_INTEGRATION=1 ./.venv/bin/python -m pytest \
+  tests/test_pcm_mic_source_integration.py -v -s
+```
+
+The script arms a ~1s raw capture per `MediaRecorder.AudioSource` (`default`, `unprocessed`, `voice_recognition`, `voice_communication`, `voice_performance`) on the LG H870, waits for each WAV to upload, and writes a per-run `report.json` plus the artifacts. The pytest variant asserts the WAV decodes, the label carries the source name, and the RMS is above a 1e-4 silence floor. The default `pytest tests/` does not need the phone; the integration test is gated behind `ANC_RUN_PHONE_INTEGRATION=1`.
+
 ## What it does
 
 - Lists audio devices.
