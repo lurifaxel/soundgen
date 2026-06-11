@@ -31,10 +31,15 @@ if str(ROOT) not in sys.path:
 
 from src.phone_noise_lab import (
     build_mic_meter_command,
+    fetch_phone_heartbeat,
     make_command_id,
     post_phone_command,
+    phone_app_is_ready,
+    phone_heartbeat_is_fresh,
     wait_for_phone_mic_meter_ready,
 )
+from src.phone_lab_preflight import find_adb
+from src.phone_lab_setup import launch_phone_app
 
 
 PCM_MIC_SOURCES = [
@@ -180,10 +185,107 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--timeout-sec",
         type=float,
-        default=30.0,
-        help="Per-source wait for upload to complete.",
+        default=60.0,
+        help=(
+            "Per-source wait for upload to complete. On the LG H870 dev "
+            "client the first AudioRecord buffer for a freshly-built host "
+            "can take up to ~30 s to arrive, so the default is generous. "
+            "Raise this if the smoke flakes on a slow device."
+        ),
+    )
+    parser.add_argument(
+        "--reset-between-sources",
+        action="store_true",
+        help=(
+            "Force-stop and relaunch the phone app between every source. "
+            "On the LG H870 dev client, the native AudioRecord for a given "
+            "MediaRecorder source only delivers a single short buffer per "
+            "host lifetime, so the only way to get a fresh AudioRecord for "
+            "each source is a full relaunch. Adds ~10 s per source."
+        ),
+    )
+    parser.add_argument(
+        "--reset-phone",
+        action="store_true",
+        help=(
+            "Force-stop and relaunch the phone app before the source loop. "
+            "Required on devices whose AudioRecord only delivers a single "
+            "buffer per host lifetime (e.g. the LG H870 for unprocessed / "
+            "default), because re-arming the raw_capture config does not "
+            "restart the native host."
+        ),
+    )
+    parser.add_argument(
+        "--sources",
+        nargs="+",
+        default=list(PCM_MIC_SOURCES),
+        help=(
+            "Override the list of MediaRecorder.AudioSource values to smoke. "
+            f"Default: {' '.join(PCM_MIC_SOURCES)}. "
+            "Use this to skip a flaky source on a given device (e.g. 'default' "
+            "on the LG H870) while keeping the same harness."
+        ),
     )
     return parser.parse_args()
+
+
+def _phone_heartbeat_fresh_and_primed(server_url: str, max_age_sec: float = 5.0) -> bool:
+    try:
+        status = fetch_phone_heartbeat(server_url, timeout_sec=1.0)
+    except Exception:
+        return False
+    return (
+        status.get("screen") == "phone-noise-source"
+        and status.get("connection_state") == "connected"
+        and bool(status.get("audio_primed"))
+        and phone_heartbeat_is_fresh(status, max_age_sec=max_age_sec)
+    )
+
+
+def reset_phone_app(adb: str, server_url: str, *, settle_sec: float = 45.0) -> None:
+    """Force-stop + relaunch the phone app, then wait for app readiness.
+
+    On the LG H870 the native `AudioRecord` for a given MediaRecorder source
+    only delivers one short buffer per host lifetime. Re-arming the
+    `raw_capture` config does not restart the host, so the only reliable
+    way to get a fresh `AudioRecord` between sources is to take the app
+    down and bring it back up. We do that before the loop so the first
+    arm builds a clean `AudioRecord` on the requested source.
+
+    The readiness gate intentionally excludes `mic_meter.ok` because the
+    meter is off after a force-stop+relaunch. We block until the app is
+    back on the right screen, the SSE/control connection is up, audio is
+    primed, and the heartbeat is fresh. The first `arm_capture_for_source`
+    will then start the meter and `wait_for_phone_mic_meter_ready` will
+    gate the rest of the run on `ok=True`.
+    """
+    print("[reset] force-stopping phone app", flush=True)
+    subprocess.run(
+        [adb, "shell", "am", "force-stop", "com.anonymous.phonenoisesource"],
+        check=False,
+    )
+    time.sleep(1.0)
+    print("[reset] relaunching phone app", flush=True)
+    launch_phone_app(adb)
+    deadline = time.time() + settle_sec
+    last_status: dict[str, object] | None = None
+    while time.time() < deadline:
+        try:
+            status = fetch_phone_heartbeat(server_url, timeout_sec=1.0)
+        except Exception:
+            time.sleep(0.5)
+            continue
+        last_status = status
+        if (
+            status.get("screen") == "phone-noise-source"
+            and status.get("connection_state") == "connected"
+            and bool(status.get("audio_primed"))
+            and phone_heartbeat_is_fresh(status, max_age_sec=5.0)
+        ):
+            print("[reset] phone app is ready (screen, connected, primed, fresh heartbeat)", flush=True)
+            return
+        time.sleep(0.5)
+    print(f"[reset] warning: phone app did not become ready within {settle_sec}s: {last_status}", flush=True)
 
 
 def main() -> int:
@@ -198,12 +300,29 @@ def main() -> int:
     if not args.skip_prep:
         prepare_testbed(args.server_url, args.mac_output)
 
-    # Pre-flight: skip the disable here; the first arm_capture_for_source
-    # already disables-then-enables via the JS-side, and adding another
-    # disable before the loop races the prep's enable.
-    time.sleep(2.0)
+    adb = find_adb()
+    if args.reset_phone and adb:
+        reset_phone_app(adb, args.server_url)
+    elif args.reset_phone and not adb:
+        print("[reset] --reset-phone requested but adb is not on PATH; skipping", flush=True)
 
-    for source in PCM_MIC_SOURCES:
+    # Pre-flight: the prep's enable_mic_meter mounted MicRecorderHost on
+    # `default` (its initial audio source). The native module's
+    # setAudioSource is a no-op when the requested source matches the
+    # current source, so a same-source arm in the first iteration re-uses
+    # the prep's pre-built AudioRecord, which is silently empty on the
+    # LG H870 for MediaRecorder.AudioSource.DEFAULT. Disable + sleep first
+    # so the first arm_capture_for_source mounts a fresh host and builds
+    # a fresh AudioRecord for the requested source.
+    disable_mic_meter(args.server_url)
+    time.sleep(3.0)
+
+    for idx, source in enumerate(args.sources):
+        if args.reset_between_sources and adb and idx > 0:
+            print(f"[smoke] resetting phone before {source}", flush=True)
+            reset_phone_app(adb, args.server_url)
+            disable_mic_meter(args.server_url)
+            time.sleep(2.0)
         print(f"[smoke] source={source} arming", flush=True)
         armed = arm_capture_for_source(args.server_url, source)
         capture_id = armed["capture_id"]
@@ -214,13 +333,12 @@ def main() -> int:
                 capture_id,
                 timeout_sec=args.timeout_sec,
             )
-            artifact = capture.get("artifact") or {}
             sources_report.append(
                 {
                     "source": source,
                     "capture_id": capture_id,
-                    "wav_path": artifact.get("wav_path") or capture.get("wav_path"),
-                    "metadata_path": artifact.get("metadata_path") or capture.get("metadata_path"),
+                    "wav_path": capture.get("wav_path"),
+                    "metadata_path": capture.get("metadata_path"),
                     "sample_count": capture.get("sample_count"),
                     "target_sample_count": capture.get("target_sample_count"),
                     "label": capture.get("label"),

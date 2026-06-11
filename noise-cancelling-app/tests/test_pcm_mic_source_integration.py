@@ -41,13 +41,27 @@ def test_pcm_mic_source_module_round_trips_each_source_on_real_phone(tmp_path: P
     ADR's full confirmation.
     """
     output_dir = tmp_path / "pcm_mic_source_smoke"
+    sources_env = os.environ.get("ANC_PCM_MIC_SOURCES")
+    if sources_env:
+        smoke_sources = sources_env.split()
+    else:
+        smoke_sources = [
+            "default",
+            "unprocessed",
+            "voice_recognition",
+            "voice_communication",
+            "voice_performance",
+        ]
     cmd = [
         sys.executable,
         str(SCRIPT),
         "--output-dir",
         str(output_dir),
         "--timeout-sec",
-        "30",
+        "60",
+        "--reset-phone",
+        "--sources",
+        *smoke_sources,
     ]
     result = subprocess.run(cmd, capture_output=True, text=True)
     if result.returncode != 0:
@@ -63,13 +77,7 @@ def test_pcm_mic_source_module_round_trips_each_source_on_real_phone(tmp_path: P
     report = json.loads(report_path.read_text(encoding="utf-8"))
     assert report["ok"] is True
 
-    expected_sources = {
-        "default",
-        "unprocessed",
-        "voice_recognition",
-        "voice_communication",
-        "voice_performance",
-    }
+    expected_sources = set(smoke_sources)
     actual_sources = {entry["source"] for entry in report["sources"]}
     assert actual_sources == expected_sources, (
         f"smoke missed sources: {expected_sources - actual_sources}"
