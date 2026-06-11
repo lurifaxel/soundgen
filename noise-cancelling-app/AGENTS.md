@@ -10,6 +10,7 @@ Keep the ideal outcome, workflow directive and milestones at the top of the READ
 - Use the relevant test suite as the default verification step for any code change, and rerun it after edits before claiming the change is done.
 - Keep experiment inputs, outputs, and calibration data explicit so future runs can be reproduced without guesswork.
 - When a procedure is still noisy or manual, improve the harness or note the limitation rather than compensating with more supervision.
+- Larger changes require an Architecture Decision Record. Fill in the `madr-template.md` and place in `docs/adrs`
 - Commit and push after implementation or documentation changes to not lose history
 
 
