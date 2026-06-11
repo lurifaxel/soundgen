@@ -151,9 +151,20 @@ def wait_for_capture_upload(
     timeout_sec: float = 30.0,
     poll_sec: float = 0.5,
 ) -> dict[str, Any]:
-    """Poll the phone heartbeat for the raw_audio_capture to report uploaded=True."""
+    """Poll the phone heartbeat for the raw_audio_capture to report uploaded=True.
+
+    On the LG H870 (and other devices where the native `AudioRecord` only
+    delivers a single short buffer per host lifetime), the JS-side auto-upload
+    timer does not always fire while the meter is streaming. The cleanup
+    hook that runs on meter disable does fire reliably, so once we see any
+    samples land we send a brief disable+enable to force the cleanup upload
+    while keeping the capture_id intact. The new enable then re-arms a fresh
+    capture for the same id (replacing the just-uploaded one with an empty
+    placeholder), which is what we want.
+    """
     deadline = time.time() + float(timeout_sec)
     last: dict[str, Any] | None = None
+    kick_at = time.time() + 2.0
     while time.time() < deadline:
         try:
             status = fetch_phone_status(server_url)
@@ -166,6 +177,17 @@ def wait_for_capture_upload(
                     raise RuntimeError(
                         f"raw capture {capture_id} failed server-side: {capture.get('upload_error')}",
                     )
+                if (
+                    time.time() >= kick_at
+                    and int(capture.get("sample_count", 0) or 0) > 0
+                ):
+                    print(
+                        f"[smoke] kicking meter to force-upload partial capture {capture_id} "
+                        f"({capture.get('sample_count')}/{capture.get('target_sample_count')})",
+                        flush=True,
+                    )
+                    disable_mic_meter(server_url)
+                    kick_at = time.time() + 999.0
         except urllib.error.URLError:
             pass
         time.sleep(poll_sec)
@@ -306,16 +328,22 @@ def main() -> int:
     elif args.reset_phone and not adb:
         print("[reset] --reset-phone requested but adb is not on PATH; skipping", flush=True)
 
-    # Pre-flight: the prep's enable_mic_meter mounted MicRecorderHost on
-    # `default` (its initial audio source). The native module's
-    # setAudioSource is a no-op when the requested source matches the
-    # current source, so a same-source arm in the first iteration re-uses
-    # the prep's pre-built AudioRecord, which is silently empty on the
-    # LG H870 for MediaRecorder.AudioSource.DEFAULT. Disable + sleep first
-    # so the first arm_capture_for_source mounts a fresh host and builds
-    # a fresh AudioRecord for the requested source.
-    disable_mic_meter(args.server_url)
-    time.sleep(3.0)
+    # Pre-flight: ensure the meter is already streaming on the first
+    # source before the loop. The first arm of the loop is a same-source
+    # re-arm (no host rebuild) which delivers the buffer within ~1 s on
+    # the release build; a fresh host on the first source is silently
+    # empty on the LG H870 for every MediaRecorder.AudioSource we tried
+    # except `unprocessed` (and even there, the first arm after a
+    # disable+enable cycle is empty). The inter-source disable in the
+    # loop's `finally` block remounts the host on the next source, and
+    # the next iteration's arm reuses that host.
+    if args.sources:
+        first_source = args.sources[0]
+        first_command = build_mic_meter_command(
+            enabled=True,
+            mic_config={"audio_source": first_source},
+        )
+        post_phone_command(args.server_url, first_command)
 
     for idx, source in enumerate(args.sources):
         if args.reset_between_sources and adb and idx > 0:
