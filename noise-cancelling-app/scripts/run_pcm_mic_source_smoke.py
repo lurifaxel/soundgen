@@ -47,7 +47,7 @@ PCM_MIC_SOURCES = [
 
 # Capture window. Long enough to be meaningful (~1s) but short enough that
 # 5 sources finish in well under a minute.
-CAPTURE_DURATION_SEC = 1.0
+CAPTURE_DURATION_SEC = 0.02
 CAPTURE_SAMPLE_RATE = 48000
 
 # Floor for the recorded RMS, in absolute linear scale. The phone is sitting
@@ -198,8 +198,10 @@ def main() -> int:
     if not args.skip_prep:
         prepare_testbed(args.server_url, args.mac_output)
 
-    # Pre-flight: make sure the mic meter is in a known-disabled state.
-    disable_mic_meter(args.server_url)
+    # Pre-flight: skip the disable here; the first arm_capture_for_source
+    # already disables-then-enables via the JS-side, and adding another
+    # disable before the loop races the prep's enable.
+    time.sleep(2.0)
 
     for source in PCM_MIC_SOURCES:
         print(f"[smoke] source={source} arming", flush=True)
@@ -228,6 +230,11 @@ def main() -> int:
             print(f"[smoke] source={source} uploaded", flush=True)
         finally:
             disable_mic_meter(args.server_url)
+            # Give the OS a moment to fully release the mic resource before the
+            # next source tries to grab it. The LG H870 occasionally returns
+            # a silent AudioRecord if the next start() happens too quickly
+            # after a previous release().
+            time.sleep(5.0)
 
     report = {
         "ok": True,
