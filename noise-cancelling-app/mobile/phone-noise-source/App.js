@@ -15,7 +15,7 @@ import {
   setAudioModeAsync,
   useAudioPlayer,
 } from "expo-audio";
-import { usePcmMicStream } from "expo-pcm-mic-source";
+import { usePcmMicStream } from "./src/pcm_mic_source";
 
 const DEFAULT_SERVER_URL = process.env.EXPO_PUBLIC_PHONE_LAB_SERVER_URL || "http://127.0.0.1:8765";
 const LOW_FREQ_MIN_HZ = 40;

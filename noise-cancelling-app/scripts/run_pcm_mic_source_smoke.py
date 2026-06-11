@@ -112,6 +112,7 @@ def arm_capture_for_source(
     """Send enable_mic_meter for a single source with a short raw_capture window."""
     capture_id = f"smoke_{source}"
     raw_capture = {
+        "enabled": True,
         "capture_id": capture_id,
         "label": f"pcm_mic_source_smoke/{source}",
         "sample_rate": CAPTURE_SAMPLE_RATE,
@@ -227,8 +228,6 @@ def main() -> int:
             print(f"[smoke] source={source} uploaded", flush=True)
         finally:
             disable_mic_meter(args.server_url)
-            # Small gap so the next source switch has a clean window.
-            time.sleep(0.5)
 
     report = {
         "ok": True,
