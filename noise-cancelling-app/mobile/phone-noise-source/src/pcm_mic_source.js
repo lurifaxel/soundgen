@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { NativeEventEmitter, NativeModules } from 'react-native';
 
 const NATIVE_MODULE_NAME = 'PcmMicSource';
@@ -131,7 +131,7 @@ export function usePcmMicStream(options = {}) {
   // Build the imperative stream handle. It is a plain object, not the native
   // module itself, so the host can call `await stream.start()` etc. without
   // surprising the rest of the hook's state.
-  const stream = {
+  const stream = useMemo(() => ({
     get id() { return streamStateRef.current.id; },
     get activeSourceValue() { return streamStateRef.current.activeSourceValue; },
     get sampleRate() { return streamStateRef.current.sampleRate; },
@@ -157,7 +157,7 @@ export function usePcmMicStream(options = {}) {
       }
       return native.setAudioSource(name);
     },
-  };
+  }), []);
 
   return { stream, isStreaming, error };
 }
