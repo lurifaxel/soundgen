@@ -85,6 +85,8 @@ The Pixel 10 behaves like the LG H870 and uploads at most one source capture.
 - `npx expo export --platform android` passed after the hook change.
 - A follow-up `voice_communication` run still returned zero samples.
 - The patched bundle may not have reached the running phone app.
+- A clean reload did not change the result.
+- The first smoke source still timed out with `sample_count: 0`.
 
 ## Decision
 - Pixel 10 is not proven better than the LG H870 yet.
@@ -97,9 +99,9 @@ The Pixel 10 behaves like the LG H870 and uploads at most one source capture.
 - Current evidence points at harness behavior, not a Pixel hardware win.
 
 ## Next Step
-- Force a clean Metro and app reload.
-- Rerun the five-source PCM smoke.
-- If start-stop churn remains, fix the native PCM lifecycle before comparing phones.
+- Fix the native PCM lifecycle or the bundle reload path.
+- Rerun the five-source PCM smoke after that.
+- Compare phones only after a source uploads usable audio.
 
 ## Notes
 - The LG H870 release result is the comparison baseline.
