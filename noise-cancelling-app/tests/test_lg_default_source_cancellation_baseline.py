@@ -42,6 +42,9 @@ def test_main_runs_interleaved_quiet_spot_search(tmp_path: Path, monkeypatch) ->
             (prep_run_dir / "setup_report.json").write_text(json.dumps({"ok": True}) + "\n", encoding="utf-8")
             return
         if label == "quiet-spot":
+            assert cmd[cmd.index("--final-hold-sec") + 1] == "10"
+            assert cmd[cmd.index("--final-control-sec") + 1] == "0"
+            assert "--interleave-control" in cmd
             output_dir = Path(cmd[cmd.index("--output-dir") + 1])
             output_dir.mkdir(parents=True, exist_ok=True)
             quiet_run_dir = output_dir / "20260618-101500_phone_quiet_spot_search"
