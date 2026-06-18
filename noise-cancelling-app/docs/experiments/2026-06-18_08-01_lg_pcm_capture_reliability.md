@@ -1,5 +1,10 @@
 # Current Goal: LG PCM capture reliability
 
+## Snapshot
+- Status: `blocked`
+- Last updated: `2026-06-18 08:20 UTC`
+- Scope: make LG H870 PCM capture trustworthy and repeatable so later cancellation work rests on real, non-silent audio.
+
 ## Previous Goal
 - The previous active goal was the Pixel PCM harness fix.
 - Outcome: `blocked`
@@ -28,3 +33,4 @@
 - The same source stays inconsistent across three clean runs without useful logs.
 - The fix would require a native audio redesign beyond the current PCM module.
 - Hardware is unavailable or too unstable for a repeatable run.
+- The LG is not visible to `adb` after restart or reconnect attempts.

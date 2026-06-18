@@ -2,7 +2,7 @@
 
 ## Snapshot
 - Status: `blocked`
-- Last updated: `2026-06-18 08:01 UTC`
+- Last updated: `2026-06-18 08:20 UTC`
 - Scope: what the LG H870 PCM capture work has established about the phone-side measurement harness and its limits.
 
 ## What We Know
@@ -14,6 +14,7 @@
 - `unprocessed` is the only source that ever produced a short buffer in the release-build session.
 - The Pixel comparison did not complete, so it should not be used as evidence.
 - The current shell sees no attached `adb` device, so the LG cannot be exercised in this workspace right now.
+- An `adb start-server` retry did not change device visibility.
 
 ## What Seems Non-Viable
 - Treating the LG H870 as a reliable per-source comparison device.
@@ -29,6 +30,7 @@
 ## Current Constraint
 - The LG H870 capture path still does not reliably deliver non-silent WAVs, so the measurement harness cannot yet support meaningful source ranking or cancellation optimization.
 - The phone is also currently disconnected, so the next run cannot begin until the LG is reattached and visible to `adb`.
+- A server reset did not surface the LG, so the remaining blocker is still device connectivity or USB debugging authorization.
 
 ## Algorithm Overview
 - Prep the LG, verify the app markers and heartbeat, keep the mic meter mounted, then arm a short raw capture and wait for a WAV upload.
@@ -67,3 +69,4 @@
 - The current blocker is measurement fidelity on the LG, not cancellation tuning.
 - Keep the scope narrow until one source produces repeatable non-silent audio.
 - No ADB device is attached in the current shell session.
+- A manual restart of the adb server still showed no attached device.
