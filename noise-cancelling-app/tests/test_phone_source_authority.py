@@ -118,6 +118,7 @@ def test_run_health_diagnostic_uses_resolved_output_indices(monkeypatch, tmp_pat
         health_diagnostic=True,
         frequencies_hz="140",
         server_url="http://127.0.0.1:8765",
+        mic_source="default",
         source_output_device="JBL Flip 6",
         anti_output_device="MacBook Pro Speakers",
         source_amplitude=0.06,
@@ -175,6 +176,7 @@ def test_build_latest_seed_payload_extracts_seed_candidate(tmp_path) -> None:
 
 def test_run_uses_resolved_output_indices(monkeypatch, tmp_path) -> None:
     devices: list[int] = []
+    mic_configs: list[dict[str, object] | None] = []
 
     class DummyStream:
         def __init__(self, *, device, **_kwargs):
@@ -191,6 +193,11 @@ def test_run_uses_resolved_output_indices(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr(authority, "wait_for_phone_mic_meter_ready", lambda *_args, **_kwargs: {"screen": "phone-noise-source"})
     monkeypatch.setattr(authority, "mic_rms_dbfs", lambda _status: -60.0)
     monkeypatch.setattr(authority, "resolve_sounddevice_output_device_spec", lambda spec, role: (0 if role == "source" else 3, f"{spec}"))
+    monkeypatch.setattr(
+        authority,
+        "build_mic_meter_command",
+        lambda enabled, **kwargs: mic_configs.append(kwargs.get("mic_config")) or {"enabled": enabled, **kwargs},
+    )
     monkeypatch.setattr(authority.time, "sleep", lambda *_args, **_kwargs: None)
 
     def fake_collect_score(**kwargs):
@@ -233,14 +240,17 @@ def test_run_uses_resolved_output_indices(monkeypatch, tmp_path) -> None:
         score_sec=0.25,
         poll_sec=0.01,
         allowed_anti_deficit_db=6.0,
+        mic_source="default",
         output_dir=str(tmp_path),
     )
 
     report = authority.run(args)
 
     assert devices == [0, 3]
+    assert mic_configs[0] == {"audio_source": "default"}
     assert report["config"]["source_output_device"] == 0
     assert report["config"]["anti_output_device"] == 3
+    assert report["config"]["mic_source"] == "default"
 
 
 def test_parse_args_widens_anti_amplitude_calibration(monkeypatch) -> None:

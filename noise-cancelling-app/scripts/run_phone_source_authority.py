@@ -552,7 +552,10 @@ def run_health_diagnostic(args: argparse.Namespace) -> dict[str, Any]:
             f"anti={args.anti_output_device!r}->{anti_device_index}:{anti_device_name}"
         )
 
-    post_phone_command(args.server_url, build_mic_meter_command(True))
+    post_phone_command(
+        args.server_url,
+        build_mic_meter_command(True, mic_config={"audio_source": args.mic_source}),
+    )
     initial_status = wait_for_phone_mic_meter_ready(args.server_url)
     if initial_status.get("screen") != "phone-noise-source":
         raise RuntimeError(f"phone is not on expected app screen: {initial_status}")
@@ -874,7 +877,10 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             f"anti={args.anti_output_device!r}->{anti_device_index}:{anti_device_name}"
         )
 
-    post_phone_command(args.server_url, build_mic_meter_command(True))
+    post_phone_command(
+        args.server_url,
+        build_mic_meter_command(True, mic_config={"audio_source": args.mic_source}),
+    )
     initial_status = wait_for_phone_mic_meter_ready(args.server_url)
     if initial_status.get("screen") != "phone-noise-source":
         raise RuntimeError(f"phone is not on expected app screen: {initial_status}")
@@ -891,6 +897,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     config = {
         "started_utc": started_at.isoformat(),
         "server_url": args.server_url,
+        "mic_source": args.mic_source,
         "frequencies_hz": frequencies,
         "source_output_device": source_device_index,
         "source_output_device_spec": str(args.source_output_device),
@@ -1023,6 +1030,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--health-diagnostic", action="store_true")
     parser.add_argument("--frequencies-hz", default="80,140,200")
     parser.add_argument("--server-url", default="http://127.0.0.1:8765")
+    parser.add_argument("--mic-source", default="default")
     parser.add_argument("--source-output-device", required=True)
     parser.add_argument("--anti-output-device", required=True)
     parser.add_argument("--source-amplitude", type=float, default=0.06)

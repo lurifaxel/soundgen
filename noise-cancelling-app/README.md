@@ -61,6 +61,16 @@ For the quiet health diagnostic that we use as the default loudness check, run:
 
 That checks the phone-visible source and anti paths at the quieter baseline and writes `config.json`, `report.json`, the phone samples, the WAV waveforms, and the full SVG summary under `runs/phone_source_authority/`.
 
+For the LG `default`-source cancellation comparison, use:
+
+```bash
+./.venv/bin/python scripts/run_phone_sine_null_sweep.py \
+  --source-output-device "JBL Flip 5" \
+  --anti-output-device "MacBook Pro Speakers"
+```
+
+That runs deterministic prep, captures baseline and cancellation trials, and writes raw audio plus reduction numbers under `runs/phone_sine_null_sweep/`.
+
 For paired algorithm learning, use the new frozen-vs-predictive trial:
 
 ```bash
