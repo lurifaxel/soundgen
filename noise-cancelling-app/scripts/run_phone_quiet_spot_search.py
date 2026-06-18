@@ -98,6 +98,7 @@ class ContinuousPredictiveTracker:
         normalize_complex_step: bool = True,
         complex_step_gain: float = 0.25,
         complex_step_max_update_magnitude: float = 0.01,
+        transition_blend: float = 0.35,
         relock_amplitude_decay: float = 0.95,
         confidence_backoff_margin_db: float = 0.02,
         tone_above_best_margin_db: float = 0.5,
@@ -114,6 +115,7 @@ class ContinuousPredictiveTracker:
         self.normalize_complex_step = bool(normalize_complex_step)
         self.complex_step_gain = float(complex_step_gain)
         self.complex_step_max_update_magnitude = float(complex_step_max_update_magnitude)
+        self.transition_blend = clamp(float(transition_blend), 0.0, 1.0)
         self.relock_amplitude_decay = float(relock_amplitude_decay)
         self.confidence_backoff_margin_db = float(confidence_backoff_margin_db)
         self.tone_above_best_margin_db = float(tone_above_best_margin_db)
@@ -163,6 +165,25 @@ class ContinuousPredictiveTracker:
             frequency_hz=self.source_frequency_hz,
             amplitude=float(next_amplitude),
             phase_deg=float(next_phase_deg),
+        )
+
+    def _blend_candidate_transition(self, current_candidate: Candidate, target_candidate: Candidate) -> Candidate:
+        blend = float(self.transition_blend)
+        if blend <= 0.0 or blend >= 1.0:
+            return target_candidate
+        blended_amplitude = clamp(
+            float(current_candidate.amplitude) + (float(target_candidate.amplitude) - float(current_candidate.amplitude)) * blend,
+            self.min_amplitude,
+            self.max_amplitude,
+        )
+        blended_phase = normalize_phase_deg(
+            float(current_candidate.phase_deg)
+            + signed_phase_delta_deg(float(current_candidate.phase_deg), float(target_candidate.phase_deg)) * blend
+        )
+        return Candidate(
+            frequency_hz=self.source_frequency_hz,
+            amplitude=float(blended_amplitude),
+            phase_deg=float(blended_phase),
         )
 
     def _target_frequency_telemetry(self, sample: dict[str, Any]) -> dict[str, Any] | None:
@@ -332,6 +353,9 @@ class ContinuousPredictiveTracker:
             else:
                 self.last_update_reason = "steady_hold"
 
+        if self.transition_blend < 1.0 and candidate_key(next_candidate) != candidate_key(current_candidate) and self.last_update_reason != "tone_above_best_relock":
+            next_candidate = self._blend_candidate_transition(current_candidate, next_candidate)
+
         self.current_candidate = next_candidate
         self.last_phase_deg = tone_phase
         self.last_elapsed_sec = elapsed_sec
@@ -397,6 +421,7 @@ def build_continuous_predictive_tracker(
         normalize_complex_step=True,
         complex_step_gain=complex_step_config.gain,
         complex_step_max_update_magnitude=live_max_update_magnitude,
+        transition_blend=0.35,
         relock_amplitude_decay=relock_amplitude_decay,
     )
 

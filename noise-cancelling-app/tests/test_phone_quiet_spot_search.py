@@ -508,7 +508,7 @@ def test_continuous_predictive_tracker_uses_complex_step_on_real_180hz_sample() 
         next_candidate.amplitude * np.cos(np.deg2rad(next_candidate.phase_deg)),
         next_candidate.amplitude * np.sin(np.deg2rad(next_candidate.phase_deg)),
     )
-    assert abs(abs(next_complex - current_complex) - 0.0025) < 1e-9
+    assert 0.0 < abs(next_complex - current_complex) <= 0.0025
     summary = tracker.summary()
     assert summary["use_complex_step"] is True
     assert summary["normalize_complex_step"] is True
@@ -700,6 +700,30 @@ def test_continuous_predictive_tracker_relock_clamps_to_min_amplitude() -> None:
 
     assert tracker.current_candidate.amplitude == 0.003
     assert next_candidate is None or next_candidate.amplitude == 0.003
+
+
+def test_continuous_predictive_tracker_blends_candidate_transitions() -> None:
+    current = quiet.Candidate(frequency_hz=180.0, amplitude=0.010, phase_deg=350.0)
+    target = quiet.Candidate(frequency_hz=180.0, amplitude=0.020, phase_deg=10.0)
+    tracker = quiet.ContinuousPredictiveTracker(
+        initial_candidate=current,
+        horizon_sec=0.5,
+        amplitude_step=0.0025,
+        min_amplitude=0.0,
+        max_amplitude=0.18,
+        source_frequency_hz=180.0,
+        min_confidence_db=0.0,
+        min_stability_score=0.0,
+        use_complex_step=True,
+        complex_step_gain=0.25,
+        complex_step_max_update_magnitude=0.01,
+        transition_blend=0.25,
+    )
+
+    blended = tracker._blend_candidate_transition(current, target)
+
+    assert blended.amplitude == 0.0125
+    assert blended.phase_deg == 355.0
 
 
 def test_continuous_predictive_tracker_updates_on_marginal_confidence() -> None:
