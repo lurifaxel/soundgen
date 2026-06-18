@@ -59,8 +59,28 @@ def test_main_runs_interleaved_quiet_spot_search(tmp_path: Path, monkeypatch) ->
                     "reduction_min_db": 2.3,
                     "reduction_max_db": 4.6,
                     "rms_mean_dbfs": -39.9,
+                    "scores": [
+                        {"reduction_db": 2.3, "tone_reduction_db": 1.0},
+                        {"reduction_db": 3.2, "tone_reduction_db": 2.0},
+                        {"reduction_db": 4.6, "tone_reduction_db": 3.0},
+                    ],
                 },
-                "final_score": {"candidate": {"frequency_hz": 180.0, "amplitude": 0.025, "phase_deg": 351.0}, "rms_mean_dbfs": -39.0},
+                "final_score": {
+                    "candidate": {"frequency_hz": 180.0, "amplitude": 0.025, "phase_deg": 351.0},
+                    "rms_mean_dbfs": -39.0,
+                    "reduction_db": 4.0,
+                    "tone_reduction_db": 3.0,
+                    "segment_summary": [
+                        {
+                            "candidate": {"rms_mean_dbfs": -39.0, "tone_mag_mean_dbfs": -80.0},
+                            "control": {"rms_mean_dbfs": -43.0, "tone_mag_mean_dbfs": -83.0},
+                        },
+                        {
+                            "candidate": {"rms_mean_dbfs": -40.0, "tone_mag_mean_dbfs": -81.0},
+                            "control": {"rms_mean_dbfs": -42.0, "tone_mag_mean_dbfs": -82.0},
+                        },
+                    ],
+                },
                 "success_gate": {"ok": False, "failed_checks": ["control_capture"], "reason": "missing final control capture"},
             }
             (quiet_run_dir / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
@@ -92,6 +112,9 @@ def test_main_runs_interleaved_quiet_spot_search(tmp_path: Path, monkeypatch) ->
     assert exit_code == 0
     assert summary["summary"]["confirmation_count"] == 3
     assert summary["summary"]["confirmation_reduction_mean_db"] == 3.2
+    assert summary["summary"]["confirmation_reduction_std_db"] is not None
+    assert summary["summary"]["final_hold_reduction_mean_db"] == 4.0
+    assert summary["summary"]["final_hold_reduction_std_db"] is not None
     assert summary["summary"]["best_candidate"]["amplitude"] == 0.025
     assert report["summary"]["baseline_rms_dbfs"] == -43.0
 

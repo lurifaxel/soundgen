@@ -7,6 +7,7 @@ import argparse
 import json
 import subprocess
 import sys
+import statistics
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -56,12 +57,45 @@ def latest_run_dir(base_dir: Path) -> Path:
     return candidates[0]
 
 
+def numeric_stddev(values: list[float]) -> float | None:
+    if len(values) < 2:
+        return None
+    return float(statistics.pstdev(values))
+
+
 def summarize_report(report: dict[str, Any]) -> dict[str, Any]:
     baseline_score = report.get("baseline_score") if isinstance(report.get("baseline_score"), dict) else {}
     best_score = report.get("best_score") if isinstance(report.get("best_score"), dict) else {}
     confirmed = report.get("confirmed_best_summary") if isinstance(report.get("confirmed_best_summary"), dict) else {}
     final_score = report.get("final_score") if isinstance(report.get("final_score"), dict) else {}
     success_gate = report.get("success_gate") if isinstance(report.get("success_gate"), dict) else {}
+    confirmation_scores = confirmed.get("scores") if isinstance(confirmed.get("scores"), list) else []
+    confirmation_reduction_values = [
+        float(score["reduction_db"])
+        for score in confirmation_scores
+        if isinstance(score, dict) and isinstance(score.get("reduction_db"), (int, float))
+    ]
+    confirmation_tone_reduction_values = [
+        float(score["tone_reduction_db"])
+        for score in confirmation_scores
+        if isinstance(score, dict) and isinstance(score.get("tone_reduction_db"), (int, float))
+    ]
+    final_segments = final_score.get("segment_summary") if isinstance(final_score.get("segment_summary"), list) else []
+    final_hold_reduction_values = []
+    final_hold_tone_reduction_values = []
+    for segment in final_segments:
+        if not isinstance(segment, dict):
+            continue
+        candidate = segment.get("candidate") if isinstance(segment.get("candidate"), dict) else {}
+        control = segment.get("control") if isinstance(segment.get("control"), dict) else {}
+        candidate_rms = candidate.get("rms_mean_dbfs") if isinstance(candidate, dict) else None
+        control_rms = control.get("rms_mean_dbfs") if isinstance(control, dict) else None
+        candidate_tone = candidate.get("tone_mag_mean_dbfs") if isinstance(candidate, dict) else None
+        control_tone = control.get("tone_mag_mean_dbfs") if isinstance(control, dict) else None
+        if isinstance(candidate_rms, (int, float)) and isinstance(control_rms, (int, float)):
+            final_hold_reduction_values.append(float(control_rms) - float(candidate_rms))
+        if isinstance(candidate_tone, (int, float)) and isinstance(control_tone, (int, float)):
+            final_hold_tone_reduction_values.append(float(control_tone) - float(candidate_tone))
     return {
         "baseline_rms_dbfs": baseline_score.get("rms_mean_dbfs"),
         "baseline_tone_mag_dbfs": baseline_score.get("tone_mag_mean_dbfs"),
@@ -73,9 +107,16 @@ def summarize_report(report: dict[str, Any]) -> dict[str, Any]:
         "confirmation_reduction_mean_db": confirmed.get("reduction_mean_db"),
         "confirmation_reduction_min_db": confirmed.get("reduction_min_db"),
         "confirmation_reduction_max_db": confirmed.get("reduction_max_db"),
+        "confirmation_reduction_std_db": numeric_stddev(confirmation_reduction_values),
         "confirmation_rms_mean_dbfs": confirmed.get("rms_mean_dbfs"),
+        "confirmation_tone_reduction_std_db": numeric_stddev(confirmation_tone_reduction_values),
         "final_candidate": final_score.get("candidate"),
         "final_candidate_rms_dbfs": final_score.get("rms_mean_dbfs"),
+        "final_hold_reduction_mean_db": final_score.get("reduction_db"),
+        "final_hold_reduction_min_db": min(final_hold_reduction_values) if final_hold_reduction_values else None,
+        "final_hold_reduction_max_db": max(final_hold_reduction_values) if final_hold_reduction_values else None,
+        "final_hold_reduction_std_db": numeric_stddev(final_hold_reduction_values),
+        "final_hold_tone_reduction_std_db": numeric_stddev(final_hold_tone_reduction_values),
         "success_gate_ok": success_gate.get("ok"),
         "success_gate_failed_checks": success_gate.get("failed_checks"),
         "success_gate_reason": success_gate.get("reason"),

@@ -12,6 +12,7 @@
 - The 10-second hold is now being exercised directly instead of being truncated.
 - The interleaved hold path survives the duration gate, but reduction still varies run to run.
 - Recent interleaved runs produced positive confirmation means around `1.74 dB` and `0.87 dB`, but final hold reduction still flipped around zero.
+- The canonical LG wrapper now reports confirmation and final-hold variance, not just means.
 
 ## What Seems Non-Viable
 - Treating `voice_communication` or `voice_performance` as the main LG baseline.
@@ -41,12 +42,14 @@
 ## Most Useful Next Experiments
 - Rerun the interleaved baseline wrapper and compare the 10-second hold across three clean runs.
 - Try tighter hold adaptation or predictive tracking if the long hold still drifts around zero.
+- Use the new variance fields to decide whether to widen or narrow the hold search window.
 - Keep the source fixed at `default` unless a later run proves otherwise.
 
 ## What To Change
 - Keep the LG mic source pinned to `default`.
 - Preserve the phone marker and heartbeat checks in the prep path.
 - Keep the long hold exercised at the real target duration.
+- Keep the variance metrics visible in the canonical summary.
 
 ## What Not To Spend Time On
 - Reopening the LG source-mode ranking question.
@@ -61,6 +64,7 @@
 - [runs/lg_default_source_cancellation_baseline/20260618-100321_lg_default_source_cancellation_baseline/report.json](/Users/axel/Dev/soundgen/noise-cancelling-app/runs/lg_default_source_cancellation_baseline/20260618-100321_lg_default_source_cancellation_baseline/report.json)
 - [scripts/run_lg_default_source_cancellation_baseline.py](/Users/axel/Dev/soundgen/noise-cancelling-app/scripts/run_lg_default_source_cancellation_baseline.py)
 - [scripts/run_phone_quiet_spot_search.py](/Users/axel/Dev/soundgen/noise-cancelling-app/scripts/run_phone_quiet_spot_search.py)
+- [tests/test_lg_default_source_cancellation_baseline.py](/Users/axel/Dev/soundgen/noise-cancelling-app/tests/test_lg_default_source_cancellation_baseline.py)
 
 ## Notes
 - The main blocker is now hold stability and variance, not control capture plumbing.
