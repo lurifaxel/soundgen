@@ -41,6 +41,9 @@ def test_main_compares_candidate_against_canonical_benchmark(tmp_path: Path, mon
         assert cmd[cmd.index("--final-hold-relock-rounds") + 1] == expected_rounds
         assert cmd[cmd.index("--final-hold-lock-amplitude-step") + 1] == expected_amp
         assert cmd[cmd.index("--final-hold-lock-phase-step-deg") + 1] == expected_phase
+        assert cmd[cmd.index("--final-control-sec") + 1] == "10"
+        assert cmd[cmd.index("--final-hold-segment-sec") + 1] == "10"
+        assert "--interleave-control" not in cmd
         summary = {
             "summary": {
                 "baseline_rms_dbfs": -50.0,
@@ -119,13 +122,13 @@ def test_main_can_enable_predictive_candidate_path(tmp_path: Path, monkeypatch) 
             "summary": {
                 "baseline_rms_dbfs": -50.0,
                 "baseline_tone_mag_dbfs": -80.0,
-                "final_candidate_rms_dbfs": -42.0,
+                "final_candidate_rms_dbfs": -41.0,
                 "final_control_rms_dbfs": -43.0,
                 "final_control_tone_mag_dbfs": -81.0,
                 "confirmation_count": 3,
                 "confirmation_reduction_mean_db": 1.0,
                 "confirmation_reduction_std_db": 0.1,
-                "final_hold_reduction_mean_db": 1.0,
+                "final_hold_reduction_mean_db": 2.0,
                 "final_hold_reduction_std_db": 0.2,
                 "success_gate_ok": True,
                 "success_gate_failed_checks": [],

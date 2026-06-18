@@ -31,7 +31,7 @@ class _FixedDatetime:
         return real_datetime(2026, 6, 18, 10, 15, tzinfo=timezone.utc)
 
 
-def test_main_runs_interleaved_quiet_spot_search(tmp_path: Path, monkeypatch) -> None:
+def test_main_runs_continuous_quiet_spot_search(tmp_path: Path, monkeypatch) -> None:
     run_root = tmp_path / "runs"
 
     def fake_run_command(cmd: list[str], *, label: str) -> None:
@@ -43,8 +43,9 @@ def test_main_runs_interleaved_quiet_spot_search(tmp_path: Path, monkeypatch) ->
             return
         if label == "quiet-spot":
             assert cmd[cmd.index("--final-hold-sec") + 1] == "10"
-            assert cmd[cmd.index("--final-control-sec") + 1] == "0"
-            assert "--interleave-control" in cmd
+            assert cmd[cmd.index("--final-control-sec") + 1] == "10"
+            assert cmd[cmd.index("--final-hold-segment-sec") + 1] == "10"
+            assert "--interleave-control" not in cmd
             assert cmd[cmd.index("--final-hold-relock-rounds") + 1] == "1"
             assert cmd[cmd.index("--final-hold-lock-amplitude-step") + 1] == "0.003"
             assert cmd[cmd.index("--final-hold-lock-phase-step-deg") + 1] == "3.0"

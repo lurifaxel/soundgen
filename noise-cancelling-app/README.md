@@ -69,7 +69,7 @@ For the LG `default`-source cancellation baseline, use:
   --anti-output-device "MacBook Pro Speakers"
 ```
 
-That runs deterministic prep, then the interleaved 180 Hz quiet-spot baseline. It writes the prep report, the quiet-spot report, and the repeatability summary under `runs/lg_default_source_cancellation_baseline/`.
+That runs deterministic prep, then a continuous 180 Hz quiet-spot baseline with a separate source-only control window. It writes the prep report, the quiet-spot report, and the repeatability summary under `runs/lg_default_source_cancellation_baseline/`.
 
 For the repeatable LG acceptance benchmark, use:
 
