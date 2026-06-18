@@ -159,10 +159,15 @@ class PhoneNoiseLabState:
 
     def update_phone_client_status(self, payload: dict[str, object]) -> dict[str, object]:
         status = {
+            "app_marker": str(payload.get("app_marker", "") or ""),
+            "pcm_mic_js_marker": str(payload.get("pcm_mic_js_marker", "") or ""),
+            "pcm_mic_native_marker": str(payload.get("pcm_mic_native_marker", "") or ""),
+            "pcm_mic_runtime": payload.get("pcm_mic_runtime") if isinstance(payload.get("pcm_mic_runtime"), dict) else {},
             "screen": str(payload.get("screen", "unknown") or "unknown"),
             "connection_state": str(payload.get("connection_state", "unknown") or "unknown"),
             "audio_primed": bool(payload.get("audio_primed", False)),
             "playing": bool(payload.get("playing", False)),
+            "current_command_kind": str(payload.get("current_command_kind", "unknown") or "unknown"),
             "mic_meter": payload.get("mic_meter") if isinstance(payload.get("mic_meter"), dict) else {},
             "server_url": str(payload.get("server_url", "") or ""),
             "revision": payload.get("revision"),

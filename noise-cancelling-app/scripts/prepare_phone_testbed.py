@@ -24,6 +24,7 @@ from src.phone_lab_setup import (
     ensure_adb_reverse,
     ensure_macos_output_volume,
     ensure_phone_mic_meter,
+    force_stop_phone_app,
     is_phone_metro_healthy,
     launch_phone_app,
     get_macos_output_volume,
@@ -225,7 +226,9 @@ def main() -> int:
     phone_metro_proc = None
     if args.start_phone_metro:
         metro_url = phone_metro_health_url()
-        if is_phone_metro_healthy():
+        if args.clear_phone_metro_cache:
+            record("phone_metro", _stop_processes_on_port(args.metro_port))
+        if not args.clear_phone_metro_cache and is_phone_metro_healthy():
             record("phone_metro", {"ok": True, "detail": "already healthy"})
         else:
             phone_metro_proc = start_phone_metro(
@@ -240,6 +243,10 @@ def main() -> int:
             record("phone_metro_ready", {"ok": True, "detail": "healthy", "url": metro_url})
 
     if args.launch_phone_app:
+        record("phone_force_stop", force_stop_phone_app(adb))
+        if args.clear_phone_metro_cache:
+            record("adb_reverse_8765_after_metro", _adb_reverse(args.adb_reverse_port))
+            record("adb_reverse_8081_after_metro", _adb_reverse(args.metro_port))
         launch_result = launch_phone_app(adb)
         record("phone_launch", launch_result)
         foreground_ok, foreground_detail = wait_for_phone_foreground(adb, timeout_sec=args.wait_sec)

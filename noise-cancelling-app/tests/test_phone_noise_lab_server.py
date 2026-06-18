@@ -106,9 +106,17 @@ def test_server_preserves_phone_mic_meter_heartbeat(tmp_path: Path) -> None:
             f"{base_url}/api/phone-heartbeat",
             {
                 "screen": "phone-noise-source",
+                "app_marker": "phone-noise-source-pcm-lifecycle-2026-06-17_15-43",
+                "pcm_mic_js_marker": "pcm-js-lifecycle-2026-06-17_15-43",
+                "pcm_mic_native_marker": "pcm-native-lifecycle-2026-06-17_15-43",
+                "pcm_mic_runtime": {
+                    "native_marker": "pcm-native-lifecycle-2026-06-17_15-43",
+                    "native_available": True,
+                },
                 "connection_state": "connected",
                 "audio_primed": True,
                 "playing": False,
+                "current_command_kind": "enable_mic_meter",
                 "mic_meter": {
                     "ok": True,
                     "rms_dbfs": -42.5,
@@ -123,9 +131,15 @@ def test_server_preserves_phone_mic_meter_heartbeat(tmp_path: Path) -> None:
         assert heartbeat["status"]["mic_meter"]["ok"] is True
         assert heartbeat["status"]["mic_meter"]["rms_dbfs"] == -42.5
         assert heartbeat["status"]["mic_meter"]["is_streaming"] is True
+        assert heartbeat["status"]["app_marker"] == "phone-noise-source-pcm-lifecycle-2026-06-17_15-43"
+        assert heartbeat["status"]["pcm_mic_js_marker"] == "pcm-js-lifecycle-2026-06-17_15-43"
+        assert heartbeat["status"]["pcm_mic_native_marker"] == "pcm-native-lifecycle-2026-06-17_15-43"
+        assert heartbeat["status"]["pcm_mic_runtime"]["native_available"] is True
+        assert heartbeat["status"]["current_command_kind"] == "enable_mic_meter"
 
         readback = _read_json(f"{base_url}/api/phone-heartbeat")
         assert readback["status"]["mic_meter"]["peak_dbfs"] == -20.0
+        assert readback["status"]["app_marker"] == "phone-noise-source-pcm-lifecycle-2026-06-17_15-43"
     finally:
         server.shutdown()
         server.server_close()

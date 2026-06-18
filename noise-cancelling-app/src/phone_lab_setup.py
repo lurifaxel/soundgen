@@ -210,6 +210,18 @@ def launch_phone_app(adb: str) -> dict[str, Any]:
         return {"ok": False, "detail": str(exc), "dev_url": PHONE_APP_DEV_URL}
 
 
+def force_stop_phone_app(adb: str, package_name: str = "com.anonymous.phonenoisesource") -> dict[str, Any]:
+    try:
+        result = _run_capture([adb, "shell", "am", "force-stop", package_name])
+        detail = (result.stdout or result.stderr or "ok").strip()
+        return {"ok": True, "detail": detail, "package": package_name}
+    except subprocess.CalledProcessError as exc:
+        detail = (exc.stdout or exc.stderr or str(exc)).strip()
+        return {"ok": False, "detail": detail, "package": package_name}
+    except Exception as exc:  # pragma: no cover - defensive setup path
+        return {"ok": False, "detail": str(exc), "package": package_name}
+
+
 def ensure_phone_mic_meter(server_url: str, enabled: bool = True) -> dict[str, Any]:
     try:
         from src.phone_noise_lab import build_mic_meter_command, post_phone_command

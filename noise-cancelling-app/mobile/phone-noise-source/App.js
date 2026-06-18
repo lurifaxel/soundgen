@@ -15,9 +15,15 @@ import {
   setAudioModeAsync,
   useAudioPlayer,
 } from "expo-audio";
-import { usePcmMicStream } from "./src/pcm_mic_source";
+import {
+  PCM_MIC_EXPECTED_NATIVE_MARKER,
+  PCM_MIC_JS_MARKER,
+  getPcmMicRuntimeInfo,
+  usePcmMicStream,
+} from "./src/pcm_mic_source";
 
 const DEFAULT_SERVER_URL = process.env.EXPO_PUBLIC_PHONE_LAB_SERVER_URL || "http://127.0.0.1:8765";
+const APP_RUNTIME_MARKER = "phone-noise-source-pcm-lifecycle-2026-06-17_15-43";
 const LOW_FREQ_MIN_HZ = 40;
 const LOW_FREQ_MAX_HZ = 260;
 const LOW_FREQ_STEP_HZ = 5;
@@ -630,6 +636,9 @@ function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureC
   const rawCaptureRef = useRef({
     capture_id: null,
     label: null,
+    artifact: null,
+    wav_path: null,
+    metadata_path: null,
     sample_rate: 48000,
     target_sample_count: 0,
     upload_after_ms: null,
@@ -651,6 +660,9 @@ function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureC
       ok: Boolean(rawCaptureRef.current.uploaded) && !rawCaptureRef.current.error,
       capture_id: rawCaptureRef.current.capture_id,
       label: rawCaptureRef.current.label,
+      artifact: rawCaptureRef.current.artifact,
+      wav_path: rawCaptureRef.current.wav_path,
+      metadata_path: rawCaptureRef.current.metadata_path,
       sample_rate: rawCaptureRef.current.sample_rate,
       sample_count: rawCaptureRef.current.samples.length,
       target_sample_count: rawCaptureRef.current.target_sample_count,
@@ -670,6 +682,9 @@ function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureC
       rawCaptureRef.current = {
         capture_id: null,
         label: null,
+        artifact: null,
+        wav_path: null,
+        metadata_path: null,
         sample_rate: 48000,
         target_sample_count: 0,
         upload_after_ms: null,
@@ -692,6 +707,9 @@ function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureC
         ok: false,
         capture_id: config.capture_id,
         label: config.label,
+        artifact: null,
+        wav_path: null,
+        metadata_path: null,
         sample_rate: config.sample_rate,
         sample_count: 0,
         target_sample_count: config.target_sample_count,
@@ -787,6 +805,9 @@ function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureC
       capture.uploaded = true;
       capture.completed_at_ms = Date.now();
       capture.error = null;
+      capture.artifact = data?.capture?.artifact || null;
+      capture.wav_path = data?.capture?.wav_path || null;
+      capture.metadata_path = data?.capture?.metadata_path || null;
       console.log(`[raw-capture] upload ok ${capture.capture_id}`);
       const next = {
         ...micStatusRef.current,
@@ -802,9 +823,9 @@ function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureC
           completed_at_ms: capture.completed_at_ms,
           uploaded: true,
           upload_error: null,
-          artifact: data?.capture?.artifact || null,
-          wav_path: data?.capture?.wav_path || null,
-          metadata_path: data?.capture?.metadata_path || null,
+          artifact: capture.artifact,
+          wav_path: capture.wav_path,
+          metadata_path: capture.metadata_path,
         },
       };
       micStatusRef.current = next;
@@ -939,10 +960,31 @@ export default function App() {
   const audioPrimePromiseRef = useRef(null);
   const playingRef = useRef(false);
   const micStatusRef = useRef(micStatus);
+  const pcmRuntimeInfoRef = useRef({
+    js_marker: PCM_MIC_JS_MARKER,
+    expected_native_marker: PCM_MIC_EXPECTED_NATIVE_MARKER,
+    native_marker: null,
+    native_available: false,
+    error: "pending",
+  });
 
   useEffect(() => {
     micStatusRef.current = micStatus;
   }, [micStatus]);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadPcmRuntimeInfo() {
+      const info = await getPcmMicRuntimeInfo();
+      if (!cancelled) {
+        pcmRuntimeInfoRef.current = info;
+      }
+    }
+    void loadPcmRuntimeInfo();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   async function stopPlayback() {
     activeCommandIdRef.current = null;
@@ -961,6 +1003,10 @@ export default function App() {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
+          app_marker: APP_RUNTIME_MARKER,
+          pcm_mic_js_marker: PCM_MIC_JS_MARKER,
+          pcm_mic_native_marker: pcmRuntimeInfoRef.current?.native_marker || null,
+          pcm_mic_runtime: pcmRuntimeInfoRef.current,
           screen: "phone-noise-source",
           connection_state: "connected",
           audio_primed: audioPrimedRef.current,
@@ -1363,7 +1409,6 @@ export default function App() {
           </Text>
           {micMeterEnabled ? (
             <MicMeterPanel
-              key={rawCaptureConfigKey}
               onStatus={setMicStatus}
               serverUrl={serverUrl}
               targetToneFrequencyHz={targetToneFrequencyHz}

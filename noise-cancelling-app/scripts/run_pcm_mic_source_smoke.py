@@ -50,8 +50,11 @@ PCM_MIC_SOURCES = [
     "voice_performance",
 ]
 
-# Capture window. Long enough to be meaningful (~1s) but short enough that
-# 5 sources finish in well under a minute.
+EXPECTED_APP_MARKER = "phone-noise-source-pcm-lifecycle-2026-06-17_15-43"
+EXPECTED_PCM_MIC_JS_MARKER = "pcm-js-lifecycle-2026-06-17_15-43"
+EXPECTED_PCM_MIC_NATIVE_MARKER = "pcm-native-lifecycle-2026-06-17_15-43"
+
+# One 48 kHz native buffer is enough for this source smoke.
 CAPTURE_DURATION_SEC = 0.02
 CAPTURE_SAMPLE_RATE = 48000
 
@@ -92,6 +95,78 @@ def raw_capture_status(status: dict[str, Any] | None) -> dict[str, Any] | None:
         return None
     capture = mic_meter.get("raw_audio_capture")
     return capture if isinstance(capture, dict) else None
+
+
+def app_marker_values(status: dict[str, Any] | None) -> dict[str, Any]:
+    if not isinstance(status, dict):
+        return {}
+    runtime = status.get("pcm_mic_runtime")
+    runtime_marker = None
+    if isinstance(runtime, dict):
+        runtime_marker = runtime.get("native_marker")
+    return {
+        "app_marker": status.get("app_marker"),
+        "pcm_mic_js_marker": status.get("pcm_mic_js_marker"),
+        "pcm_mic_native_marker": status.get("pcm_mic_native_marker") or runtime_marker,
+    }
+
+
+def marker_mismatches(
+    status: dict[str, Any] | None,
+    *,
+    expected_app_marker: str,
+    expected_pcm_js_marker: str,
+    expected_pcm_native_marker: str,
+) -> list[str]:
+    observed = app_marker_values(status)
+    checks = [
+        ("app_marker", expected_app_marker),
+        ("pcm_mic_js_marker", expected_pcm_js_marker),
+        ("pcm_mic_native_marker", expected_pcm_native_marker),
+    ]
+    mismatches: list[str] = []
+    for key, expected in checks:
+        if not expected:
+            continue
+        actual = observed.get(key)
+        if actual != expected:
+            mismatches.append(f"{key} expected {expected!r}, got {actual!r}")
+    return mismatches
+
+
+def wait_for_expected_app_markers(
+    server_url: str,
+    *,
+    expected_app_marker: str,
+    expected_pcm_js_marker: str,
+    expected_pcm_native_marker: str,
+    timeout_sec: float = 20.0,
+    poll_sec: float = 0.5,
+) -> dict[str, Any]:
+    deadline = time.time() + float(timeout_sec)
+    last_status: dict[str, Any] | None = None
+    last_mismatches: list[str] = []
+    while time.time() < deadline:
+        try:
+            status = fetch_phone_heartbeat(server_url, timeout_sec=1.0)
+        except Exception:
+            time.sleep(poll_sec)
+            continue
+        last_status = dict(status)
+        last_mismatches = marker_mismatches(
+            last_status,
+            expected_app_marker=expected_app_marker,
+            expected_pcm_js_marker=expected_pcm_js_marker,
+            expected_pcm_native_marker=expected_pcm_native_marker,
+        )
+        if not last_mismatches and phone_heartbeat_is_fresh(last_status, max_age_sec=5.0):
+            return last_status
+        time.sleep(poll_sec)
+    raise RuntimeError(
+        "phone app marker check failed: "
+        + "; ".join(last_mismatches or ["no fresh heartbeat"])
+        + f"; last_status={last_status}",
+    )
 
 
 def prepare_testbed(server_url: str, mac_output: str) -> None:
@@ -136,6 +211,14 @@ def arm_capture_for_source(
     }
 
 
+def enable_mic_source(server_url: str, source: str) -> None:
+    command = build_mic_meter_command(
+        enabled=True,
+        mic_config={"audio_source": source},
+    )
+    post_phone_command(server_url, command)
+
+
 def disable_mic_meter(server_url: str) -> None:
     command = build_mic_meter_command(enabled=False)
     try:
@@ -171,7 +254,11 @@ def wait_for_capture_upload(
             capture = raw_capture_status(status)
             if capture and capture.get("capture_id") == capture_id:
                 last = capture
-                if capture.get("uploaded") is True:
+                if (
+                    capture.get("uploaded") is True
+                    and capture.get("wav_path")
+                    and capture.get("metadata_path")
+                ):
                     return capture
                 if capture.get("upload_error"):
                     raise RuntimeError(
@@ -227,6 +314,17 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--disable-between-sources",
+        action="store_true",
+        help="Disable the mic meter after each source instead of keeping one mounted stream.",
+    )
+    parser.add_argument(
+        "--warmup-sec",
+        type=float,
+        default=0.5,
+        help="Seconds to stream a source before arming raw capture.",
+    )
+    parser.add_argument(
         "--reset-phone",
         action="store_true",
         help=(
@@ -248,6 +346,9 @@ def parse_args() -> argparse.Namespace:
             "on the LG H870) while keeping the same harness."
         ),
     )
+    parser.add_argument("--expected-app-marker", default=EXPECTED_APP_MARKER)
+    parser.add_argument("--expected-pcm-js-marker", default=EXPECTED_PCM_MIC_JS_MARKER)
+    parser.add_argument("--expected-pcm-native-marker", default=EXPECTED_PCM_MIC_NATIVE_MARKER)
     return parser.parse_args()
 
 
@@ -328,34 +429,27 @@ def main() -> int:
     elif args.reset_phone and not adb:
         print("[reset] --reset-phone requested but adb is not on PATH; skipping", flush=True)
 
-    # Pre-flight: ensure the meter is already streaming on the first
-    # source before the loop. The first arm of the loop is a same-source
-    # re-arm (no host rebuild) which delivers the buffer within ~1 s on
-    # the release build; a fresh host on the first source is silently
-    # empty on the LG H870 for every MediaRecorder.AudioSource we tried
-    # except `unprocessed` (and even there, the first arm after a
-    # disable+enable cycle is empty). The inter-source disable in the
-    # loop's `finally` block remounts the host on the next source, and
-    # the next iteration's arm reuses that host.
-    if args.sources:
-        first_source = args.sources[0]
-        first_command = build_mic_meter_command(
-            enabled=True,
-            mic_config={"audio_source": first_source},
-        )
-        post_phone_command(args.server_url, first_command)
+    marker_status = wait_for_expected_app_markers(
+        args.server_url,
+        expected_app_marker=args.expected_app_marker,
+        expected_pcm_js_marker=args.expected_pcm_js_marker,
+        expected_pcm_native_marker=args.expected_pcm_native_marker,
+    )
+    print("[smoke] app marker check passed", flush=True)
 
-    for idx, source in enumerate(args.sources):
-        if args.reset_between_sources and adb and idx > 0:
-            print(f"[smoke] resetting phone before {source}", flush=True)
-            reset_phone_app(adb, args.server_url)
-            disable_mic_meter(args.server_url)
-            time.sleep(2.0)
-        print(f"[smoke] source={source} arming", flush=True)
-        armed = arm_capture_for_source(args.server_url, source)
-        capture_id = armed["capture_id"]
-        try:
+    try:
+        for idx, source in enumerate(args.sources):
+            if args.reset_between_sources and adb and idx > 0:
+                print(f"[smoke] resetting phone before {source}", flush=True)
+                reset_phone_app(adb, args.server_url)
+            print(f"[smoke] source={source} warming", flush=True)
+            enable_mic_source(args.server_url, source)
             wait_for_phone_mic_meter_ready(args.server_url, timeout_sec=15.0, require_fresh=True)
+            if args.warmup_sec > 0:
+                time.sleep(float(args.warmup_sec))
+            print(f"[smoke] source={source} arming", flush=True)
+            armed = arm_capture_for_source(args.server_url, source)
+            capture_id = armed["capture_id"]
             capture = wait_for_capture_upload(
                 args.server_url,
                 capture_id,
@@ -374,13 +468,11 @@ def main() -> int:
                 },
             )
             print(f"[smoke] source={source} uploaded", flush=True)
-        finally:
-            disable_mic_meter(args.server_url)
-            # Give the OS a moment to fully release the mic resource before the
-            # next source tries to grab it. The LG H870 occasionally returns
-            # a silent AudioRecord if the next start() happens too quickly
-            # after a previous release().
-            time.sleep(5.0)
+            if args.disable_between_sources:
+                disable_mic_meter(args.server_url)
+                time.sleep(5.0)
+    finally:
+        disable_mic_meter(args.server_url)
 
     report = {
         "ok": True,
@@ -390,6 +482,12 @@ def main() -> int:
         "rms_floor": RMS_FLOOR,
         "capture_sample_rate": CAPTURE_SAMPLE_RATE,
         "capture_duration_sec": CAPTURE_DURATION_SEC,
+        "expected_markers": {
+            "app_marker": args.expected_app_marker,
+            "pcm_mic_js_marker": args.expected_pcm_js_marker,
+            "pcm_mic_native_marker": args.expected_pcm_native_marker,
+        },
+        "observed_markers": app_marker_values(marker_status),
         "sources": sources_report,
     }
     report_path = run_dir / "report.json"

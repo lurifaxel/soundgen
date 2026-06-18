@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { NativeEventEmitter, NativeModules } from 'react-native';
 
 const NATIVE_MODULE_NAME = 'PcmMicSource';
+export const PCM_MIC_JS_MARKER = 'pcm-js-lifecycle-2026-06-17_15-43';
+export const PCM_MIC_EXPECTED_NATIVE_MARKER = 'pcm-native-lifecycle-2026-06-17_15-43';
 
 function resolveNativeModule() {
   if (NativeModules && NativeModules[NATIVE_MODULE_NAME]) {
@@ -36,6 +38,8 @@ export function usePcmMicStream(options = {}) {
 
   const onBufferRef = useRef(onBuffer);
   onBufferRef.current = onBuffer;
+  const desiredAudioSourceRef = useRef(audioSource);
+  desiredAudioSourceRef.current = audioSource;
 
   const [isStreaming, setIsStreaming] = useState(false);
   const [error, setError] = useState(null);
@@ -72,12 +76,13 @@ export function usePcmMicStream(options = {}) {
 
     (async () => {
       try {
-        console.log('[pcm-mic] create start source=' + audioSource);
+        const initialAudioSource = desiredAudioSourceRef.current || audioSource;
+        console.log('[pcm-mic] create start source=' + initialAudioSource);
         const createResult = await native.create({
           sampleRate,
           channels,
           encoding,
-          audioSource,
+          audioSource: initialAudioSource,
         });
         if (cancelled) {
           return;
@@ -99,6 +104,11 @@ export function usePcmMicStream(options = {}) {
           setIsStreamingRef.current(Boolean(event && event.isStreaming));
         });
         console.log('[pcm-mic] create ok id=' + createResult.id);
+        const desiredSource = desiredAudioSourceRef.current || initialAudioSource;
+        if (desiredSource !== initialAudioSource) {
+          await native.setAudioSource(desiredSource);
+          console.log('[pcm-mic] set pending source=' + desiredSource);
+        }
         // Start capture on the new instance.
         await native.start();
         console.log('[pcm-mic] start ok');
@@ -126,7 +136,7 @@ export function usePcmMicStream(options = {}) {
       emitterRef.current = null;
       setIsStreamingRef.current(false);
     };
-  }, [sampleRate, channels, encoding, audioSource]);
+  }, [sampleRate, channels, encoding]);
 
   // Build the imperative stream handle. It is a plain object, not the native
   // module itself, so the host can call `await stream.start()` etc. without
@@ -151,15 +161,56 @@ export function usePcmMicStream(options = {}) {
       return native.stop();
     },
     setAudioSource(name) {
+      desiredAudioSourceRef.current = name || 'default';
       const native = nativeRef.current;
       if (!native) {
-        return Promise.reject(new Error('PcmMicSource native module is not available'));
+        return Promise.resolve(false);
       }
-      return native.setAudioSource(name);
+      return native.setAudioSource(desiredAudioSourceRef.current);
     },
   }), []);
 
   return { stream, isStreaming, error };
+}
+
+export async function getPcmMicRuntimeInfo() {
+  const native = resolveNativeModule();
+  if (!native) {
+    return {
+      js_marker: PCM_MIC_JS_MARKER,
+      expected_native_marker: PCM_MIC_EXPECTED_NATIVE_MARKER,
+      native_available: false,
+      native_marker: null,
+      error: 'PcmMicSource native module is not available',
+    };
+  }
+  if (typeof native.getRuntimeInfo !== 'function') {
+    return {
+      js_marker: PCM_MIC_JS_MARKER,
+      expected_native_marker: PCM_MIC_EXPECTED_NATIVE_MARKER,
+      native_available: true,
+      native_marker: null,
+      error: 'PcmMicSource.getRuntimeInfo is not available',
+    };
+  }
+  try {
+    const info = await native.getRuntimeInfo();
+    return {
+      ...info,
+      js_marker: PCM_MIC_JS_MARKER,
+      expected_native_marker: PCM_MIC_EXPECTED_NATIVE_MARKER,
+      native_available: true,
+      error: null,
+    };
+  } catch (error) {
+    return {
+      js_marker: PCM_MIC_JS_MARKER,
+      expected_native_marker: PCM_MIC_EXPECTED_NATIVE_MARKER,
+      native_available: true,
+      native_marker: null,
+      error: String(error?.message || error),
+    };
+  }
 }
 
 function decodeBufferEvent(event) {
