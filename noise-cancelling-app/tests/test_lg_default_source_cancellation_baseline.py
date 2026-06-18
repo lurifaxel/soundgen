@@ -47,7 +47,7 @@ def test_main_runs_interleaved_quiet_spot_search(tmp_path: Path, monkeypatch) ->
             assert "--interleave-control" in cmd
             assert cmd[cmd.index("--final-hold-relock-rounds") + 1] == "1"
             assert cmd[cmd.index("--final-hold-lock-amplitude-step") + 1] == "0.003"
-            assert cmd[cmd.index("--final-hold-lock-phase-step-deg") + 1] == "3"
+            assert cmd[cmd.index("--final-hold-lock-phase-step-deg") + 1] == "3.0"
             output_dir = Path(cmd[cmd.index("--output-dir") + 1])
             output_dir.mkdir(parents=True, exist_ok=True)
             quiet_run_dir = output_dir / "20260618-101500_phone_quiet_spot_search"
@@ -102,6 +102,9 @@ def test_main_runs_interleaved_quiet_spot_search(tmp_path: Path, monkeypatch) ->
             anti_output_device="MacBook Pro Speakers",
             mac_output="MacBook Pro Speakers",
             mac_output_volume=70,
+            final_hold_relock_rounds=1,
+            final_hold_lock_amplitude_step=0.003,
+            final_hold_lock_phase_step_deg=3.0,
             output_dir=str(run_root),
         ),
     )

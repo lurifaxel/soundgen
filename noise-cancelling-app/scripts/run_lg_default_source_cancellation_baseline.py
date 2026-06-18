@@ -26,6 +26,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--anti-output-device", required=True)
     parser.add_argument("--mac-output", default="MacBook Pro Speakers")
     parser.add_argument("--mac-output-volume", type=int, default=70)
+    parser.add_argument("--final-hold-relock-rounds", type=int, default=1)
+    parser.add_argument("--final-hold-lock-amplitude-step", type=float, default=0.003)
+    parser.add_argument("--final-hold-lock-phase-step-deg", type=float, default=3.0)
     parser.add_argument("--output-dir", default="runs/lg_default_source_cancellation_baseline")
     return parser.parse_args()
 
@@ -198,11 +201,11 @@ def main() -> int:
         "--confirmation-score-sec",
         "0.5",
         "--final-hold-relock-rounds",
-        "1",
+        str(args.final_hold_relock_rounds),
         "--final-hold-lock-amplitude-step",
-        "0.003",
+        str(args.final_hold_lock_amplitude_step),
         "--final-hold-lock-phase-step-deg",
-        "3",
+        str(args.final_hold_lock_phase_step_deg),
         "--settle-sec",
         "0.15",
         "--source-warmup-sec",
