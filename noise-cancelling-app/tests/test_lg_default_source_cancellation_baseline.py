@@ -43,8 +43,8 @@ def test_main_runs_continuous_quiet_spot_search(tmp_path: Path, monkeypatch) -> 
             return
         if label == "quiet-spot":
             assert cmd[cmd.index("--final-hold-sec") + 1] == "10"
-            assert cmd[cmd.index("--final-control-sec") + 1] == "10"
-            assert cmd[cmd.index("--final-hold-segment-sec") + 1] == "10"
+            assert cmd[cmd.index("--final-control-sec") + 1] == "10.0"
+            assert cmd[cmd.index("--final-hold-segment-sec") + 1] == "10.0"
             assert "--interleave-control" not in cmd
             assert cmd[cmd.index("--final-hold-relock-rounds") + 1] == "1"
             assert cmd[cmd.index("--final-hold-lock-amplitude-step") + 1] == "0.003"
@@ -111,6 +111,8 @@ def test_main_runs_continuous_quiet_spot_search(tmp_path: Path, monkeypatch) -> 
             final_hold_predictive_amplitude_step=0.004,
             final_hold_predictive_min_confidence_db=0.25,
             final_hold_anti_floor=0.018,
+            final_control_sec=10.0,
+            final_hold_segment_sec=10.0,
             output_dir=str(run_root),
         ),
     )

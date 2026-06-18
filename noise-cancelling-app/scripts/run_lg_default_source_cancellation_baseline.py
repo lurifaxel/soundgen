@@ -34,6 +34,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--final-hold-predictive-amplitude-step", type=float, default=0.004)
     parser.add_argument("--final-hold-predictive-min-confidence-db", type=float, default=0.25)
     parser.add_argument("--final-hold-anti-floor", type=float, default=0.018)
+    parser.add_argument("--final-control-sec", type=float, default=10.0)
+    parser.add_argument("--final-hold-segment-sec", type=float, default=10.0)
     parser.add_argument("--output-dir", default="runs/lg_default_source_cancellation_baseline")
     return parser.parse_args()
 
@@ -197,9 +199,9 @@ def main() -> int:
         "--final-hold-sec",
         "10",
         "--final-control-sec",
-        "10",
+        str(args.final_control_sec),
         "--final-hold-segment-sec",
-        "10",
+        str(args.final_hold_segment_sec),
         "--confirmation-candidates",
         "1",
         "--confirmation-repeats",
