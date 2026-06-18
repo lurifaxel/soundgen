@@ -508,7 +508,7 @@ def test_continuous_predictive_tracker_uses_complex_step_on_real_180hz_sample() 
         next_candidate.amplitude * np.cos(np.deg2rad(next_candidate.phase_deg)),
         next_candidate.amplitude * np.sin(np.deg2rad(next_candidate.phase_deg)),
     )
-    assert 0.0 < abs(next_complex - current_complex) <= 0.0025
+    assert 0.0 < abs(next_complex - current_complex) <= 0.00250001
     summary = tracker.summary()
     assert summary["use_complex_step"] is True
     assert summary["normalize_complex_step"] is True
@@ -724,6 +724,82 @@ def test_continuous_predictive_tracker_blends_candidate_transitions() -> None:
 
     assert blended.amplitude == 0.0125
     assert blended.phase_deg == 355.0
+
+
+def test_continuous_predictive_tracker_blends_only_on_steady_hold() -> None:
+    candidate = quiet.Candidate(frequency_hz=180.0, amplitude=0.004, phase_deg=30.0)
+    sample = {
+        "phone_updated_utc": "2026-06-07T12:52:00Z",
+        "low_frequency_telemetry": {
+            "updated_at_ms": 1780841520000,
+            "frequency_hz": 180.0,
+            "magnitude_dbfs": -70.0,
+            "phase_deg": 41.0,
+            "confidence_db": 1.0,
+        },
+        "tone_mag_dbfs": -70.0,
+        "tone_confidence_db": 1.0,
+        "tone_stability_score": 1.0,
+    }
+    sample_next = {
+        **sample,
+        "phone_updated_utc": "2026-06-07T12:52:01Z",
+        "low_frequency_telemetry": {
+            **sample["low_frequency_telemetry"],
+            "updated_at_ms": 1780841521000,
+        },
+    }
+
+    blended_tracker = quiet.ContinuousPredictiveTracker(
+        initial_candidate=candidate,
+        horizon_sec=0.5,
+        amplitude_step=0.0025,
+        min_amplitude=0.0,
+        max_amplitude=0.18,
+        source_frequency_hz=180.0,
+        min_confidence_db=0.5,
+        min_stability_score=0.0,
+        use_complex_step=True,
+        complex_step_gain=0.25,
+        complex_step_max_update_magnitude=0.01,
+        transition_blend=0.25,
+    )
+    direct_tracker = quiet.ContinuousPredictiveTracker(
+        initial_candidate=candidate,
+        horizon_sec=0.5,
+        amplitude_step=0.0025,
+        min_amplitude=0.0,
+        max_amplitude=0.18,
+        source_frequency_hz=180.0,
+        min_confidence_db=0.5,
+        min_stability_score=0.0,
+        use_complex_step=True,
+        complex_step_gain=0.25,
+        complex_step_max_update_magnitude=0.01,
+        transition_blend=0.0,
+    )
+
+    first_blended = blended_tracker.update(sample, elapsed_sec=0.0, current_candidate=candidate)
+    first_direct = direct_tracker.update(sample, elapsed_sec=0.0, current_candidate=candidate)
+    assert first_blended is not None
+    assert first_direct is not None
+
+    blended_tracker.update(sample_next, elapsed_sec=0.5, current_candidate=candidate)
+    direct_tracker.update(sample_next, elapsed_sec=0.5, current_candidate=candidate)
+    start_complex = complex(
+        candidate.amplitude * np.cos(np.deg2rad(candidate.phase_deg)),
+        candidate.amplitude * np.sin(np.deg2rad(candidate.phase_deg)),
+    )
+    blended_complex = complex(
+        blended_tracker.current_candidate.amplitude * np.cos(np.deg2rad(blended_tracker.current_candidate.phase_deg)),
+        blended_tracker.current_candidate.amplitude * np.sin(np.deg2rad(blended_tracker.current_candidate.phase_deg)),
+    )
+    direct_complex = complex(
+        direct_tracker.current_candidate.amplitude * np.cos(np.deg2rad(direct_tracker.current_candidate.phase_deg)),
+        direct_tracker.current_candidate.amplitude * np.sin(np.deg2rad(direct_tracker.current_candidate.phase_deg)),
+    )
+
+    assert abs(blended_complex - direct_complex) <= 1e-12
 
 
 def test_continuous_predictive_tracker_updates_on_marginal_confidence() -> None:

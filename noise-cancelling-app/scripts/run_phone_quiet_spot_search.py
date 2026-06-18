@@ -353,7 +353,11 @@ class ContinuousPredictiveTracker:
             else:
                 self.last_update_reason = "steady_hold"
 
-        if self.transition_blend < 1.0 and candidate_key(next_candidate) != candidate_key(current_candidate) and self.last_update_reason != "tone_above_best_relock":
+        if (
+            self.transition_blend < 1.0
+            and candidate_key(next_candidate) != candidate_key(current_candidate)
+            and self.last_update_reason == "steady_hold"
+        ):
             next_candidate = self._blend_candidate_transition(current_candidate, next_candidate)
 
         self.current_candidate = next_candidate
