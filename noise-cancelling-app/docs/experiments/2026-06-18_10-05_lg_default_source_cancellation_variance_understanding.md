@@ -13,6 +13,7 @@
 - The interleaved hold path survives the duration gate, but reduction still varies run to run.
 - Recent interleaved runs produced positive confirmation means around `1.74 dB` and `0.87 dB`, but final hold reduction still flipped around zero.
 - The canonical LG wrapper now reports confirmation and final-hold variance, not just means.
+- Built-in predictive hold did not improve the long-hold reduction on this geometry.
 
 ## What Seems Non-Viable
 - Treating `voice_communication` or `voice_performance` as the main LG baseline.
@@ -43,6 +44,7 @@
 - Rerun the interleaved baseline wrapper and compare the 10-second hold across three clean runs.
 - Try tighter hold adaptation or predictive tracking if the long hold still drifts around zero.
 - Use the new variance fields to decide whether to widen or narrow the hold search window.
+- Do not promote predictive hold in the canonical path unless a repeat run beats the plain interleaved hold.
 - Keep the source fixed at `default` unless a later run proves otherwise.
 
 ## What To Change
