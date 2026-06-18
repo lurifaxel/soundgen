@@ -29,6 +29,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--final-hold-relock-rounds", type=int, default=1)
     parser.add_argument("--final-hold-lock-amplitude-step", type=float, default=0.003)
     parser.add_argument("--final-hold-lock-phase-step-deg", type=float, default=3.0)
+    parser.add_argument("--final-hold-predictive-track", action="store_true")
+    parser.add_argument("--final-hold-predictive-horizon-sec", type=float, default=0.2)
+    parser.add_argument("--final-hold-predictive-amplitude-step", type=float, default=0.004)
+    parser.add_argument("--final-hold-predictive-min-confidence-db", type=float, default=0.25)
+    parser.add_argument("--final-hold-anti-floor", type=float, default=0.018)
     parser.add_argument("--output-dir", default="runs/lg_default_source_cancellation_baseline")
     return parser.parse_args()
 
@@ -213,6 +218,20 @@ def main() -> int:
         "--output-dir",
         str(quiet_root),
     ]
+    if args.final_hold_predictive_track:
+        quiet_cmd.extend(
+            [
+                "--final-hold-predictive-track",
+                "--final-hold-predictive-horizon-sec",
+                str(args.final_hold_predictive_horizon_sec),
+                "--final-hold-predictive-amplitude-step",
+                str(args.final_hold_predictive_amplitude_step),
+                "--final-hold-predictive-min-confidence-db",
+                str(args.final_hold_predictive_min_confidence_db),
+                "--final-hold-anti-floor",
+                str(args.final_hold_anti_floor),
+            ]
+        )
     run_command(quiet_cmd, label="quiet-spot")
 
     latest_quiet_dir = latest_run_dir(quiet_root)

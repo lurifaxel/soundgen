@@ -30,6 +30,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--candidate-final-hold-relock-rounds", type=int, default=2)
     parser.add_argument("--candidate-final-hold-lock-amplitude-step", type=float, default=0.0025)
     parser.add_argument("--candidate-final-hold-lock-phase-step-deg", type=float, default=2.0)
+    parser.add_argument("--candidate-final-hold-predictive-track", action="store_true")
+    parser.add_argument("--candidate-final-hold-predictive-horizon-sec", type=float, default=0.2)
+    parser.add_argument("--candidate-final-hold-predictive-amplitude-step", type=float, default=0.004)
+    parser.add_argument("--candidate-final-hold-predictive-min-confidence-db", type=float, default=0.25)
+    parser.add_argument("--candidate-final-hold-anti-floor", type=float, default=0.018)
     return parser.parse_args()
 
 
@@ -136,7 +141,16 @@ def summarize_report(report: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def run_baseline_variant(args: argparse.Namespace, output_dir: Path, *, label: str, relock_rounds: int, relock_amp_step: float, relock_phase_step_deg: float) -> tuple[Path, dict[str, Any]]:
+def run_baseline_variant(
+    args: argparse.Namespace,
+    output_dir: Path,
+    *,
+    label: str,
+    relock_rounds: int,
+    relock_amp_step: float,
+    relock_phase_step_deg: float,
+    predictive_track: bool = False,
+) -> tuple[Path, dict[str, Any]]:
     baseline_cmd = [
         sys.executable,
         str(BASELINE_SCRIPT),
@@ -161,6 +175,18 @@ def run_baseline_variant(args: argparse.Namespace, output_dir: Path, *, label: s
         "--output-dir",
         str(output_dir),
     ]
+    if predictive_track:
+        baseline_cmd[baseline_cmd.index("--output-dir"):baseline_cmd.index("--output-dir")] = [
+            "--final-hold-predictive-track",
+            "--final-hold-predictive-horizon-sec",
+            str(args.candidate_final_hold_predictive_horizon_sec),
+            "--final-hold-predictive-amplitude-step",
+            str(args.candidate_final_hold_predictive_amplitude_step),
+            "--final-hold-predictive-min-confidence-db",
+            str(args.candidate_final_hold_predictive_min_confidence_db),
+            "--final-hold-anti-floor",
+            str(args.candidate_final_hold_anti_floor),
+        ]
     run_command(baseline_cmd, label=label)
     run_dir = latest_run_dir(output_dir)
     summary_path = run_dir / "summary.json"
@@ -263,14 +289,25 @@ def main() -> int:
 
         candidate_dir = round_dir / "candidate"
         candidate_dir.mkdir(parents=True, exist_ok=True)
-        candidate_run_dir, candidate_summary = run_baseline_variant(
-            args,
-            candidate_dir,
-            label=f"candidate_{round_index:02d}",
-            relock_rounds=args.candidate_final_hold_relock_rounds,
-            relock_amp_step=args.candidate_final_hold_lock_amplitude_step,
-            relock_phase_step_deg=args.candidate_final_hold_lock_phase_step_deg,
-        )
+        if args.candidate_final_hold_predictive_track:
+            candidate_run_dir, candidate_summary = run_baseline_variant(
+                args,
+                candidate_dir,
+                label=f"candidate_{round_index:02d}",
+                relock_rounds=args.candidate_final_hold_relock_rounds,
+                relock_amp_step=args.candidate_final_hold_lock_amplitude_step,
+                relock_phase_step_deg=args.candidate_final_hold_lock_phase_step_deg,
+                predictive_track=True,
+            )
+        else:
+            candidate_run_dir, candidate_summary = run_baseline_variant(
+                args,
+                candidate_dir,
+                label=f"candidate_{round_index:02d}",
+                relock_rounds=args.candidate_final_hold_relock_rounds,
+                relock_amp_step=args.candidate_final_hold_lock_amplitude_step,
+                relock_phase_step_deg=args.candidate_final_hold_lock_phase_step_deg,
+            )
 
         rounds.append(
             {
@@ -295,6 +332,11 @@ def main() -> int:
         "candidate_final_hold_relock_rounds": args.candidate_final_hold_relock_rounds,
         "candidate_final_hold_lock_amplitude_step": args.candidate_final_hold_lock_amplitude_step,
         "candidate_final_hold_lock_phase_step_deg": args.candidate_final_hold_lock_phase_step_deg,
+        "candidate_final_hold_predictive_track": bool(args.candidate_final_hold_predictive_track),
+        "candidate_final_hold_predictive_horizon_sec": args.candidate_final_hold_predictive_horizon_sec,
+        "candidate_final_hold_predictive_amplitude_step": args.candidate_final_hold_predictive_amplitude_step,
+        "candidate_final_hold_predictive_min_confidence_db": args.candidate_final_hold_predictive_min_confidence_db,
+        "candidate_final_hold_anti_floor": args.candidate_final_hold_anti_floor,
         "rounds": rounds,
     }
     benchmark.update(aggregate_rounds(rounds))

@@ -105,6 +105,11 @@ def test_main_runs_interleaved_quiet_spot_search(tmp_path: Path, monkeypatch) ->
             final_hold_relock_rounds=1,
             final_hold_lock_amplitude_step=0.003,
             final_hold_lock_phase_step_deg=3.0,
+            final_hold_predictive_track=False,
+            final_hold_predictive_horizon_sec=0.2,
+            final_hold_predictive_amplitude_step=0.004,
+            final_hold_predictive_min_confidence_db=0.25,
+            final_hold_anti_floor=0.018,
             output_dir=str(run_root),
         ),
     )
