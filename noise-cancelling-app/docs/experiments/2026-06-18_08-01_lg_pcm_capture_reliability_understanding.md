@@ -1,8 +1,8 @@
 # Current Understanding: LG PCM capture reliability
 
 ## Snapshot
-- Status: `blocked`
-- Last updated: `2026-06-18 08:20 UTC`
+- Status: `active`
+- Last updated: `2026-06-18 08:29 UTC`
 - Scope: what the LG H870 PCM capture work has established about the phone-side measurement harness and its limits.
 
 ## What We Know
@@ -11,26 +11,26 @@
 - Keeping the mic meter mounted across raw-capture changes is the right shape for avoiding remount artifacts.
 - The smoke harness now waits for markers and uploaded artifacts, not just a status flag.
 - The release APK improved first-buffer behavior on the LG, but most sources still returned zeros or no WAV.
-- `unprocessed` is the only source that ever produced a short buffer in the release-build session.
+- `default` and `voice_recognition` now produce non-silent audio on the LG in the current prep flow.
+- `voice_recognition` repeated above the silence floor across two clean runs.
+- `unprocessed` is below the silence floor in the current full smoke.
+- `voice_communication` and `voice_performance` are still silent in the current full smoke.
 - The Pixel comparison did not complete, so it should not be used as evidence.
-- The current shell sees no attached `adb` device, so the LG cannot be exercised in this workspace right now.
-- An `adb start-server` retry did not change device visibility.
+- The current shell now sees the LG over `adb`, and prep completed cleanly.
 
 ## What Seems Non-Viable
-- Treating the LG H870 as a reliable per-source comparison device.
-- Running the five-source matrix before one source yields non-silent audio.
+- Treating `voice_communication` or `voice_performance` as usable sources on this LG.
 - Using source metadata alone as proof that the capture path is working.
-- Continuing cancellation tuning before phone-side measurement is trustworthy.
+- Continuing cancellation tuning before the LG source choice is stable enough to trust.
 
 ## What Still Looks Plausible
-- A narrow LG-only smoke that proves one clean non-silent source capture and repeats.
+- Using `voice_recognition` as the repeatable LG source for now.
+- Running a few more clean repeats to confirm whether `default` is also stable enough.
 - Using the markers to separate stale bundle problems from audio path problems.
-- If the LG stays silent after the marker and lifecycle fixes, the remaining issue is probably harness or device limitation.
 
 ## Current Constraint
-- The LG H870 capture path still does not reliably deliver non-silent WAVs, so the measurement harness cannot yet support meaningful source ranking or cancellation optimization.
-- The phone is also currently disconnected, so the next run cannot begin until the LG is reattached and visible to `adb`.
-- A server reset did not surface the LG, so the remaining blocker is still device connectivity or USB debugging authorization.
+- The LG H870 now yields real audio for some sources, but the source choice is not yet settled enough to treat the harness as fully trustworthy.
+- `voice_recognition` is the current best repeatable source, while `unprocessed`, `voice_communication`, and `voice_performance` are not usable at this stage.
 
 ## Algorithm Overview
 - Prep the LG, verify the app markers and heartbeat, keep the mic meter mounted, then arm a short raw capture and wait for a WAV upload.
@@ -44,29 +44,30 @@
 - `raw capture`: the short WAV upload used for smoke validation.
 
 ## Most Useful Next Experiments
-- Reconnect the LG H870 and rerun `prepare_phone_testbed.py` plus the LG single-source smoke.
-- Run the LG single-source smoke with the marker gates and a clean reinstall.
-- If that passes, repeat it three times and then widen back to the five-source smoke.
-- If it still returns zeros, stop source exploration and decide whether to change device or change the capture API.
+- Repeat `voice_recognition` a few more times to confirm stability.
+- Repeat `default` to compare whether it is as stable or better.
+- If both stay above the floor, use the steadier one for the later cancellation path.
 
 ## What To Change
 - Keep the marker gate and non-remount meter path.
 - Keep the experiment surface small until one source is proven.
-- Only move back to cancellation scoring after the smoke is stable.
+- Only move back to cancellation scoring after the LG source choice is stable.
 
 ## What Not To Spend Time On
 - Further five-source ranking on the LG before one source is clean.
 - More cancellation tuning on data that may still be stale or silent.
-- Device comparisons until the LG path is either stable or clearly impossible.
+- Device comparisons until the LG source choice is stable.
 
 ## Evidence Links
 - [2026-06-17_15-43_phone_pcm_lifecycle_harness_fix.md](/Users/axel/Dev/soundgen/noise-cancelling-app/docs/experiments/2026-06-17_15-43_phone_pcm_lifecycle_harness_fix.md)
+- [2026-06-18_08-26_lg_pcm_reprep_setup_report.json](/Users/axel/Dev/soundgen/noise-cancelling-app/runs/lg_pcm_reprep/20260618-082656_phone_testbed_setup/setup_report.json)
+- [2026-06-18_08-27_lg_pcm_voice_communication_smoke_report.json](/Users/axel/Dev/soundgen/noise-cancelling-app/runs/lg_pcm_voice_communication_smoke/20260618T082730Z/report.json)
+- [2026-06-18_08-28_lg_pcm_full_smoke_report.json](/Users/axel/Dev/soundgen/noise-cancelling-app/runs/lg_pcm_full_smoke/20260618T082809Z/report.json)
+- [2026-06-18_08-28_lg_pcm_voice_recognition_repeat_report.json](/Users/axel/Dev/soundgen/noise-cancelling-app/runs/lg_pcm_voice_recognition_repeat/20260618T082857Z/report.json)
 - [2026-06-17_14-48_pixel10_pcm_mic_source_probe.md](/Users/axel/Dev/soundgen/noise-cancelling-app/docs/experiments/2026-06-17_14-48_pixel10_pcm_mic_source_probe.md)
 - [2026-06-11_11-39_release_apk_pcm_mic_source_probe.md](/Users/axel/Dev/soundgen/noise-cancelling-app/docs/experiments/2026-06-11_11-39_release_apk_pcm_mic_source_probe.md)
 - [2026-06-09_19-45_phone_audio_stream_no_source_switch.md](/Users/axel/Dev/soundgen/noise-cancelling-app/docs/experiments/2026-06-09_19-45_phone_audio_stream_no_source_switch.md)
 
 ## Notes
-- The current blocker is measurement fidelity on the LG, not cancellation tuning.
-- Keep the scope narrow until one source produces repeatable non-silent audio.
-- No ADB device is attached in the current shell session.
-- A manual restart of the adb server still showed no attached device.
+- The current blocker has shifted from device connectivity to source choice and repeatability.
+- `voice_recognition` is the strongest current candidate.
