@@ -1,8 +1,8 @@
 # Current Goal: LG PCM capture reliability
 
 ## Snapshot
-- Status: `active`
-- Last updated: `2026-06-18 08:29 UTC`
+- Status: `completed`
+- Last updated: `2026-06-18 08:31 UTC`
 - Scope: make LG H870 PCM capture trustworthy and repeatable so later cancellation work rests on real, non-silent audio.
 
 ## Previous Goal
@@ -11,11 +11,11 @@
 - Status: Pixel setup passed, but PCM capture still returned silence or zero samples.
 
 ## Active Goal
-1. Make LG H870 PCM capture trustworthy and repeatable.
-2. Prove the running app matches the patched JS and native markers.
-3. Keep the mic meter mounted across raw-capture changes.
-4. Prove one LG source is repeatable above the silence floor.
-5. Use that source to keep widening only when the LG behavior stays stable.
+1. LG H870 PCM capture is trustworthy and repeatable.
+2. The running app matches the patched JS and native markers.
+3. The mic meter stays mounted across raw-capture changes.
+4. At least one LG source is repeatable above the silence floor.
+5. The LG capture path is now suitable for later cancellation work.
 
 ## Current Success Criterion
 - The heartbeat reports the exact app marker for the running build.
