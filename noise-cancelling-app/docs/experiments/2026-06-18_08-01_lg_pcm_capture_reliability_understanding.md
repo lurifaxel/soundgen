@@ -13,6 +13,7 @@
 - The release APK improved first-buffer behavior on the LG, but most sources still returned zeros or no WAV.
 - `unprocessed` is the only source that ever produced a short buffer in the release-build session.
 - The Pixel comparison did not complete, so it should not be used as evidence.
+- The current shell sees no attached `adb` device, so the LG cannot be exercised in this workspace right now.
 
 ## What Seems Non-Viable
 - Treating the LG H870 as a reliable per-source comparison device.
@@ -27,6 +28,7 @@
 
 ## Current Constraint
 - The LG H870 capture path still does not reliably deliver non-silent WAVs, so the measurement harness cannot yet support meaningful source ranking or cancellation optimization.
+- The phone is also currently disconnected, so the next run cannot begin until the LG is reattached and visible to `adb`.
 
 ## Algorithm Overview
 - Prep the LG, verify the app markers and heartbeat, keep the mic meter mounted, then arm a short raw capture and wait for a WAV upload.
@@ -40,6 +42,7 @@
 - `raw capture`: the short WAV upload used for smoke validation.
 
 ## Most Useful Next Experiments
+- Reconnect the LG H870 and rerun `prepare_phone_testbed.py` plus the LG single-source smoke.
 - Run the LG single-source smoke with the marker gates and a clean reinstall.
 - If that passes, repeat it three times and then widen back to the five-source smoke.
 - If it still returns zeros, stop source exploration and decide whether to change device or change the capture API.
@@ -63,3 +66,4 @@
 ## Notes
 - The current blocker is measurement fidelity on the LG, not cancellation tuning.
 - Keep the scope narrow until one source produces repeatable non-silent audio.
+- No ADB device is attached in the current shell session.
