@@ -45,6 +45,9 @@ def test_main_runs_interleaved_quiet_spot_search(tmp_path: Path, monkeypatch) ->
             assert cmd[cmd.index("--final-hold-sec") + 1] == "10"
             assert cmd[cmd.index("--final-control-sec") + 1] == "0"
             assert "--interleave-control" in cmd
+            assert cmd[cmd.index("--final-hold-relock-rounds") + 1] == "1"
+            assert cmd[cmd.index("--final-hold-lock-amplitude-step") + 1] == "0.003"
+            assert cmd[cmd.index("--final-hold-lock-phase-step-deg") + 1] == "3"
             output_dir = Path(cmd[cmd.index("--output-dir") + 1])
             output_dir.mkdir(parents=True, exist_ok=True)
             quiet_run_dir = output_dir / "20260618-101500_phone_quiet_spot_search"
