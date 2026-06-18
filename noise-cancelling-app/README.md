@@ -71,6 +71,16 @@ For the LG `default`-source cancellation baseline, use:
 
 That runs deterministic prep, then the interleaved 180 Hz quiet-spot baseline. It writes the prep report, the quiet-spot report, and the repeatability summary under `runs/lg_default_source_cancellation_baseline/`.
 
+For the repeatable LG acceptance benchmark, use:
+
+```bash
+./.venv/bin/python scripts/run_lg_default_acceptance_benchmark.py \
+  --source-output-device "JBL Flip 5" \
+  --anti-output-device "MacBook Pro Speakers"
+```
+
+That runs the canonical LG baseline multiple times and writes an aggregate report under `runs/lg_default_acceptance_benchmark/`.
+
 For paired algorithm learning, use the new frozen-vs-predictive trial:
 
 ```bash
