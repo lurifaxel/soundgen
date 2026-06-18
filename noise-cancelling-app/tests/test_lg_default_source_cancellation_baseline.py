@@ -10,12 +10,19 @@ from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "run_lg_default_source_cancellation_baseline.py"
+QUIET_SPOT_SCRIPT = ROOT / "scripts" / "run_phone_quiet_spot_search.py"
 
 spec = importlib.util.spec_from_file_location("run_lg_default_source_cancellation_baseline", SCRIPT)
 assert spec is not None and spec.loader is not None
 baseline = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = baseline
 spec.loader.exec_module(baseline)
+
+quiet_spot_spec = importlib.util.spec_from_file_location("run_phone_quiet_spot_search", QUIET_SPOT_SCRIPT)
+assert quiet_spot_spec is not None and quiet_spot_spec.loader is not None
+quiet_spot = importlib.util.module_from_spec(quiet_spot_spec)
+sys.modules[quiet_spot_spec.name] = quiet_spot
+quiet_spot_spec.loader.exec_module(quiet_spot)
 
 
 class _FixedDatetime:
@@ -84,3 +91,26 @@ def test_main_runs_interleaved_quiet_spot_search(tmp_path: Path, monkeypatch) ->
     assert summary["summary"]["confirmation_reduction_mean_db"] == 3.2
     assert summary["summary"]["best_candidate"]["amplitude"] == 0.025
     assert report["summary"]["baseline_rms_dbfs"] == -43.0
+
+
+def test_attach_separate_final_control_score_recomputes_reduction() -> None:
+    final_score = {
+        "phase": "final_hold",
+        "rms_mean_dbfs": -43.0,
+        "tone_mag_mean_dbfs": -83.0,
+        "candidate": {"frequency_hz": 180.0, "amplitude": 0.025, "phase_deg": 345.0},
+    }
+    control_score = {
+        "phase": "final_control",
+        "sample_count": 4,
+        "rms_mean_dbfs": -39.0,
+        "tone_mag_mean_dbfs": -80.0,
+        "candidate": {"frequency_hz": 180.0, "amplitude": 0.0, "phase_deg": 345.0},
+    }
+
+    updated = quiet_spot.attach_separate_final_control_score(final_score, control_score)
+
+    assert updated["local_control_score"] == control_score
+    assert updated["reduction_db"] == 4.0
+    assert updated["tone_reduction_db"] == 3.0
+    assert updated["priority_score"] == 3.0

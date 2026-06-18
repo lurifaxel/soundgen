@@ -9,7 +9,8 @@
 - LG PCM capture is repeatable on the LG H870.
 - `default` is still the strongest repeatable LG source in the current prep flow.
 - Interleaved quiet-spot runs can reach positive confirmation reduction, but repeatability is unstable.
-- The latest run still failed the final gate because the final control capture was missing.
+- The latest run still failed the final gate because the separate final control score was not being carried into the final report.
+- The quiet-spot runner now preserves the separate final control score in the final summary path.
 - The batch sweep still drifts more than the interleaved path.
 
 ## What Seems Non-Viable
@@ -21,7 +22,7 @@
 ## What Still Looks Plausible
 - A repeatable LG `default`-source baseline with measurable anti-noise reduction.
 - The interleaved quiet-spot wrapper as the canonical one-command path.
-- A bounded harness that reports confirmation, hold, and variance clearly.
+- A bounded harness that reports confirmation, hold, control, and variance clearly.
 - A follow-up that focuses on hold stability after the baseline is repeatable.
 
 ## Current Constraint
@@ -39,7 +40,7 @@
 
 ## Most Useful Next Experiments
 - Rerun the interleaved baseline wrapper and compare variance across three clean runs.
-- Capture the final control window reliably so the long gate is testable.
+- Re-run the baseline wrapper now that the separate final control score is preserved in the report.
 - Keep the source fixed at `default` unless a later run proves otherwise.
 
 ## What To Change
@@ -57,6 +58,8 @@
 - [2026-06-18_09-18_quantified_lg_default_source_cancellation_baseline.md](/Users/axel/Dev/soundgen/noise-cancelling-app/docs/experiments/2026-06-18_09-18_quantified_lg_default_source_cancellation_baseline.md)
 - [runs/lg_default_source_cancellation_baseline/20260618-094137_lg_default_source_cancellation_baseline/report.json](/Users/axel/Dev/soundgen/noise-cancelling-app/runs/lg_default_source_cancellation_baseline/20260618-094137_lg_default_source_cancellation_baseline/report.json)
 - [runs/phone_quiet_spot_search/20260618-094721_phone_quiet_spot_search/report.json](/Users/axel/Dev/soundgen/noise-cancelling-app/runs/phone_quiet_spot_search/20260618-094721_phone_quiet_spot_search/report.json)
+- [scripts/run_phone_quiet_spot_search.py](/Users/axel/Dev/soundgen/noise-cancelling-app/scripts/run_phone_quiet_spot_search.py)
+- [tests/test_lg_default_source_cancellation_baseline.py](/Users/axel/Dev/soundgen/noise-cancelling-app/tests/test_lg_default_source_cancellation_baseline.py)
 
 ## Notes
 - The main blocker is run-to-run variance, not capture reliability.

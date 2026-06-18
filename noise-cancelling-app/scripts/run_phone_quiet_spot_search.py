@@ -1643,6 +1643,27 @@ def combine_hold_segments(segments: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def attach_separate_final_control_score(
+    final_score: dict[str, Any],
+    control_score: dict[str, Any] | None,
+) -> dict[str, Any]:
+    if not isinstance(final_score, dict) or not isinstance(control_score, dict):
+        return final_score
+    updated = dict(final_score)
+    updated["local_control_score"] = control_score
+    control_rms_mean = score_rms_dbfs(control_score)
+    candidate_rms_mean = score_rms_dbfs(updated)
+    control_tone_mean = score_tone_mag_dbfs(control_score)
+    candidate_tone_mean = score_tone_mag_dbfs(updated)
+    if isinstance(control_rms_mean, (int, float)) and isinstance(candidate_rms_mean, (int, float)):
+        updated["reduction_db"] = float(control_rms_mean) - float(candidate_rms_mean)
+    if isinstance(control_tone_mean, (int, float)) and isinstance(candidate_tone_mean, (int, float)):
+        updated["tone_reduction_db"] = float(control_tone_mean) - float(candidate_tone_mean)
+    if isinstance(updated.get("tone_reduction_db"), (int, float)) and isinstance(updated.get("reduction_db"), (int, float)):
+        updated["priority_score"] = updated["tone_reduction_db"]
+    return updated
+
+
 def score_candidate(
     *,
     candidate: Candidate,
@@ -2705,6 +2726,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                                     best_hold_tone_reduction = refined_tone_reduction
 
                     final_score = combine_hold_segments(hold_segments)
+                    final_score = attach_separate_final_control_score(final_score, control_score)
             else:
                 anti_state.set(80.0, 0.0, 0.0)
                 final_score = None
