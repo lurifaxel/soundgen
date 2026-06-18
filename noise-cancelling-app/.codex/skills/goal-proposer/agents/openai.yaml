@@ -1,0 +1,7 @@
+interface:
+  display_name: "Goal Proposer"
+  short_description: "Draft the next repo goal"
+  default_prompt: "Use $goal-proposer to draft the next active goal from the README, the latest goal snapshots, and the newest experiments."
+
+policy:
+  allow_implicit_invocation: true
