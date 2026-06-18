@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import sys
 from datetime import datetime as real_datetime, timezone
 from pathlib import Path
-import sys
 from types import SimpleNamespace
 
 
@@ -24,41 +24,41 @@ class _FixedDatetime:
         return real_datetime(2026, 6, 18, 10, 15, tzinfo=timezone.utc)
 
 
-def test_main_writes_summary_from_authority_report(tmp_path: Path, monkeypatch) -> None:
+def test_main_runs_interleaved_quiet_spot_search(tmp_path: Path, monkeypatch) -> None:
     run_root = tmp_path / "runs"
 
     def fake_run_command(cmd: list[str], *, label: str) -> None:
         if label == "prepare":
             prep_dir = Path(cmd[cmd.index("--run-dir") + 1])
-            prep_dir.mkdir(parents=True, exist_ok=True)
-            (prep_dir / "setup_report.json").write_text(json.dumps({"ok": True}) + "\n", encoding="utf-8")
+            prep_run_dir = prep_dir / "20260618-101400_phone_testbed_setup"
+            prep_run_dir.mkdir(parents=True, exist_ok=True)
+            (prep_run_dir / "setup_report.json").write_text(json.dumps({"ok": True}) + "\n", encoding="utf-8")
             return
-        if label == "authority":
+        if label == "quiet-spot":
             output_dir = Path(cmd[cmd.index("--output-dir") + 1])
             output_dir.mkdir(parents=True, exist_ok=True)
-            report_path = output_dir / "20260618-101500_phone_source_authority" / "report.json"
-            report_path.parent.mkdir(parents=True, exist_ok=True)
+            quiet_run_dir = output_dir / "20260618-101500_phone_quiet_spot_search"
+            quiet_run_dir.mkdir(parents=True, exist_ok=True)
             report = {
-                "frequency_count": 2,
-                "authority_count": 2,
-                "all_have_authority": True,
-                "config": {"mic_source": "default"},
-                "frequencies": [
-                    {"frequency_hz": 80.0, "source_vs_ambient_db": 12.0, "anti_vs_source_db": -4.0},
-                    {"frequency_hz": 140.0, "source_vs_ambient_db": 14.0, "anti_vs_source_db": -3.0},
-                ],
+                "baseline_score": {"rms_mean_dbfs": -43.0, "tone_mag_mean_dbfs": -78.0},
+                "best_score": {"candidate": {"frequency_hz": 180.0, "amplitude": 0.025, "phase_deg": 345.0}, "reduction_db": 4.0, "tone_reduction_db": 2.0},
+                "confirmed_best_summary": {
+                    "candidate": {"frequency_hz": 180.0, "amplitude": 0.025, "phase_deg": 345.0},
+                    "repeat_count": 3,
+                    "reduction_mean_db": 3.2,
+                    "reduction_min_db": 2.3,
+                    "reduction_max_db": 4.6,
+                    "rms_mean_dbfs": -39.9,
+                },
+                "final_score": {"candidate": {"frequency_hz": 180.0, "amplitude": 0.025, "phase_deg": 351.0}, "rms_mean_dbfs": -39.0},
+                "success_gate": {"ok": False, "failed_checks": ["control_capture"], "reason": "missing final control capture"},
             }
-            report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-            (output_dir / "latest_report.json").write_text(
-                json.dumps({"report_path": str(report_path)}, indent=2) + "\n",
-                encoding="utf-8",
-            )
+            (quiet_run_dir / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
             return
         raise AssertionError(f"unexpected label: {label}")
 
     monkeypatch.setattr(baseline, "run_command", fake_run_command)
     monkeypatch.setattr(baseline, "datetime", _FixedDatetime)
-
     monkeypatch.setattr(
         baseline,
         "parse_args",
@@ -68,7 +68,7 @@ def test_main_writes_summary_from_authority_report(tmp_path: Path, monkeypatch) 
             source_output_device="JBL Flip 5",
             anti_output_device="MacBook Pro Speakers",
             mac_output="MacBook Pro Speakers",
-            mac_output_volume=100,
+            mac_output_volume=70,
             output_dir=str(run_root),
         ),
     )
@@ -80,9 +80,7 @@ def test_main_writes_summary_from_authority_report(tmp_path: Path, monkeypatch) 
     report = json.loads((run_dir / "report.json").read_text(encoding="utf-8"))
 
     assert exit_code == 0
-    assert summary["authority_summary"]["mic_source"] == "default"
-    assert summary["authority_summary"]["all_have_authority"] is True
-    assert summary["authority_summary"]["anti_vs_source_db_median"] == -3.5
-    assert summary["authority_summary"]["noise_reduction_db_median"] == 3.5
-    assert summary["authority_summary"]["source_vs_ambient_db_median"] == 13.0
-    assert report["artifacts"]["authority_report"].endswith("report.json")
+    assert summary["summary"]["confirmation_count"] == 3
+    assert summary["summary"]["confirmation_reduction_mean_db"] == 3.2
+    assert summary["summary"]["best_candidate"]["amplitude"] == 0.025
+    assert report["summary"]["baseline_rms_dbfs"] == -43.0

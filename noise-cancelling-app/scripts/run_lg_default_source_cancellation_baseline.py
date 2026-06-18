@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import statistics
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -14,8 +13,8 @@ from typing import Any
 
 
 ROOT = Path(__file__).resolve().parents[1]
-PREP_SCRIPT = ROOT / "scripts" / "prepare_phone_testbed.py"
-AUTHORITY_SCRIPT = ROOT / "scripts" / "run_phone_source_authority.py"
+PREPARE_SCRIPT = ROOT / "scripts" / "prepare_phone_testbed.py"
+QUIET_SPOT_SCRIPT = ROOT / "scripts" / "run_phone_quiet_spot_search.py"
 
 
 def parse_args() -> argparse.Namespace:
@@ -25,7 +24,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--source-output-device", required=True)
     parser.add_argument("--anti-output-device", required=True)
     parser.add_argument("--mac-output", default="MacBook Pro Speakers")
-    parser.add_argument("--mac-output-volume", type=int, default=100)
+    parser.add_argument("--mac-output-volume", type=int, default=70)
     parser.add_argument("--output-dir", default="runs/lg_default_source_cancellation_baseline")
     return parser.parse_args()
 
@@ -49,52 +48,56 @@ def write_json(path: Path, payload: dict[str, Any]) -> None:
     path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
 
-def median_or_none(values: list[float | int | None]) -> float | None:
-    filtered = [float(value) for value in values if isinstance(value, (int, float))]
-    if not filtered:
-        return None
-    return float(statistics.median(filtered))
+def latest_run_dir(base_dir: Path) -> Path:
+    candidates = [path for path in base_dir.iterdir() if path.is_dir()]
+    if not candidates:
+        raise FileNotFoundError(f"no run subdirectory found under {base_dir}")
+    candidates.sort(key=lambda path: path.stat().st_mtime, reverse=True)
+    return candidates[0]
 
 
-def summarize_authority_report(report: dict[str, Any]) -> dict[str, Any]:
-    frequencies = report.get("frequencies")
-    rows = frequencies if isinstance(frequencies, list) else []
-    source_vs_ambient = [row.get("source_vs_ambient_db") for row in rows if isinstance(row, dict)]
-    anti_vs_source = [row.get("anti_vs_source_db") for row in rows if isinstance(row, dict)]
-    anti_vs_source_values = [float(value) for value in anti_vs_source if isinstance(value, (int, float))]
-    noise_reduction_values = [-value for value in anti_vs_source_values]
-    config = report.get("config") if isinstance(report.get("config"), dict) else {}
+def summarize_report(report: dict[str, Any]) -> dict[str, Any]:
+    baseline_score = report.get("baseline_score") if isinstance(report.get("baseline_score"), dict) else {}
+    best_score = report.get("best_score") if isinstance(report.get("best_score"), dict) else {}
+    confirmed = report.get("confirmed_best_summary") if isinstance(report.get("confirmed_best_summary"), dict) else {}
+    final_score = report.get("final_score") if isinstance(report.get("final_score"), dict) else {}
+    success_gate = report.get("success_gate") if isinstance(report.get("success_gate"), dict) else {}
     return {
-        "mic_source": config.get("mic_source"),
-        "frequency_count": report.get("frequency_count"),
-        "authority_count": report.get("authority_count"),
-        "all_have_authority": report.get("all_have_authority"),
-        "source_vs_ambient_db_median": median_or_none(source_vs_ambient),
-        "anti_vs_source_db_median": median_or_none(anti_vs_source),
-        "noise_reduction_db_median": median_or_none(noise_reduction_values),
-        "best_anti_vs_source_db": max(anti_vs_source_values, default=None),
-        "worst_anti_vs_source_db": min(anti_vs_source_values, default=None),
-        "best_noise_reduction_db": max(noise_reduction_values, default=None),
-        "worst_noise_reduction_db": min(noise_reduction_values, default=None),
+        "baseline_rms_dbfs": baseline_score.get("rms_mean_dbfs"),
+        "baseline_tone_mag_dbfs": baseline_score.get("tone_mag_mean_dbfs"),
+        "best_candidate": best_score.get("candidate"),
+        "best_reduction_db": best_score.get("reduction_db"),
+        "best_tone_reduction_db": best_score.get("tone_reduction_db"),
+        "confirmed_candidate": confirmed.get("candidate"),
+        "confirmation_count": confirmed.get("repeat_count"),
+        "confirmation_reduction_mean_db": confirmed.get("reduction_mean_db"),
+        "confirmation_reduction_min_db": confirmed.get("reduction_min_db"),
+        "confirmation_reduction_max_db": confirmed.get("reduction_max_db"),
+        "confirmation_rms_mean_dbfs": confirmed.get("rms_mean_dbfs"),
+        "final_candidate": final_score.get("candidate"),
+        "final_candidate_rms_dbfs": final_score.get("rms_mean_dbfs"),
+        "success_gate_ok": success_gate.get("ok"),
+        "success_gate_failed_checks": success_gate.get("failed_checks"),
+        "success_gate_reason": success_gate.get("reason"),
     }
 
 
 def main() -> int:
     args = parse_args()
     started_at = datetime.now(timezone.utc)
-    run_dir = Path(args.output_dir) / started_at.strftime("%Y%m%d-%H%M%S_lg_default_source_cancellation_baseline")
-    run_dir.mkdir(parents=True, exist_ok=True)
+    run_root = Path(args.output_dir) / started_at.strftime("%Y%m%d-%H%M%S_lg_default_source_cancellation_baseline")
+    run_root.mkdir(parents=True, exist_ok=True)
 
-    prep_dir = run_dir / "prep"
-    prep_dir.mkdir(parents=True, exist_ok=True)
-    authority_output_dir = run_dir / "authority"
-    authority_output_dir.mkdir(parents=True, exist_ok=True)
+    prep_root = run_root / "prep"
+    quiet_root = run_root / "quiet_spot"
+    prep_root.mkdir(parents=True, exist_ok=True)
+    quiet_root.mkdir(parents=True, exist_ok=True)
 
     prep_cmd = [
         sys.executable,
-        str(PREP_SCRIPT),
+        str(PREPARE_SCRIPT),
         "--run-dir",
-        str(prep_dir),
+        str(prep_root),
         "--server-url",
         args.server_url,
         "--public-base-url",
@@ -106,52 +109,82 @@ def main() -> int:
     ]
     run_command(prep_cmd, label="prepare")
 
-    authority_cmd = [
+    quiet_cmd = [
         sys.executable,
-        str(AUTHORITY_SCRIPT),
+        str(QUIET_SPOT_SCRIPT),
         "--server-url",
         args.server_url,
-        "--mic-source",
-        "default",
         "--source-output-device",
         args.source_output_device,
         "--anti-output-device",
         args.anti_output_device,
+        "--source-frequency-hz",
+        "180",
+        "--source-amplitude",
+        "0.04",
+        "--skip-source-calibration",
+        "--skip-authority-seed",
+        "--seed-frequency-hz",
+        "180",
+        "--seed-amplitude",
+        "0.02",
+        "--seed-phase-deg",
+        "330",
+        "--search-frequencies-hz",
+        "180",
+        "--search-amplitudes",
+        "0.015,0.02,0.025",
+        "--search-phases-deg",
+        "315,330,345,0,15",
+        "--search-mode",
+        "grid",
+        "--interleave-control",
+        "--baseline-sec",
+        "0.5",
+        "--score-sec",
+        "0.5",
+        "--final-hold-sec",
+        "4",
+        "--final-control-sec",
+        "4",
+        "--confirmation-candidates",
+        "1",
+        "--confirmation-repeats",
+        "3",
+        "--confirmation-score-sec",
+        "0.5",
+        "--settle-sec",
+        "0.15",
+        "--source-warmup-sec",
+        "2.0",
         "--output-dir",
-        str(authority_output_dir),
+        str(quiet_root),
     ]
-    run_command(authority_cmd, label="authority")
+    run_command(quiet_cmd, label="quiet-spot")
 
-    latest_pointer = authority_output_dir / "latest_report.json"
-    if not latest_pointer.exists():
-        raise RuntimeError(f"authority runner did not write latest_report.json: {latest_pointer}")
-    latest_payload = read_json(latest_pointer)
-    authority_report_path = Path(latest_payload.get("report_path") or "")
-    if not authority_report_path.exists():
-        raise RuntimeError(f"authority report is missing: {authority_report_path}")
-    authority_report = read_json(authority_report_path)
+    latest_quiet_dir = latest_run_dir(quiet_root)
+    report_path = latest_quiet_dir / "report.json"
+    if not report_path.exists():
+        raise RuntimeError(f"quiet-spot report missing: {report_path}")
+    report = read_json(report_path)
 
-    prep_report_path = prep_dir / "setup_report.json"
     summary = {
         "started_utc": started_at.isoformat(),
-        "run_dir": str(run_dir),
-        "prep_report_path": str(prep_report_path),
-        "authority_report_path": str(authority_report_path),
-        "authority_summary": summarize_authority_report(authority_report),
-    }
-    write_json(run_dir / "summary.json", summary)
-
-    report = {
-        **summary,
+        "run_dir": str(run_root),
+        "prep_run_dir": str(latest_run_dir(prep_root)),
+        "quiet_spot_run_dir": str(latest_quiet_dir),
+        "quiet_spot_report": str(report_path),
+        "summary": summarize_report(report),
         "artifacts": {
-            "prep_report": str(prep_report_path),
-            "authority_output_dir": str(authority_output_dir),
-            "authority_report": str(authority_report_path),
-            "summary": str(run_dir / "summary.json"),
+            "prep": str(prep_root),
+            "quiet_spot": str(latest_quiet_dir),
+            "report": str(run_root / "report.json"),
+            "summary": str(run_root / "summary.json"),
         },
     }
-    write_json(run_dir / "report.json", report)
-    print(json.dumps(report, indent=2), flush=True)
+    write_json(run_root / "summary.json", summary)
+    write_json(run_root / "report.json", summary)
+    print(json.dumps(summary, indent=2), flush=True)
     return 0
 
 
