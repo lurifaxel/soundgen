@@ -2,7 +2,8 @@
 
 ## Snapshot
 - Status: `active`
-- Last updated: `2026-06-23 19:05 UTC`
+- Last updated: `2026-06-23 19:20 UTC`
+- Last updated: `2026-06-23 19:35 UTC`
 - Scope: LG H870 `default` source, simulation-first candidate search, replay-backed seed selection, and bounded hardware validation
 
 ## What We Know
@@ -22,7 +23,17 @@
 - The quick mode now spread-samples the grid and fully validates the shortlist.
 - The latest quick pass produced a candidate that passed the offline gate.
 - The full simulation pass found a better offline winner with `filter_len=80`, `step_size=0.0225`, `leak=1e-5`, and `output_limit=0.7`.
-- The live controller profile now uses that narrowband winner.
+- The refined full simulation pass found an even better winner with `filter_len=64`, `step_size=0.0225`, `leak=1e-5`, and `output_limit=0.9`.
+- The live controller profile now uses that refined narrowband winner.
+- Best refined validation robust score was `13.819540285492096`.
+- Best refined phone-validation robust score was `13.301902835242599`.
+- The updated narrowband profile did not pass the five-round hardware acceptance benchmark.
+- Five-round mean final-hold reduction was `-9.185999013506654 dB`.
+- `2 / 5` rounds were positive on final-hold reduction.
+- The JBL Flip 5 is connected again, so the hardware blocker is back to candidate quality rather than device visibility.
+- The refined narrowband profile improved the live mean final-hold reduction to `-8.594889159639916 dB`.
+- The refined five-round run still failed the acceptance gate.
+- `1 / 5` rounds were positive on final-hold reduction.
 - The current blocker is still finding a candidate that satisfies the absolute target, not just the relative benchmark gate.
 
 ## What Seems Non-Viable
@@ -33,6 +44,8 @@
 - Assuming earlier live rounds are automatically better replay seeds.
 - Relying on the quick screen as the main offline decision point.
 - Running hardware without the JBL source output device being visible.
+- Treating the current narrowband winner as final hardware evidence.
+- Treating the refined narrowband winner as sufficient hardware proof.
 
 ## What Still Looks Plausible
 - A different offline seed that improves absolute source-only quieting and still stays durable.
@@ -41,6 +54,8 @@
 - A broader simulation search that ranks against phone-like and safety slices before hardware.
 - The replay frontier may need a different ranking signal or a broader source artifact search.
 - The new narrowband profile is a plausible live candidate path if the source device comes back.
+- The loop can continue from the current live result, but the candidate still needs work.
+- The refined live result is slightly better than the previous one, but still insufficient.
 
 ## Current Constraint
 - Candidate quality still matters, because the live benchmark has not hit the absolute target.
@@ -67,6 +82,8 @@
 - Stop repeating the same family unless replay can improve its absolute score.
 - Treat earlier live rounds as data points, not preferred seeds by default.
 - Bring the JBL Flip 5 source back before any further hardware benchmark.
+- Feed the failed hardware result back into simulation and search nearby profile settings.
+- Feed the refined hardware result back into simulation and search nearby profile settings.
 
 ## What To Change
 - Tighten the replay ranking around absolute source-only reduction.

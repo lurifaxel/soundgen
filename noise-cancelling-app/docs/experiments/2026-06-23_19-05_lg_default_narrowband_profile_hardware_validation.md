@@ -1,7 +1,7 @@
 # Experiment: LG default narrowband profile hardware validation
 
 ## Status
-- `blocked`
+- `failed`
 - Start time: 2026-06-23 19:05 UTC
 
 ## Purpose
@@ -24,6 +24,9 @@ Stop after one phone prep and one bounded hardware benchmark run.
 
 ## Result
 - The phone prep succeeded.
-- The hardware benchmark failed before scoring.
-- `JBL Flip 5` was not resolvable as a Mac output device.
-- The current Mac output list only exposed built-in and virtual devices.
+- The hardware benchmark completed but failed the acceptance gate.
+- Five-round mean source-only baseline RMS was `-60.68167412361544 dBFS`.
+- Five-round mean final-hold reduction was `-9.185999013506654 dB`.
+- `2 / 5` rounds were positive on final-hold reduction.
+- `JBL Flip 5` is visible again and connected.
+- The updated narrowband profile did not close the absolute target.
