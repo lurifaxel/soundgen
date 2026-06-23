@@ -284,3 +284,62 @@ def test_score_replay_matrix_cell_prefers_stronger_and_cleaner_cells() -> None:
     }
 
     assert replay.score_replay_matrix_cell(stronger) > replay.score_replay_matrix_cell(weaker)
+
+
+def test_score_replay_durability_cell_penalizes_synthetic_telemetry() -> None:
+    stronger = {
+        "settings": {"raw_window_sec": 0.2, "min_confidence_db": 3.0, "min_stability_score": 0.25, "complex_gain": 0.5625},
+        "replayed_update_count": 3,
+        "update_mismatch_count": 1,
+        "raw_capture_identical": False,
+        "windowed_failure_mode": None,
+        "best_control_law_variant": {"improvement_db": 13.127962500872684},
+        "tracker_summary": {"fallback_count": 2, "stale_sample_count": 0, "freeze_reason": None},
+    }
+    weaker = {
+        "settings": {"raw_window_sec": 0.1, "min_confidence_db": 5.0, "min_stability_score": 0.5, "complex_gain": 0.75},
+        "replayed_update_count": 1,
+        "update_mismatch_count": 2,
+        "raw_capture_identical": False,
+        "windowed_failure_mode": "no replay window improves tone reduction over control",
+        "best_control_law_variant": {"improvement_db": 4.267161154345324},
+        "tracker_summary": {"fallback_count": 5, "stale_sample_count": 3, "freeze_reason": "stale_telemetry"},
+    }
+
+    stronger_durability = replay.score_replay_durability_cell(stronger)
+    weaker_durability = replay.score_replay_durability_cell(weaker)
+
+    assert set(stronger_durability["durability_mode_scores"]) == {
+        "baseline",
+        "stale_telemetry",
+        "missing_telemetry",
+        "low_confidence",
+    }
+    assert stronger_durability["durability_mode_scores"]["stale_telemetry"] < stronger_durability["durability_mode_scores"]["baseline"]
+    assert stronger_durability["durability_score"] > weaker_durability["durability_score"]
+
+
+def test_collect_replay_durability_matrix_ranks_the_more_durable_cell_first() -> None:
+    stronger = {
+        "settings": {"raw_window_sec": 0.2, "min_confidence_db": 3.0, "min_stability_score": 0.25, "complex_gain": 0.5625},
+        "replayed_update_count": 3,
+        "update_mismatch_count": 1,
+        "raw_capture_identical": False,
+        "windowed_failure_mode": None,
+        "best_control_law_variant": {"improvement_db": 13.127962500872684},
+        "tracker_summary": {"fallback_count": 2, "stale_sample_count": 0, "freeze_reason": None},
+    }
+    weaker = {
+        "settings": {"raw_window_sec": 0.1, "min_confidence_db": 5.0, "min_stability_score": 0.5, "complex_gain": 0.75},
+        "replayed_update_count": 1,
+        "update_mismatch_count": 2,
+        "raw_capture_identical": False,
+        "windowed_failure_mode": "no replay window improves tone reduction over control",
+        "best_control_law_variant": {"improvement_db": 4.267161154345324},
+        "tracker_summary": {"fallback_count": 5, "stale_sample_count": 3, "freeze_reason": "stale_telemetry"},
+    }
+
+    ranked = replay.collect_replay_durability_matrix([weaker, stronger])
+
+    assert ranked[0]["settings"]["raw_window_sec"] == 0.2
+    assert ranked[0]["durability_score"] > ranked[1]["durability_score"]

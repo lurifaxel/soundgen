@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from copy import deepcopy
 import json
 import math
 import sys
@@ -1023,6 +1024,49 @@ def score_replay_matrix_cell(cell: dict[str, Any]) -> float:
     )
 
 
+def _synthetic_durability_cell(cell: dict[str, Any], mode: str) -> dict[str, Any]:
+    synthetic_cell = deepcopy(cell)
+    tracker_summary = synthetic_cell.get("tracker_summary")
+    if not isinstance(tracker_summary, dict):
+        tracker_summary = {}
+    else:
+        tracker_summary = dict(tracker_summary)
+    if mode == "baseline":
+        pass
+    elif mode == "stale_telemetry":
+        tracker_summary["fallback_count"] = int(tracker_summary.get("fallback_count") or 0) + 2
+        tracker_summary["stale_sample_count"] = int(tracker_summary.get("stale_sample_count") or 0) + 2
+        tracker_summary["freeze_reason"] = "stale_telemetry"
+    elif mode == "missing_telemetry":
+        tracker_summary["fallback_count"] = int(tracker_summary.get("fallback_count") or 0) + 2
+        tracker_summary["freeze_reason"] = "missing_telemetry"
+        synthetic_cell["raw_capture_identical"] = True
+    elif mode == "low_confidence":
+        tracker_summary["fallback_count"] = int(tracker_summary.get("fallback_count") or 0) + 1
+        tracker_summary["freeze_reason"] = "low_confidence"
+    else:
+        raise ValueError(f"unknown synthetic durability mode: {mode}")
+    synthetic_cell["tracker_summary"] = tracker_summary
+    return synthetic_cell
+
+
+def score_replay_durability_cell(cell: dict[str, Any]) -> dict[str, Any]:
+    mode_scores: dict[str, float] = {}
+    for mode in ("baseline", "stale_telemetry", "missing_telemetry", "low_confidence"):
+        mode_scores[mode] = score_replay_matrix_cell(_synthetic_durability_cell(cell, mode))
+    durability_score = min(mode_scores.values()) if mode_scores else float("-inf")
+    return {
+        **cell,
+        "durability_mode_scores": mode_scores,
+        "durability_score": float(durability_score),
+    }
+
+
+def collect_replay_durability_matrix(matrix: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    ranked = sorted((score_replay_durability_cell(cell) for cell in matrix), key=lambda cell: float(cell["durability_score"]), reverse=True)
+    return ranked
+
+
 def complex_tone_error_update(
     candidate: Candidate,
     raw_audio_score: dict[str, Any],
@@ -1374,6 +1418,10 @@ def main() -> int:
         for cell in ranked_matrix
     ]
     replay_report["selected_matrix_cell"] = replay_report["ranked_perturbation_matrix"][0] if replay_report["ranked_perturbation_matrix"] else None
+    replay_report["durability_matrix"] = collect_replay_durability_matrix(replay_report["ranked_perturbation_matrix"])
+    replay_report["selected_durability_matrix_cell"] = (
+        replay_report["durability_matrix"][0] if replay_report["durability_matrix"] else None
+    )
     (output_dir / "replay_report.json").write_text(json.dumps(replay_report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(replay_report, indent=2), flush=True)
     return 0
