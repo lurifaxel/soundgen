@@ -2,7 +2,7 @@
 
 ## Snapshot
 - Status: `active`
-- Last updated: `2026-06-23 18:26 UTC`
+- Last updated: `2026-06-23 19:05 UTC`
 - Scope: LG H870 `default` source, simulation-first candidate search, replay-backed seed selection, and bounded hardware validation
 
 ## What We Know
@@ -21,6 +21,8 @@
 - The quick offline probe now includes phone-validation and no-signal slices before shortlist ranking.
 - The quick mode now spread-samples the grid and fully validates the shortlist.
 - The latest quick pass produced a candidate that passed the offline gate.
+- The full simulation pass found a better offline winner with `filter_len=80`, `step_size=0.0225`, `leak=1e-5`, and `output_limit=0.7`.
+- The live controller profile now uses that narrowband winner.
 - The current blocker is still finding a candidate that satisfies the absolute target, not just the relative benchmark gate.
 
 ## What Seems Non-Viable
@@ -30,6 +32,7 @@
 - Switching to trial-05 as a stronger family.
 - Assuming earlier live rounds are automatically better replay seeds.
 - Relying on the quick screen as the main offline decision point.
+- Running hardware without the JBL source output device being visible.
 
 ## What Still Looks Plausible
 - A different offline seed that improves absolute source-only quieting and still stays durable.
@@ -37,9 +40,11 @@
 - Another bounded hardware validation if a new offline winner appears.
 - A broader simulation search that ranks against phone-like and safety slices before hardware.
 - The replay frontier may need a different ranking signal or a broader source artifact search.
+- The new narrowband profile is a plausible live candidate path if the source device comes back.
 
 ## Current Constraint
-- Candidate quality remains the blocker, because the live benchmark still misses the absolute target.
+- Candidate quality still matters, because the live benchmark has not hit the absolute target.
+- Live hardware validation is now blocked until the JBL Flip 5 source device is visible again.
 - The replay frontier is still not finding a seed that closes the absolute gap.
 
 ## Algorithm Overview
@@ -61,6 +66,7 @@
 - Re-rank candidate families by absolute baseline reduction, durability, and saturation together.
 - Stop repeating the same family unless replay can improve its absolute score.
 - Treat earlier live rounds as data points, not preferred seeds by default.
+- Bring the JBL Flip 5 source back before any further hardware benchmark.
 
 ## What To Change
 - Tighten the replay ranking around absolute source-only reduction.
@@ -81,6 +87,8 @@
 - [Benchmark summary](</Users/axel/Dev/soundgen/noise-cancelling-app/runs/tmp_lg_default_replay_search_trial04_benchmark/20260623-134241_lg_default_hold_margin_benchmark/summary.json>)
 - [Earlier blocker note](</Users/axel/Dev/soundgen/noise-cancelling-app/docs/experiments/2026-06-23_11-10_lg_default_absolute_quieting_hardware_blocker.md>)
 - [Earlier-round replay sweep](</Users/axel/Dev/soundgen/noise-cancelling-app/docs/experiments/2026-06-23_21-05_lg_default_earlier_round_replay_sweep.md>)
+- [Full simulation search pass](</Users/axel/Dev/soundgen/noise-cancelling-app/docs/experiments/2026-06-23_18-40_lg_default_full_simulation_search_pass.md>)
+- [Narrowband profile hardware validation](</Users/axel/Dev/soundgen/noise-cancelling-app/docs/experiments/2026-06-23_19-05_lg_default_narrowband_profile_hardware_validation.md>)
 
 ## Notes
 - The latest hardware runs are useful because they show the replay frontier is still not enough.

@@ -26,3 +26,16 @@ def test_burst_noise_routes_to_transient_profile() -> None:
     features, profile = choose_controller_profile(noise, cfg.sample_rate)
     assert profile.regime == "transient"
     assert features.crest_factor > 6.0
+
+
+def test_narrowband_profile_tracks_simulation_winner() -> None:
+    cfg = SimConfig(seed=5, noise_mode="white", duration_sec=2.0)
+    sample_count = int(cfg.duration_sec * cfg.sample_rate)
+    t = np.arange(sample_count, dtype=np.float32) / cfg.sample_rate
+    noise = np.sin(2.0 * np.pi * 180.0 * t).astype(np.float32)
+    features, profile = choose_controller_profile(noise, cfg.sample_rate)
+    assert profile.regime == "narrowband"
+    assert profile.filter_len == 80
+    assert profile.step_size == 0.0225
+    assert profile.leak == 1e-5
+    assert profile.output_limit == 0.7
