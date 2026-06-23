@@ -1,9 +1,9 @@
-# Current Understanding: LG default absolute quieting seed search
+# Current Understanding: LG default iterative simulation-hardware loop
 
 ## Snapshot
 - Status: `active`
-- Last updated: `2026-06-23 13:38 UTC`
-- Scope: LG H870 `default` source, the canonical 180 Hz hold benchmark, replay-backed seed selection, and live absolute quieting validation
+- Last updated: `2026-06-23 19:30 UTC`
+- Scope: LG H870 `default` source, simulation-first candidate search, replay-backed seed selection, and bounded hardware validation
 
 ## What We Know
 - Deterministic phone/Mac prep succeeds.
@@ -19,46 +19,55 @@
 - The candidate mean absolute source-only reduction stayed below the target at `-4.309 dB`.
 - The benchmark result is better than canonical and more durable than the prior live seed, but it still misses the absolute target.
 - The quick offline probe now includes phone-validation and no-signal slices before shortlist ranking.
+- The quick mode still walks the front of the grid, so it can miss better candidates.
+- The current search bottleneck is candidate quality and search breadth, not hardware prep.
 
 ## What Seems Non-Viable
 - Treating canonical-relative improvement as enough proof of absolute quieting.
 - Promoting the current replay-selected family as a final answer.
 - Repeating the same family without new offline evidence.
 - Switching to trial-05 as a stronger family.
+- Relying on the quick screen as the main offline decision point.
 
 ## What Still Looks Plausible
 - A different offline seed that improves absolute source-only quieting and still stays durable.
 - A replay pass that optimizes for absolute baseline reduction, not only candidate-vs-canonical delta.
 - Another bounded hardware validation only if offline ranking finds a stronger seed.
+- A broader simulation search that ranks against phone-like and safety slices before hardware.
 
 ## Current Constraint
-- Candidate quality is still the blocker, not device visibility or prep reliability.
+- Candidate quality and offline search breadth are still the blocker, not device visibility or prep reliability.
 
 ## Algorithm Overview
-- Use summary-backed replay to rank controller seeds.
+- Use simulation or replay to rank controller seeds first.
 - Promote one durable seed to one bounded five-round hardware benchmark.
 - Compare against canonical, but require the absolute baseline metric to clear the target.
+- Feed the best live result back into the next offline pass.
 
 ## Domain Terms
 - `default` source: the LG H870 source profile.
 - canonical: the baseline control variant used for comparison.
 - source-only baseline: the control window without candidate cancellation.
 - final-hold reduction: the RMS reduction measured in the hold stage.
+- quick probe: the bounded offline screen used before shortlist ranking.
 
 ## Most Useful Next Experiments
 - Search offline for a seed with better absolute baseline reduction.
-- Re-rank candidate families by absolute baseline reduction and durability together.
+- Broaden the offline search so it does not only inspect the front of the grid.
+- Re-rank candidate families by absolute baseline reduction, durability, and saturation together.
 - Stop repeating the same family unless replay can improve its absolute score.
 
 ## What To Change
 - Tighten the replay ranking around absolute source-only reduction.
 - Keep replay durability and stale-telemetry checks in the selector.
+- Improve the offline search order or sampling so quick passes cover the useful space.
 - Avoid expanding hardware repetitions until a better offline seed exists.
 
 ## What Not To Spend Time On
 - Device-prep debugging.
 - Repeating the current family in hope of average drift.
 - Accepting a candidate that only beats canonical while staying weak against baseline.
+- Treating the current quick probe as sufficient evidence on its own.
 
 ## Evidence Links
 - [Offline replay pass](</Users/axel/Dev/soundgen/noise-cancelling-app/docs/experiments/2026-06-23_12-22_lg_default_absolute_quieting_seed_search_pass.md>)
@@ -69,3 +78,4 @@
 ## Notes
 - The latest hardware run is useful because it separates "better than canonical" from "actually quiet."
 - The main blocker is still candidate quality, not setup.
+- The current loop blocker is that the offline search is not broad enough to reliably find a better candidate before hardware.

@@ -299,6 +299,8 @@ def evaluate_controller(cfg: SimConfig, scenarios: list[dict[str, int | float | 
     control_reductions: list[float] = []
     tail_rms_values: list[float] = []
     tail_decay_values: list[float] = []
+    speaker_saturation_values: list[float] = []
+    speaker_clipping_values: list[int] = []
     policy_ok = True
     for scenario in scenarios:
         scenario_cfg = SimConfig(
@@ -343,6 +345,10 @@ def evaluate_controller(cfg: SimConfig, scenarios: list[dict[str, int | float | 
             tail_rms_values.append(float(report["metrics"]["control_tail_rms_db"]))
         if "control_tail_decay_db" in report["metrics"]:
             tail_decay_values.append(float(report["metrics"]["control_tail_decay_db"]))
+        if "speaker_output_saturation_ratio" in report["metrics"]:
+            speaker_saturation_values.append(float(report["metrics"]["speaker_output_saturation_ratio"]))
+        if "speaker_clipping_count" in report["metrics"]:
+            speaker_clipping_values.append(int(report["metrics"]["speaker_clipping_count"]))
         if str(scenario.get("expected_regime")) == "do_not_worsen" and fallback_action == "keep_anc":
             policy_ok = False
         scenario_results.append(
@@ -366,6 +372,17 @@ def evaluate_controller(cfg: SimConfig, scenarios: list[dict[str, int | float | 
     summary["has_tail_metrics"] = bool(tail_rms_values)
     summary["worst_tail_rms_db"] = float(max(tail_rms_values)) if tail_rms_values else None
     summary["worst_tail_decay_db"] = float(min(tail_decay_values)) if tail_decay_values else None
+    summary["speaker_output_saturation_ratio_mean"] = (
+        float(sum(speaker_saturation_values) / len(speaker_saturation_values))
+        if speaker_saturation_values
+        else None
+    )
+    summary["speaker_output_saturation_ratio_worst"] = (
+        float(max(speaker_saturation_values)) if speaker_saturation_values else None
+    )
+    summary["speaker_clipping_count_worst"] = (
+        int(max(speaker_clipping_values)) if speaker_clipping_values else None
+    )
     summary["passed_thresholds"] = bool(summary["worst_case_reduction_db"] >= 0.0)
     if tail_rms_values:
         summary["passed_thresholds"] = bool(
@@ -485,6 +502,7 @@ def main() -> None:
             key=lambda t: (
                 bool(t["screening_metrics"]["passed_thresholds"]),
                 t["screening_metrics"]["robust_score"],
+                -float(t["screening_metrics"].get("speaker_output_saturation_ratio_worst") or 0.0),
                 t["screening_metrics"]["worst_case_reduction_db"],
             ),
             reverse=True,
@@ -518,6 +536,7 @@ def main() -> None:
             bool(t["passed_thresholds"]),
             t["validation_metrics"]["robust_score"],
             t["phone_validation_metrics"]["robust_score"],
+            -float(t["phone_validation_metrics"].get("speaker_output_saturation_ratio_worst") or 0.0),
             t["metrics"]["robust_score"],
         ),
         reverse=True,
