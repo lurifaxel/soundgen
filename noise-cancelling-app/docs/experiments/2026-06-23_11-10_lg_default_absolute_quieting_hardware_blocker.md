@@ -17,6 +17,7 @@
 - Mean absolute source-only reduction stayed at `-4.309 dB`, which is below the hardware target.
 - The latest run produced `4 / 5` positive candidate final-hold rounds.
 - The earlier `0.332 dB` live result is now a historical floor, not the current best note.
+- A second offline pass did not find a better family than trial-04.
 
 ## Main Blocker
 - The current blocker is candidate quality, not device visibility.

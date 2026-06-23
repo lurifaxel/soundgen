@@ -57,6 +57,7 @@ The loose family remains the best absolute seed, but replay still collapses on s
 - The replay-selected cell replayed `6 / 6` updates with `0` mismatches.
 - The replay-selected cell still only predicted `2.395 dB` raw capture RMS reduction, below the `3.0 dB` offline threshold.
 - The offline search space now has a better seed, but it is still not strong enough to claim the objective.
+- The trial-05 family did not improve on that frontier.
 
 ## Decision
 - `promote`

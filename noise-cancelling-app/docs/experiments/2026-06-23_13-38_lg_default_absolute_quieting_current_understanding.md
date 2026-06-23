@@ -10,6 +10,7 @@
 - The JBL source is visible again and the phone heartbeat is healthy.
 - The latest offline replay pass selected `raw_window_sec=0.2`, `min_confidence_db=0.25`, `min_stability_score=0.25`, `complex_gain=0.75`, `stale_telemetry_repeat_limit=1`.
 - That replay cell replayed `6 / 6` updates with `0` mismatches and ranked best by durability.
+- A second replay pass on trial-05 selected the same cell and ranked it lower.
 - The latest five-round hardware benchmark used that replay-selected seed.
 - The candidate mean final-hold reduction was `0.721 dB`.
 - The canonical mean final-hold reduction was `0.195 dB`.
@@ -22,6 +23,7 @@
 - Treating canonical-relative improvement as enough proof of absolute quieting.
 - Promoting the current replay-selected family as a final answer.
 - Repeating the same family without new offline evidence.
+- Switching to trial-05 as a stronger family.
 
 ## What Still Looks Plausible
 - A different offline seed that improves absolute source-only quieting and still stays durable.
