@@ -2,7 +2,7 @@
 
 ## Snapshot
 - Status: `ongoing`
-- Last updated: `2026-06-23 11:27 UTC`
+- Last updated: `2026-06-23 11:50 UTC`
 - Scope: the LG H870 `default` source, the canonical 180 Hz hold benchmark, and the new absolute source-only quieting target
 
 ## What We Know
@@ -15,25 +15,30 @@
 - The same family was only checked in a two-round benchmark, so durability is still unproven.
 - Offline replay now works from the saved summary shape and selects `update clipping` as the best control-law variant on the loose family.
 - The replay-selected durability cell is now the summary-backed `raw_window_sec=0.1`, `min_confidence_db=3`, `min_stability_score=0.25`, `complex_gain=0.75` cell.
-- That replay path is no longer the blocker.
-- The current live run could not start because `JBL Flip 5` is not present in the Mac output-device list.
-- The visible output devices are currently `MacBook Pro Speakers`, `BlackHole 2ch`, `Microsoft Teams Audio`, `NoMachine Audio Adapter`, and `NoMachine Microphone Adapter`.
+- The replay-selected controller failed the five-round hardware validation.
+- Candidate mean final-hold reduction was `-7.44 dB`, canonical was `-0.20 dB`, and no round was positive versus source-only baseline.
+- The strongest saved loose family also failed on current hardware.
+- Its five-round mean final-hold reduction was only `0.57 dB`.
+- The current blocker is now controller quality, not device visibility.
 
 ## Main Blocker
-- The intended LG source output device is still missing from the Mac output-device list.
-- Without that source path, the absolute quieting benchmark cannot be rerun faithfully.
+- The replay-selected loose-family seed does not generalize to the five-round hardware benchmark.
+- Without a better replay seed, more hardware validation just repeats the same failure.
+- The historical loose family is also too weak in absolute terms to justify another immediate live pass.
 
 ## What Looks Most Promising
 - Reuse replay-first selection, but keep judging candidates by absolute source-only RMS reduction.
 - Promote the replay-selected loose family cell as the next offline seed once hardware is available again.
 - Compare that seed against the current durable gate before any new live validation.
 - Use the summary-backed replay path as the default offline surrogate for future candidate selection.
+- Search for a seed that improves the five-round mean absolute reduction, not just the best single round.
+- Focus the next search on better offline candidates, not more repeats of the same loose family.
 
 ## What Not To Do
 - Do not treat the canonical-only gain as sufficient proof of real quieting.
 - Do not continue live hardware validation until the source output device is restored or the experiment pair is intentionally changed.
 
 ## Next Step
-- Restore the intended source device and rerun the five-round absolute quieting benchmark.
-- Start from the replay-selected loose family cell rather than the current near-zero absolute gate.
+- Go back to replay selection and look for a seed with positive five-round mean absolute reduction.
 - Keep the summary-backed replay path as the offline selector for future iterations.
+- If replay cannot find a better seed, widen the offline search before using the speaker again.

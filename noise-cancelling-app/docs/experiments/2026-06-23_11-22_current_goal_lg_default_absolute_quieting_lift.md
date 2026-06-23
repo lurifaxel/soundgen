@@ -20,12 +20,20 @@
 - At least `4 / 5` rounds are non-negative versus source-only baseline.
 - At least one round reaches `4.5 dB` source-only reduction.
 
+## Result
+- The five-round LG validation finished and did not meet the absolute quieting target.
+- Candidate mean final-hold reduction was `-7.44 dB`, while canonical was `-0.20 dB`.
+- No round was positive versus source-only baseline.
+- The strongest saved loose family also failed on current hardware.
+- That retest averaged only `0.57 dB` mean final-hold reduction.
+
 ## Abort Criterion
 - Replay cannot separate a candidate by at least `0.5 dB`.
 - The selected replay cell still freezes on stale telemetry after the bounded stale-repeat allowance.
 - Hardware prep fails twice.
 - The five-round validation misses the `4.0 dB` source-only reduction target.
 - Candidate variance becomes worse than canonical in the validation set.
+- The best historical loose family still cannot reach a meaningful absolute source-only reduction.
 
 ## Boundary
 - Run at most one replay-first selection pass before any hardware validation.
@@ -35,4 +43,5 @@
 ## Validation Path
 - Reuse the summary-backed replay path to pick the loose-family seed.
 - Validate that seed in one five-round LG run when the source device is available.
-- If the device is still missing, keep the hardware block explicit and do not widen the scope.
+- If hardware fails the absolute target, treat the seed as not viable and move back to replay selection.
+- Do not repeat the same loose family without a new replay-selected improvement.
