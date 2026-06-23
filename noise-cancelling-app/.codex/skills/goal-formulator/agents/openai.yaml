@@ -1,0 +1,7 @@
+interface:
+  display_name: "Goal Formulator"
+  short_description: "Write SMART Codex goals"
+  default_prompt: "Use $goal-formulator to turn repo evidence and discussion into one SMART Codex goal with Objective, Metric, Boundary, success criteria, abort criteria, and validation path."
+
+policy:
+  allow_implicit_invocation: true
