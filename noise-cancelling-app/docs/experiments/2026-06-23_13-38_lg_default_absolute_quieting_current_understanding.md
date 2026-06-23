@@ -2,7 +2,7 @@
 
 ## Snapshot
 - Status: `active`
-- Last updated: `2026-06-23 20:50 UTC`
+- Last updated: `2026-06-23 18:26 UTC`
 - Scope: LG H870 `default` source, simulation-first candidate search, replay-backed seed selection, and bounded hardware validation
 
 ## What We Know
@@ -14,6 +14,9 @@
 - The latest live-artifact replay searches on round-03, round-04, and round-05 all failed the absolute hardware target.
 - The round-04 replay search selected a better raw-capture cell than the earlier replay frontier, but the hardware benchmark still failed.
 - The round-05 replay search was worse and did not produce a usable hardware candidate.
+- The earlier-round replay sweep on round-01 and round-02 did not beat the current replay frontier.
+- Round-01 selected `raw_capture_rms_reduction_db = -16.304564612617668`.
+- Round-02 selected `raw_capture_rms_reduction_db = -9.923488563834212`.
 - The live replay families have not closed the absolute target gap.
 - The quick offline probe now includes phone-validation and no-signal slices before shortlist ranking.
 - The quick mode now spread-samples the grid and fully validates the shortlist.
@@ -25,6 +28,7 @@
 - Promoting the current replay-selected family as a final answer.
 - Repeating the same family without new offline evidence.
 - Switching to trial-05 as a stronger family.
+- Assuming earlier live rounds are automatically better replay seeds.
 - Relying on the quick screen as the main offline decision point.
 
 ## What Still Looks Plausible
@@ -36,6 +40,7 @@
 
 ## Current Constraint
 - Candidate quality remains the blocker, because the live benchmark still misses the absolute target.
+- The replay frontier is still not finding a seed that closes the absolute gap.
 
 ## Algorithm Overview
 - Use simulation or replay to rank controller seeds first.
@@ -55,6 +60,7 @@
 - Broaden the offline search so it does not only inspect the front of the grid.
 - Re-rank candidate families by absolute baseline reduction, durability, and saturation together.
 - Stop repeating the same family unless replay can improve its absolute score.
+- Treat earlier live rounds as data points, not preferred seeds by default.
 
 ## What To Change
 - Tighten the replay ranking around absolute source-only reduction.
@@ -74,6 +80,7 @@
 - [Latest benchmark note](</Users/axel/Dev/soundgen/noise-cancelling-app/docs/experiments/2026-06-23_13-42_lg_default_replay_durability_benchmark_trial04.md>)
 - [Benchmark summary](</Users/axel/Dev/soundgen/noise-cancelling-app/runs/tmp_lg_default_replay_search_trial04_benchmark/20260623-134241_lg_default_hold_margin_benchmark/summary.json>)
 - [Earlier blocker note](</Users/axel/Dev/soundgen/noise-cancelling-app/docs/experiments/2026-06-23_11-10_lg_default_absolute_quieting_hardware_blocker.md>)
+- [Earlier-round replay sweep](</Users/axel/Dev/soundgen/noise-cancelling-app/docs/experiments/2026-06-23_21-05_lg_default_earlier_round_replay_sweep.md>)
 
 ## Notes
 - The latest hardware runs are useful because they show the replay frontier is still not enough.
