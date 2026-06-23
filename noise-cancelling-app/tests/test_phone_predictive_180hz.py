@@ -43,6 +43,8 @@ def test_predictive_wrapper_includes_final_hold_raw_capture_flag() -> None:
         final_hold_segment_sec=5.0,
         final_hold_predictive_horizon_sec=0.2,
         final_hold_predictive_amplitude_step=0.003,
+        final_hold_predictive_min_stability_score=0.0,
+        final_hold_predictive_complex_gain=0.75,
         search_amplitudes="0.03",
         search_phases_deg="180",
         spsa_rounds=0,
@@ -63,6 +65,8 @@ def test_predictive_wrapper_includes_final_hold_raw_capture_flag() -> None:
     assert cmd[cmd.index("--target-reduction-db") + 1] == "5.0"
     assert cmd[cmd.index("--required-success-sec") + 1] == "5.0"
     assert cmd[cmd.index("--final-hold-predictive-min-confidence-db") + 1] == "0.25"
+    assert cmd[cmd.index("--final-hold-predictive-min-stability-score") + 1] == "0"
+    assert cmd[cmd.index("--final-hold-predictive-complex-gain") + 1] == "0.75"
     assert cmd[cmd.index("--final-hold-anti-floor") + 1] == "0.018"
 
 
@@ -80,6 +84,8 @@ def test_predictive_wrapper_enables_raw_audio_scoring() -> None:
         final_hold_segment_sec=5.0,
         final_hold_predictive_horizon_sec=0.2,
         final_hold_predictive_amplitude_step=0.003,
+        final_hold_predictive_min_stability_score=0.0,
+        final_hold_predictive_complex_gain=0.75,
         search_amplitudes="0.03",
         search_phases_deg="180",
         spsa_rounds=0,
@@ -110,6 +116,8 @@ def test_predictive_wrapper_clamps_hold_seed_to_health_anti_floor(monkeypatch) -
         final_hold_segment_sec=5.0,
         final_hold_predictive_horizon_sec=0.2,
         final_hold_predictive_amplitude_step=0.003,
+        final_hold_predictive_min_stability_score=0.0,
+        final_hold_predictive_complex_gain=0.75,
         search_amplitudes="0.03",
         search_phases_deg="180",
         spsa_rounds=0,
@@ -143,6 +151,8 @@ def test_predictive_wrapper_uses_secondary_path_report_seed(monkeypatch) -> None
         final_hold_segment_sec=5.0,
         final_hold_predictive_horizon_sec=0.2,
         final_hold_predictive_amplitude_step=0.003,
+        final_hold_predictive_min_stability_score=0.0,
+        final_hold_predictive_complex_gain=0.75,
         search_amplitudes="0.03",
         search_phases_deg="180",
         spsa_rounds=0,
@@ -187,6 +197,8 @@ def test_predictive_wrapper_prefers_authority_report_seed_when_available() -> No
         final_hold_segment_sec=5.0,
         final_hold_predictive_horizon_sec=0.2,
         final_hold_predictive_amplitude_step=0.003,
+        final_hold_predictive_min_stability_score=0.0,
+        final_hold_predictive_complex_gain=0.75,
         search_amplitudes="0.03",
         search_phases_deg="180",
         spsa_rounds=0,
@@ -303,6 +315,8 @@ def test_predictive_wrapper_auto_discovers_fresh_authority_report(monkeypatch, t
         final_hold_segment_sec=5.0,
         final_hold_predictive_horizon_sec=0.2,
         final_hold_predictive_amplitude_step=0.003,
+        final_hold_predictive_min_stability_score=0.0,
+        final_hold_predictive_complex_gain=0.75,
         search_amplitudes="0.03",
         search_phases_deg="180",
         spsa_rounds=0,

@@ -15,6 +15,9 @@
 - Replay now emits a perturbation matrix over raw-window, confidence, stability, and complex-gain settings.
 - The strongest matrix cell so far is `raw_window_sec=0.2`, `min_confidence_db=3`, `min_stability_score=0.25`, `complex_gain=0.5625`.
 - The shorter `raw_window_sec=0.1` cells flip the top variant to `error-window length`, but the gain is much weaker.
+- The selected matrix cell did not translate into a better live 3-round benchmark yet.
+- A 3-round live benchmark with `complex_gain=0.5625`, `min_confidence_db=3.0`, and `min_stability_score=0.25` beat canonical on mean hold reduction, but candidate variance was still worse than canonical.
+- A more conservative live benchmark with `complex_gain=0.5625`, `min_confidence_db=5.0`, and `min_stability_score=0.5` did not beat canonical on mean hold reduction.
 
 ## What Seems Non-Viable
 - Snapping the live anti-tone to every candidate update.
@@ -29,6 +32,8 @@
 ## Current Constraint
 - The main blocker is still choosing a stabilization rule that stays durable across the replay matrix without destroying hold margin.
 - The replay logs still show `update_mismatch_count=2` and `stale_sample_count=7`, so stale telemetry remains part of the blocker.
+- The latest 3-round LG benchmark under the replay-selected settings came in worse than canonical on every round.
+- The latest 3-round LG benchmark under the tighter settings also failed the mean gate.
 
 ## Current Goal Contract
 - Replay must rank candidate gates across raw-window, confidence, stability, and complex-gain perturbations.

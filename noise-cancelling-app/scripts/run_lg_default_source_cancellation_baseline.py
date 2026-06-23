@@ -33,6 +33,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--final-hold-predictive-horizon-sec", type=float, default=0.2)
     parser.add_argument("--final-hold-predictive-amplitude-step", type=float, default=0.004)
     parser.add_argument("--final-hold-predictive-min-confidence-db", type=float, default=0.25)
+    parser.add_argument("--final-hold-predictive-min-stability-score", type=float, default=0.0)
+    parser.add_argument("--final-hold-predictive-complex-gain", type=float, default=0.75)
     parser.add_argument("--final-hold-anti-floor", type=float, default=0.018)
     parser.add_argument("--final-control-sec", type=float, default=10.0)
     parser.add_argument("--final-hold-segment-sec", type=float, default=10.0)
@@ -231,6 +233,10 @@ def main() -> int:
                 str(args.final_hold_predictive_amplitude_step),
                 "--final-hold-predictive-min-confidence-db",
                 str(args.final_hold_predictive_min_confidence_db),
+                "--final-hold-predictive-min-stability-score",
+                str(args.final_hold_predictive_min_stability_score),
+                "--final-hold-predictive-complex-gain",
+                str(args.final_hold_predictive_complex_gain),
                 "--final-hold-anti-floor",
                 str(args.final_hold_anti_floor),
             ]

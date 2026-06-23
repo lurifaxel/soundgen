@@ -34,6 +34,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--candidate-final-hold-predictive-horizon-sec", type=float, default=0.2)
     parser.add_argument("--candidate-final-hold-predictive-amplitude-step", type=float, default=0.004)
     parser.add_argument("--candidate-final-hold-predictive-min-confidence-db", type=float, default=0.25)
+    parser.add_argument("--candidate-final-hold-predictive-min-stability-score", type=float, default=0.0)
+    parser.add_argument("--candidate-final-hold-predictive-complex-gain", type=float, default=0.75)
     parser.add_argument("--candidate-final-hold-anti-floor", type=float, default=0.018)
     return parser.parse_args()
 
@@ -180,17 +182,21 @@ def run_baseline_variant(
         str(output_dir),
     ]
     if predictive_track:
-        baseline_cmd[baseline_cmd.index("--output-dir"):baseline_cmd.index("--output-dir")] = [
-            "--final-hold-predictive-track",
-            "--final-hold-predictive-horizon-sec",
-            str(args.candidate_final_hold_predictive_horizon_sec),
-            "--final-hold-predictive-amplitude-step",
-            str(args.candidate_final_hold_predictive_amplitude_step),
-            "--final-hold-predictive-min-confidence-db",
-            str(args.candidate_final_hold_predictive_min_confidence_db),
-            "--final-hold-anti-floor",
-            str(args.candidate_final_hold_anti_floor),
-        ]
+            baseline_cmd[baseline_cmd.index("--output-dir"):baseline_cmd.index("--output-dir")] = [
+                "--final-hold-predictive-track",
+                "--final-hold-predictive-horizon-sec",
+                str(args.candidate_final_hold_predictive_horizon_sec),
+                "--final-hold-predictive-amplitude-step",
+                str(args.candidate_final_hold_predictive_amplitude_step),
+                "--final-hold-predictive-min-confidence-db",
+                str(args.candidate_final_hold_predictive_min_confidence_db),
+                "--final-hold-predictive-min-stability-score",
+                str(args.candidate_final_hold_predictive_min_stability_score),
+                "--final-hold-predictive-complex-gain",
+                str(args.candidate_final_hold_predictive_complex_gain),
+                "--final-hold-anti-floor",
+                str(args.candidate_final_hold_anti_floor),
+            ]
     run_command(baseline_cmd, label=label)
     run_dir = latest_run_dir(output_dir)
     summary_path = run_dir / "summary.json"

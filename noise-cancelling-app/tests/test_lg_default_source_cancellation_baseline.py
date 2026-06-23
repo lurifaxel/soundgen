@@ -110,6 +110,8 @@ def test_main_runs_continuous_quiet_spot_search(tmp_path: Path, monkeypatch) -> 
             final_hold_predictive_horizon_sec=0.2,
             final_hold_predictive_amplitude_step=0.004,
             final_hold_predictive_min_confidence_db=0.25,
+            final_hold_predictive_min_stability_score=0.0,
+            final_hold_predictive_complex_gain=0.75,
             final_hold_anti_floor=0.018,
             final_control_sec=10.0,
             final_hold_segment_sec=10.0,

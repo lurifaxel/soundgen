@@ -85,6 +85,8 @@ def test_main_compares_candidate_against_canonical_benchmark(tmp_path: Path, mon
             candidate_final_hold_predictive_horizon_sec=0.2,
             candidate_final_hold_predictive_amplitude_step=0.004,
             candidate_final_hold_predictive_min_confidence_db=0.25,
+            candidate_final_hold_predictive_min_stability_score=0.0,
+            candidate_final_hold_predictive_complex_gain=0.75,
             candidate_final_hold_anti_floor=0.018,
         ),
     )
@@ -159,6 +161,8 @@ def test_main_can_enable_predictive_candidate_path(tmp_path: Path, monkeypatch) 
             candidate_final_hold_predictive_horizon_sec=0.2,
             candidate_final_hold_predictive_amplitude_step=0.004,
             candidate_final_hold_predictive_min_confidence_db=0.25,
+            candidate_final_hold_predictive_min_stability_score=0.0,
+            candidate_final_hold_predictive_complex_gain=0.75,
             candidate_final_hold_anti_floor=0.018,
         ),
     )

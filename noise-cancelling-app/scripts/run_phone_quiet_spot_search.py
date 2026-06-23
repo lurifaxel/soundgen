@@ -405,6 +405,7 @@ def build_continuous_predictive_tracker(
     max_amplitude: float,
     source_frequency_hz: float,
     min_confidence_db: float,
+    min_stability_score: float,
     complex_step_config: ComplexStepConfig,
 ) -> ContinuousPredictiveTracker:
     live_max_update_magnitude = min(
@@ -420,7 +421,7 @@ def build_continuous_predictive_tracker(
         max_amplitude=max_amplitude,
         source_frequency_hz=source_frequency_hz,
         min_confidence_db=min_confidence_db,
-        min_stability_score=0.0,
+        min_stability_score=min_stability_score,
         use_complex_step=True,
         normalize_complex_step=True,
         complex_step_gain=complex_step_config.gain,
@@ -1944,7 +1945,7 @@ def run_spsa_search(
 
 
 def run(args: argparse.Namespace) -> dict[str, Any]:
-    complex_step_config = ComplexStepConfig()
+    complex_step_config = ComplexStepConfig(gain=float(args.final_hold_predictive_complex_gain))
     started_at = datetime.now(timezone.utc)
     run_dir = Path(args.output_dir) / f"{started_at.strftime('%Y%m%d-%H%M%S')}_phone_quiet_spot_search"
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -2437,6 +2438,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                         max_amplitude=args.max_search_amplitude,
                         source_frequency_hz=best_candidate.frequency_hz,
                         min_confidence_db=float(args.final_hold_predictive_min_confidence_db),
+                        min_stability_score=float(args.final_hold_predictive_min_stability_score),
                         complex_step_config=complex_step_config,
                     )
                     anti_state.set(best_candidate.frequency_hz, best_candidate.amplitude, best_candidate.phase_deg)
@@ -2877,6 +2879,8 @@ def main() -> int:
     parser.add_argument("--final-hold-predictive-horizon-sec", type=float, default=0.25)
     parser.add_argument("--final-hold-predictive-amplitude-step", type=float, default=0.004)
     parser.add_argument("--final-hold-predictive-min-confidence-db", type=float, default=4.5)
+    parser.add_argument("--final-hold-predictive-min-stability-score", type=float, default=0.0)
+    parser.add_argument("--final-hold-predictive-complex-gain", type=float, default=0.75)
     parser.add_argument("--final-hold-anti-floor", type=float, default=0.0)
     parser.add_argument("--target-reduction-db", type=float, default=10.0)
     parser.add_argument("--required-success-sec", type=float, default=10.0)

@@ -526,14 +526,15 @@ def test_build_continuous_predictive_tracker_uses_normalized_complex_step() -> N
         max_amplitude=0.18,
         source_frequency_hz=180.0,
         min_confidence_db=0.5,
-        complex_step_config=quiet.ComplexStepConfig(),
+        min_stability_score=0.0,
+        complex_step_config=quiet.ComplexStepConfig(gain=0.25),
     )
 
     summary = tracker.summary()
 
     assert summary["use_complex_step"] is True
     assert summary["normalize_complex_step"] is True
-    assert summary["complex_step_gain"] == quiet.ComplexStepConfig().gain
+    assert summary["complex_step_gain"] == 0.25
     assert summary["complex_step_max_update_magnitude"] == 0.0025
 
 
@@ -555,7 +556,8 @@ def test_continuous_predictive_tracker_replay_updates_without_amplitude_saturati
         max_amplitude=0.18,
         source_frequency_hz=180.0,
         min_confidence_db=0.5,
-        complex_step_config=quiet.ComplexStepConfig(),
+        min_stability_score=0.0,
+        complex_step_config=quiet.ComplexStepConfig(gain=0.25),
     )
     current_candidate = seed
 
@@ -586,7 +588,8 @@ def test_continuous_predictive_tracker_rejects_repeated_telemetry_key() -> None:
         max_amplitude=0.18,
         source_frequency_hz=180.0,
         min_confidence_db=0.5,
-        complex_step_config=quiet.ComplexStepConfig(),
+        min_stability_score=0.0,
+        complex_step_config=quiet.ComplexStepConfig(gain=0.25),
     )
     sample = {
         "phone_updated_utc": "2026-06-06T15:48:15Z",
@@ -843,7 +846,8 @@ def test_continuous_predictive_tracker_prefers_target_band_over_nearby_peak() ->
         max_amplitude=0.18,
         source_frequency_hz=180.0,
         min_confidence_db=0.5,
-        complex_step_config=quiet.ComplexStepConfig(),
+        min_stability_score=0.0,
+        complex_step_config=quiet.ComplexStepConfig(gain=0.25),
     )
     sample = {
         "low_frequency_telemetry": {

@@ -470,6 +470,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--final-hold-segment-sec", type=float, default=1.0)
     parser.add_argument("--final-hold-predictive-horizon-sec", type=float, default=0.2)
     parser.add_argument("--final-hold-predictive-amplitude-step", type=float, default=0.004)
+    parser.add_argument("--final-hold-predictive-min-stability-score", type=float, default=0.0)
+    parser.add_argument("--final-hold-predictive-complex-gain", type=float, default=0.75)
     parser.add_argument("--source-frequency-hz", type=float, default=180.0)
     return parser.parse_args()
 
@@ -594,6 +596,10 @@ def build_experiment_wrapper_command(args: argparse.Namespace) -> list[str]:
         f"{args.final_hold_predictive_amplitude_step:g}",
         "--final-hold-predictive-min-confidence-db",
         "0.25",
+        "--final-hold-predictive-min-stability-score",
+        f"{args.final_hold_predictive_min_stability_score:g}",
+        "--final-hold-predictive-complex-gain",
+        f"{args.final_hold_predictive_complex_gain:g}",
         "--final-hold-anti-floor",
         f"{args.health_anti_amplitude:g}",
         "--target-reduction-db",
