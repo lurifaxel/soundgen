@@ -2,7 +2,7 @@
 
 ## Snapshot
 - Status: `active`
-- Last updated: `2026-06-23 07:58 UTC`
+- Last updated: `2026-06-23 08:10 UTC`
 - Scope: the LG H870 `default` source, the canonical 180 Hz 10-second hold, and replay-first stabilization promotion
 
 ## What We Know
@@ -12,6 +12,7 @@
 - Offline replay on the latest predictive 180 Hz raw capture ranked `complex-step normalization` and `fallback/relock logic` best at `13.127962500872684 dB`.
 - `confidence gating` and `update clipping` also improved the replayed residual.
 - Replay is the narrow offline surrogate for the next algorithm change.
+- Replay now emits a perturbation matrix over raw-window, confidence, stability, and complex-gain settings.
 
 ## What Seems Non-Viable
 - Snapping the live anti-tone to every candidate update.
@@ -24,7 +25,7 @@
 - Hardware validation after replay confirms the gate is durable enough to matter.
 
 ## Current Constraint
-- The main blocker is still finding a stabilization rule that improves smoothness without destroying hold margin.
+- The main blocker is still choosing a stabilization rule that stays durable across the replay matrix without destroying hold margin.
 
 ## Current Goal Contract
 - Replay must rank candidate gates across raw-window, confidence, stability, and complex-gain perturbations.
@@ -44,7 +45,7 @@
 - `replay`: offline re-scoring of saved benchmark artifacts before another live run.
 
 ## Most Useful Next Experiments
-- Build a replay matrix over raw-window, confidence, stability, and complex-gain perturbations.
+- Inspect the replay perturbation matrix and pick the most durable candidate cell.
 - Keep the same candidate family and compare against the canonical benchmark.
 - Run hardware validation only after the replay matrix shows a durable winner.
 

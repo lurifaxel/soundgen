@@ -228,3 +228,36 @@ def test_collect_control_law_variants_returns_ten_named_passes() -> None:
     assert float(best_variant["predicted_residual_tone_mag_dbfs"]) == min(
         float(variant["predicted_residual_tone_mag_dbfs"]) for variant in variants
     )
+
+
+def test_collect_replay_perturbation_matrix_returns_parameter_grid() -> None:
+    run_dir = ROOT / "runs" / "phone_predictive_180hz" / "20260618-094540_phone_quiet_spot_search"
+    report = json.loads((run_dir / "report.json").read_text(encoding="utf-8"))
+    samples = list(replay.load_samples(run_dir / "phone_mic_samples.jsonl"))
+    phase_samples = replay.select_phase_samples(samples, "final_hold_predictive")
+    control_samples = replay.select_phase_samples(samples, "final_control_predictive")
+    initial_candidate = replay.Candidate(
+        frequency_hz=float(phase_samples[0]["candidate"]["frequency_hz"]),
+        amplitude=float(phase_samples[0]["candidate"]["amplitude"]),
+        phase_deg=float(phase_samples[0]["candidate"]["phase_deg"]),
+    )
+
+    matrix = replay.collect_replay_perturbation_matrix(
+        run_report=report,
+        phase_samples=phase_samples,
+        control_samples=control_samples,
+        initial_candidate=initial_candidate,
+        source_frequency_hz=180.0,
+        phase="final_hold_predictive",
+        control_phase="final_control_predictive",
+        window_sec=0.0,
+        raw_window_secs=[0.1, 0.2],
+        min_confidence_dbs=[3.0, 5.0],
+        min_stability_scores=[0.0, 0.5],
+        complex_gains=[0.25, 0.5],
+    )
+
+    assert len(matrix) == 16
+    assert {cell["settings"]["raw_window_sec"] for cell in matrix} == {0.1, 0.2}
+    assert {cell["settings"]["min_confidence_db"] for cell in matrix} == {3.0, 5.0}
+    assert any(cell["best_control_law_variant"]["name"] == "complex-step normalization" for cell in matrix)

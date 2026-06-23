@@ -22,8 +22,7 @@ if str(SCRIPTS) not in sys.path:
 
 from run_phone_quiet_spot_search import (
     Candidate,
-    ComplexStepConfig,
-    build_continuous_predictive_tracker,
+    ContinuousPredictiveTracker,
     candidate_key,
     clamp,
     normalize_phase_deg,
@@ -757,6 +756,240 @@ def collect_control_law_variants(
     return variants
 
 
+def _replay_tracker_summary(
+    *,
+    run_report: dict[str, Any],
+    phase_samples: list[dict[str, Any]],
+    control_samples: list[dict[str, Any]],
+    initial_candidate: Candidate,
+    source_frequency_hz: float,
+    phase: str,
+    control_phase: str,
+    window_sec: float,
+    raw_window_sec: float,
+    min_confidence_db: float,
+    min_stability_score: float,
+    complex_gain: float,
+) -> dict[str, Any]:
+    tracker = ContinuousPredictiveTracker(
+        initial_candidate=initial_candidate,
+        horizon_sec=float((run_report.get("config") or {}).get("final_hold_predictive_horizon_sec", 0.15)),
+        amplitude_step=float((run_report.get("config") or {}).get("final_hold_predictive_amplitude_step", 0.0025)),
+        min_amplitude=float((run_report.get("config") or {}).get("min_search_amplitude", 0.0)),
+        max_amplitude=float((run_report.get("config") or {}).get("max_search_amplitude", 0.18)),
+        source_frequency_hz=float(source_frequency_hz),
+        min_confidence_db=float(min_confidence_db),
+        min_stability_score=float(min_stability_score),
+        use_complex_step=True,
+        normalize_complex_step=True,
+        complex_step_gain=float(complex_gain),
+        complex_step_max_update_magnitude=min(0.01, max(0.0, float((run_report.get("config") or {}).get("final_hold_predictive_amplitude_step", 0.0025)))),
+        transition_blend=0.35,
+        relock_amplitude_decay=0.95,
+    )
+
+    replay_windows = chunk_phase_samples(phase_samples, float(window_sec)) if phase_samples else []
+    control_windows = chunk_phase_samples(control_samples, float(window_sec)) if control_samples and float(window_sec) > 0.0 else []
+
+    replay_events: list[dict[str, Any]] = []
+    for window_index, window_samples in enumerate(replay_windows):
+        window_summary = summarize_phase_window(window_samples, phase=phase, window_index=window_index, window_sec=float(window_sec))
+        elapsed_sec = float(window_summary.get("elapsed_end_sec", 0.0))
+        before_key = candidate_key(tracker.current_candidate)
+        updated_candidate = tracker.update(window_summary, elapsed_sec, tracker.current_candidate)
+        after_key = candidate_key(tracker.current_candidate)
+        recorded_update = None
+        for sample in window_samples:
+            if isinstance(sample.get("updated_candidate"), dict):
+                recorded_update = sample.get("updated_candidate")
+                break
+        replay_events.append(
+            {
+                "elapsed_sec": elapsed_sec,
+                "window_index": window_index,
+                "window_sample_count": len(window_samples),
+                "before_candidate": {
+                    "frequency_hz": before_key[0],
+                    "amplitude": before_key[1],
+                    "phase_deg": before_key[2],
+                },
+                "after_candidate": tracker.current_candidate.__dict__,
+                "returned_candidate": updated_candidate.__dict__ if updated_candidate is not None else None,
+                "recorded_update_candidate": recorded_update,
+                "match": (
+                    candidate_key(Candidate(**recorded_update)) == after_key
+                    if isinstance(recorded_update, dict)
+                    else updated_candidate is None
+                ),
+                "window_summary": window_summary,
+            }
+        )
+
+    recorded_updates = [sample["updated_candidate"] for sample in phase_samples if isinstance(sample.get("updated_candidate"), dict)]
+    replayed_updates = [event["after_candidate"] for event in replay_events if event["returned_candidate"] is not None]
+    update_mismatch_count = sum(
+        1
+        for event in replay_events
+        if event["recorded_update_candidate"] is not None and not event["match"]
+    )
+
+    windowed_pairs = pair_window_scores(
+        [summarize_phase_window(chunk, phase=control_phase, window_index=index, window_sec=float(window_sec)) for index, chunk in enumerate(control_windows)]
+        if control_windows and float(window_sec) > 0.0
+        else [],
+        [event["window_summary"] for event in replay_events] if float(window_sec) > 0.0 else [],
+    )
+    raw_capture_pairs = _collect_report_raw_capture_pairs(
+        run_report,
+        frequency_hz=source_frequency_hz,
+        window_sec=float(raw_window_sec),
+    )
+    complex_tone_updates = _collect_complex_tone_updates(
+        run_report,
+        gain=float(complex_gain),
+        raw_capture_pairs=raw_capture_pairs,
+    )
+    control_law_variants = collect_control_law_variants(
+        run_report,
+        gain=float(complex_gain),
+        raw_window_sec=float(raw_window_sec),
+    )
+    control_candidate_identical = False
+    windowed_failure_mode = None
+    if windowed_pairs:
+        identical_window_count = 0
+        positive_tone_reduction = 0
+        nonzero_tone_reduction = 0
+        for pair in windowed_pairs:
+            control = pair["control"]
+            candidate = pair["candidate"]
+            metrics = [
+                (control.get("rms_mean_dbfs"), candidate.get("rms_mean_dbfs")),
+                (control.get("tone_mag_mean_dbfs"), candidate.get("tone_mag_mean_dbfs")),
+                (control.get("tone_confidence_mean_db"), candidate.get("tone_confidence_mean_db")),
+                (control.get("tone_phase_mean_deg"), candidate.get("tone_phase_mean_deg")),
+            ]
+            if all(
+                isinstance(control_value, (int, float))
+                and isinstance(candidate_value, (int, float))
+                and abs(float(control_value) - float(candidate_value)) < 1e-12
+                for control_value, candidate_value in metrics
+            ):
+                identical_window_count += 1
+            tone_reduction = pair.get("tone_reduction_db")
+            if isinstance(tone_reduction, (int, float)):
+                if abs(float(tone_reduction)) > 1e-12:
+                    nonzero_tone_reduction += 1
+                if float(tone_reduction) > 0.0:
+                    positive_tone_reduction += 1
+        control_candidate_identical = identical_window_count == len(windowed_pairs)
+        if control_candidate_identical:
+            windowed_failure_mode = "candidate and control telemetry are identical to full precision in every replay window"
+        elif positive_tone_reduction == 0:
+            windowed_failure_mode = "no replay window improves tone reduction over control"
+        elif nonzero_tone_reduction == 0:
+            windowed_failure_mode = "windowed tone metrics are flat across the replay"
+
+    raw_capture_identical = False
+    raw_capture_failure_mode = None
+    if raw_capture_pairs:
+        pair = raw_capture_pairs[0]
+        paired = pair.get("paired")
+        if isinstance(paired, dict):
+            raw_capture_identical = bool(pair.get("control_candidate_identical"))
+            if raw_capture_identical:
+                raw_capture_failure_mode = "raw control and candidate captures are identical to full precision"
+            elif isinstance(paired.get("tone_reduction_db"), (int, float)):
+                raw_capture_failure_mode = "raw control and candidate captures produce a tone reduction delta"
+
+    best_variant = min(control_law_variants, key=lambda variant: float(variant["predicted_residual_tone_mag_dbfs"])) if control_law_variants else None
+    return {
+        "phase": phase,
+        "control_phase": control_phase,
+        "window_sec": float(window_sec),
+        "raw_window_sec": float(raw_window_sec),
+        "min_confidence_db": float(min_confidence_db),
+        "min_stability_score": float(min_stability_score),
+        "complex_gain": float(complex_gain),
+        "sample_count": len(phase_samples),
+        "control_sample_count": len(control_samples),
+        "window_count": len(replay_windows),
+        "control_window_count": len(control_windows),
+        "initial_candidate": initial_candidate.__dict__,
+        "recorded_update_count": len(recorded_updates),
+        "replayed_update_count": len(replayed_updates),
+        "update_mismatch_count": update_mismatch_count,
+        "windowed_pairs": windowed_pairs,
+        "control_candidate_identical": control_candidate_identical,
+        "windowed_failure_mode": windowed_failure_mode,
+        "raw_capture_pairs": raw_capture_pairs,
+        "raw_capture_identical": raw_capture_identical,
+        "raw_capture_failure_mode": raw_capture_failure_mode,
+        "complex_tone_updates": complex_tone_updates,
+        "control_law_variants": control_law_variants,
+        "best_control_law_variant": best_variant,
+        "final_candidate": tracker.current_candidate.__dict__,
+        "tracker_summary": tracker.summary(),
+        "events": replay_events,
+    }
+
+
+def collect_replay_perturbation_matrix(
+    *,
+    run_report: dict[str, Any],
+    phase_samples: list[dict[str, Any]],
+    control_samples: list[dict[str, Any]],
+    initial_candidate: Candidate,
+    source_frequency_hz: float,
+    phase: str,
+    control_phase: str,
+    window_sec: float,
+    raw_window_secs: list[float],
+    min_confidence_dbs: list[float],
+    min_stability_scores: list[float],
+    complex_gains: list[float],
+) -> list[dict[str, Any]]:
+    matrix: list[dict[str, Any]] = []
+    for raw_window_sec in raw_window_secs:
+        for min_confidence_db in min_confidence_dbs:
+            for min_stability_score in min_stability_scores:
+                for complex_gain in complex_gains:
+                    summary = _replay_tracker_summary(
+                        run_report=run_report,
+                        phase_samples=phase_samples,
+                        control_samples=control_samples,
+                        initial_candidate=initial_candidate,
+                        source_frequency_hz=source_frequency_hz,
+                        phase=phase,
+                        control_phase=control_phase,
+                        window_sec=window_sec,
+                        raw_window_sec=raw_window_sec,
+                        min_confidence_db=min_confidence_db,
+                        min_stability_score=min_stability_score,
+                        complex_gain=complex_gain,
+                    )
+                    best_variant = summary.get("best_control_law_variant")
+                    matrix.append(
+                        {
+                            "settings": {
+                                "raw_window_sec": float(raw_window_sec),
+                                "min_confidence_db": float(min_confidence_db),
+                                "min_stability_score": float(min_stability_score),
+                                "complex_gain": float(complex_gain),
+                            },
+                            "replayed_update_count": summary["replayed_update_count"],
+                            "update_mismatch_count": summary["update_mismatch_count"],
+                            "control_candidate_identical": summary["control_candidate_identical"],
+                            "raw_capture_identical": summary["raw_capture_identical"],
+                            "raw_capture_failure_mode": summary["raw_capture_failure_mode"],
+                            "windowed_failure_mode": summary["windowed_failure_mode"],
+                            "best_control_law_variant": best_variant,
+                            "tracker_summary": summary["tracker_summary"],
+                        }
+                    )
+    return matrix
+
+
 def complex_tone_error_update(
     candidate: Candidate,
     raw_audio_score: dict[str, Any],
@@ -1021,130 +1254,20 @@ def main() -> int:
         phase_deg=float(first_candidate_payload.get("phase_deg", 0.0)),
     )
 
-    tracker = build_continuous_predictive_tracker(
+    replay_summary = _replay_tracker_summary(
+        run_report=run_report,
+        phase_samples=phase_samples,
+        control_samples=control_samples,
         initial_candidate=initial_candidate,
-        horizon_sec=float(config.get("final_hold_predictive_horizon_sec", 0.15)),
-        amplitude_step=float(config.get("final_hold_predictive_amplitude_step", 0.0025)),
-        min_amplitude=float(config.get("min_search_amplitude", 0.0)),
-        max_amplitude=float(config.get("max_search_amplitude", 0.18)),
-        source_frequency_hz=float(config.get("source_fixture_frequency_hz", initial_candidate.frequency_hz)),
-        min_confidence_db=float(args.min_confidence_db),
-        complex_step_config=ComplexStepConfig(gain=float(args.complex_gain)),
-    )
-
-    replay_windows = chunk_phase_samples(phase_samples, float(args.window_sec)) if phase_samples else []
-    control_windows = chunk_phase_samples(control_samples, float(args.window_sec)) if control_samples and float(args.window_sec) > 0.0 else []
-
-    replay_events: list[dict[str, Any]] = []
-    for window_index, window_samples in enumerate(replay_windows):
-        window_summary = summarize_phase_window(window_samples, phase=args.phase, window_index=window_index, window_sec=float(args.window_sec))
-        elapsed_sec = float(window_summary.get("elapsed_end_sec", 0.0))
-        before_key = candidate_key(tracker.current_candidate)
-        updated_candidate = tracker.update(window_summary, elapsed_sec, tracker.current_candidate)
-        after_key = candidate_key(tracker.current_candidate)
-        recorded_update = None
-        for sample in window_samples:
-            if isinstance(sample.get("updated_candidate"), dict):
-                recorded_update = sample.get("updated_candidate")
-                break
-        replay_events.append(
-            {
-                "elapsed_sec": elapsed_sec,
-                "window_index": window_index,
-                "window_sample_count": len(window_samples),
-                "before_candidate": {
-                    "frequency_hz": before_key[0],
-                    "amplitude": before_key[1],
-                    "phase_deg": before_key[2],
-                },
-                "after_candidate": tracker.current_candidate.__dict__,
-                "returned_candidate": updated_candidate.__dict__ if updated_candidate is not None else None,
-                "recorded_update_candidate": recorded_update,
-                "match": (
-                    candidate_key(Candidate(**recorded_update)) == after_key
-                    if isinstance(recorded_update, dict)
-                    else updated_candidate is None
-                ),
-                "window_summary": window_summary,
-            }
-        )
-
-    recorded_updates = [sample["updated_candidate"] for sample in phase_samples if isinstance(sample.get("updated_candidate"), dict)]
-    replayed_updates = [event["after_candidate"] for event in replay_events if event["returned_candidate"] is not None]
-    update_mismatch_count = sum(
-        1
-        for event in replay_events
-        if event["recorded_update_candidate"] is not None and not event["match"]
-    )
-
-    windowed_pairs = pair_window_scores(
-        [summarize_phase_window(chunk, phase=args.control_phase, window_index=index, window_sec=float(args.window_sec)) for index, chunk in enumerate(control_windows)]
-        if control_windows and float(args.window_sec) > 0.0
-        else [],
-        [event["window_summary"] for event in replay_events] if float(args.window_sec) > 0.0 else [],
-    )
-    raw_capture_pairs = _collect_report_raw_capture_pairs(
-        run_report,
-        frequency_hz=source_frequency_hz,
-        window_sec=float(args.raw_window_sec),
-    )
-    complex_tone_updates = _collect_complex_tone_updates(
-        run_report,
-        gain=float(args.complex_gain),
-        raw_capture_pairs=raw_capture_pairs,
-    )
-    control_law_variants = collect_control_law_variants(
-        run_report,
-        gain=float(args.complex_gain),
+        source_frequency_hz=source_frequency_hz,
+        phase=args.phase,
+        control_phase=args.control_phase,
+        window_sec=float(args.window_sec),
         raw_window_sec=float(args.raw_window_sec),
+        min_confidence_db=float(args.min_confidence_db),
+        min_stability_score=float(args.min_stability_score),
+        complex_gain=float(args.complex_gain),
     )
-    control_candidate_identical = False
-    windowed_failure_mode = None
-    if windowed_pairs:
-        identical_window_count = 0
-        positive_tone_reduction = 0
-        nonzero_tone_reduction = 0
-        for pair in windowed_pairs:
-            control = pair["control"]
-            candidate = pair["candidate"]
-            metrics = [
-                (control.get("rms_mean_dbfs"), candidate.get("rms_mean_dbfs")),
-                (control.get("tone_mag_mean_dbfs"), candidate.get("tone_mag_mean_dbfs")),
-                (control.get("tone_confidence_mean_db"), candidate.get("tone_confidence_mean_db")),
-                (control.get("tone_phase_mean_deg"), candidate.get("tone_phase_mean_deg")),
-            ]
-            if all(
-                isinstance(control_value, (int, float))
-                and isinstance(candidate_value, (int, float))
-                and abs(float(control_value) - float(candidate_value)) < 1e-12
-                for control_value, candidate_value in metrics
-            ):
-                identical_window_count += 1
-            tone_reduction = pair.get("tone_reduction_db")
-            if isinstance(tone_reduction, (int, float)):
-                if abs(float(tone_reduction)) > 1e-12:
-                    nonzero_tone_reduction += 1
-                if float(tone_reduction) > 0.0:
-                    positive_tone_reduction += 1
-        control_candidate_identical = identical_window_count == len(windowed_pairs)
-        if control_candidate_identical:
-            windowed_failure_mode = "candidate and control telemetry are identical to full precision in every replay window"
-        elif positive_tone_reduction == 0:
-            windowed_failure_mode = "no replay window improves tone reduction over control"
-        elif nonzero_tone_reduction == 0:
-            windowed_failure_mode = "windowed tone metrics are flat across the replay"
-
-    raw_capture_identical = False
-    raw_capture_failure_mode = None
-    if raw_capture_pairs:
-        pair = raw_capture_pairs[0]
-        paired = pair.get("paired")
-        if isinstance(paired, dict):
-            raw_capture_identical = bool(pair.get("control_candidate_identical"))
-            if raw_capture_identical:
-                raw_capture_failure_mode = "raw control and candidate captures are identical to full precision"
-            elif isinstance(paired.get("tone_reduction_db"), (int, float)):
-                raw_capture_failure_mode = "raw control and candidate captures produce a tone reduction delta"
 
     replay_report = {
         "started_utc": datetime.now(timezone.utc).isoformat(),
@@ -1152,25 +1275,52 @@ def main() -> int:
         "phase": args.phase,
         "control_phase": args.control_phase,
         "window_sec": float(args.window_sec),
-        "sample_count": len(phase_samples),
-        "control_sample_count": len(control_samples),
-        "window_count": len(replay_windows),
-        "control_window_count": len(control_windows),
-        "initial_candidate": initial_candidate.__dict__,
-        "recorded_update_count": len(recorded_updates),
-        "replayed_update_count": len(replayed_updates),
-        "update_mismatch_count": update_mismatch_count,
-        "windowed_pairs": windowed_pairs,
-        "control_candidate_identical": control_candidate_identical,
-        "windowed_failure_mode": windowed_failure_mode,
-        "raw_capture_pairs": raw_capture_pairs,
-        "raw_capture_identical": raw_capture_identical,
-        "raw_capture_failure_mode": raw_capture_failure_mode,
-        "complex_tone_updates": complex_tone_updates,
-        "control_law_variants": control_law_variants,
-        "final_candidate": tracker.current_candidate.__dict__,
-        "tracker_summary": tracker.summary(),
-        "events": replay_events,
+        "sample_count": replay_summary["sample_count"],
+        "control_sample_count": replay_summary["control_sample_count"],
+        "window_count": replay_summary["window_count"],
+        "control_window_count": replay_summary["control_window_count"],
+        "initial_candidate": replay_summary["initial_candidate"],
+        "recorded_update_count": replay_summary["recorded_update_count"],
+        "replayed_update_count": replay_summary["replayed_update_count"],
+        "update_mismatch_count": replay_summary["update_mismatch_count"],
+        "windowed_pairs": replay_summary["windowed_pairs"],
+        "control_candidate_identical": replay_summary["control_candidate_identical"],
+        "windowed_failure_mode": replay_summary["windowed_failure_mode"],
+        "raw_capture_pairs": replay_summary["raw_capture_pairs"],
+        "raw_capture_identical": replay_summary["raw_capture_identical"],
+        "raw_capture_failure_mode": replay_summary["raw_capture_failure_mode"],
+        "complex_tone_updates": replay_summary["complex_tone_updates"],
+        "control_law_variants": replay_summary["control_law_variants"],
+        "best_control_law_variant": replay_summary["best_control_law_variant"],
+        "final_candidate": replay_summary["final_candidate"],
+        "tracker_summary": replay_summary["tracker_summary"],
+        "events": replay_summary["events"],
+        "perturbation_matrix": collect_replay_perturbation_matrix(
+            run_report=run_report,
+            phase_samples=phase_samples,
+            control_samples=control_samples,
+            initial_candidate=initial_candidate,
+            source_frequency_hz=source_frequency_hz,
+            phase=args.phase,
+            control_phase=args.control_phase,
+            window_sec=float(args.window_sec),
+            raw_window_secs=[
+                max(0.1, float(args.raw_window_sec) * 0.5),
+                float(args.raw_window_sec),
+            ],
+            min_confidence_dbs=[
+                max(0.0, float(args.min_confidence_db) - 2.0),
+                float(args.min_confidence_db),
+            ],
+            min_stability_scores=[
+                max(0.0, float(args.min_stability_score) - 0.25),
+                float(args.min_stability_score),
+            ],
+            complex_gains=[
+                max(0.05, float(args.complex_gain) * 0.75),
+                float(args.complex_gain),
+            ],
+        ),
         "artifacts": {
             "run_report": str(report_path),
             "samples": str(samples_path),
