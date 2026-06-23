@@ -99,11 +99,13 @@ def test_main_compares_candidate_against_canonical_benchmark(tmp_path: Path, mon
     assert call_count["count"] == 4
     assert summary["round_count"] == 2
     assert summary["positive_candidate_final_hold_count"] == 2
+    assert summary["positive_candidate_baseline_reduction_count"] == 0
     assert summary["passes_benchmark"] is True
     assert summary["passes_stronger_target"] is False
     assert round(summary["candidate_minus_canonical_final_hold_reduction_mean_db"]["mean"], 1) == 0.7
     assert summary["canonical_final_hold_reduction_mean_db"]["mean"] == 0.4
     assert summary["candidate_final_hold_reduction_mean_db"]["mean"] == 1.1
+    assert summary["baseline_minus_candidate_final_hold_reduction_db"]["mean"] == -8.0
 
 
 def test_main_can_enable_predictive_candidate_path(tmp_path: Path, monkeypatch) -> None:

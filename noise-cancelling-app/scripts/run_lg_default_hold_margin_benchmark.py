@@ -208,15 +208,23 @@ def run_baseline_variant(
 
 def summarize_run(run_summary: dict[str, Any], run_dir: Path) -> dict[str, Any]:
     summary = run_summary.get("summary") if isinstance(run_summary.get("summary"), dict) else {}
+    baseline_rms_dbfs = summary.get("baseline_rms_dbfs")
+    final_candidate_rms_dbfs = summary.get("final_candidate_rms_dbfs")
+    baseline_minus_candidate_final_hold_reduction_db = (
+        float(baseline_rms_dbfs) - float(final_candidate_rms_dbfs)
+        if isinstance(baseline_rms_dbfs, (int, float)) and isinstance(final_candidate_rms_dbfs, (int, float))
+        else None
+    )
     return {
         "run_dir": str(run_dir),
         "summary_json": str(run_dir / "summary.json"),
         "report_json": str(run_dir / "report.json"),
-        "baseline_rms_dbfs": summary.get("baseline_rms_dbfs"),
+        "baseline_rms_dbfs": baseline_rms_dbfs,
         "baseline_tone_mag_dbfs": summary.get("baseline_tone_mag_dbfs"),
-        "final_candidate_rms_dbfs": summary.get("final_candidate_rms_dbfs"),
+        "final_candidate_rms_dbfs": final_candidate_rms_dbfs,
         "final_control_rms_dbfs": summary.get("final_control_rms_dbfs"),
         "final_control_tone_mag_dbfs": summary.get("final_control_tone_mag_dbfs"),
+        "baseline_minus_candidate_final_hold_reduction_db": baseline_minus_candidate_final_hold_reduction_db,
         "confirmation_count": summary.get("confirmation_count"),
         "confirmation_reduction_mean_db": summary.get("confirmation_reduction_mean_db"),
         "confirmation_reduction_std_db": summary.get("confirmation_reduction_std_db"),
@@ -253,6 +261,11 @@ def aggregate_rounds(rounds: list[dict[str, Any]]) -> dict[str, Any]:
         if isinstance(round_info.get("candidate", {}).get("final_hold_reduction_mean_db"), (int, float))
         and isinstance(round_info.get("canonical", {}).get("final_hold_reduction_mean_db"), (int, float))
     ]
+    candidate_baseline_deltas = [
+        float(round_info["candidate"]["baseline_minus_candidate_final_hold_reduction_db"])
+        for round_info in rounds
+        if isinstance(round_info.get("candidate", {}).get("baseline_minus_candidate_final_hold_reduction_db"), (int, float))
+    ]
     canonical_success_gates = [
         bool(round_info["canonical"]["success_gate_ok"])
         for round_info in rounds
@@ -268,8 +281,10 @@ def aggregate_rounds(rounds: list[dict[str, Any]]) -> dict[str, Any]:
         "canonical_final_hold_reduction_mean_db": numeric_stats(canonical_final_hold_means),
         "candidate_final_hold_reduction_mean_db": numeric_stats(candidate_final_hold_means),
         "candidate_minus_canonical_final_hold_reduction_mean_db": numeric_stats(candidate_deltas),
+        "baseline_minus_candidate_final_hold_reduction_db": numeric_stats(candidate_baseline_deltas),
         "positive_canonical_final_hold_count": sum(1 for value in canonical_final_hold_means if value > 0.0),
         "positive_candidate_final_hold_count": sum(1 for value in candidate_final_hold_means if value > 0.0),
+        "positive_candidate_baseline_reduction_count": sum(1 for value in candidate_baseline_deltas if value > 0.0),
         "canonical_all_success_gates_ok": bool(canonical_success_gates) and all(canonical_success_gates),
         "candidate_all_success_gates_ok": bool(candidate_success_gates) and all(candidate_success_gates),
         "passes_benchmark": bool(candidate_deltas) and float(statistics.mean(candidate_deltas)) >= 0.5,
