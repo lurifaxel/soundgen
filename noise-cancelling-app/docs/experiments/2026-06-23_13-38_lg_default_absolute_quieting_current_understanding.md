@@ -18,6 +18,7 @@
 - The candidate reached `4 / 5` positive final-hold rounds.
 - The candidate mean absolute source-only reduction stayed below the target at `-4.309 dB`.
 - The benchmark result is better than canonical and more durable than the prior live seed, but it still misses the absolute target.
+- The quick offline probe now includes phone-validation and no-signal slices before shortlist ranking.
 
 ## What Seems Non-Viable
 - Treating canonical-relative improvement as enough proof of absolute quieting.

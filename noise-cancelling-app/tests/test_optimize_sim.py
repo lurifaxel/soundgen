@@ -11,6 +11,7 @@ sys.path.insert(0, str(TESTS))
 
 from optimize_sim import (  # noqa: E402
     build_baseline_configs,
+    build_quick_probe_scenarios,
     choose_fallback_action,
     limit_scenarios,
     should_refine,
@@ -66,3 +67,16 @@ def test_limit_scenarios_keeps_quick_screening_small() -> None:
     scenarios = [{"seed": 1}, {"seed": 2}, {"seed": 3}]
     screened = limit_scenarios(scenarios, 2)
     assert screened == [{"seed": 1}, {"seed": 2}]
+
+
+def test_build_quick_probe_scenarios_includes_phone_like_validation() -> None:
+    scenario_sets = {
+        "train": [{"id": "train-a"}, {"id": "train-b"}],
+        "phone_validation": [{"id": "phone-a"}, {"id": "phone-b"}],
+        "no_signal": [{"id": "no-signal-a"}],
+        "validation": [{"id": "validation-a"}],
+    }
+
+    probe = build_quick_probe_scenarios(scenario_sets, 1)
+
+    assert probe == [{"id": "train-a"}, {"id": "phone-a"}, {"id": "no-signal-a"}]

@@ -268,6 +268,17 @@ def build_screening_sets(
     return {name: limit_scenarios(scenarios, limit) for name, scenarios in scenario_sets.items()}
 
 
+def build_quick_probe_scenarios(
+    scenario_sets: dict[str, list[dict[str, int | float | str]]],
+    limit: int,
+) -> list[dict[str, int | float | str]]:
+    screening_sets = build_screening_sets(scenario_sets, limit)
+    quick_probe: list[dict[str, int | float | str]] = []
+    for name in ("train", "phone_validation", "no_signal"):
+        quick_probe.extend(screening_sets[name])
+    return quick_probe
+
+
 def evaluate_baseline_suite(
     baselines: dict[str, SimConfig],
     scenario_sets: dict[str, list[dict[str, int | float | str]]],
@@ -381,6 +392,11 @@ def main() -> None:
         if args.mode == "quick"
         else scenario_sets
     )
+    quick_probe_scenarios = (
+        build_quick_probe_scenarios(scenario_sets, args.screening_limit)
+        if args.mode == "quick"
+        else []
+    )
     baseline_configs = build_baseline_configs(previous_best)
     baseline_reports = evaluate_baseline_suite(baseline_configs, scenario_sets)
     screening_trials: list[dict] = []
@@ -404,10 +420,12 @@ def main() -> None:
         )
         train_summary = evaluate_controller(cfg, screening_sets["train"])
         if args.mode == "quick":
+            quick_probe_summary = evaluate_controller(cfg, quick_probe_scenarios)
             screening_trials.append(
                 {
                     "config": cfg.__dict__,
-                    "screening_metrics": train_summary,
+                    "screening_metrics": quick_probe_summary,
+                    "train_metrics": train_summary,
                 }
             )
             continue
@@ -482,6 +500,7 @@ def main() -> None:
             "previous_state": previous_state,
             "scenario_registries": scenario_registries,
             "screening_sets": screening_sets,
+            "quick_probe_scenarios": quick_probe_scenarios,
             "screened_candidates": screening_trials,
             "best": shortlisted[0],
             "top10": shortlisted[:10],
