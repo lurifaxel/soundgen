@@ -11,12 +11,13 @@ Use this skill when the active goal changes, when a goal is closed out, or when 
 
 1. Read `docs/experiments/current_goal_template.md`.
 2. Create or update a dated goal file in `docs/experiments/` using the same filename style as experiment notes: `YYYY-MM-DD_HH-MM_<readable-slug>.md` in UTC.
-3. Fill in the new goal file according to the template and new information that you've received.
-4. Keep the goal file short and aligned with the experiment timeline.
-5. If there have been experiments since the last goal file, write a new dated file. Otherwise modify the last one.
+3. Copy the exact active Codex goal into the new file.
+4. Do not paraphrase, compress, or infer missing wording.
+5. Keep the file text identical to the goal the agent will execute, including objective, metric, boundary, success criteria, abort criteria, and validation path if present.
+6. If there have been experiments since the last goal file, write a new dated file. Otherwise modify the last one.
 
 ## Rules
 
-- Use the template; do not freehand a different structure.
-- Be concise.
-
+- Use the template as the container only.
+- The stored goal must be the exact goal used for execution.
+- Do not add commentary, summaries, or surrounding explanation unless those words are part of the goal itself.
