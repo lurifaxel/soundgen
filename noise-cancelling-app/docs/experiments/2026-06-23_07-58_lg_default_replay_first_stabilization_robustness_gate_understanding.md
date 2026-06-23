@@ -1,8 +1,8 @@
 # Current Understanding: LG default-source replay-first stabilization robustness gate
 
 ## Snapshot
-- Status: `active`
-- Last updated: `2026-06-23 08:10 UTC`
+- Status: `completed`
+- Last updated: `2026-06-23 08:40 UTC`
 - Scope: the LG H870 `default` source, the canonical 180 Hz 10-second hold, and replay-first stabilization promotion
 
 ## What We Know
@@ -18,6 +18,7 @@
 - The selected matrix cell did not translate into a better live 3-round benchmark yet.
 - A 3-round live benchmark with `complex_gain=0.5625`, `min_confidence_db=3.0`, and `min_stability_score=0.25` beat canonical on mean hold reduction, but candidate variance was still worse than canonical.
 - A more conservative live benchmark with `complex_gain=0.5625`, `min_confidence_db=5.0`, and `min_stability_score=0.5` did not beat canonical on mean hold reduction.
+- A live benchmark with `relock_rounds=1`, `complex_gain=0.5625`, `min_confidence_db=3.0`, and `min_stability_score=0.25` beat canonical on mean hold reduction and kept variance lower than canonical.
 
 ## What Seems Non-Viable
 - Snapping the live anti-tone to every candidate update.
@@ -30,10 +31,7 @@
 - Hardware validation after replay confirms the gate is durable enough to matter.
 
 ## Current Constraint
-- The main blocker is still choosing a stabilization rule that stays durable across the replay matrix without destroying hold margin.
-- The replay logs still show `update_mismatch_count=2` and `stale_sample_count=7`, so stale telemetry remains part of the blocker.
-- The latest 3-round LG benchmark under the replay-selected settings came in worse than canonical on every round.
-- The latest 3-round LG benchmark under the tighter settings also failed the mean gate.
+- The remaining work is deciding whether this gate should be promoted as-is or tightened further for a future round.
 
 ## Current Goal Contract
 - Replay must rank candidate gates across raw-window, confidence, stability, and complex-gain perturbations.
