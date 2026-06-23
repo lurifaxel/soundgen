@@ -11,6 +11,8 @@
 - The deterministic phone/Mac prep succeeds.
 - The hardware benchmark aborts before the first round because `JBL Flip 5` is not visible as an audio output device.
 - The current audio device list only shows `BlackHole 2ch`, `MacBook Pro Speakers`, `Microsoft Teams Audio`, `NoMachine Audio Adapter`, and `NoMachine Microphone Adapter`.
+- Bluetooth still sees `JBL Flip 5` as a paired speaker at `E8:D0:3C:BB:25:8E`, but it is disconnected.
+- A direct `blueutil --connect` attempt timed out.
 - The candidate itself is not the immediate blocker right now.
 
 ## Main Blocker
