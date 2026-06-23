@@ -255,6 +255,7 @@ def test_collect_replay_perturbation_matrix_returns_parameter_grid() -> None:
         min_confidence_dbs=[3.0, 5.0],
         min_stability_scores=[0.0, 0.5],
         complex_gains=[0.25, 0.5],
+        stale_telemetry_repeat_limit=1,
     )
 
     assert len(matrix) == 16
@@ -381,6 +382,7 @@ def test_collect_replay_perturbation_matrix_selected_durability_cell_tracks_hard
         min_confidence_dbs=[1.0, 3.0],
         min_stability_scores=[0.0, 0.25],
         complex_gains=[0.5625],
+        stale_telemetry_repeat_limit=1,
     )
 
     selected = replay.collect_replay_durability_matrix(matrix)[0]

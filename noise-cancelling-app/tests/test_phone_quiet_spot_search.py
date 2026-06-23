@@ -611,6 +611,46 @@ def test_continuous_predictive_tracker_rejects_repeated_telemetry_key() -> None:
     assert tracker.summary()["last_update_reason"] == "stale_telemetry"
 
 
+def test_continuous_predictive_tracker_allows_bounded_repeated_telemetry_key() -> None:
+    candidate = quiet.Candidate(frequency_hz=180.0, amplitude=0.004, phase_deg=30.0)
+    tracker = quiet.ContinuousPredictiveTracker(
+        initial_candidate=candidate,
+        horizon_sec=0.2,
+        amplitude_step=0.003,
+        min_amplitude=0.0,
+        max_amplitude=0.18,
+        source_frequency_hz=180.0,
+        min_confidence_db=0.5,
+        min_stability_score=0.0,
+        use_complex_step=True,
+        complex_step_gain=0.25,
+        complex_step_max_update_magnitude=0.01,
+        stale_telemetry_repeat_limit=3,
+    )
+    sample = {
+        "phone_updated_utc": "2026-06-06T15:48:15Z",
+        "low_frequency_telemetry": {
+            "updated_at_ms": 1780760860425,
+            "frequency_hz": 180.0,
+            "magnitude_dbfs": -70.0,
+            "phase_deg": 41.0,
+            "confidence_db": 1.0,
+        },
+    }
+
+    first = tracker.update(sample, elapsed_sec=0.0, current_candidate=candidate)
+    second = tracker.update(sample, elapsed_sec=0.5, current_candidate=first or candidate)
+    third = tracker.update(sample, elapsed_sec=1.0, current_candidate=second or first or candidate)
+    fourth = tracker.update(sample, elapsed_sec=1.5, current_candidate=third or second or first or candidate)
+
+    assert first is not None
+    assert second is not None
+    assert third is not None
+    assert fourth is None
+    assert tracker.summary()["stale_sample_count"] == 3
+    assert tracker.summary()["last_update_reason"] == "stale_telemetry"
+
+
 def test_continuous_predictive_tracker_relocks_to_best_candidate_on_tone_worsening() -> None:
     candidate = quiet.Candidate(frequency_hz=180.0, amplitude=0.004, phase_deg=30.0)
     tracker = quiet.ContinuousPredictiveTracker(

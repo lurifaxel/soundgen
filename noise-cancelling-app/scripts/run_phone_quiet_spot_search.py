@@ -102,6 +102,7 @@ class ContinuousPredictiveTracker:
         relock_amplitude_decay: float = 0.95,
         confidence_backoff_margin_db: float = 0.02,
         tone_above_best_margin_db: float = 0.5,
+        stale_telemetry_repeat_limit: int = 1,
     ) -> None:
         self.current_candidate = initial_candidate
         self.horizon_sec = float(horizon_sec)
@@ -119,6 +120,7 @@ class ContinuousPredictiveTracker:
         self.relock_amplitude_decay = float(relock_amplitude_decay)
         self.confidence_backoff_margin_db = float(confidence_backoff_margin_db)
         self.tone_above_best_margin_db = float(tone_above_best_margin_db)
+        self.stale_telemetry_repeat_limit = max(1, int(stale_telemetry_repeat_limit))
         self.phase_bias_deg: float | None = None
         self.phase_rate_deg_per_sec: float | None = None
         self.last_phase_deg: float | None = None
@@ -246,10 +248,14 @@ class ContinuousPredictiveTracker:
         if telemetry_key is not None and telemetry_key == self.last_telemetry_key:
             self.fallback_count += 1
             self.stale_sample_count += 1
-            self.freeze_until_elapsed_sec = max(self.freeze_until_elapsed_sec, elapsed_sec + self.horizon_sec * 0.5)
-            self.freeze_reason = "stale_telemetry"
-            self.last_update_reason = "stale_telemetry"
-            return None
+            if self.stale_sample_count >= self.stale_telemetry_repeat_limit:
+                self.freeze_until_elapsed_sec = max(self.freeze_until_elapsed_sec, elapsed_sec + self.horizon_sec * 0.5)
+                self.freeze_reason = "stale_telemetry"
+                self.last_update_reason = "stale_telemetry"
+                return None
+            self.last_update_reason = "stale_telemetry_retry"
+        else:
+            self.stale_sample_count = 0
 
         tone_phase = numeric_or_none(telemetry.get("phase_deg"))
         tone_mag = numeric_or_none(telemetry.get("magnitude_dbfs"))
@@ -393,6 +399,7 @@ class ContinuousPredictiveTracker:
             "phase_rate_deg_per_sec": self.phase_rate_deg_per_sec,
             "last_telemetry_key": list(self.last_telemetry_key) if self.last_telemetry_key is not None else None,
             "stale_sample_count": self.stale_sample_count,
+            "stale_telemetry_repeat_limit": self.stale_telemetry_repeat_limit,
         }
 
 
@@ -407,6 +414,7 @@ def build_continuous_predictive_tracker(
     min_confidence_db: float,
     min_stability_score: float,
     complex_step_config: ComplexStepConfig,
+    stale_telemetry_repeat_limit: int = 1,
 ) -> ContinuousPredictiveTracker:
     live_max_update_magnitude = min(
         float(complex_step_config.max_update_magnitude),
@@ -428,6 +436,7 @@ def build_continuous_predictive_tracker(
         complex_step_max_update_magnitude=live_max_update_magnitude,
         transition_blend=0.35,
         relock_amplitude_decay=relock_amplitude_decay,
+        stale_telemetry_repeat_limit=stale_telemetry_repeat_limit,
     )
 
 
@@ -2440,6 +2449,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                         min_confidence_db=float(args.final_hold_predictive_min_confidence_db),
                         min_stability_score=float(args.final_hold_predictive_min_stability_score),
                         complex_step_config=complex_step_config,
+                        stale_telemetry_repeat_limit=int(args.final_hold_stale_telemetry_repeat_limit),
                     )
                     anti_state.set(best_candidate.frequency_hz, best_candidate.amplitude, best_candidate.phase_deg)
                     print(f"holding continuous predictive candidate {best_candidate}", flush=True)
@@ -2881,6 +2891,7 @@ def main() -> int:
     parser.add_argument("--final-hold-predictive-min-confidence-db", type=float, default=4.5)
     parser.add_argument("--final-hold-predictive-min-stability-score", type=float, default=0.0)
     parser.add_argument("--final-hold-predictive-complex-gain", type=float, default=0.75)
+    parser.add_argument("--final-hold-stale-telemetry-repeat-limit", type=int, default=1)
     parser.add_argument("--final-hold-anti-floor", type=float, default=0.0)
     parser.add_argument("--target-reduction-db", type=float, default=10.0)
     parser.add_argument("--required-success-sec", type=float, default=10.0)

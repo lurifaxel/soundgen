@@ -38,12 +38,13 @@ If the loose family is truly stronger, replay should surface a durable cell that
 - Round 1 is the best absolute source-only loose-family candidate so far.
 - Round 1 absolute reduction: `4.033150021772087 dB`.
 - Round 1 final-hold reduction mean versus canonical: `2.656969969140931 dB`.
-- Round 1 replay still selected `raw_window_sec=0.1`, `min_confidence_db=0`, `min_stability_score=0`, `complex_gain=0.5625`.
-- Round 1 replay still fell back `29 / 39` samples and ended with `freeze_reason = stale_telemetry`.
-- Round 2 did not preserve the absolute source-only gain.
+- Round 1 replay with `stale_telemetry_repeat_limit=3` still selected `raw_window_sec=0.1`, `min_confidence_db=0`, `min_stability_score=0`, `complex_gain=0.5625`.
+- Round 1 replay with `stale_telemetry_repeat_limit=3` fell back `29 / 39` samples and ended with `freeze_reason = stale_telemetry`.
+- Round 2 replay with `stale_telemetry_repeat_limit=3` fell back `33 / 49` samples and also ended with `freeze_reason = stale_telemetry`.
+- Round 2 still did not preserve the absolute source-only gain.
 
 ## Decision
-- `promote` the loose family as the next offline seed, but keep the replay-selected durable cell under review.
+- Keep the loose family as the best source-only seed, but do not treat the stale-repeat tweak as a durable fix.
 
 ## Conclusion
-The loose family beats the current absolute target once, but replay still points at stale telemetry as the limiter. The next useful work is to fix that freeze path or find a better replay seed that survives it.
+The loose family still owns the best absolute source-only result, but replay keeps collapsing on stale telemetry. The next useful work is to fix that limiter or find a more durable seed.

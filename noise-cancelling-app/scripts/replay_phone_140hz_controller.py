@@ -57,6 +57,7 @@ def parse_args() -> argparse.Namespace:
         default=0.75,
         help="Bounded gain used by the complex tone-error replay update.",
     )
+    parser.add_argument("--stale-telemetry-repeat-limit", type=int, default=1)
     parser.add_argument("--summary-file", default=None)
     return parser.parse_args()
 
@@ -775,6 +776,7 @@ def _replay_tracker_summary(
     min_confidence_db: float,
     min_stability_score: float,
     complex_gain: float,
+    stale_telemetry_repeat_limit: int,
 ) -> dict[str, Any]:
     tracker = ContinuousPredictiveTracker(
         initial_candidate=initial_candidate,
@@ -791,6 +793,7 @@ def _replay_tracker_summary(
         complex_step_max_update_magnitude=min(0.01, max(0.0, float((run_report.get("config") or {}).get("final_hold_predictive_amplitude_step", 0.0025)))),
         transition_blend=0.35,
         relock_amplitude_decay=0.95,
+        stale_telemetry_repeat_limit=int(stale_telemetry_repeat_limit),
     )
 
     replay_windows = chunk_phase_samples(phase_samples, float(window_sec)) if phase_samples else []
@@ -953,6 +956,7 @@ def collect_replay_perturbation_matrix(
     min_confidence_dbs: list[float],
     min_stability_scores: list[float],
     complex_gains: list[float],
+    stale_telemetry_repeat_limit: int,
 ) -> list[dict[str, Any]]:
     matrix: list[dict[str, Any]] = []
     for raw_window_sec in raw_window_secs:
@@ -972,6 +976,7 @@ def collect_replay_perturbation_matrix(
                         min_confidence_db=min_confidence_db,
                         min_stability_score=min_stability_score,
                         complex_gain=complex_gain,
+                        stale_telemetry_repeat_limit=stale_telemetry_repeat_limit,
                     )
                     best_variant = summary.get("best_control_law_variant")
                     matrix.append(
@@ -1351,6 +1356,7 @@ def main() -> int:
         min_confidence_db=float(args.min_confidence_db),
         min_stability_score=float(args.min_stability_score),
         complex_gain=float(args.complex_gain),
+        stale_telemetry_repeat_limit=int(args.stale_telemetry_repeat_limit),
     )
 
     replay_report = {
@@ -1404,6 +1410,7 @@ def main() -> int:
                 max(0.05, float(args.complex_gain) * 0.75),
                 float(args.complex_gain),
             ],
+            stale_telemetry_repeat_limit=int(args.stale_telemetry_repeat_limit),
         ),
         "ranked_perturbation_matrix": [],
         "artifacts": {
