@@ -10,9 +10,9 @@ Use this when the user wants the next active goal, a refreshed goal after a run,
 ## Workflow
 
 1. Read the top of `README.md`, especially the ideal outcome, workflow directives, and prerequisites.
-2. Read the five latest dated `current_goal` note in `docs/experiments/`.
-3. Read the five latest dated `current_understanding` note in `docs/experiments/`.
-4. Read the most recent experiment notes after those snapshots, enough to identify the current blocker and any durable wins.
+2. Read the three latest dated `current_goal` notes in `docs/experiments/`.
+3. Read the three latest dated `current_understanding` notes in `docs/experiments/`.
+4. Read the most recent experiment notes after those snapshots, enough to identify the current blocker, any durable wins, and the last few strategic turns.
 5. Summarize the current state in a few bullets:
    - ideal outcome alignment
    - what was just proven
@@ -20,11 +20,13 @@ Use this when the user wants the next active goal, a refreshed goal after a run,
    - what is the current blocker or main impediment on the path to the ideal outcome
    - whether a simulation, replay, or other offline surrogate exists for the next algorithm change
    - whether the next useful goal is a confirmation, a refinement, or a multi-phase long-horizon push
+   - the last few strategic turns, in order, as a compact timeline
+   - the current push direction for the next goal, such as durability, validation, or capability-building
 6. Spawn one sub-agent with:
    - `agent_type: explorer`
    - `model: gpt-5.5`
    - `reasoning_effort: xhigh`
-7. Give the sub-agent only the current-state excerpts and ask for one proposed next goal, not a menu of options. The goal must be attempt to overcome the current blocker.
+7. Give the sub-agent only the current-state excerpts and ask for one proposed next goal, not a menu of options. The goal must attempt to overcome the current blocker and should reflect the broader strategic trajectory, not just the last result.
 8. Require the sub-agent to return:
    - a goal title
    - a one-sentence objective
@@ -65,5 +67,6 @@ Use this when the user wants the next active goal, a refreshed goal after a run,
 - Use hardware tests as validation for simulation-backed algorithm changes.
 - For longer-horizon work, propose phases that let the agent make measurable progress before final validation.
 - Prefer goals that improve the durable path to the ideal outcome over goals that only confirm a point result.
+- When the current blocker is narrow but the strategic path is broader, bias the proposal toward a goal that opens the broader path.
 - If the goal is set as the active goal, before working on it, hand it off to the goal-snapshot workflow.
 - If the evidence says the current direction is still blocked, say so plainly and carry that blocker into the proposed goal.
