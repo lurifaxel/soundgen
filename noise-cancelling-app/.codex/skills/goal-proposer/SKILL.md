@@ -18,6 +18,7 @@ Use this when the user wants the next active goal, a refreshed goal after a run,
    - what was just proven
    - what is currently blocked
    - what is still plausible
+   - whether a simulation, replay, or other offline surrogate exists for the next algorithm change
 6. Spawn one sub-agent with:
    - `agent_type: explorer`
    - `model: gpt-5.5`
@@ -35,6 +36,7 @@ Use this when the user wants the next active goal, a refreshed goal after a run,
    - lacks measurable success criteria
    - lacks clear stop conditions
    - depends on vague future discovery instead of a bounded next step
+   - chooses hardware iteration when a useful simulation, replay, or offline surrogate is available for the algorithm change
 10. Return one concise recommendation in this shape:
    - `Goal`
    - `Why now`
@@ -47,5 +49,7 @@ Use this when the user wants the next active goal, a refreshed goal after a run,
 - Prefer one goal, not several.
 - Keep the proposal specific enough that a coding agent can start work immediately.
 - Keep implementation detail out of the goal unless it is the actual blocker.
+- Prefer simulation, replay, or other offline surrogate work for algorithm improvement goals.
+- Use hardware tests as validation for simulation-backed algorithm changes.
 - If the user asks to record the proposal, hand it off to the goal-snapshot workflow.
 - If the evidence says the current direction is still blocked, say so plainly and carry that blocker into the proposed goal.
