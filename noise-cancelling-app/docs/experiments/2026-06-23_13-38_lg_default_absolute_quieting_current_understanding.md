@@ -2,7 +2,7 @@
 
 ## Snapshot
 - Status: `active`
-- Last updated: `2026-06-23 20:10 UTC`
+- Last updated: `2026-06-23 20:50 UTC`
 - Scope: LG H870 `default` source, simulation-first candidate search, replay-backed seed selection, and bounded hardware validation
 
 ## What We Know
@@ -11,11 +11,10 @@
 - The latest offline replay pass selected `raw_window_sec=0.2`, `min_confidence_db=0.25`, `min_stability_score=0.25`, `complex_gain=0.75`, `stale_telemetry_repeat_limit=1`.
 - That replay cell replayed `6 / 6` updates with `0` mismatches and ranked best by durability.
 - A second replay pass on trial-05 selected the same cell and ranked it lower.
-- The latest v6 five-round hardware benchmark beat canonical by `2.440 dB` on mean final-hold reduction.
-- The v6 candidate mean final-hold reduction was `-9.338 dB`.
-- The canonical mean final-hold reduction was `-11.778 dB`.
-- The v6 candidate passed the script benchmark gate and the relative stronger gate.
-- The absolute source-only target still was not met.
+- The latest live-artifact replay searches on round-03, round-04, and round-05 all failed the absolute hardware target.
+- The round-04 replay search selected a better raw-capture cell than the earlier replay frontier, but the hardware benchmark still failed.
+- The round-05 replay search was worse and did not produce a usable hardware candidate.
+- The live replay families have not closed the absolute target gap.
 - The quick offline probe now includes phone-validation and no-signal slices before shortlist ranking.
 - The quick mode now spread-samples the grid and fully validates the shortlist.
 - The latest quick pass produced a candidate that passed the offline gate.
@@ -33,7 +32,7 @@
 - A replay pass that optimizes for absolute baseline reduction, not only candidate-vs-canonical delta.
 - Another bounded hardware validation if a new offline winner appears.
 - A broader simulation search that ranks against phone-like and safety slices before hardware.
-- The current replay-selected family still failed the absolute objective, but the v6 family improved the live relative margin.
+- The replay frontier may need a different ranking signal or a broader source artifact search.
 
 ## Current Constraint
 - Candidate quality remains the blocker, because the live benchmark still misses the absolute target.
@@ -77,6 +76,6 @@
 - [Earlier blocker note](</Users/axel/Dev/soundgen/noise-cancelling-app/docs/experiments/2026-06-23_11-10_lg_default_absolute_quieting_hardware_blocker.md>)
 
 ## Notes
-- The latest hardware run is useful because it separates "better than canonical" from "actually quiet."
+- The latest hardware runs are useful because they show the replay frontier is still not enough.
 - The main blocker is still candidate quality, not setup.
 - The current loop blocker is candidate quality on the absolute metric, not prep reliability.
