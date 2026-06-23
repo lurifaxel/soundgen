@@ -51,5 +51,5 @@ Use this when the user wants the next active goal, a refreshed goal after a run,
 - Keep implementation detail out of the goal unless it is the actual blocker.
 - Prefer simulation, replay, or other offline surrogate work for algorithm improvement goals.
 - Use hardware tests as validation for simulation-backed algorithm changes.
-- If the user asks to record the proposal, hand it off to the goal-snapshot workflow.
+- If the goal is set as the active goal, before working on it, hand it off to the goal-snapshot workflow.
 - If the evidence says the current direction is still blocked, say so plainly and carry that blocker into the proposed goal.
