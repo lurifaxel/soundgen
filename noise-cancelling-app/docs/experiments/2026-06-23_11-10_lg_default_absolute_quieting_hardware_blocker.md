@@ -2,7 +2,7 @@
 
 ## Snapshot
 - Status: `ongoing`
-- Last updated: `2026-06-23 12:42 UTC`
+- Last updated: `2026-06-23 13:38 UTC`
 - Scope: the LG H870 `default` source, the canonical 180 Hz hold benchmark, and the new absolute source-only quieting target
 
 ## What We Know
@@ -12,20 +12,20 @@
 - The JBL source came back and the hardware benchmark completed.
 - The current audio device list now includes `JBL Flip 5`.
 - Bluetooth sees `JBL Flip 5` as connected again.
-- The replay-selected candidate still does not meet the live target.
-- Five-round mean candidate final-hold reduction was `0.332 dB`.
-- Five-round mean canonical final-hold reduction was `0.0028 dB`.
-- Candidate beat canonical by only `0.329 dB`, which misses the `0.5 dB` guardrail.
-- No candidate round produced a positive absolute source-only baseline reduction.
+- The replay-selected candidate still does not meet the live absolute target.
+- The newest five-round benchmark beat canonical by `2.443 dB` on mean final-hold reduction.
+- Mean absolute source-only reduction stayed at `-0.474 dB`, which is below the hardware target.
+- The latest run produced `0 / 5` positive candidate final-hold rounds.
+- The earlier `0.332 dB` live result is now a historical floor, not the current best note.
 
 ## Main Blocker
 - The current blocker is candidate quality, not device visibility.
-- The live candidate is better than canonical, but not enough to meet the guardrail or the absolute target.
+- The live candidate is better than canonical, but still not enough on absolute source-only quieting.
 - The current replay-selected seed is therefore not durable enough for promotion.
 
 ## What Looks Most Promising
 - Keep the replay-first selection path, but keep searching for a seed with better live durability.
-- Use the current benchmark result as a lower-confidence reference, not as a promoted seed.
+- Use the current benchmark result as a reference point, not as a promoted seed.
 - Keep the offline search conservative enough to avoid short-window overfit.
 - Prefer candidates that improve both mean absolute reduction and variance.
 
