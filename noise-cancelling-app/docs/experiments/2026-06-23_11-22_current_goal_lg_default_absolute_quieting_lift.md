@@ -13,6 +13,7 @@
 ## Current Success Criterion
 - Replay surfaces one durable candidate that does not freeze on stale telemetry in the selected cell.
 - The selected controller stays in the hardware-valid threshold band around `min_confidence_db=3` and `min_stability_score=0.25`.
+- The replay-selected loose-family seed is `update clipping` from the summary-backed replay path.
 - A five-round LG benchmark beats source-only baseline by at least `4.0 dB` on mean final-hold RMS reduction.
 - The candidate also beats canonical by at least `0.5 dB` on mean final-hold reduction.
 - Candidate variance is no worse than canonical.
@@ -32,6 +33,6 @@
 - Run at most one bounded five-round LG hardware benchmark per candidate.
 
 ## Validation Path
-- Re-score the best loose-family replay with the stale-telemetry repeat allowance.
-- Pick one candidate from replay, then validate it in one five-round LG run.
-- If replay still stalls, fix the stale-telemetry handling before hardware.
+- Reuse the summary-backed replay path to pick the loose-family seed.
+- Validate that seed in one five-round LG run when the source device is available.
+- If the device is still missing, keep the hardware block explicit and do not widen the scope.
