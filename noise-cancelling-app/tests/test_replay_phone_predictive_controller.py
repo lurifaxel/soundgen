@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import json
 import importlib.util
 import sys
@@ -255,13 +256,32 @@ def test_collect_replay_perturbation_matrix_returns_parameter_grid() -> None:
         min_confidence_dbs=[3.0, 5.0],
         min_stability_scores=[0.0, 0.5],
         complex_gains=[0.25, 0.5],
-        stale_telemetry_repeat_limit=1,
+        stale_telemetry_repeat_limits=[1, 2],
     )
 
-    assert len(matrix) == 16
+    assert len(matrix) == 32
     assert {cell["settings"]["raw_window_sec"] for cell in matrix} == {0.1, 0.2}
     assert {cell["settings"]["min_confidence_db"] for cell in matrix} == {3.0, 5.0}
+    assert {cell["settings"]["stale_telemetry_repeat_limit"] for cell in matrix} == {1, 2}
     assert any(cell["best_control_law_variant"]["name"] == "update clipping" for cell in matrix)
+
+
+def test_build_replay_search_grid_includes_durable_target_band() -> None:
+    grid = replay.build_replay_search_grid(
+        argparse.Namespace(
+            raw_window_sec=0.2,
+            min_confidence_db=0.25,
+            min_stability_score=0.0,
+            complex_gain=0.75,
+            stale_telemetry_repeat_limit=1,
+        )
+    )
+
+    assert grid["raw_window_secs"] == [0.1, 0.15, 0.2, 0.3]
+    assert grid["min_confidence_dbs"] == [0.0, 0.25, 1.0, 3.0, 5.0]
+    assert grid["min_stability_scores"] == [0.0, 0.25, 0.5]
+    assert grid["complex_gains"] == [0.375, 0.5625, 0.75, 1.0]
+    assert grid["stale_telemetry_repeat_limits"] == [1, 2]
 
 
 def test_score_replay_matrix_cell_prefers_stronger_and_cleaner_cells() -> None:
@@ -386,12 +406,12 @@ def test_collect_replay_perturbation_matrix_selected_durability_cell_tracks_hard
         min_confidence_dbs=[1.0, 3.0],
         min_stability_scores=[0.0, 0.25],
         complex_gains=[0.5625],
-        stale_telemetry_repeat_limit=1,
+        stale_telemetry_repeat_limits=[1, 2],
     )
 
     selected = replay.collect_replay_durability_matrix(matrix)[0]
 
-    assert selected["settings"]["raw_window_sec"] == 0.1
+    assert selected["settings"]["raw_window_sec"] == 0.2
     assert selected["settings"]["min_confidence_db"] == 3.0
     assert selected["settings"]["min_stability_score"] == 0.25
     assert selected["settings"]["complex_gain"] == 0.5625

@@ -62,6 +62,46 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def build_replay_search_grid(args: argparse.Namespace) -> dict[str, list[float] | list[int]]:
+    raw_window_sec = float(args.raw_window_sec)
+    min_confidence_db = float(args.min_confidence_db)
+    min_stability_score = float(args.min_stability_score)
+    complex_gain = float(args.complex_gain)
+    stale_telemetry_repeat_limit = int(args.stale_telemetry_repeat_limit)
+    return {
+        "raw_window_secs": [round(value, 6) for value in sorted({
+            max(0.1, raw_window_sec * 0.25),
+            max(0.15, raw_window_sec * 0.75),
+            raw_window_sec,
+            max(0.3, raw_window_sec * 1.5),
+        })],
+        "min_confidence_dbs": [round(value, 6) for value in sorted({
+            0.0,
+            min_confidence_db,
+            1.0,
+            DURABILITY_TARGET_MIN_CONFIDENCE_DB,
+            5.0,
+        })],
+        "min_stability_scores": [round(value, 6) for value in sorted({
+            0.0,
+            min_stability_score,
+            DURABILITY_TARGET_MIN_STABILITY_SCORE,
+            0.5,
+        })],
+        "complex_gains": [round(value, 6) for value in sorted({
+            max(0.05, complex_gain * 0.5),
+            max(0.05, complex_gain * 0.75),
+            complex_gain,
+            1.0,
+        })],
+        "stale_telemetry_repeat_limits": sorted({
+            max(1, stale_telemetry_repeat_limit - 1),
+            stale_telemetry_repeat_limit,
+            stale_telemetry_repeat_limit + 1,
+        }),
+    }
+
+
 def load_json(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
@@ -975,49 +1015,51 @@ def collect_replay_perturbation_matrix(
     min_confidence_dbs: list[float],
     min_stability_scores: list[float],
     complex_gains: list[float],
-    stale_telemetry_repeat_limit: int,
+    stale_telemetry_repeat_limits: list[int],
 ) -> list[dict[str, Any]]:
     matrix: list[dict[str, Any]] = []
-    for raw_window_sec in raw_window_secs:
-        for min_confidence_db in min_confidence_dbs:
-            for min_stability_score in min_stability_scores:
-                for complex_gain in complex_gains:
-                    summary = _replay_tracker_summary(
-                        run_report=run_report,
-                        phase_samples=phase_samples,
-                        control_samples=control_samples,
-                        initial_candidate=initial_candidate,
-                        source_frequency_hz=source_frequency_hz,
-                        phase=phase,
-                        control_phase=control_phase,
-                        window_sec=window_sec,
-                        raw_window_sec=raw_window_sec,
-                        min_confidence_db=min_confidence_db,
-                        min_stability_score=min_stability_score,
-                        complex_gain=complex_gain,
-                        stale_telemetry_repeat_limit=stale_telemetry_repeat_limit,
-                    )
-                    best_variant = summary.get("best_control_law_variant")
-                    matrix.append(
-                        {
-                            "settings": {
-                                "raw_window_sec": float(raw_window_sec),
-                                "min_confidence_db": float(min_confidence_db),
-                                "min_stability_score": float(min_stability_score),
-                                "complex_gain": float(complex_gain),
-                            },
-                            "replayed_update_count": summary["replayed_update_count"],
-                            "update_mismatch_count": summary["update_mismatch_count"],
-                            "control_candidate_identical": summary["control_candidate_identical"],
-                            "raw_capture_rms_reduction_db": summary["raw_capture_rms_reduction_db"],
-                            "raw_capture_tone_reduction_db": summary["raw_capture_tone_reduction_db"],
-                            "raw_capture_identical": summary["raw_capture_identical"],
-                            "raw_capture_failure_mode": summary["raw_capture_failure_mode"],
-                            "windowed_failure_mode": summary["windowed_failure_mode"],
-                            "best_control_law_variant": best_variant,
-                            "tracker_summary": summary["tracker_summary"],
-                        }
-                    )
+    for stale_telemetry_repeat_limit in stale_telemetry_repeat_limits:
+        for raw_window_sec in raw_window_secs:
+            for min_confidence_db in min_confidence_dbs:
+                for min_stability_score in min_stability_scores:
+                    for complex_gain in complex_gains:
+                        summary = _replay_tracker_summary(
+                            run_report=run_report,
+                            phase_samples=phase_samples,
+                            control_samples=control_samples,
+                            initial_candidate=initial_candidate,
+                            source_frequency_hz=source_frequency_hz,
+                            phase=phase,
+                            control_phase=control_phase,
+                            window_sec=window_sec,
+                            raw_window_sec=raw_window_sec,
+                            min_confidence_db=min_confidence_db,
+                            min_stability_score=min_stability_score,
+                            complex_gain=complex_gain,
+                            stale_telemetry_repeat_limit=stale_telemetry_repeat_limit,
+                        )
+                        best_variant = summary.get("best_control_law_variant")
+                        matrix.append(
+                            {
+                                "settings": {
+                                    "raw_window_sec": float(raw_window_sec),
+                                    "min_confidence_db": float(min_confidence_db),
+                                    "min_stability_score": float(min_stability_score),
+                                    "complex_gain": float(complex_gain),
+                                    "stale_telemetry_repeat_limit": int(stale_telemetry_repeat_limit),
+                                },
+                                "replayed_update_count": summary["replayed_update_count"],
+                                "update_mismatch_count": summary["update_mismatch_count"],
+                                "control_candidate_identical": summary["control_candidate_identical"],
+                                "raw_capture_rms_reduction_db": summary["raw_capture_rms_reduction_db"],
+                                "raw_capture_tone_reduction_db": summary["raw_capture_tone_reduction_db"],
+                                "raw_capture_identical": summary["raw_capture_identical"],
+                                "raw_capture_failure_mode": summary["raw_capture_failure_mode"],
+                                "windowed_failure_mode": summary["windowed_failure_mode"],
+                                "best_control_law_variant": best_variant,
+                                "tracker_summary": summary["tracker_summary"],
+                            }
+                        )
     return matrix
 
 
@@ -1030,6 +1072,7 @@ def score_replay_matrix_cell(cell: dict[str, Any]) -> float:
     improvement = best_variant.get("improvement_db")
     if not isinstance(improvement, (int, float)):
         improvement = float("-inf")
+    improvement = min(float(improvement), 12.0)
     absolute_rms_reduction = float(raw_capture_rms_reduction_db) if isinstance(raw_capture_rms_reduction_db, (int, float)) else 0.0
     absolute_tone_reduction = float(raw_capture_tone_reduction_db) if isinstance(raw_capture_tone_reduction_db, (int, float)) else 0.0
     raw_window_sec = float(settings.get("raw_window_sec") or 0.0)
@@ -1044,8 +1087,12 @@ def score_replay_matrix_cell(cell: dict[str, Any]) -> float:
     raw_capture_penalty = 1.0 if cell.get("raw_capture_identical") else 0.0
     windowed_penalty = 1.0 if cell.get("windowed_failure_mode") else 0.0
     threshold_distance_penalty = (
-        0.12 * abs(min_confidence_db - DURABILITY_TARGET_MIN_CONFIDENCE_DB)
+        0.5 * abs(min_confidence_db - DURABILITY_TARGET_MIN_CONFIDENCE_DB)
         + 0.35 * abs(min_stability_score - DURABILITY_TARGET_MIN_STABILITY_SCORE)
+    )
+    anti_overfit_penalty = (
+        0.5 * max(0.0, 0.2 - raw_window_sec) / 0.1
+        + 0.5 * max(0.0, complex_gain - 0.75) / 0.25
     )
     return float(improvement) + (
         0.18 * absolute_rms_reduction
@@ -1058,6 +1105,7 @@ def score_replay_matrix_cell(cell: dict[str, Any]) -> float:
         + 0.25 * raw_capture_penalty
         + 0.25 * windowed_penalty
         + 0.05 * raw_window_sec
+        + anti_overfit_penalty
         + threshold_distance_penalty
         + 0.02 * complex_gain
         - 0.01 * replayed_update_count
@@ -1414,23 +1462,7 @@ def main() -> int:
             phase=args.phase,
             control_phase=args.control_phase,
             window_sec=float(args.window_sec),
-            raw_window_secs=[
-                max(0.1, float(args.raw_window_sec) * 0.5),
-                float(args.raw_window_sec),
-            ],
-            min_confidence_dbs=[
-                max(0.0, float(args.min_confidence_db) - 2.0),
-                float(args.min_confidence_db),
-            ],
-            min_stability_scores=[
-                max(0.0, float(args.min_stability_score) - 0.25),
-                float(args.min_stability_score),
-            ],
-            complex_gains=[
-                max(0.05, float(args.complex_gain) * 0.75),
-                float(args.complex_gain),
-            ],
-            stale_telemetry_repeat_limit=int(args.stale_telemetry_repeat_limit),
+            **build_replay_search_grid(args),
         ),
         "ranked_perturbation_matrix": [],
         "artifacts": {
