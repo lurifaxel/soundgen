@@ -2,7 +2,7 @@
 
 ## Snapshot
 - Status: `active`
-- Last updated: `2026-06-23 19:52 UTC`
+- Last updated: `2026-06-23 19:55 UTC`
 - Scope: LG H870 `default` source, simulation-first candidate search, replay-backed seed selection, and bounded hardware validation
 
 ## What We Know
@@ -11,17 +11,17 @@
 - The latest offline replay pass selected `raw_window_sec=0.2`, `min_confidence_db=0.25`, `min_stability_score=0.25`, `complex_gain=0.75`, `stale_telemetry_repeat_limit=1`.
 - That replay cell replayed `6 / 6` updates with `0` mismatches and ranked best by durability.
 - A second replay pass on trial-05 selected the same cell and ranked it lower.
-- The latest five-round hardware benchmark used that replay-selected seed.
-- The candidate mean final-hold reduction was `0.721 dB`.
-- The canonical mean final-hold reduction was `0.195 dB`.
-- The candidate beat canonical by `0.527 dB`, which clears the canonical guardrail.
-- The candidate reached `4 / 5` positive final-hold rounds.
-- The candidate mean absolute source-only reduction stayed below the target at `-4.309 dB`.
-- The benchmark result is better than canonical and more durable than the prior live seed, but it still misses the absolute target.
+- The latest five-round hardware benchmark reconfirmed the replay-selected family on hardware.
+- The candidate mean final-hold reduction was `-10.096 dB`.
+- The canonical mean final-hold reduction was `-5.909 dB`.
+- The candidate trailed canonical by `4.187 dB`.
+- The candidate reached `0 / 5` positive final-hold rounds.
+- The candidate stayed below the absolute source-only target.
+- The benchmark result still misses the absolute target on hardware.
 - The quick offline probe now includes phone-validation and no-signal slices before shortlist ranking.
 - The quick mode now spread-samples the grid and fully validates the shortlist.
 - The latest quick pass produced a candidate that passed the offline gate.
-- The current blocker has shifted toward hardware confirmation of the offline winner.
+- The current blocker is still finding a candidate that survives the live benchmark.
 
 ## What Seems Non-Viable
 - Treating canonical-relative improvement as enough proof of absolute quieting.
@@ -33,12 +33,12 @@
 ## What Still Looks Plausible
 - A different offline seed that improves absolute source-only quieting and still stays durable.
 - A replay pass that optimizes for absolute baseline reduction, not only candidate-vs-canonical delta.
-- Another bounded hardware validation if the offline winner does not hold live.
+- Another bounded hardware validation if a new offline winner appears.
 - A broader simulation search that ranks against phone-like and safety slices before hardware.
-- The current offline winner is strong enough to justify the next hardware benchmark.
+- The current offline winner was worth confirming, but the replay-selected family still failed the hardware gate.
 
 ## Current Constraint
-- Candidate quality is now good enough for a hardware check; the blocker is whether it holds in live conditions.
+- Candidate quality remains the blocker, because the live benchmark still misses the target.
 
 ## Algorithm Overview
 - Use simulation or replay to rank controller seeds first.
@@ -63,7 +63,7 @@
 - Tighten the replay ranking around absolute source-only reduction.
 - Keep replay durability and stale-telemetry checks in the selector.
 - Improve the offline search order or sampling so quick passes cover the useful space.
-- Use the current offline winner for the next bounded hardware benchmark.
+- Use the current offline winner only as a reference point.
 - Avoid expanding hardware repetitions until a new live result justifies it.
 
 ## What Not To Spend Time On
@@ -81,4 +81,4 @@
 ## Notes
 - The latest hardware run is useful because it separates "better than canonical" from "actually quiet."
 - The main blocker is still candidate quality, not setup.
-- The current loop blocker is live confirmation of the new offline winner.
+- The current loop blocker is candidate quality, not prep reliability.
