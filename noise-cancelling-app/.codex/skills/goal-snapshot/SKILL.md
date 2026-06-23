@@ -10,7 +10,7 @@ Use this skill when the active goal changes, when a goal is closed out, or when 
 ## Workflow
 
 1. Read `docs/experiments/current_goal_template.md`.
-2. Create or update a dated goal file in `docs/experiments/` using the same filename style as experiment notes: `YYYY-MM-DD_HH-MM_<readable-slug>.md` in UTC.
+2. Create or update a dated goal file in `docs/experiments/` using the current-goal filename style: `YYYY-MM-DD_HH-MM_current_goal_<readable-slug>.md` in UTC.
 3. Copy the exact active Codex goal into the new file.
 4. Do not paraphrase, compress, or infer missing wording.
 5. Keep the file text identical to the goal the agent will execute, including objective, metric, boundary, success criteria, abort criteria, and validation path if present.
