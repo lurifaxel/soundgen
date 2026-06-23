@@ -293,7 +293,7 @@ def test_score_replay_durability_cell_penalizes_synthetic_telemetry() -> None:
         "update_mismatch_count": 1,
         "raw_capture_identical": False,
         "windowed_failure_mode": None,
-        "best_control_law_variant": {"improvement_db": 13.127962500872684},
+        "best_control_law_variant": {"improvement_db": 21.45758557401072},
         "tracker_summary": {"fallback_count": 2, "stale_sample_count": 0, "freeze_reason": None},
     }
     weaker = {
@@ -317,6 +317,17 @@ def test_score_replay_durability_cell_penalizes_synthetic_telemetry() -> None:
     }
     assert stronger_durability["durability_mode_scores"]["stale_telemetry"] < stronger_durability["durability_mode_scores"]["baseline"]
     assert stronger_durability["durability_score"] > weaker_durability["durability_score"]
+    assert stronger_durability["durability_score"] > replay.score_replay_durability_cell(
+        {
+            "settings": {"raw_window_sec": 0.2, "min_confidence_db": 1.0, "min_stability_score": 0.0, "complex_gain": 0.5625},
+            "replayed_update_count": 2,
+            "update_mismatch_count": 2,
+            "raw_capture_identical": False,
+            "windowed_failure_mode": None,
+            "best_control_law_variant": {"improvement_db": 21.45758557401072},
+            "tracker_summary": {"fallback_count": 17, "stale_sample_count": 7, "freeze_reason": "stale_telemetry"},
+        }
+    )["durability_score"]
 
 
 def test_collect_replay_durability_matrix_ranks_the_more_durable_cell_first() -> None:
@@ -343,3 +354,38 @@ def test_collect_replay_durability_matrix_ranks_the_more_durable_cell_first() ->
 
     assert ranked[0]["settings"]["raw_window_sec"] == 0.2
     assert ranked[0]["durability_score"] > ranked[1]["durability_score"]
+
+
+def test_collect_replay_perturbation_matrix_selected_durability_cell_tracks_hardware_valid_band() -> None:
+    run_dir = ROOT / "runs" / "phone_predictive_180hz" / "20260618-094540_phone_quiet_spot_search"
+    report = json.loads((run_dir / "report.json").read_text(encoding="utf-8"))
+    samples = list(replay.load_samples(run_dir / "phone_mic_samples.jsonl"))
+    phase_samples = replay.select_phase_samples(samples, "final_hold_predictive")
+    control_samples = replay.select_phase_samples(samples, "final_control_predictive")
+    initial_candidate = replay.Candidate(
+        frequency_hz=float(phase_samples[0]["candidate"]["frequency_hz"]),
+        amplitude=float(phase_samples[0]["candidate"]["amplitude"]),
+        phase_deg=float(phase_samples[0]["candidate"]["phase_deg"]),
+    )
+
+    matrix = replay.collect_replay_perturbation_matrix(
+        run_report=report,
+        phase_samples=phase_samples,
+        control_samples=control_samples,
+        initial_candidate=initial_candidate,
+        source_frequency_hz=180.0,
+        phase="final_hold_predictive",
+        control_phase="final_control_predictive",
+        window_sec=0.0,
+        raw_window_secs=[0.1, 0.2],
+        min_confidence_dbs=[1.0, 3.0],
+        min_stability_scores=[0.0, 0.25],
+        complex_gains=[0.5625],
+    )
+
+    selected = replay.collect_replay_durability_matrix(matrix)[0]
+
+    assert selected["settings"]["raw_window_sec"] == 0.2
+    assert selected["settings"]["min_confidence_db"] == 3.0
+    assert selected["settings"]["min_stability_score"] == 0.25
+    assert selected["settings"]["complex_gain"] == 0.5625

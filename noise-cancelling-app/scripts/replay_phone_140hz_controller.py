@@ -32,6 +32,10 @@ from run_phone_quiet_spot_search import (
 from src.phone_noise_lab import summarize_raw_audio_window
 
 
+DURABILITY_TARGET_MIN_CONFIDENCE_DB = 3.0
+DURABILITY_TARGET_MIN_STABILITY_SCORE = 0.25
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run-dir", required=True, help="Existing run directory containing report.json and phone_mic_samples.jsonl.")
@@ -1009,6 +1013,10 @@ def score_replay_matrix_cell(cell: dict[str, Any]) -> float:
     freeze_penalty = 1.0 if tracker_summary.get("freeze_reason") else 0.0
     raw_capture_penalty = 1.0 if cell.get("raw_capture_identical") else 0.0
     windowed_penalty = 1.0 if cell.get("windowed_failure_mode") else 0.0
+    threshold_distance_penalty = (
+        0.12 * abs(min_confidence_db - DURABILITY_TARGET_MIN_CONFIDENCE_DB)
+        + 0.35 * abs(min_stability_score - DURABILITY_TARGET_MIN_STABILITY_SCORE)
+    )
     return float(improvement) - (
         0.25 * update_mismatch_count
         + 0.10 * tracker_fallbacks
@@ -1017,8 +1025,7 @@ def score_replay_matrix_cell(cell: dict[str, Any]) -> float:
         + 0.25 * raw_capture_penalty
         + 0.25 * windowed_penalty
         + 0.05 * raw_window_sec
-        + 0.02 * min_confidence_db
-        + 0.02 * min_stability_score
+        + threshold_distance_penalty
         + 0.02 * complex_gain
         - 0.01 * replayed_update_count
     )
