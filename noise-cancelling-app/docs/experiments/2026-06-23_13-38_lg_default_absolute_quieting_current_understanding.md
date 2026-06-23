@@ -8,11 +8,15 @@
 ## What We Know
 - Deterministic phone/Mac prep succeeds.
 - The JBL source is visible again and the phone heartbeat is healthy.
-- The latest five-round hardware benchmark used the replay-selected candidate with `min_confidence_db=3.0`, `min_stability_score=0.0`, `complex_gain=0.75`, `raw_window_sec=0.2`, and `relock_rounds=1`.
-- That run beat canonical on mean final-hold reduction by `2.443 dB`.
-- The candidate mean absolute source-only reduction stayed below the target at `-0.474 dB`.
-- The run produced `0 / 5` positive candidate final-hold rounds.
-- The benchmark result is therefore better than canonical, but still not a real quieting win.
+- The latest offline replay pass selected `raw_window_sec=0.2`, `min_confidence_db=0.25`, `min_stability_score=0.25`, `complex_gain=0.75`, `stale_telemetry_repeat_limit=1`.
+- That replay cell replayed `6 / 6` updates with `0` mismatches and ranked best by durability.
+- The latest five-round hardware benchmark used that replay-selected seed.
+- The candidate mean final-hold reduction was `0.721 dB`.
+- The canonical mean final-hold reduction was `0.195 dB`.
+- The candidate beat canonical by `0.527 dB`, which clears the canonical guardrail.
+- The candidate reached `4 / 5` positive final-hold rounds.
+- The candidate mean absolute source-only reduction stayed below the target at `-4.309 dB`.
+- The benchmark result is better than canonical and more durable than the prior live seed, but it still misses the absolute target.
 
 ## What Seems Non-Viable
 - Treating canonical-relative improvement as enough proof of absolute quieting.
@@ -22,10 +26,10 @@
 ## What Still Looks Plausible
 - A different offline seed that improves absolute source-only quieting and still stays durable.
 - A replay pass that optimizes for absolute baseline reduction, not only candidate-vs-canonical delta.
-- One more bounded hardware validation after offline ranking finds a stronger seed.
+- Another bounded hardware validation only if offline ranking finds a stronger seed.
 
 ## Current Constraint
-- Candidate quality is the blocker, not device visibility or prep reliability.
+- Candidate quality is still the blocker, not device visibility or prep reliability.
 
 ## Algorithm Overview
 - Use summary-backed replay to rank controller seeds.
@@ -41,7 +45,7 @@
 ## Most Useful Next Experiments
 - Search offline for a seed with better absolute baseline reduction.
 - Re-rank candidate families by absolute baseline reduction and durability together.
-- Validate hardware only once the offline selector finds a stronger seed.
+- Stop repeating the same family unless replay can improve its absolute score.
 
 ## What To Change
 - Tighten the replay ranking around absolute source-only reduction.
@@ -54,10 +58,11 @@
 - Accepting a candidate that only beats canonical while staying weak against baseline.
 
 ## Evidence Links
-- [Latest benchmark note](</Users/axel/Dev/soundgen/noise-cancelling-app/docs/experiments/2026-06-23_13-27_lg_default_hold_margin_benchmark_candidate_r1_conf3_stab0.md>)
-- [Benchmark summary](</Users/axel/Dev/soundgen/noise-cancelling-app/runs/tmp_lg_default_hold_margin_benchmark_candidate_r1_conf3_stab0/20260623-132737_lg_default_hold_margin_benchmark/summary.json>)
+- [Offline replay pass](</Users/axel/Dev/soundgen/noise-cancelling-app/docs/experiments/2026-06-23_12-22_lg_default_absolute_quieting_seed_search_pass.md>)
+- [Latest benchmark note](</Users/axel/Dev/soundgen/noise-cancelling-app/docs/experiments/2026-06-23_13-42_lg_default_replay_durability_benchmark_trial04.md>)
+- [Benchmark summary](</Users/axel/Dev/soundgen/noise-cancelling-app/runs/tmp_lg_default_replay_search_trial04_benchmark/20260623-134241_lg_default_hold_margin_benchmark/summary.json>)
 - [Earlier blocker note](</Users/axel/Dev/soundgen/noise-cancelling-app/docs/experiments/2026-06-23_11-10_lg_default_absolute_quieting_hardware_blocker.md>)
 
 ## Notes
 - The latest hardware run is useful because it separates "better than canonical" from "actually quiet."
-- The main blocker is candidate quality, not setup.
+- The main blocker is still candidate quality, not setup.

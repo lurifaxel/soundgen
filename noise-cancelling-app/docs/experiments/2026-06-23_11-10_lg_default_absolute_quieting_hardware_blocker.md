@@ -13,21 +13,23 @@
 - The current audio device list now includes `JBL Flip 5`.
 - Bluetooth sees `JBL Flip 5` as connected again.
 - The replay-selected candidate still does not meet the live absolute target.
-- The newest five-round benchmark beat canonical by `2.443 dB` on mean final-hold reduction.
-- Mean absolute source-only reduction stayed at `-0.474 dB`, which is below the hardware target.
-- The latest run produced `0 / 5` positive candidate final-hold rounds.
+- The newest five-round benchmark beat canonical by `0.527 dB` on mean final-hold reduction.
+- Mean absolute source-only reduction stayed at `-4.309 dB`, which is below the hardware target.
+- The latest run produced `4 / 5` positive candidate final-hold rounds.
 - The earlier `0.332 dB` live result is now a historical floor, not the current best note.
 
 ## Main Blocker
 - The current blocker is candidate quality, not device visibility.
 - The live candidate is better than canonical, but still not enough on absolute source-only quieting.
 - The current replay-selected seed is therefore not durable enough for promotion.
+- The current replay-selected family is better than the older live floor, but still misses the actual quieting target.
 
 ## What Looks Most Promising
 - Keep the replay-first selection path, but keep searching for a seed with better live durability.
 - Use the current benchmark result as a reference point, not as a promoted seed.
 - Keep the offline search conservative enough to avoid short-window overfit.
 - Prefer candidates that improve both mean absolute reduction and variance.
+- Treat the new replay-selected seed as the current best available live result.
 
 ## What Not To Do
 - Do not treat the canonical-only gain as sufficient proof of real quieting.

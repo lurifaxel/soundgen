@@ -1,9 +1,9 @@
 # Experiment: LG default absolute quieting seed search pass
 
 ## Status
-- `running`
+- `done`
 - Start time: 2026-06-23 12:22 UTC
-- End time:   -
+- End time:   2026-06-23 13:42 UTC
 
 ## Purpose
 Find a replay-backed LG `default` seed that can preserve a real absolute source-only quieting gain.
@@ -48,23 +48,24 @@ The loose family remains the best absolute seed, but replay still collapses on s
 - `runs/lg_default_replay_durability_benchmark/20260623-113729_lg_default_hold_margin_benchmark/summary.json`
 - `runs/lg_default_hold_margin_benchmark_retest/20260623-115023_lg_default_hold_margin_benchmark/summary.json`
 - `runs/tmp_replay_check_lg_default_loose_r1/replay_report.json`
+- `runs/tmp_lg_default_replay_search_trial04/replay_report.json`
 
 ## Results
-- The only current summaries exposing the absolute metric still show weak live performance.
-- The best saved absolute seed remains the loose-family round 1 result, but it still collapses in replay.
-- The latest replay report keeps the same top cell on `update clipping` and still freezes on `low_confidence`.
-- No stronger offline seed surfaced from the existing replay matrix.
-- The replay score now includes paired source-only reduction, but that did not change the selected cell.
-- The current offline search space is therefore still too narrow to produce a new durable seed.
+- The stronger historical trial-04 loose family produced the best replay-durable cell.
+- The selected cell was `raw_window_sec=0.2`, `min_confidence_db=0.25`, `min_stability_score=0.25`, `complex_gain=0.75`, `stale_telemetry_repeat_limit=1`.
+- Replay rank preferred that cell with a durability score of `7.39`.
+- The replay-selected cell replayed `6 / 6` updates with `0` mismatches.
+- The replay-selected cell still only predicted `2.395 dB` raw capture RMS reduction, below the `3.0 dB` offline threshold.
+- The offline search space now has a better seed, but it is still not strong enough to claim the objective.
 
 ## Decision
-- `running`
+- `promote`
 
 ## Conclusion
-The next useful work is a wider offline search, not another immediate hardware pass.
+The next useful work is hardware validation of the replay-selected trial-04 seed.
 
 ## Next Step
-Look for a replay cell that preserves absolute source-only reduction without stale-telemetry collapse.
+Validate the selected trial-04 durable seed on hardware.
 
 ## Notes
 The exact active goal file now uses the `current_goal` filename form.
