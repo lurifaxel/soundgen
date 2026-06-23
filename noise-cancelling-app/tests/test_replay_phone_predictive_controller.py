@@ -261,3 +261,26 @@ def test_collect_replay_perturbation_matrix_returns_parameter_grid() -> None:
     assert {cell["settings"]["raw_window_sec"] for cell in matrix} == {0.1, 0.2}
     assert {cell["settings"]["min_confidence_db"] for cell in matrix} == {3.0, 5.0}
     assert any(cell["best_control_law_variant"]["name"] == "complex-step normalization" for cell in matrix)
+
+
+def test_score_replay_matrix_cell_prefers_stronger_and_cleaner_cells() -> None:
+    weaker = {
+        "settings": {"raw_window_sec": 0.1, "min_confidence_db": 5.0, "min_stability_score": 0.5, "complex_gain": 0.75},
+        "replayed_update_count": 2,
+        "update_mismatch_count": 2,
+        "raw_capture_identical": False,
+        "windowed_failure_mode": None,
+        "best_control_law_variant": {"improvement_db": 4.267161154345324},
+        "tracker_summary": {"fallback_count": 17, "stale_sample_count": 7, "freeze_reason": "stale_telemetry"},
+    }
+    stronger = {
+        "settings": {"raw_window_sec": 0.2, "min_confidence_db": 5.0, "min_stability_score": 0.5, "complex_gain": 0.75},
+        "replayed_update_count": 2,
+        "update_mismatch_count": 2,
+        "raw_capture_identical": False,
+        "windowed_failure_mode": None,
+        "best_control_law_variant": {"improvement_db": 13.127962500872684},
+        "tracker_summary": {"fallback_count": 17, "stale_sample_count": 7, "freeze_reason": "stale_telemetry"},
+    }
+
+    assert replay.score_replay_matrix_cell(stronger) > replay.score_replay_matrix_cell(weaker)

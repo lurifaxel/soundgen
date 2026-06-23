@@ -13,6 +13,8 @@
 - `confidence gating` and `update clipping` also improved the replayed residual.
 - Replay is the narrow offline surrogate for the next algorithm change.
 - Replay now emits a perturbation matrix over raw-window, confidence, stability, and complex-gain settings.
+- The strongest matrix cell so far is `raw_window_sec=0.2`, `min_confidence_db=3`, `min_stability_score=0.25`, `complex_gain=0.5625`.
+- The shorter `raw_window_sec=0.1` cells flip the top variant to `error-window length`, but the gain is much weaker.
 
 ## What Seems Non-Viable
 - Snapping the live anti-tone to every candidate update.
@@ -26,6 +28,7 @@
 
 ## Current Constraint
 - The main blocker is still choosing a stabilization rule that stays durable across the replay matrix without destroying hold margin.
+- The replay logs still show `update_mismatch_count=2` and `stale_sample_count=7`, so stale telemetry remains part of the blocker.
 
 ## Current Goal Contract
 - Replay must rank candidate gates across raw-window, confidence, stability, and complex-gain perturbations.

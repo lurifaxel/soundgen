@@ -990,6 +990,39 @@ def collect_replay_perturbation_matrix(
     return matrix
 
 
+def score_replay_matrix_cell(cell: dict[str, Any]) -> float:
+    settings = cell.get("settings") if isinstance(cell.get("settings"), dict) else {}
+    best_variant = cell.get("best_control_law_variant") if isinstance(cell.get("best_control_law_variant"), dict) else {}
+    tracker_summary = cell.get("tracker_summary") if isinstance(cell.get("tracker_summary"), dict) else {}
+    improvement = best_variant.get("improvement_db")
+    if not isinstance(improvement, (int, float)):
+        improvement = float("-inf")
+    raw_window_sec = float(settings.get("raw_window_sec") or 0.0)
+    min_confidence_db = float(settings.get("min_confidence_db") or 0.0)
+    min_stability_score = float(settings.get("min_stability_score") or 0.0)
+    complex_gain = float(settings.get("complex_gain") or 0.0)
+    update_mismatch_count = float(cell.get("update_mismatch_count") or 0.0)
+    replayed_update_count = float(cell.get("replayed_update_count") or 0.0)
+    tracker_fallbacks = float(tracker_summary.get("fallback_count") or 0.0)
+    stale_count = float(tracker_summary.get("stale_sample_count") or 0.0)
+    freeze_penalty = 1.0 if tracker_summary.get("freeze_reason") else 0.0
+    raw_capture_penalty = 1.0 if cell.get("raw_capture_identical") else 0.0
+    windowed_penalty = 1.0 if cell.get("windowed_failure_mode") else 0.0
+    return float(improvement) - (
+        0.25 * update_mismatch_count
+        + 0.10 * tracker_fallbacks
+        + 0.10 * stale_count
+        + 0.50 * freeze_penalty
+        + 0.25 * raw_capture_penalty
+        + 0.25 * windowed_penalty
+        + 0.05 * raw_window_sec
+        + 0.02 * min_confidence_db
+        + 0.02 * min_stability_score
+        + 0.02 * complex_gain
+        - 0.01 * replayed_update_count
+    )
+
+
 def complex_tone_error_update(
     candidate: Candidate,
     raw_audio_score: dict[str, Any],
@@ -1321,12 +1354,26 @@ def main() -> int:
                 float(args.complex_gain),
             ],
         ),
+        "ranked_perturbation_matrix": [],
         "artifacts": {
             "run_report": str(report_path),
             "samples": str(samples_path),
             "replay_report": str(output_dir / "replay_report.json"),
         },
     }
+    ranked_matrix = sorted(
+        replay_report["perturbation_matrix"],
+        key=lambda cell: score_replay_matrix_cell(cell),
+        reverse=True,
+    )
+    replay_report["ranked_perturbation_matrix"] = [
+        {
+            **cell,
+            "durability_score": score_replay_matrix_cell(cell),
+        }
+        for cell in ranked_matrix
+    ]
+    replay_report["selected_matrix_cell"] = replay_report["ranked_perturbation_matrix"][0] if replay_report["ranked_perturbation_matrix"] else None
     (output_dir / "replay_report.json").write_text(json.dumps(replay_report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(replay_report, indent=2), flush=True)
     return 0
