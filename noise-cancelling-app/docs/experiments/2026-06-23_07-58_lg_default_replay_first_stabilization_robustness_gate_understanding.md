@@ -26,6 +26,14 @@
 ## Current Constraint
 - The main blocker is still finding a stabilization rule that improves smoothness without destroying hold margin.
 
+## Current Goal Contract
+- Replay must rank candidate gates across raw-window, confidence, stability, and complex-gain perturbations.
+- The promoted gate must rank first or tied first in replay.
+- The baseline replay cell must stay within `1.0 dB` of `13.127962500872684 dB`.
+- One 3-round LG validation must beat canonical by at least `0.5 dB`.
+- Final-hold variance must be no worse than canonical.
+- Abort if replay cannot separate the gate by `0.5 dB`, replay fields regress, prep fails twice, or two validation sets miss targets.
+
 ## Algorithm Overview
 - Run the canonical LG baseline, then compare a candidate hold profile against it with a continuous 10-second final hold.
 - Use the existing replay path as the narrow simulation surrogate for testing transition rules on saved artifacts and perturbations.
