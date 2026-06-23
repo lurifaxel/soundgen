@@ -217,6 +217,7 @@ def summarize_raw_capture_window(
     score_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     wav_path = str(raw_capture.get("wav_path") or "").strip()
+    synthesized_from_summary = False
     if wav_path:
         wav_file = Path(wav_path)
         if wav_file.exists():
@@ -234,6 +235,10 @@ def summarize_raw_capture_window(
         )
         if raw_audio_score is None:
             raise ValueError("raw capture must include wav_path, raw_audio_score, or score_summary")
+        synthesized_from_summary = True
+    if synthesized_from_summary and float(window_sec) > 0.0:
+        raw_audio_score = dict(raw_audio_score)
+        raw_audio_score["window_duration_sec"] = float(window_sec)
     sample_count = raw_audio_score.get("sample_count")
     if not isinstance(sample_count, (int, float)):
         sample_count = 0
@@ -1206,31 +1211,23 @@ def _collect_report_raw_capture_pairs(
     final_score = run_report.get("final_score")
     if isinstance(final_score, dict):
         control_score = final_score.get("local_control_score")
-        candidate_score = final_score.get("raw_audio_score")
-        control_score_audio = control_score.get("raw_audio_score") if isinstance(control_score, dict) else None
-        candidate_raw_capture = _normalize_raw_capture_for_replay(final_score.get("raw_capture"))
-        control_raw_capture = _normalize_raw_capture_for_replay(
-            control_score.get("raw_capture") if isinstance(control_score, dict) else None
-        )
-        if isinstance(control_raw_capture, dict) and isinstance(candidate_raw_capture, dict):
+        if isinstance(control_score, dict):
             try:
                 control_window = summarize_raw_capture_window(
-                    control_raw_capture,
+                    control_score,
                     phase="raw_control",
                     window_index=0,
                     frequency_hz=frequency_hz,
                     window_sec=window_sec,
-                    raw_audio_score=control_score_audio if isinstance(control_score_audio, dict) else None,
-                    score_summary=control_score if isinstance(control_score, dict) else None,
+                    score_summary=control_score,
                 )
                 candidate_window = summarize_raw_capture_window(
-                    candidate_raw_capture,
+                    final_score,
                     phase="raw_candidate",
                     window_index=0,
                     frequency_hz=frequency_hz,
                     window_sec=window_sec,
-                    raw_audio_score=candidate_score if isinstance(candidate_score, dict) else None,
-                    score_summary=final_score if isinstance(final_score, dict) else None,
+                    score_summary=final_score,
                 )
             except FileNotFoundError:
                 return []
@@ -1240,8 +1237,8 @@ def _collect_report_raw_capture_pairs(
             return [
                 {
                     "frequency_hz": float(frequency_hz),
-                    "control_raw_capture": control_raw_capture,
-                    "candidate_raw_capture": candidate_raw_capture,
+                    "control_raw_capture": control_score,
+                    "candidate_raw_capture": final_score,
                     "control_window": control_window,
                     "candidate_window": candidate_window,
                     "paired": paired[0] if paired else None,

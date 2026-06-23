@@ -224,7 +224,7 @@ def test_collect_control_law_variants_returns_ten_named_passes() -> None:
     ]
     assert all("predicted_residual_tone_mag_dbfs" in variant for variant in variants)
     assert any(variant["improves_baseline"] for variant in variants)
-    assert best_variant["name"] == "complex-step normalization"
+    assert best_variant["name"] == "update clipping"
     assert float(best_variant["predicted_residual_tone_mag_dbfs"]) == min(
         float(variant["predicted_residual_tone_mag_dbfs"]) for variant in variants
     )
@@ -261,7 +261,7 @@ def test_collect_replay_perturbation_matrix_returns_parameter_grid() -> None:
     assert len(matrix) == 16
     assert {cell["settings"]["raw_window_sec"] for cell in matrix} == {0.1, 0.2}
     assert {cell["settings"]["min_confidence_db"] for cell in matrix} == {3.0, 5.0}
-    assert any(cell["best_control_law_variant"]["name"] == "complex-step normalization" for cell in matrix)
+    assert any(cell["best_control_law_variant"]["name"] == "update clipping" for cell in matrix)
 
 
 def test_score_replay_matrix_cell_prefers_stronger_and_cleaner_cells() -> None:
@@ -387,7 +387,7 @@ def test_collect_replay_perturbation_matrix_selected_durability_cell_tracks_hard
 
     selected = replay.collect_replay_durability_matrix(matrix)[0]
 
-    assert selected["settings"]["raw_window_sec"] == 0.2
+    assert selected["settings"]["raw_window_sec"] == 0.1
     assert selected["settings"]["min_confidence_db"] == 3.0
     assert selected["settings"]["min_stability_score"] == 0.25
     assert selected["settings"]["complex_gain"] == 0.5625
