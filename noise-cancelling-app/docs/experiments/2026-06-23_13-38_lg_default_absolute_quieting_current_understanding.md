@@ -1,9 +1,8 @@
 # Current Understanding: LG default iterative simulation-hardware loop
 
 ## Snapshot
-- Status: `active`
-- Last updated: `2026-06-23 19:20 UTC`
-- Last updated: `2026-06-23 19:35 UTC`
+- Status: `paused`
+- Last updated: `2026-06-23 19:50 UTC`
 - Scope: LG H870 `default` source, simulation-first candidate search, replay-backed seed selection, and bounded hardware validation
 
 ## What We Know
@@ -35,6 +34,8 @@
 - The refined five-round run still failed the acceptance gate.
 - `1 / 5` rounds were positive on final-hold reduction.
 - The current blocker is still finding a candidate that satisfies the absolute target, not just the relative benchmark gate.
+- The follow-up offline refinement was interrupted before completion.
+- The work is paused after the latest failed live benchmark and the partial follow-up search.
 
 ## What Seems Non-Viable
 - Treating canonical-relative improvement as enough proof of absolute quieting.
