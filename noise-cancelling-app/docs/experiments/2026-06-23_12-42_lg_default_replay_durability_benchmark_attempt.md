@@ -53,17 +53,19 @@ The source device is not visible to the Mac, so the benchmark cannot start.
 
 ## Results
 - Prep succeeded and the phone heartbeat was healthy.
-- The benchmark aborted before round 1.
-- `run_phone_quiet_spot_search.py` could not resolve `JBL Flip 5`.
-- `src/noise_canceller.py --list-devices` showed only `BlackHole 2ch`, `MacBook Pro Speakers`, `Microsoft Teams Audio`, `NoMachine Audio Adapter`, and `NoMachine Microphone Adapter`.
-- `system_profiler SPBluetoothDataType` showed `JBL Flip 5` paired at `E8:D0:3C:BB:25:8E`, but disconnected.
-- A direct `blueutil --connect E8:D0:3C:BB:25:8E` attempt timed out.
+- The benchmark ran all five rounds.
+- Five-round mean candidate final-hold reduction was `0.332 dB`.
+- Five-round mean canonical final-hold reduction was `0.0028 dB`.
+- Candidate beat canonical by `0.329 dB`, which missed the `0.5 dB` guardrail.
+- The candidate did not reach the `2.0 dB` live target.
+- No candidate round produced a positive absolute source-only baseline reduction.
+- `system_profiler SPBluetoothDataType` showed `JBL Flip 5` paired at `E8:D0:3C:BB:25:8E`, and it was reconnected before the benchmark.
 
 ## Decision
 - `failed`
 
 ## Conclusion
-The replay-selected candidate is still unvalidated on hardware because the source device is missing from the current Mac audio device list, despite being paired over Bluetooth.
+The replay-selected candidate is validated enough to rule out a major regression, but it is still short of the guardrail and target.
 
 ## Next Step
 Restore the JBL source visibility or switch the experiment pair intentionally, then rerun the benchmark.
