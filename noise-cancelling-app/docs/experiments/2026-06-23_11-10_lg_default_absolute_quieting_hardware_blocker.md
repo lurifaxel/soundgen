@@ -19,12 +19,14 @@
 - Candidate mean final-hold reduction was `-7.44 dB`, canonical was `-0.20 dB`, and no round was positive versus source-only baseline.
 - The strongest saved loose family also failed on current hardware.
 - Its five-round mean final-hold reduction was only `0.57 dB`.
+- The replay selector was widened to account for source-only reduction, but it still picked the same stale low-confidence cell.
 - The current blocker is now controller quality, not device visibility.
 
 ## Main Blocker
 - The replay-selected loose-family seed does not generalize to the five-round hardware benchmark.
 - Without a better replay seed, more hardware validation just repeats the same failure.
 - The historical loose family is also too weak in absolute terms to justify another immediate live pass.
+- The existing offline search space is not yet wide enough to produce a new durable seed from the saved runs.
 
 ## What Looks Most Promising
 - Reuse replay-first selection, but keep judging candidates by absolute source-only RMS reduction.
@@ -33,6 +35,7 @@
 - Use the summary-backed replay path as the default offline surrogate for future candidate selection.
 - Search for a seed that improves the five-round mean absolute reduction, not just the best single round.
 - Focus the next search on better offline candidates, not more repeats of the same loose family.
+- Expand the offline search space before any further hardware run if the saved matrix keeps collapsing on low confidence.
 
 ## What Not To Do
 - Do not treat the canonical-only gain as sufficient proof of real quieting.

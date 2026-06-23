@@ -271,7 +271,9 @@ def test_score_replay_matrix_cell_prefers_stronger_and_cleaner_cells() -> None:
         "update_mismatch_count": 2,
         "raw_capture_identical": False,
         "windowed_failure_mode": None,
-        "best_control_law_variant": {"improvement_db": 4.267161154345324},
+        "raw_capture_rms_reduction_db": 1.0,
+        "raw_capture_tone_reduction_db": 0.5,
+        "best_control_law_variant": {"improvement_db": 10.0},
         "tracker_summary": {"fallback_count": 17, "stale_sample_count": 7, "freeze_reason": "stale_telemetry"},
     }
     stronger = {
@@ -280,7 +282,9 @@ def test_score_replay_matrix_cell_prefers_stronger_and_cleaner_cells() -> None:
         "update_mismatch_count": 2,
         "raw_capture_identical": False,
         "windowed_failure_mode": None,
-        "best_control_law_variant": {"improvement_db": 13.127962500872684},
+        "raw_capture_rms_reduction_db": 6.0,
+        "raw_capture_tone_reduction_db": 3.0,
+        "best_control_law_variant": {"improvement_db": 9.0},
         "tracker_summary": {"fallback_count": 17, "stale_sample_count": 7, "freeze_reason": "stale_telemetry"},
     }
 

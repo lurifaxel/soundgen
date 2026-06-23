@@ -54,12 +54,14 @@ The loose family remains the best absolute seed, but replay still collapses on s
 - The best saved absolute seed remains the loose-family round 1 result, but it still collapses in replay.
 - The latest replay report keeps the same top cell on `update clipping` and still freezes on `low_confidence`.
 - No stronger offline seed surfaced from the existing replay matrix.
+- The replay score now includes paired source-only reduction, but that did not change the selected cell.
+- The current offline search space is therefore still too narrow to produce a new durable seed.
 
 ## Decision
 - `running`
 
 ## Conclusion
-The next useful work is still offline replay selection, not another immediate hardware pass.
+The next useful work is a wider offline search, not another immediate hardware pass.
 
 ## Next Step
 Look for a replay cell that preserves absolute source-only reduction without stale-telemetry collapse.

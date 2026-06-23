@@ -936,6 +936,20 @@ def _replay_tracker_summary(
         "control_candidate_identical": control_candidate_identical,
         "windowed_failure_mode": windowed_failure_mode,
         "raw_capture_pairs": raw_capture_pairs,
+        "raw_capture_rms_reduction_db": (
+            float(raw_capture_pairs[0]["paired"]["rms_reduction_db"])
+            if raw_capture_pairs
+            and isinstance(raw_capture_pairs[0].get("paired"), dict)
+            and isinstance(raw_capture_pairs[0]["paired"].get("rms_reduction_db"), (int, float))
+            else None
+        ),
+        "raw_capture_tone_reduction_db": (
+            float(raw_capture_pairs[0]["paired"]["tone_reduction_db"])
+            if raw_capture_pairs
+            and isinstance(raw_capture_pairs[0].get("paired"), dict)
+            and isinstance(raw_capture_pairs[0]["paired"].get("tone_reduction_db"), (int, float))
+            else None
+        ),
         "raw_capture_identical": raw_capture_identical,
         "raw_capture_failure_mode": raw_capture_failure_mode,
         "complex_tone_updates": complex_tone_updates,
@@ -995,6 +1009,8 @@ def collect_replay_perturbation_matrix(
                             "replayed_update_count": summary["replayed_update_count"],
                             "update_mismatch_count": summary["update_mismatch_count"],
                             "control_candidate_identical": summary["control_candidate_identical"],
+                            "raw_capture_rms_reduction_db": summary["raw_capture_rms_reduction_db"],
+                            "raw_capture_tone_reduction_db": summary["raw_capture_tone_reduction_db"],
                             "raw_capture_identical": summary["raw_capture_identical"],
                             "raw_capture_failure_mode": summary["raw_capture_failure_mode"],
                             "windowed_failure_mode": summary["windowed_failure_mode"],
@@ -1009,9 +1025,13 @@ def score_replay_matrix_cell(cell: dict[str, Any]) -> float:
     settings = cell.get("settings") if isinstance(cell.get("settings"), dict) else {}
     best_variant = cell.get("best_control_law_variant") if isinstance(cell.get("best_control_law_variant"), dict) else {}
     tracker_summary = cell.get("tracker_summary") if isinstance(cell.get("tracker_summary"), dict) else {}
+    raw_capture_rms_reduction_db = cell.get("raw_capture_rms_reduction_db")
+    raw_capture_tone_reduction_db = cell.get("raw_capture_tone_reduction_db")
     improvement = best_variant.get("improvement_db")
     if not isinstance(improvement, (int, float)):
         improvement = float("-inf")
+    absolute_rms_reduction = float(raw_capture_rms_reduction_db) if isinstance(raw_capture_rms_reduction_db, (int, float)) else 0.0
+    absolute_tone_reduction = float(raw_capture_tone_reduction_db) if isinstance(raw_capture_tone_reduction_db, (int, float)) else 0.0
     raw_window_sec = float(settings.get("raw_window_sec") or 0.0)
     min_confidence_db = float(settings.get("min_confidence_db") or 0.0)
     min_stability_score = float(settings.get("min_stability_score") or 0.0)
@@ -1027,7 +1047,10 @@ def score_replay_matrix_cell(cell: dict[str, Any]) -> float:
         0.12 * abs(min_confidence_db - DURABILITY_TARGET_MIN_CONFIDENCE_DB)
         + 0.35 * abs(min_stability_score - DURABILITY_TARGET_MIN_STABILITY_SCORE)
     )
-    return float(improvement) - (
+    return float(improvement) + (
+        0.18 * absolute_rms_reduction
+        + 0.06 * absolute_tone_reduction
+    ) - (
         0.25 * update_mismatch_count
         + 0.10 * tracker_fallbacks
         + 0.10 * stale_count
