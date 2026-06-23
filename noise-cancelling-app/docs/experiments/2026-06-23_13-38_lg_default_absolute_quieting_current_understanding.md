@@ -2,7 +2,7 @@
 
 ## Snapshot
 - Status: `active`
-- Last updated: `2026-06-23 19:30 UTC`
+- Last updated: `2026-06-23 19:52 UTC`
 - Scope: LG H870 `default` source, simulation-first candidate search, replay-backed seed selection, and bounded hardware validation
 
 ## What We Know
@@ -19,8 +19,9 @@
 - The candidate mean absolute source-only reduction stayed below the target at `-4.309 dB`.
 - The benchmark result is better than canonical and more durable than the prior live seed, but it still misses the absolute target.
 - The quick offline probe now includes phone-validation and no-signal slices before shortlist ranking.
-- The quick mode still walks the front of the grid, so it can miss better candidates.
-- The current search bottleneck is candidate quality and search breadth, not hardware prep.
+- The quick mode now spread-samples the grid and fully validates the shortlist.
+- The latest quick pass produced a candidate that passed the offline gate.
+- The current blocker has shifted toward hardware confirmation of the offline winner.
 
 ## What Seems Non-Viable
 - Treating canonical-relative improvement as enough proof of absolute quieting.
@@ -32,11 +33,12 @@
 ## What Still Looks Plausible
 - A different offline seed that improves absolute source-only quieting and still stays durable.
 - A replay pass that optimizes for absolute baseline reduction, not only candidate-vs-canonical delta.
-- Another bounded hardware validation only if offline ranking finds a stronger seed.
+- Another bounded hardware validation if the offline winner does not hold live.
 - A broader simulation search that ranks against phone-like and safety slices before hardware.
+- The current offline winner is strong enough to justify the next hardware benchmark.
 
 ## Current Constraint
-- Candidate quality and offline search breadth are still the blocker, not device visibility or prep reliability.
+- Candidate quality is now good enough for a hardware check; the blocker is whether it holds in live conditions.
 
 ## Algorithm Overview
 - Use simulation or replay to rank controller seeds first.
@@ -61,7 +63,8 @@
 - Tighten the replay ranking around absolute source-only reduction.
 - Keep replay durability and stale-telemetry checks in the selector.
 - Improve the offline search order or sampling so quick passes cover the useful space.
-- Avoid expanding hardware repetitions until a better offline seed exists.
+- Use the current offline winner for the next bounded hardware benchmark.
+- Avoid expanding hardware repetitions until a new live result justifies it.
 
 ## What Not To Spend Time On
 - Device-prep debugging.
@@ -78,4 +81,4 @@
 ## Notes
 - The latest hardware run is useful because it separates "better than canonical" from "actually quiet."
 - The main blocker is still candidate quality, not setup.
-- The current loop blocker is that the offline search is not broad enough to reliably find a better candidate before hardware.
+- The current loop blocker is live confirmation of the new offline winner.

@@ -268,6 +268,31 @@ def build_screening_sets(
     return {name: limit_scenarios(scenarios, limit) for name, scenarios in scenario_sets.items()}
 
 
+def spread_sample(items: list, limit: int) -> list:
+    if limit <= 0:
+        return []
+    if limit >= len(items):
+        return list(items)
+    if limit == 1:
+        return [items[0]]
+
+    last_index = len(items) - 1
+    selected_indices: list[int] = []
+    used_indices: set[int] = set()
+    for i in range(limit):
+        target = i * last_index / (limit - 1)
+        candidate_indices = sorted(
+            range(len(items)),
+            key=lambda idx: (abs(idx - target), idx),
+        )
+        for idx in candidate_indices:
+            if idx not in used_indices:
+                used_indices.add(idx)
+                selected_indices.append(idx)
+                break
+    return [items[idx] for idx in selected_indices]
+
+
 def build_quick_probe_scenarios(
     scenario_sets: dict[str, list[dict[str, int | float | str]]],
     limit: int,
@@ -291,6 +316,16 @@ def evaluate_baseline_suite(
         }
         for name, cfg in baselines.items()
     }
+
+
+def candidate_sort_key(candidate: dict) -> tuple[bool, float, float, float, float]:
+    return (
+        bool(candidate["passed_thresholds"]),
+        float(candidate["validation_metrics"]["robust_score"]),
+        float(candidate["phone_validation_metrics"]["robust_score"]),
+        -float(candidate["phone_validation_metrics"].get("speaker_output_saturation_ratio_worst") or 0.0),
+        float(candidate["metrics"]["robust_score"]),
+    )
 
 
 def evaluate_controller(cfg: SimConfig, scenarios: list[dict[str, int | float | str]]) -> dict:
@@ -396,6 +431,62 @@ def evaluate_controller(cfg: SimConfig, scenarios: list[dict[str, int | float | 
     return summary
 
 
+def evaluate_full_candidate(
+    cfg: SimConfig,
+    scenario_sets: dict[str, list[dict[str, int | float | str]]],
+    baseline_reports: dict[str, dict[str, dict]],
+) -> dict:
+    train_summary = evaluate_controller(cfg, scenario_sets["train"])
+    validation_summary = evaluate_controller(cfg, scenario_sets["validation"])
+    phone_validation_summary = evaluate_controller(cfg, scenario_sets["phone_validation"])
+    no_signal_summary = evaluate_controller(cfg, scenario_sets["no_signal"])
+    baseline_validation_scores = {
+        name: baseline_reports[name]["validation"]["robust_score"] for name in baseline_reports
+    }
+    baseline_phone_scores = {
+        name: baseline_reports[name]["phone_validation"]["experience_mic_worst_case_reduction_db"]
+        for name in baseline_reports
+    }
+    reference_validation_score = max(
+        baseline_validation_scores["no_cancellation"],
+        baseline_validation_scores["current_realtime_nlms"],
+        baseline_validation_scores["previous_release_best"],
+        baseline_validation_scores["conservative_low_output"],
+    )
+    baseline_comparisons = {
+        name: {
+            "validation_robust_score_delta": float(
+                validation_summary["robust_score"] - baseline_reports[name]["validation"]["robust_score"]
+            ),
+            "phone_experience_worst_case_delta": float(
+                phone_validation_summary["experience_mic_worst_case_reduction_db"]
+                - baseline_reports[name]["phone_validation"]["experience_mic_worst_case_reduction_db"]
+            ),
+            "no_signal_tail_delta": float(
+                no_signal_summary["worst_tail_rms_db"] - baseline_reports[name]["no_signal"]["worst_tail_rms_db"]
+            ),
+        }
+        for name in baseline_reports
+    }
+    return {
+        "config": cfg.__dict__,
+        "metrics": train_summary,
+        "validation_metrics": validation_summary,
+        "phone_validation_metrics": phone_validation_summary,
+        "no_signal_metrics": no_signal_summary,
+        "baseline_comparisons": baseline_comparisons,
+        "passed_thresholds": bool(
+            train_summary["passed_thresholds"]
+            and validation_summary["passed_thresholds"]
+            and phone_validation_summary["passed_thresholds"]
+            and no_signal_summary["passed_thresholds"]
+            and validation_summary["robust_score"] >= reference_validation_score
+            and phone_validation_summary["experience_mic_worst_case_reduction_db"]
+            >= baseline_phone_scores["no_cancellation"]
+        ),
+    }
+
+
 def main() -> None:
     args = parse_args()
     out_path = ROOT / "runs" / "sim_optimization.json"
@@ -418,14 +509,16 @@ def main() -> None:
     baseline_reports = evaluate_baseline_suite(baseline_configs, scenario_sets)
     screening_trials: list[dict] = []
     trials: list[dict] = []
-    candidate_grid = itertools.product(
-        grid["filter_len"],
-        grid["step_size"],
-        grid["leak"],
-        grid["output_limit"],
+    candidate_grid = list(
+        itertools.product(
+            grid["filter_len"],
+            grid["step_size"],
+            grid["leak"],
+            grid["output_limit"],
+        )
     )
     if args.mode == "quick":
-        candidate_grid = itertools.islice(candidate_grid, max(1, args.grid_limit))
+        candidate_grid = spread_sample(candidate_grid, max(1, args.grid_limit))
 
     for filter_len, step_size, leak, output_limit in candidate_grid:
         cfg = SimConfig(
@@ -446,56 +539,7 @@ def main() -> None:
                 }
             )
             continue
-        validation_summary = evaluate_controller(cfg, scenario_sets["validation"])
-        phone_validation_summary = evaluate_controller(cfg, scenario_sets["phone_validation"])
-        no_signal_summary = evaluate_controller(cfg, scenario_sets["no_signal"])
-        baseline_validation_scores = {
-            name: baseline_reports[name]["validation"]["robust_score"] for name in baseline_reports
-        }
-        baseline_phone_scores = {
-            name: baseline_reports[name]["phone_validation"]["experience_mic_worst_case_reduction_db"]
-            for name in baseline_reports
-        }
-        reference_validation_score = max(
-            baseline_validation_scores["no_cancellation"],
-            baseline_validation_scores["current_realtime_nlms"],
-            baseline_validation_scores["previous_release_best"],
-            baseline_validation_scores["conservative_low_output"],
-        )
-        baseline_comparisons = {
-            name: {
-                "validation_robust_score_delta": float(
-                    validation_summary["robust_score"] - baseline_reports[name]["validation"]["robust_score"]
-                ),
-                "phone_experience_worst_case_delta": float(
-                    phone_validation_summary["experience_mic_worst_case_reduction_db"]
-                    - baseline_reports[name]["phone_validation"]["experience_mic_worst_case_reduction_db"]
-                ),
-                "no_signal_tail_delta": float(
-                    no_signal_summary["worst_tail_rms_db"] - baseline_reports[name]["no_signal"]["worst_tail_rms_db"]
-                ),
-            }
-            for name in baseline_reports
-        }
-        trials.append(
-            {
-                "config": cfg.__dict__,
-                "metrics": train_summary,
-                "validation_metrics": validation_summary,
-                "phone_validation_metrics": phone_validation_summary,
-                "no_signal_metrics": no_signal_summary,
-                "baseline_comparisons": baseline_comparisons,
-                "passed_thresholds": bool(
-                    train_summary["passed_thresholds"]
-                    and validation_summary["passed_thresholds"]
-                    and phone_validation_summary["passed_thresholds"]
-                    and no_signal_summary["passed_thresholds"]
-                    and validation_summary["robust_score"] >= reference_validation_score
-                    and phone_validation_summary["experience_mic_worst_case_reduction_db"]
-                    >= baseline_phone_scores["no_cancellation"]
-                ),
-            }
-        )
+        trials.append(evaluate_full_candidate(cfg, scenario_sets, baseline_reports))
 
     if args.mode == "quick":
         screening_trials.sort(
@@ -508,6 +552,14 @@ def main() -> None:
             reverse=True,
         )
         shortlisted = screening_trials[: max(1, args.top_k)]
+        shortlisted_trials = [
+            {
+                **evaluate_full_candidate(SimConfig(**t["config"]), scenario_sets, baseline_reports),
+                "screening_metrics": t["screening_metrics"],
+            }
+            for t in shortlisted
+        ]
+        shortlisted_trials.sort(key=candidate_sort_key, reverse=True)
         out = {
             "search_mode": search_mode,
             "run_mode": args.mode,
@@ -520,10 +572,12 @@ def main() -> None:
             "screening_sets": screening_sets,
             "quick_probe_scenarios": quick_probe_scenarios,
             "screened_candidates": screening_trials,
-            "best": shortlisted[0],
-            "top10": shortlisted[:10],
+            "shortlisted_candidates": shortlisted_trials,
+            "best": shortlisted_trials[0],
+            "top10": shortlisted_trials[:10],
             "count": len(screening_trials),
             "screened_count": len(screening_trials),
+            "shortlisted_count": len(shortlisted_trials),
         }
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(json.dumps(out, indent=2), encoding="utf-8")
@@ -531,16 +585,7 @@ def main() -> None:
         print(f"wrote {search_mode} optimization summary to {out_path} in quick mode")
         return
 
-    trials.sort(
-        key=lambda t: (
-            bool(t["passed_thresholds"]),
-            t["validation_metrics"]["robust_score"],
-            t["phone_validation_metrics"]["robust_score"],
-            -float(t["phone_validation_metrics"].get("speaker_output_saturation_ratio_worst") or 0.0),
-            t["metrics"]["robust_score"],
-        ),
-        reverse=True,
-    )
+    trials.sort(key=candidate_sort_key, reverse=True)
     out = {
         "search_mode": search_mode,
         "run_mode": args.mode,

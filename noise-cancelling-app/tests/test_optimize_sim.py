@@ -14,6 +14,7 @@ from optimize_sim import (  # noqa: E402
     build_quick_probe_scenarios,
     choose_fallback_action,
     limit_scenarios,
+    spread_sample,
     should_refine,
     summarize_reductions,
 )
@@ -67,6 +68,13 @@ def test_limit_scenarios_keeps_quick_screening_small() -> None:
     scenarios = [{"seed": 1}, {"seed": 2}, {"seed": 3}]
     screened = limit_scenarios(scenarios, 2)
     assert screened == [{"seed": 1}, {"seed": 2}]
+
+
+def test_spread_sample_covers_grid_edges() -> None:
+    items = [0, 1, 2, 3, 4]
+
+    assert spread_sample(items, 2) == [0, 4]
+    assert spread_sample(items, 3) == [0, 2, 4]
 
 
 def test_build_quick_probe_scenarios_includes_phone_like_validation() -> None:
