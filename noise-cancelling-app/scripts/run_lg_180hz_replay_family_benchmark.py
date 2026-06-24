@@ -36,6 +36,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--candidate-final-hold-predictive-horizon-sec", type=float, default=0.2)
     p.add_argument("--candidate-final-hold-predictive-amplitude-step", type=float, default=0.004)
     p.add_argument("--candidate-final-hold-anti-floor", type=float, default=0.018)
+    p.add_argument("--dry-run", action="store_true")
     return p.parse_args()
 
 
@@ -115,6 +116,16 @@ def main() -> int:
         "--output-dir",
         str(args.output_dir),
     ]
+    if getattr(args, "dry_run", False):
+        payload = {
+            "report_count": len(reports),
+            "selected": selected,
+            "benchmark_command": benchmark_cmd,
+            "dry_run": True,
+        }
+        print(json.dumps(payload, indent=2))
+        return 0
+
     run_command(benchmark_cmd, label="lg-180hz-replay-family-benchmark")
     return 0
 
