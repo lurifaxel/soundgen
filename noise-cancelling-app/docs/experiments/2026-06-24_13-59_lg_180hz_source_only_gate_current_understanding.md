@@ -26,6 +26,8 @@
 - The hardware moved shortly before the latest run, so the newest flat result may reflect a geometry change.
 - A fresh post-move LG default baseline still showed `0.0 dB` final-hold reduction.
 - The moved setup did not recover a usable source-only comparator.
+- The strongest replay-selected family on the moved setup still missed source-only.
+- That family had positive canonical delta, but the source-only mean was `-13.075213239607645 dB`.
 
 ## What Seems Non-Viable
 - Reusing the same `201.983 deg` basin.
@@ -64,6 +66,7 @@
 - Search the next distinct near-zero `180 Hz` family offline.
 - Run the gate on the resulting candidate summaries.
 - Promote only one gate-passing candidate to one bounded hardware smoke.
+- Search beyond the current replay-selected family, because it is still source-only negative after the move.
 
 ## What To Change
 - Keep ranking tied to source-only reduction first.
@@ -87,3 +90,4 @@
 - The next milestone should be a different family, not another repetition of the old basin.
 - Re-baseline after hardware movement before treating the newest flat run as final evidence.
 - Resume offline family screening only after accepting the new baseline as the current comparator.
+- The replay-selected family is still not a viable promotion path on the moved geometry.
