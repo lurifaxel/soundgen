@@ -28,6 +28,8 @@
 - The moved setup did not recover a usable source-only comparator.
 - The strongest replay-selected family on the moved setup still missed source-only.
 - That family had positive canonical delta, but the source-only mean was `-13.075213239607645 dB`.
+- The new `315 deg` family is the first moved-geometry basin with a positive source-only final hold.
+- That family reached `9.300878625675843 dB` final-hold reduction and was selected by the calibrated gate screen.
 
 ## What Seems Non-Viable
 - Reusing the same `201.983 deg` basin.
@@ -67,6 +69,7 @@
 - Run the gate on the resulting candidate summaries.
 - Promote only one gate-passing candidate to one bounded hardware smoke.
 - Search beyond the current replay-selected family, because it is still source-only negative after the move.
+- Use the `315 deg` basin as the current candidate path.
 
 ## What To Change
 - Keep ranking tied to source-only reduction first.
@@ -91,3 +94,4 @@
 - Re-baseline after hardware movement before treating the newest flat run as final evidence.
 - Resume offline family screening only after accepting the new baseline as the current comparator.
 - The replay-selected family is still not a viable promotion path on the moved geometry.
+- The `315 deg` family is now the best concrete candidate to promote next.
