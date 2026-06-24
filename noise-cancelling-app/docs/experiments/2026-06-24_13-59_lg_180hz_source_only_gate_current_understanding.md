@@ -2,7 +2,7 @@
 
 ## Snapshot
 - Status: `active`
-- Last updated: `2026-06-24 14:06 UTC`
+- Last updated: `2026-06-24 14:22 UTC`
 - Scope: LG `180 Hz` hardware-calibrated final-hold gate, recent promotion backtests, and the current 180 Hz candidate search path
 
 ## What We Know
@@ -18,17 +18,26 @@
 - That family then failed its final hold at `-0.46366538132983237 dB` tone reduction.
 - The `349.6826 deg` family looked strong in short windows but failed confirmation and hold.
 - That family failed its final hold at `-38.635079235781255 dB` tone reduction.
+- The `243.548 deg` family did not recover the near-zero hold miss.
+- That family failed its final hold at `-15.169654629360679 dB` tone reduction.
+- The `63.511 deg` family failed flat at `0.0 dB`.
+- The `214.658 deg` family also failed flat at `0.0 dB`.
 - Deterministic phone testbed prep still works.
+- The hardware moved shortly before the latest run, so the newest flat result may reflect a geometry change.
 
 ## What Seems Non-Viable
 - Reusing the same `201.983 deg` basin.
 - Reusing the later `183 deg` family as a direct promotion path.
 - Reusing the `349.6826 deg` family as a direct promotion path.
+- Reusing the `243.548 deg` family as a direct promotion path.
+- Reusing the `63.511 deg` family as a direct promotion path.
+- Reusing the `214.658 deg` family as a direct promotion path.
 - Treating calibration changes alone as enough to recover the positive hold.
 - Treating canonical improvement as sufficient when source-only reduction stays negative.
 
 ## What Still Looks Plausible
 - A materially different `180 Hz` candidate family outside the tested near-miss basins.
+- Another distinct near-zero family from the June 6 history.
 - A search that finds a new source-only-positive candidate before hardware.
 - A single bounded hardware smoke after the gate admits a genuinely new family.
 
@@ -50,6 +59,7 @@
 
 ## Most Useful Next Experiments
 - Search a broader `180 Hz` family offline.
+- Search the next distinct near-zero `180 Hz` family offline.
 - Run the gate on the resulting candidate summaries.
 - Promote only one gate-passing candidate to one bounded hardware smoke.
 
@@ -73,3 +83,4 @@
 
 ## Notes
 - The next milestone should be a different family, not another repetition of the old basin.
+- Re-baseline after hardware movement before treating the newest flat run as final evidence.
