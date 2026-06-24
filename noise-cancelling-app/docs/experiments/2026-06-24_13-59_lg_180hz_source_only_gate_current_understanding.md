@@ -1,0 +1,67 @@
+# Current Understanding: LG 180 Hz source-only gate
+
+## Snapshot
+- Status: `active`
+- Last updated: `2026-06-24 13:59 UTC`
+- Scope: LG `180 Hz` hardware-calibrated final-hold gate, recent promotion backtests, and the current 180 Hz candidate search path
+
+## What We Know
+- The source-only gate now rejects the recent `128`, `96`, and `112` tap promotions.
+- The backtest also rejected the fourth recent promotion root.
+- The gate keeps canonical as a guardrail, but source-only reduction is the primary filter.
+- The stable `48-tap` baseline is still the comparison floor.
+- The older positive `180 Hz` basin around `0.000927502 @ 201.983 deg` did not reproduce.
+- The exact controller retest failed at `-7.160312851215579 dB`.
+- The skip-calibration retest failed at `-7.746492644232617 dB`.
+- The skip-calibration run also froze on stale telemetry near the end of the hold.
+- Deterministic phone testbed prep still works.
+
+## What Seems Non-Viable
+- Reusing the same `201.983 deg` basin.
+- Treating calibration changes alone as enough to recover the positive hold.
+- Treating canonical improvement as sufficient when source-only reduction stays negative.
+
+## What Still Looks Plausible
+- A materially different `180 Hz` candidate family.
+- A search that finds a new source-only-positive candidate before hardware.
+- A single bounded hardware smoke after the gate admits a genuinely new family.
+
+## Current Constraint
+- Candidate quality is still the blocker.
+- The gate and prep path are usable.
+- The current search basin is not.
+
+## Algorithm Overview
+- Backtest promotion artifacts against source-only and canonical metrics.
+- Reject candidates that are negative on source-only hold reduction.
+- Screen only a materially different `180 Hz` family before any hardware smoke.
+
+## Domain Terms
+- `source-only reduction`: final-hold reduction versus the source-only control window.
+- `canonical`: the stable comparison baseline used as a guardrail.
+- `final hold`: the long hold window used to judge durability.
+- `stale telemetry`: telemetry that is old enough to freeze predictive updates.
+
+## Most Useful Next Experiments
+- Search a different `180 Hz` family offline.
+- Run the gate on the resulting candidate summaries.
+- Promote only one gate-passing candidate to one bounded hardware smoke.
+
+## What To Change
+- Keep ranking tied to source-only reduction first.
+- Keep canonical as a guardrail only.
+- Avoid repeating the same seed basin unless new offline evidence appears.
+
+## What Not To Spend Time On
+- More retests of the exact `201.983 deg` basin.
+- More calibration-only tweaks to the same seed.
+- More hardware smokes without a new offline candidate.
+
+## Evidence Links
+- [Source-only gate shift](</Users/axel/Dev/soundgen/noise-cancelling-app/docs/experiments/2026-06-24_13-42_lg_180hz_source_only_gate_shift.md>)
+- [Promotion backtest](</Users/axel/Dev/soundgen/noise-cancelling-app/docs/experiments/2026-06-24_13-11_lg_180hz_hardware_calibrated_final_hold_gate_backtest.md>)
+- [Exact controller retest](</Users/axel/Dev/soundgen/noise-cancelling-app/docs/experiments/2026-06-24_13-54_lg_180hz_successful_hold_controller_retest.md>)
+- [Skip-calibration retest](</Users/axel/Dev/soundgen/noise-cancelling-app/docs/experiments/2026-06-24_13-55_lg_180hz_successful_hold_controller_skip_calibration.md>)
+
+## Notes
+- The next milestone should be a different family, not another repetition of the old basin.
