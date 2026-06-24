@@ -15,7 +15,7 @@ from lg_180hz_gate import screen_artifacts  # noqa: E402
 
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(
-        description="Audit saved LG 180 Hz promotion summaries with the hardware-calibrated gate"
+        description="Audit saved LG 180 Hz promotion summaries with the source-only gate"
     )
     p.add_argument("summary_json", nargs="+", type=Path)
     return p.parse_args()
