@@ -2,7 +2,7 @@
 
 ## Snapshot
 - Status: `active`
-- Last updated: `2026-06-24 14:22 UTC`
+- Last updated: `2026-06-24 15:36 UTC`
 - Scope: LG `180 Hz` hardware-calibrated final-hold gate, recent promotion backtests, and the current 180 Hz candidate search path
 
 ## What We Know
@@ -30,6 +30,14 @@
 - That family had positive canonical delta, but the source-only mean was `-13.075213239607645 dB`.
 - The new `315 deg` family is the first moved-geometry basin with a positive source-only final hold.
 - That family reached `9.300878625675843 dB` final-hold reduction and was selected by the calibrated gate screen.
+- The fresh bounded smoke on the moved setup did not hold up.
+- It ended at `0.01725497645501406 dB` final-hold reduction.
+- The confirmation mean was `-27.23906180965193 dB`.
+- The `124.4036 deg` replay family is the first moved-geometry branch that stayed positive in the predictive hold.
+- That family ended at `7.476354411712116 dB` final-hold reduction.
+- The confirmation for that family was flat at `0.0 dB`.
+- The derived gate summary for that family was selected by the calibrated gate screen.
+- A dedicated smoke on that branch failed the success gate.
 
 ## What Seems Non-Viable
 - Reusing the same `201.983 deg` basin.
@@ -46,11 +54,16 @@
 - Another distinct near-zero family from the June 6 history.
 - A search that finds a new source-only-positive candidate before hardware.
 - A single bounded hardware smoke after the gate admits a genuinely new family.
+- The `124.4036 deg` family is now the best concrete next branch.
+- The `124.4036 deg` family is not durable enough to promote.
 
 ## Current Constraint
 - Candidate quality is still the blocker.
 - The gate and prep path are usable.
 - The current search basin is not.
+- The moved hardware setup likely changed the comparator enough that the old basin is no longer reliable.
+- The `124.4036 deg` family needs canonical screening before any separate promotion smoke.
+- The `124.4036 deg` family did not survive a dedicated smoke, so it should not be the next promotion path.
 
 ## Algorithm Overview
 - Backtest promotion artifacts against source-only and canonical metrics.
@@ -69,7 +82,9 @@
 - Run the gate on the resulting candidate summaries.
 - Promote only one gate-passing candidate to one bounded hardware smoke.
 - Search beyond the current replay-selected family, because it is still source-only negative after the move.
-- Use the `315 deg` basin as the current candidate path.
+- Do not keep spending hardware runs on the `315 deg` basin.
+- Build and screen a gate-readable summary for the `124.4036 deg` family.
+- Search a materially different `180 Hz` family offline.
 
 ## What To Change
 - Keep ranking tied to source-only reduction first.
@@ -94,4 +109,6 @@
 - Re-baseline after hardware movement before treating the newest flat run as final evidence.
 - Resume offline family screening only after accepting the new baseline as the current comparator.
 - The replay-selected family is still not a viable promotion path on the moved geometry.
-- The `315 deg` family is now the best concrete candidate to promote next.
+- The `315 deg` family did not survive a fresh bounded smoke on the moved setup.
+- The `124.4036 deg` family is the strongest moved-geometry branch so far, but it still needs canonical screening.
+- The `124.4036 deg` family is the strongest moved-geometry branch so far, but it was not stable enough to keep.

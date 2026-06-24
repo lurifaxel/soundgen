@@ -5,6 +5,7 @@ import argparse
 import itertools
 import json
 import statistics
+from copy import deepcopy
 from pathlib import Path
 import sys
 
@@ -14,6 +15,10 @@ sys.path.insert(0, str(SRC))
 
 from anc_simulation import SimConfig, simulate_nlms_anc  # noqa: E402
 from anc_benchmarks import load_scenario_set  # noqa: E402
+
+
+_SIMULATION_CACHE: dict[str, dict] = {}
+QUICK_PROMOTION_SATURATION_LIMIT = 0.03
 
 
 def unique_sorted(values: list[int] | list[float]) -> list[int] | list[float]:
@@ -139,7 +144,7 @@ def build_grid(previous_best: dict | None) -> tuple[dict[str, list[int] | list[f
         "output_limit": unique_sorted(
             [
                 round(min(1.0, max(0.25, output_limit + delta)), 3)
-                for delta in (-0.2, 0.0, 0.2)
+                for delta in (-0.45, -0.2, 0.0)
             ]
         ),
     }
@@ -295,12 +300,10 @@ def spread_sample(items: list, limit: int) -> list:
 
 def build_quick_probe_scenarios(
     scenario_sets: dict[str, list[dict[str, int | float | str]]],
-    limit: int,
 ) -> list[dict[str, int | float | str]]:
-    screening_sets = build_screening_sets(scenario_sets, limit)
     quick_probe: list[dict[str, int | float | str]] = []
     for name in ("train", "phone_validation", "no_signal"):
-        quick_probe.extend(screening_sets[name])
+        quick_probe.extend(scenario_sets[name])
     return quick_probe
 
 
@@ -318,14 +321,53 @@ def evaluate_baseline_suite(
     }
 
 
-def candidate_sort_key(candidate: dict) -> tuple[bool, float, float, float, float]:
+def candidate_sort_key(candidate: dict) -> tuple[bool, float, float, float, float, float, float, float]:
+    baseline_comparisons = candidate.get("baseline_comparisons") or {}
+    no_cancellation_comparison = baseline_comparisons.get("no_cancellation") or {}
     return (
         bool(candidate["passed_thresholds"]),
+        float(no_cancellation_comparison.get("phone_experience_worst_case_delta") or 0.0),
+        float(no_cancellation_comparison.get("validation_robust_score_delta") or 0.0),
+        -float(candidate["phone_validation_metrics"].get("speaker_output_saturation_ratio_worst") or 0.0),
+        float(candidate["validation_metrics"]["worst_case_reduction_db"]),
+        float(candidate["phone_validation_metrics"]["experience_mic_worst_case_reduction_db"]),
         float(candidate["validation_metrics"]["robust_score"]),
         float(candidate["phone_validation_metrics"]["robust_score"]),
-        -float(candidate["phone_validation_metrics"].get("speaker_output_saturation_ratio_worst") or 0.0),
         float(candidate["metrics"]["robust_score"]),
     )
+
+
+def quick_shortlist(
+    screening_trials: list[dict],
+    top_k: int,
+) -> list[dict]:
+    passing_trials = [trial for trial in screening_trials if trial["screening_metrics"]["passed_thresholds"]]
+    low_saturation_passes = [
+        trial
+        for trial in passing_trials
+        if float(trial["screening_metrics"].get("speaker_output_saturation_ratio_worst") or 0.0)
+        <= QUICK_PROMOTION_SATURATION_LIMIT
+    ]
+    if low_saturation_passes:
+        return low_saturation_passes[: max(1, top_k)]
+    if passing_trials:
+        return passing_trials[: max(1, top_k)]
+    return screening_trials[:1]
+
+
+def _simulation_cache_key(cfg: SimConfig, scenario: dict[str, int | float | str]) -> str:
+    return json.dumps(
+        {"config": cfg.__dict__, "scenario": scenario},
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+
+
+def simulate_cached(cfg: SimConfig, scenario: dict[str, int | float | str]) -> dict:
+    key = _simulation_cache_key(cfg, scenario)
+    if key not in _SIMULATION_CACHE:
+        _SIMULATION_CACHE[key] = simulate_nlms_anc(cfg)
+    return deepcopy(_SIMULATION_CACHE[key])
 
 
 def evaluate_controller(cfg: SimConfig, scenarios: list[dict[str, int | float | str]]) -> dict:
@@ -369,7 +411,7 @@ def evaluate_controller(cfg: SimConfig, scenarios: list[dict[str, int | float | 
                 else None
             ),
         )
-        report = simulate_nlms_anc(scenario_cfg)
+        report = simulate_cached(scenario_cfg, scenario)
         reduction = float(report["metrics"]["estimated_reduction_db"])
         control_reduction = float(report["metrics"]["control_mic_reduction_db"])
         fallback_action = choose_fallback_action(scenario, report["metrics"])
@@ -495,18 +537,18 @@ def main() -> None:
     search_mode = "adaptive" if should_refine(previous_state) else "coarse"
     grid, _ = build_grid(previous_best if search_mode == "adaptive" else None)
     scenario_sets, scenario_registries = build_scenarios()
+    baseline_configs = build_baseline_configs(previous_best)
+    baseline_reports = evaluate_baseline_suite(baseline_configs, scenario_sets)
     screening_sets = (
-        build_screening_sets(scenario_sets, args.screening_limit)
+        {name: limit_scenarios(scenario_sets[name], args.screening_limit) for name in ("train", "phone_validation", "no_signal")}
         if args.mode == "quick"
         else scenario_sets
     )
     quick_probe_scenarios = (
-        build_quick_probe_scenarios(scenario_sets, args.screening_limit)
+        build_quick_probe_scenarios(screening_sets)
         if args.mode == "quick"
         else []
     )
-    baseline_configs = build_baseline_configs(previous_best)
-    baseline_reports = evaluate_baseline_suite(baseline_configs, scenario_sets)
     screening_trials: list[dict] = []
     trials: list[dict] = []
     candidate_grid = list(
@@ -528,14 +570,12 @@ def main() -> None:
             leak=leak,
             output_limit=output_limit,
         )
-        train_summary = evaluate_controller(cfg, screening_sets["train"])
         if args.mode == "quick":
             quick_probe_summary = evaluate_controller(cfg, quick_probe_scenarios)
             screening_trials.append(
                 {
                     "config": cfg.__dict__,
                     "screening_metrics": quick_probe_summary,
-                    "train_metrics": train_summary,
                 }
             )
             continue
@@ -545,13 +585,14 @@ def main() -> None:
         screening_trials.sort(
             key=lambda t: (
                 bool(t["screening_metrics"]["passed_thresholds"]),
-                t["screening_metrics"]["robust_score"],
                 -float(t["screening_metrics"].get("speaker_output_saturation_ratio_worst") or 0.0),
                 t["screening_metrics"]["worst_case_reduction_db"],
+                t["screening_metrics"]["experience_mic_worst_case_reduction_db"],
+                t["screening_metrics"]["robust_score"],
             ),
             reverse=True,
         )
-        shortlisted = screening_trials[: max(1, args.top_k)]
+        shortlisted = quick_shortlist(screening_trials, args.top_k)
         shortlisted_trials = [
             {
                 **evaluate_full_candidate(SimConfig(**t["config"]), scenario_sets, baseline_reports),
@@ -585,6 +626,8 @@ def main() -> None:
         print(f"wrote {search_mode} optimization summary to {out_path} in quick mode")
         return
 
+    baseline_configs = build_baseline_configs(previous_best)
+    baseline_reports = evaluate_baseline_suite(baseline_configs, scenario_sets)
     trials.sort(key=candidate_sort_key, reverse=True)
     out = {
         "search_mode": search_mode,

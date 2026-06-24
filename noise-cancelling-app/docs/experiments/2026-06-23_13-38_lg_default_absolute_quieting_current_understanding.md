@@ -1,8 +1,8 @@
 # Current Understanding: LG default iterative simulation-hardware loop
 
 ## Snapshot
-- Status: `paused`
-- Last updated: `2026-06-23 19:50 UTC`
+- Status: `running`
+- Last updated: `2026-06-23 19:39 UTC`
 - Scope: LG H870 `default` source, simulation-first candidate search, replay-backed seed selection, and bounded hardware validation
 
 ## What We Know
@@ -20,7 +20,20 @@
 - The live replay families have not closed the absolute target gap.
 - The quick offline probe now includes phone-validation and no-signal slices before shortlist ranking.
 - The quick mode now spread-samples the grid and fully validates the shortlist.
-- The latest quick pass produced a candidate that passed the offline gate.
+- The quick mode now defers full baseline evaluation until after shortlist selection.
+- The quick mode now reuses identical simulation results across repeated evaluations.
+- The quick mode no longer computes an unused train summary during quick screening.
+- The quick mode now limits only the scenario slices it actually uses.
+- The quick mode now promotes passing screened candidates before any fallback candidate.
+- The quick mode now promotes only one fallback candidate when no screened candidate passes.
+- The full-candidate ranking now prefers no-cancellation source-only delta before generic robustness.
+- The full offline search surfaced a better narrowband winner with `filter_len=112`, `step_size=0.0225`, `leak=1e-06`, and `output_limit=0.7`.
+- That candidate passed the offline gate, but the one-round hardware smoke still failed versus canonical.
+- The 128-tap promotion failed the one-round hardware smoke and the live profile reverted to the 48-tap narrowband profile.
+- The 96-tap lower-output branch also failed the one-round hardware smoke.
+- The 112-tap lower-output branch also failed the one-round hardware smoke.
+- The current blocker is now that every promoted one-round smoke has failed versus source-only.
+- The live profile is back on the stable 48-tap narrowband baseline.
 - The full simulation pass found a better offline winner with `filter_len=80`, `step_size=0.0225`, `leak=1e-5`, and `output_limit=0.7`.
 - The refined full simulation pass found an even better winner with `filter_len=64`, `step_size=0.0225`, `leak=1e-5`, and `output_limit=0.9`.
 - The live controller profile now uses that refined narrowband winner.
@@ -29,13 +42,18 @@
 - The updated narrowband profile did not pass the five-round hardware acceptance benchmark.
 - Five-round mean final-hold reduction was `-9.185999013506654 dB`.
 - `2 / 5` rounds were positive on final-hold reduction.
+- The latest offline quick retry surfaced `filter_len=64`, `step_size=0.03`, `leak=1e-5`, `output_limit=0.7`, but it was weaker than the currently promoted profile on validation quality.
+- The latest broad offline pass surfaced `filter_len=96`, `step_size=0.03`, `leak=1e-5`, `output_limit=0.7`, but it still did not beat the current promoted profile on validation quality.
+- The broader offline winner failed the one-round hardware smoke and was worse than canonical on final-hold reduction.
+- The ranking change now prefers worst-case reduction first, and the latest `80`-tap offline winner still failed the one-round hardware smoke.
 - The JBL Flip 5 is connected again, so the hardware blocker is back to candidate quality rather than device visibility.
 - The refined narrowband profile improved the live mean final-hold reduction to `-8.594889159639916 dB`.
 - The refined five-round run still failed the acceptance gate.
 - `1 / 5` rounds were positive on final-hold reduction.
 - The current blocker is still finding a candidate that satisfies the absolute target, not just the relative benchmark gate.
 - The follow-up offline refinement was interrupted before completion.
-- The work is paused after the latest failed live benchmark and the partial follow-up search.
+- The retry of the follow-up offline refinement was interrupted before completion.
+- The work is still blocked by candidate quality on the absolute metric.
 
 ## What Seems Non-Viable
 - Treating canonical-relative improvement as enough proof of absolute quieting.
@@ -54,13 +72,12 @@
 - Another bounded hardware validation if a new offline winner appears.
 - A broader simulation search that ranks against phone-like and safety slices before hardware.
 - The replay frontier may need a different ranking signal or a broader source artifact search.
-- The new narrowband profile is a plausible live candidate path if the source device comes back.
-- The loop can continue from the current live result, but the candidate still needs work.
+- The loop can continue only if the search objective is broadened or the hardware criterion is relaxed.
 - The refined live result is slightly better than the previous one, but still insufficient.
 
 ## Current Constraint
 - Candidate quality still matters, because the live benchmark has not hit the absolute target.
-- Live hardware validation is now blocked until the JBL Flip 5 source device is visible again.
+- Live hardware validation is blocked by candidate quality, not device visibility.
 - The replay frontier is still not finding a seed that closes the absolute gap.
 
 ## Algorithm Overview
@@ -80,6 +97,8 @@
 - Search offline for a seed with better absolute baseline reduction.
 - Broaden the offline search so it does not only inspect the front of the grid.
 - Re-rank candidate families by absolute baseline reduction, durability, and saturation together.
+- Rank full-evaluated candidates by no-cancellation source-only delta before generic robustness.
+- Prefer low-saturation passing candidates in the quick shortlist.
 - Stop repeating the same family unless replay can improve its absolute score.
 - Treat earlier live rounds as data points, not preferred seeds by default.
 - Bring the JBL Flip 5 source back before any further hardware benchmark.
@@ -90,6 +109,12 @@
 - Tighten the replay ranking around absolute source-only reduction.
 - Keep replay durability and stale-telemetry checks in the selector.
 - Improve the offline search order or sampling so quick passes cover the useful space.
+- Keep quick mode cheap by deferring baseline-suite work until shortlist selection.
+- Keep quick mode cheap by caching identical scenario simulations across screening and shortlist work.
+- Keep quick mode cheap by dropping screening-only work that is never consumed.
+- Keep quick mode cheap by limiting only the scenario slices used by the quick probe.
+- Keep quick mode cheap by promoting passing candidates before fallback candidates.
+- Keep quick mode cheap by using a single fallback candidate when the quick gate finds none.
 - Use the current offline winner only as a reference point.
 - Avoid expanding hardware repetitions until a new live result justifies it.
 
@@ -112,3 +137,4 @@
 - The latest hardware runs are useful because they show the replay frontier is still not enough.
 - The main blocker is still candidate quality, not setup.
 - The current loop blocker is candidate quality on the absolute metric, not prep reliability.
+- The current loop blocker is still candidate quality on the absolute metric, not prep reliability.
