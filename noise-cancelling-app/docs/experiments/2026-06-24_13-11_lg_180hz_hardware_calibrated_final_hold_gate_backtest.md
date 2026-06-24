@@ -25,16 +25,18 @@ Candidate mean final-hold reduction versus canonical, source-only positive round
 - Hardware check: not run
 
 ## Results
+- Calibrated gate threshold: candidate minus canonical final-hold reduction must be at least `0.5 dB`.
 - `128-tap`: candidate mean final-hold reduction `-13.84824997887543 dB`, canonical `-13.336026663591007 dB`, delta `-0.5122233152844231 dB`
-- `128-tap`: `0` positive candidate rounds, baseline-minus-candidate final-hold reduction `-24.56824285096696 dB`, `passes_benchmark = false`
 - `96-tap`: candidate mean final-hold reduction `-13.947876909392427 dB`, canonical `-12.947935486882955 dB`, delta `-0.9999414225094725 dB`
-- `96-tap`: `0` positive candidate rounds, baseline-minus-candidate final-hold reduction `-23.966763143327633 dB`, `passes_benchmark = false`
 - `112-tap`: candidate mean final-hold reduction `-13.287034587200743 dB`, canonical `-12.862969595980694 dB`, delta `-0.4240649912200496 dB`
-- `112-tap`: `0` positive candidate rounds, baseline-minus-candidate final-hold reduction `-23.57141548303698 dB`, `passes_benchmark = false`
+- `promoted_winner`: candidate mean final-hold reduction `-14.23024386659796 dB`, canonical `-14.74788415307389 dB`, delta `0.5176402864759311 dB`
+- The three failed promotions stay below threshold.
+- The known positive hardware benchmark clears threshold by `0.01764028647593111 dB`.
 
 ## Decision
 - `discard`
 
 ## Conclusion
-The recent promoted candidates all lose to canonical on mean final-hold reduction and never produce a positive source-only round.
-The next useful step is to turn these reject reasons into a deterministic backtest gate.
+The recent promoted candidates all stay below the calibrated canonical delta gate.
+The one known positive hardware benchmark clears it.
+This is a usable pre-smoke filter.

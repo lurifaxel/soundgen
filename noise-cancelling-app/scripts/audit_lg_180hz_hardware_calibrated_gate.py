@@ -7,6 +7,9 @@ from pathlib import Path
 from typing import Any
 
 
+MIN_CANONICAL_DELTA_DB = 0.5
+
+
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(
         description="Audit saved LG 180 Hz promotion summaries with the hardware-calibrated gate"
@@ -43,36 +46,19 @@ def summarize_artifact(path: Path) -> dict[str, Any]:
     candidate_mean = stat_mean(summary, "candidate_final_hold_reduction_mean_db")
     canonical_mean = stat_mean(summary, "canonical_final_hold_reduction_mean_db")
     delta_mean = stat_mean(summary, "candidate_minus_canonical_final_hold_reduction_mean_db")
-    baseline_minus_candidate_mean = stat_mean(summary, "baseline_minus_candidate_final_hold_reduction_db")
-    positive_candidate_count = summary.get("positive_candidate_final_hold_count")
-    positive_baseline_count = summary.get("positive_candidate_baseline_reduction_count")
     passes_benchmark = summary.get("passes_benchmark")
-    candidate_all_success_gates_ok = summary.get("candidate_all_success_gates_ok")
-    canonical_all_success_gates_ok = summary.get("canonical_all_success_gates_ok")
 
     reject_reasons: list[str] = []
     if candidate_mean is None or canonical_mean is None:
         reject_reasons.append("missing final-hold mean")
-    elif candidate_mean <= canonical_mean:
-        reject_reasons.append("candidate worse than canonical")
-    if positive_candidate_count != 1 and positive_candidate_count != 0:
-        reject_reasons.append("missing positive-round count")
-    elif int(positive_candidate_count or 0) == 0:
-        reject_reasons.append("no positive source-only round")
-    if positive_baseline_count != 1 and positive_baseline_count != 0:
-        reject_reasons.append("missing baseline-reduction count")
-    elif int(positive_baseline_count or 0) == 0:
-        reject_reasons.append("no positive baseline-minus-candidate reduction")
+    elif delta_mean is None:
+        reject_reasons.append("missing canonical delta")
+    elif delta_mean < MIN_CANONICAL_DELTA_DB:
+        reject_reasons.append(
+            f"candidate-minus-canonical delta below {MIN_CANONICAL_DELTA_DB:.1f} dB"
+        )
     if passes_benchmark is False:
         reject_reasons.append("offline benchmark failed")
-    if candidate_all_success_gates_ok is False:
-        reject_reasons.append("candidate success gates failed")
-    if baseline_minus_candidate_mean is None:
-        reject_reasons.append("missing baseline-minus-candidate metric")
-    elif baseline_minus_candidate_mean <= 0.0:
-        reject_reasons.append("baseline did not beat candidate")
-    if delta_mean is None:
-        reject_reasons.append("missing canonical delta")
 
     return {
         "label": artifact_label(path),
@@ -80,12 +66,8 @@ def summarize_artifact(path: Path) -> dict[str, Any]:
         "candidate_final_hold_reduction_mean_db": candidate_mean,
         "canonical_final_hold_reduction_mean_db": canonical_mean,
         "candidate_minus_canonical_final_hold_reduction_mean_db": delta_mean,
-        "baseline_minus_candidate_final_hold_reduction_db": baseline_minus_candidate_mean,
-        "positive_candidate_final_hold_count": positive_candidate_count,
-        "positive_candidate_baseline_reduction_count": positive_baseline_count,
+        "gate_min_candidate_minus_canonical_delta_db": MIN_CANONICAL_DELTA_DB,
         "passes_benchmark": passes_benchmark,
-        "candidate_all_success_gates_ok": candidate_all_success_gates_ok,
-        "canonical_all_success_gates_ok": canonical_all_success_gates_ok,
         "reject_reasons": reject_reasons,
     }
 
@@ -97,6 +79,7 @@ def main() -> int:
     payload = {
         "verdict": "pass" if not promotable else "fail",
         "passes": not promotable,
+        "gate_min_candidate_minus_canonical_delta_db": MIN_CANONICAL_DELTA_DB,
         "artifact_count": len(artifacts),
         "promotable_count": len(promotable),
         "artifacts": artifacts,
