@@ -3,8 +3,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
-from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from lg_180hz_replay_family import summarize_report  # noqa: E402
 
 
 def parse_args() -> argparse.Namespace:
@@ -13,43 +18,6 @@ def parse_args() -> argparse.Namespace:
     )
     p.add_argument("replay_report", nargs="+", type=Path)
     return p.parse_args()
-
-
-def read_json(path: Path) -> dict[str, Any]:
-    return json.loads(path.read_text(encoding="utf-8"))
-
-
-def selected_family_cell(replay_report: dict[str, Any]) -> dict[str, Any] | None:
-    cell = replay_report.get("selected_durability_matrix_cell")
-    if not isinstance(cell, dict):
-        cell = replay_report.get("selected_matrix_cell")
-    if not isinstance(cell, dict):
-        return None
-    settings = cell.get("settings")
-    if not isinstance(settings, dict):
-        return None
-    durability_score = cell.get("durability_score")
-    if not isinstance(durability_score, (int, float)):
-        durability_score = None
-    return {
-        "settings": settings,
-        "durability_score": float(durability_score) if durability_score is not None else None,
-        "windowed_failure_mode": cell.get("windowed_failure_mode"),
-        "raw_capture_failure_mode": cell.get("raw_capture_failure_mode"),
-        "tracker_summary": cell.get("tracker_summary"),
-        "best_control_law_variant": cell.get("best_control_law_variant"),
-    }
-
-
-def summarize_report(path: Path) -> dict[str, Any]:
-    replay_report = read_json(path)
-    selected = selected_family_cell(replay_report)
-    return {
-        "replay_report": str(path),
-        "run_dir": replay_report.get("run_dir"),
-        "selected": selected,
-        "selected_durability_score": selected.get("durability_score") if isinstance(selected, dict) else None,
-    }
 
 
 def main() -> int:
