@@ -2,7 +2,7 @@
 
 ## Snapshot
 - Status: `active`
-- Last updated: `2026-06-24 13:59 UTC`
+- Last updated: `2026-06-24 14:06 UTC`
 - Scope: LG `180 Hz` hardware-calibrated final-hold gate, recent promotion backtests, and the current 180 Hz candidate search path
 
 ## What We Know
@@ -14,15 +14,21 @@
 - The exact controller retest failed at `-7.160312851215579 dB`.
 - The skip-calibration retest failed at `-7.746492644232617 dB`.
 - The skip-calibration run also froze on stale telemetry near the end of the hold.
+- The later `183.1605 deg` family confirmed at `-3.3001879448567806 dB`.
+- That family then failed its final hold at `-0.46366538132983237 dB` tone reduction.
+- The `349.6826 deg` family looked strong in short windows but failed confirmation and hold.
+- That family failed its final hold at `-38.635079235781255 dB` tone reduction.
 - Deterministic phone testbed prep still works.
 
 ## What Seems Non-Viable
 - Reusing the same `201.983 deg` basin.
+- Reusing the later `183 deg` family as a direct promotion path.
+- Reusing the `349.6826 deg` family as a direct promotion path.
 - Treating calibration changes alone as enough to recover the positive hold.
 - Treating canonical improvement as sufficient when source-only reduction stays negative.
 
 ## What Still Looks Plausible
-- A materially different `180 Hz` candidate family.
+- A materially different `180 Hz` candidate family outside the tested near-miss basins.
 - A search that finds a new source-only-positive candidate before hardware.
 - A single bounded hardware smoke after the gate admits a genuinely new family.
 
@@ -43,7 +49,7 @@
 - `stale telemetry`: telemetry that is old enough to freeze predictive updates.
 
 ## Most Useful Next Experiments
-- Search a different `180 Hz` family offline.
+- Search a broader `180 Hz` family offline.
 - Run the gate on the resulting candidate summaries.
 - Promote only one gate-passing candidate to one bounded hardware smoke.
 
@@ -62,6 +68,8 @@
 - [Promotion backtest](</Users/axel/Dev/soundgen/noise-cancelling-app/docs/experiments/2026-06-24_13-11_lg_180hz_hardware_calibrated_final_hold_gate_backtest.md>)
 - [Exact controller retest](</Users/axel/Dev/soundgen/noise-cancelling-app/docs/experiments/2026-06-24_13-54_lg_180hz_successful_hold_controller_retest.md>)
 - [Skip-calibration retest](</Users/axel/Dev/soundgen/noise-cancelling-app/docs/experiments/2026-06-24_13-55_lg_180hz_successful_hold_controller_skip_calibration.md>)
+- [183-degree family search](</Users/axel/Dev/soundgen/noise-cancelling-app/docs/experiments/2026-06-24_14-05_lg_180hz_183deg_family_search.md>)
+- [349-degree family search](</Users/axel/Dev/soundgen/noise-cancelling-app/docs/experiments/2026-06-24_14-05_lg_180hz_349deg_family_search.md>)
 
 ## Notes
 - The next milestone should be a different family, not another repetition of the old basin.
