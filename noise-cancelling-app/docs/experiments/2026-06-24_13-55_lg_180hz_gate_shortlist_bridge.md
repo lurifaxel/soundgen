@@ -1,8 +1,9 @@
 # Experiment: LG 180 Hz gate shortlist bridge
 
 ## Status
-- `in_progress`
+- `done`
 - Start time: 2026-06-24 13:55 UTC
+- End time: 2026-06-24 13:24 UTC
 
 ## Purpose
 Turn the calibrated `180 Hz` gate into a reusable shortlist command that can screen a candidate family before hardware.
@@ -33,7 +34,9 @@ Stop after one command implementation, one focused test file, and one verificati
 `./.venv/bin/python -m pytest tests/test_select_lg_180hz_gate_shortlist.py`
 
 ## Results
-- Pending.
+- The shortlist command selected `lg_180hz_promoted_winner_hardware_smoke` from the saved benchmark summaries.
+- The family screen command selected the same winner from the benchmark-root inputs.
+- The recent failed benchmarks stayed below the calibrated `0.5 dB` canonical-delta gate.
 
 ## Conclusion
-- Pending.
+- The calibrated gate now works as a reusable family screen, not just a one-off audit.

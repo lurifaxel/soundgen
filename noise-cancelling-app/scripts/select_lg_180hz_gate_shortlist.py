@@ -3,10 +3,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
-from typing import Any
 
-from audit_lg_180hz_hardware_calibrated_gate import summarize_artifact
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from lg_180hz_gate import screen_artifacts, select_promotable  # noqa: E402
 
 
 def parse_args() -> argparse.Namespace:
@@ -19,15 +22,9 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
-    artifacts = [summarize_artifact(path) for path in args.summary_json]
-    promotable = [artifact for artifact in artifacts if not artifact["reject_reasons"]]
-    selected = promotable[0] if len(promotable) == 1 else None
-    payload = {
-        "artifact_count": len(artifacts),
-        "promotable_count": len(promotable),
-        "selected": selected,
-        "artifacts": artifacts,
-    }
+    selected = select_promotable(list(args.summary_json))
+    payload = screen_artifacts(list(args.summary_json))
+    payload["selected"] = selected
     print(json.dumps(payload, indent=2))
     return 0 if selected is not None else 2
 
