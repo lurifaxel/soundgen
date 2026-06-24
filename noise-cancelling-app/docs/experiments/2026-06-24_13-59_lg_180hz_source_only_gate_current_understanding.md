@@ -24,6 +24,8 @@
 - The `214.658 deg` family also failed flat at `0.0 dB`.
 - Deterministic phone testbed prep still works.
 - The hardware moved shortly before the latest run, so the newest flat result may reflect a geometry change.
+- A fresh post-move LG default baseline still showed `0.0 dB` final-hold reduction.
+- The moved setup did not recover a usable source-only comparator.
 
 ## What Seems Non-Viable
 - Reusing the same `201.983 deg` basin.
@@ -84,3 +86,4 @@
 ## Notes
 - The next milestone should be a different family, not another repetition of the old basin.
 - Re-baseline after hardware movement before treating the newest flat run as final evidence.
+- Resume offline family screening only after accepting the new baseline as the current comparator.
