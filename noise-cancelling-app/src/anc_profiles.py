@@ -75,7 +75,7 @@ def classify_noise_regime(features: SignalFeatures) -> str:
 
 def controller_profile_for_regime(regime: str) -> ControllerProfile:
     if regime == "narrowband":
-        return ControllerProfile(regime, filter_len=64, step_size=0.0225, leak=1e-5, output_limit=0.9)
+        return ControllerProfile(regime, filter_len=48, step_size=0.02812, leak=1e-5, output_limit=1.0)
     if regime == "broadband":
         return ControllerProfile(regime, filter_len=192, step_size=0.06, leak=1e-5, output_limit=0.7)
     if regime == "transient":

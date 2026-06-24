@@ -35,7 +35,7 @@ def test_narrowband_profile_tracks_simulation_winner() -> None:
     noise = np.sin(2.0 * np.pi * 180.0 * t).astype(np.float32)
     features, profile = choose_controller_profile(noise, cfg.sample_rate)
     assert profile.regime == "narrowband"
-    assert profile.filter_len == 64
-    assert profile.step_size == 0.0225
+    assert profile.filter_len == 48
+    assert profile.step_size == 0.02812
     assert profile.leak == 1e-5
-    assert profile.output_limit == 0.9
+    assert profile.output_limit == 1.0
