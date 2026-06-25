@@ -554,7 +554,11 @@ def run_health_diagnostic(args: argparse.Namespace) -> dict[str, Any]:
 
     post_phone_command(
         args.server_url,
-        build_mic_meter_command(True, mic_config={"audio_source": args.mic_source}),
+        build_mic_meter_command(
+            True,
+            mic_config={"audio_source": args.mic_source},
+            target_tone_frequency_hz=float(args.health_frequency_hz),
+        ),
     )
     initial_status = wait_for_phone_mic_meter_ready(args.server_url)
     if initial_status.get("screen") != "phone-noise-source":
@@ -861,6 +865,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     started_at = datetime.now(timezone.utc)
     run_dir = Path(args.output_dir) / started_at.strftime("%Y%m%d-%H%M%S_phone_source_authority")
     run_dir.mkdir(parents=True, exist_ok=True)
+    frequencies = parse_float_list(args.frequencies_hz)
 
     source_device_index, source_device_name = resolve_sounddevice_output_device_spec(
         args.source_output_device,
@@ -879,7 +884,11 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
 
     post_phone_command(
         args.server_url,
-        build_mic_meter_command(True, mic_config={"audio_source": args.mic_source}),
+        build_mic_meter_command(
+            True,
+            mic_config={"audio_source": args.mic_source},
+            target_tone_frequency_hz=float(frequencies[0]) if frequencies else None,
+        ),
     )
     initial_status = wait_for_phone_mic_meter_ready(args.server_url)
     if initial_status.get("screen") != "phone-noise-source":
@@ -887,7 +896,6 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     if mic_rms_dbfs(initial_status) is None:
         raise RuntimeError(f"phone mic meter is not ready: {initial_status}")
 
-    frequencies = parse_float_list(args.frequencies_hz)
     anti_amplitudes = parse_float_list(args.anti_amplitudes)
     source_state = ToneState(80.0, 0.0, 0.0)
     anti_state = ToneState(80.0, 0.0, 0.0)

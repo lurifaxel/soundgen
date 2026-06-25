@@ -69,6 +69,7 @@ def test_summarize_authority_requires_all_frequencies() -> None:
 
 def test_run_health_diagnostic_uses_resolved_output_indices(monkeypatch, tmp_path) -> None:
     devices: list[int] = []
+    mic_commands: list[dict[str, object]] = []
 
     class DummyStream:
         def __init__(self, *, device, **_kwargs):
@@ -86,6 +87,11 @@ def test_run_health_diagnostic_uses_resolved_output_indices(monkeypatch, tmp_pat
     monkeypatch.setattr(authority, "mic_rms_dbfs", lambda _status: -60.0)
     monkeypatch.setattr(authority, "render_health_diagnostic_summary_svg", lambda *_args, **_kwargs: tmp_path / "health_diagnostic_summary.svg")
     monkeypatch.setattr(authority, "resolve_sounddevice_output_device_spec", lambda spec, role: (0 if role == "source" else 3, f"{spec}"))
+    monkeypatch.setattr(
+        authority,
+        "build_mic_meter_command",
+        lambda enabled, **kwargs: mic_commands.append({"enabled": enabled, **kwargs}) or {"enabled": enabled, **kwargs},
+    )
 
     def fake_collect_score(**kwargs):
         candidate = kwargs["candidate"]
@@ -142,6 +148,7 @@ def test_run_health_diagnostic_uses_resolved_output_indices(monkeypatch, tmp_pat
     report = authority.run_health_diagnostic(args)
 
     assert devices == [0, 3]
+    assert mic_commands[0]["target_tone_frequency_hz"] == 140.0
     assert report["config"]["source_output_device"] == 0
     assert report["config"]["anti_output_device"] == 3
     assert report["calibrated_anti_amplitude"] > 0.018
@@ -196,7 +203,7 @@ def test_run_uses_resolved_output_indices(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr(
         authority,
         "build_mic_meter_command",
-        lambda enabled, **kwargs: mic_configs.append(kwargs.get("mic_config")) or {"enabled": enabled, **kwargs},
+        lambda enabled, **kwargs: mic_configs.append(kwargs) or {"enabled": enabled, **kwargs},
     )
     monkeypatch.setattr(authority.time, "sleep", lambda *_args, **_kwargs: None)
 
@@ -247,7 +254,8 @@ def test_run_uses_resolved_output_indices(monkeypatch, tmp_path) -> None:
     report = authority.run(args)
 
     assert devices == [0, 3]
-    assert mic_configs[0] == {"audio_source": "default"}
+    assert mic_configs[0]["mic_config"] == {"audio_source": "default"}
+    assert mic_configs[0]["target_tone_frequency_hz"] == 140.0
     assert report["config"]["source_output_device"] == 0
     assert report["config"]["anti_output_device"] == 3
     assert report["config"]["mic_source"] == "default"

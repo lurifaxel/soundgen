@@ -2,8 +2,8 @@
 
 ## Snapshot
 - Status: `active`
-- Last updated: `2026-06-25 06:37 UTC`
-- Scope: LG `180 Hz` hardware-calibrated final-hold gate, recent promotion backtests, and the current 180 Hz candidate search path
+- Last updated: `2026-06-25 06:55 UTC`
+- Scope: LG `180 Hz` search constraints plus the current phone/JBL authority blocker
 
 ## What We Know
 - The source-only gate now rejects the recent `128`, `96`, and `112` tap promotions.
@@ -38,6 +38,12 @@
 - The confirmation for that family was flat at `0.0 dB`.
 - The derived gate summary for that family was selected by the calibrated gate screen.
 - A dedicated smoke on that branch failed the success gate.
+- The corrected target-tone telemetry invalidated the earlier `140 Hz @ 0.08` optimism.
+- The corrected `140 Hz @ 0.08` rerun collapsed to `0.0 dB` source-tone delta.
+- The corrected `140 Hz @ 0.12` rerun also collapsed flat on the same geometry.
+- The hardware moved again before the latest rebaseline.
+- The fresh post-move `140 Hz @ 0.12` rerun measured `-10.725202494735882 dB` source-tone delta.
+- The current setup still has no phone-visible `140 Hz` source condition.
 
 ## What Seems Non-Viable
 - Reusing the same `201.983 deg` basin.
@@ -54,6 +60,7 @@
 - Another distinct near-zero family from the June 6 history.
 - A search that finds a new source-only-positive candidate before hardware.
 - A single bounded hardware smoke after the gate admits a genuinely new family.
+- A fresh physical placement that restores a phone-visible source authority condition.
 - The `124.4036 deg` family is now the best concrete next branch.
 - The `124.4036 deg` family is not durable enough to promote.
 
@@ -61,6 +68,7 @@
 - Candidate quality is still the blocker.
 - The gate and prep path are usable.
 - The current search basin is not.
+- The current physical placement does not yet support the pre-search authority gate.
 - The moved hardware setup likely changed the comparator enough that the old basin is no longer reliable.
 - The `124.4036 deg` family needs canonical screening before any separate promotion smoke.
 - The `124.4036 deg` family did not survive a dedicated smoke, so it should not be the next promotion path.
@@ -77,24 +85,23 @@
 - `stale telemetry`: telemetry that is old enough to freeze predictive updates.
 
 ## Most Useful Next Experiments
-- Search a broader `180 Hz` family offline.
-- Search the next distinct near-zero `180 Hz` family offline.
+- Restore one phone-visible source authority condition on the current geometry.
+- Only resume offline `180 Hz` family promotion after that physical gate passes.
 - Run the gate on the resulting candidate summaries.
 - Promote only one gate-passing candidate to one bounded hardware smoke.
-- Search beyond the current replay-selected family, because it is still source-only negative after the move.
 - Do not keep spending hardware runs on the `315 deg` basin.
-- Build and screen a gate-readable summary for the `124.4036 deg` family.
-- Search a materially different `180 Hz` family offline.
+- Build and screen a gate-readable summary for the `124.4036 deg` family only after rebaselining.
 
 ## What To Change
 - Keep ranking tied to source-only reduction first.
 - Keep canonical as a guardrail only.
+- Treat absolute source visibility as a hard prerequisite.
 - Avoid repeating the same seed basin unless new offline evidence appears.
 
 ## What Not To Spend Time On
 - More retests of the exact `201.983 deg` basin.
 - More calibration-only tweaks to the same seed.
-- More hardware smokes without a new offline candidate.
+- More hardware smokes without a visible source condition.
 
 ## Evidence Links
 - [Source-only gate shift](</Users/axel/Dev/soundgen/noise-cancelling-app/docs/experiments/2026-06-24_13-42_lg_180hz_source_only_gate_shift.md>)
@@ -103,16 +110,14 @@
 - [Skip-calibration retest](</Users/axel/Dev/soundgen/noise-cancelling-app/docs/experiments/2026-06-24_13-55_lg_180hz_successful_hold_controller_skip_calibration.md>)
 - [183-degree family search](</Users/axel/Dev/soundgen/noise-cancelling-app/docs/experiments/2026-06-24_14-05_lg_180hz_183deg_family_search.md>)
 - [349-degree family search](</Users/axel/Dev/soundgen/noise-cancelling-app/docs/experiments/2026-06-24_14-05_lg_180hz_349deg_family_search.md>)
+- [Post-move authority rebaseline](</Users/axel/Dev/soundgen/noise-cancelling-app/docs/experiments/2026-06-25_06-54_lg_140hz_post_move_authority_rebaseline.md>)
 
 ## Notes
-- The next milestone should be a different family, not another repetition of the old basin.
-- Re-baseline after hardware movement before treating the newest flat run as final evidence.
-- Resume offline family screening only after accepting the new baseline as the current comparator.
+- The next milestone is restoring source authority on the current geometry.
+- Resume offline family screening only after accepting the new physical baseline.
 - The replay-selected family is still not a viable promotion path on the moved geometry.
 - The `315 deg` family did not survive a fresh bounded smoke on the moved setup.
 - The `124.4036 deg` family is the strongest moved-geometry branch so far, but it still needs canonical screening.
 - The `124.4036 deg` family is the strongest moved-geometry branch so far, but it was not stable enough to keep.
 - The new authority-gate loop is in place and now writes a machine-readable recommendation report.
-- The current moved setup still has no durable authority pass.
-- The strongest new branch was `140 Hz` at `0.08` source amplitude, but the tone gate still failed on repeat stability and anti-vs-source gap.
-- Raising the anti target to `10 dB` did not rescue the branch.
+- The corrected authority reruns show no viable `140 Hz` source on the current setup.
