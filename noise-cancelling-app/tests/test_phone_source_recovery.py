@@ -79,7 +79,7 @@ def test_run_candidate_accepts_raw_success_even_when_visibility_is_suspicious(mo
 
     monkeypatch.setattr(source_recovery, "run_source_visibility", lambda *_args, **_kwargs: visibility_report)
     monkeypatch.setattr(source_recovery, "capture_raw_score", lambda **_kwargs: raw_scores.pop(0))
-    monkeypatch.setattr(source_recovery, "require_fresh_phone_status", lambda *_args, **_kwargs: _fresh_status())
+    monkeypatch.setattr(source_recovery, "wait_for_phone_mic_meter_ready", lambda *_args, **_kwargs: _fresh_status())
     monkeypatch.setattr(source_recovery, "ensure_macos_output_volume", lambda volume: {"ok": True, "volume": volume})
     monkeypatch.setattr(source_recovery.sd, "OutputStream", _FakeStream)
 
@@ -149,7 +149,7 @@ def test_run_candidate_rejects_flat_zero_visibility(monkeypatch, tmp_path: Path)
 
     monkeypatch.setattr(source_recovery, "run_source_visibility", lambda *_args, **_kwargs: visibility_report)
     monkeypatch.setattr(source_recovery, "capture_raw_score", lambda **_kwargs: raw_scores.pop(0))
-    monkeypatch.setattr(source_recovery, "require_fresh_phone_status", lambda *_args, **_kwargs: _fresh_status())
+    monkeypatch.setattr(source_recovery, "wait_for_phone_mic_meter_ready", lambda *_args, **_kwargs: _fresh_status())
     monkeypatch.setattr(source_recovery, "ensure_macos_output_volume", lambda volume: {"ok": True, "volume": volume})
     monkeypatch.setattr(source_recovery.sd, "OutputStream", _FakeStream)
 
@@ -284,7 +284,7 @@ def test_main_writes_report_schema_and_retry_history(monkeypatch, tmp_path: Path
     assert final_report["all_tested_candidates"][0]["frequency_hz"] == 140.0
 
 
-def test_main_retries_after_candidate_stale_heartbeat(monkeypatch, tmp_path: Path) -> None:
+def test_main_retries_after_candidate_failure(monkeypatch, tmp_path: Path) -> None:
     args = Namespace(
         server_url="http://127.0.0.1:8765",
         public_base_url="http://127.0.0.1:8765",
@@ -344,7 +344,7 @@ def test_main_retries_after_candidate_stale_heartbeat(monkeypatch, tmp_path: Pat
     def fake_run_candidate(**_kwargs):
         calls["count"] += 1
         if calls["count"] == 1:
-            raise RuntimeError("post-visibility phone heartbeat is stale")
+            raise RuntimeError("candidate sweep failed")
         return candidate_pass
 
     monkeypatch.setattr(source_recovery, "_run_candidate", fake_run_candidate)
@@ -357,5 +357,5 @@ def test_main_retries_after_candidate_stale_heartbeat(monkeypatch, tmp_path: Pat
     final_report = json.loads(Path(pointer["report_path"]).read_text(encoding="utf-8"))
     assert final_report["decision"] == "pass"
     assert len(final_report["retry_history"]) == 2
-    assert "post-visibility phone heartbeat is stale" in final_report["retry_history"][0]["reject_reasons"][0]
+    assert "candidate sweep failed" in final_report["retry_history"][0]["reject_reasons"][0]
     assert final_report["all_tested_candidates"][0]["passes"] is False

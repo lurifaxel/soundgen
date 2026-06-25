@@ -225,7 +225,12 @@ def _run_candidate(
         fallback_amplitudes=source_amplitudes,
     )
     visibility_patterns = suspicious_visibility_patterns(visibility)
-    post_visibility_status = require_fresh_phone_status(args.server_url, label="post-visibility")
+    wait_sec = float(getattr(args, "wait_sec", 60.0))
+    post_visibility_status = wait_for_phone_mic_meter_ready(
+        args.server_url,
+        timeout_sec=wait_sec,
+        require_fresh=True,
+    )
     phone_server_run_dir = phone_server_run_dir_from_state(args.server_url, candidate_dir / "prep")
 
     source_state = ToneState(frequency_hz, 0.0, 0.0)

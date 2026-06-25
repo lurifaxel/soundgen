@@ -69,6 +69,11 @@ Every software-only source candidate stays flat, stale, or misrouted, so no trus
 - The best candidate was `140 Hz`, `0.04` source amplitude, `70` mac output volume.
 - No tested candidate produced fresh telemetry plus reliable source-over-ambient recovery.
 - Exact `0.0` deltas and repeated rounded values still showed up, which matches the result-skeptic warning pattern.
+- A follow-up rerun after the freshness-wait fix got farther before being interrupted.
+- That rerun no longer died on stale post-visibility heartbeat checks.
+- The first `140 Hz` pass still stayed flat or near-flat at the phone.
+- The `180 Hz` pass at `70` volume did not recover a usable source tone either.
+- The rerun was aborted by the user before completion, so there is no new final report yet.
 
 ## Decision
 - `done`
@@ -77,7 +82,8 @@ Every software-only source candidate stays flat, stale, or misrouted, so no trus
 The loop is now autonomous and bounded, but the current MacBook/JBL Flip 5/LG geometry still is not software-recoverable for source-only recovery.
 
 ## Next Step
-Use the failure report to tighten telemetry freshness handling and decide whether another hardware repositioning or a different source device is needed.
+Use the failure report and the interrupted rerun to decide whether to keep searching in software, switch source hardware, or change geometry.
 
 ## Notes
 The loop must stay hands-off once launched. No manual orchestration of prep, polling, or per-candidate retries.
+The interrupted follow-up rerun suggests freshness handling is better, but the phone still does not show a robust source tone in this geometry.
