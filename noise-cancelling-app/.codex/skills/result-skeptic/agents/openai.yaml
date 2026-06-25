@@ -1,0 +1,7 @@
+interface:
+  display_name: "Result Skeptic"
+  short_description: "Audit suspicious result patterns"
+  default_prompt: "Use $result-skeptic to review experiment or test results for suspicious exact values, especially repeated 0.0s, and require direct sanity checks before trusting the conclusion."
+
+policy:
+  allow_implicit_invocation: true
