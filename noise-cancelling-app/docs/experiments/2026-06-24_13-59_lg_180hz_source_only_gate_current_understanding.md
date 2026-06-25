@@ -44,6 +44,9 @@
 - The hardware moved again before the latest rebaseline.
 - The fresh post-move `140 Hz @ 0.12` rerun measured `-10.725202494735882 dB` source-tone delta.
 - The current setup still has no phone-visible `140 Hz` source condition.
+- The broader post-move sweep over `120`, `140`, `160`, and `180 Hz` at `0.12` and `0.18` found no passing candidate.
+- Every completed candidate stayed at `0.0 dB` source-over-ambient tone delta.
+- The `160 Hz @ 0.18` branch lit the anti path only and failed on source authority plus repeat stability.
 
 ## What Seems Non-Viable
 - Reusing the same `201.983 deg` basin.
@@ -72,6 +75,7 @@
 - The moved hardware setup likely changed the comparator enough that the old basin is no longer reliable.
 - The `124.4036 deg` family needs canonical screening before any separate promotion smoke.
 - The `124.4036 deg` family did not survive a dedicated smoke, so it should not be the next promotion path.
+- The current geometry now has an explicit failure report, not just missing positives.
 
 ## Algorithm Overview
 - Backtest promotion artifacts against source-only and canonical metrics.
@@ -111,6 +115,7 @@
 - [183-degree family search](</Users/axel/Dev/soundgen/noise-cancelling-app/docs/experiments/2026-06-24_14-05_lg_180hz_183deg_family_search.md>)
 - [349-degree family search](</Users/axel/Dev/soundgen/noise-cancelling-app/docs/experiments/2026-06-24_14-05_lg_180hz_349deg_family_search.md>)
 - [Post-move authority rebaseline](</Users/axel/Dev/soundgen/noise-cancelling-app/docs/experiments/2026-06-25_06-54_lg_140hz_post_move_authority_rebaseline.md>)
+- [Post-move authority broad sweep](</Users/axel/Dev/soundgen/noise-cancelling-app/docs/experiments/2026-06-25_06-59_lg_post_move_authority_broad_sweep.md>)
 
 ## Notes
 - The next milestone is restoring source authority on the current geometry.
@@ -121,3 +126,4 @@
 - The `124.4036 deg` family is the strongest moved-geometry branch so far, but it was not stable enough to keep.
 - The new authority-gate loop is in place and now writes a machine-readable recommendation report.
 - The corrected authority reruns show no viable `140 Hz` source on the current setup.
+- The broader sweep also failed, so the next milestone is physical re-placement, not algorithm tuning.

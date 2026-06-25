@@ -66,6 +66,9 @@ The source remains too weak, the anti path stays too far below source, the repea
 - The corrected `140 Hz @ 0.12` rerun also collapsed flat on the same geometry.
 - A fresh post-move `140 Hz @ 0.12` rebaseline gave `-10.725202494735882 dB` source-tone delta.
 - No corrected run produced a phone-visible source or anti path.
+- A broader post-move sweep over `120`, `140`, `160`, and `180 Hz` at `0.12` and `0.18` also failed.
+- Every completed candidate stayed at `0.0 dB` source-over-ambient tone delta.
+- The only anomaly was `160 Hz @ 0.18`, which lit the anti path only and failed repeat stability.
 
 ## Decision
 - `discard`
@@ -75,6 +78,7 @@ The source remains too weak, the anti path stays too far below source, the repea
 - The earlier `0.08` branch was not real authority.
 - The corrected target-tone path shows the blocker is physical source visibility.
 - The current geometry has no passing pre-search condition yet.
+- The current setup now has a clear machine-readable failure report with reject reasons.
 
 ## Next Step
 Re-establish one phone-visible source condition on the current geometry before any quiet-spot or `180 Hz` algorithm work resumes.
@@ -82,3 +86,4 @@ Re-establish one phone-visible source condition on the current geometry before a
 ## Notes
 - This goal is about finding the next viable condition, not tuning quiet-spot cancellation.
 - Hardware moved again before the final rebaseline, so older geometry-specific positives are stale.
+- The broad post-move sweep is recorded in `docs/experiments/2026-06-25_06-59_lg_post_move_authority_broad_sweep.md`.
