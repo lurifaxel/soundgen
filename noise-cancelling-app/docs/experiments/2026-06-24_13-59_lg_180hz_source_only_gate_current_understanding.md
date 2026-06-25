@@ -2,7 +2,7 @@
 
 ## Snapshot
 - Status: `active`
-- Last updated: `2026-06-24 15:36 UTC`
+- Last updated: `2026-06-25 06:37 UTC`
 - Scope: LG `180 Hz` hardware-calibrated final-hold gate, recent promotion backtests, and the current 180 Hz candidate search path
 
 ## What We Know
@@ -112,3 +112,7 @@
 - The `315 deg` family did not survive a fresh bounded smoke on the moved setup.
 - The `124.4036 deg` family is the strongest moved-geometry branch so far, but it still needs canonical screening.
 - The `124.4036 deg` family is the strongest moved-geometry branch so far, but it was not stable enough to keep.
+- The new authority-gate loop is in place and now writes a machine-readable recommendation report.
+- The current moved setup still has no durable authority pass.
+- The strongest new branch was `140 Hz` at `0.08` source amplitude, but the tone gate still failed on repeat stability and anti-vs-source gap.
+- Raising the anti target to `10 dB` did not rescue the branch.
