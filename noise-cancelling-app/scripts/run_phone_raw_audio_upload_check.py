@@ -131,7 +131,7 @@ def main() -> int:
 
     state = fetch_json(f"{args.server_url}/api/state")
     phone_server_run_dir = Path(state.get("run_dir_path") or prep_dir)
-    heartbeat = wait_for_phone_mic_meter_ready(args.server_url, timeout_sec=args.wait_sec)
+    heartbeat = wait_for_phone_mic_meter_ready(args.server_url, timeout_sec=args.wait_sec, require_fresh=True)
 
     capture_id = make_command_id("raw")
     capture_label = "upload_check_ambient"

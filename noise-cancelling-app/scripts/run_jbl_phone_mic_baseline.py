@@ -88,7 +88,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     run_dir.mkdir(parents=True, exist_ok=True)
 
     post_phone_command(args.server_url, build_mic_meter_command(True))
-    initial_status = wait_for_phone_mic_meter_ready(args.server_url)
+    initial_status = wait_for_phone_mic_meter_ready(args.server_url, require_fresh=True)
     if initial_status.get("screen") != "phone-noise-source":
         raise RuntimeError(f"phone is not on expected screen: {initial_status}")
     if initial_status.get("connection_state") != "connected":

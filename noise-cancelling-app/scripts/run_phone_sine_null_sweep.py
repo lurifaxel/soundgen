@@ -355,7 +355,7 @@ def main() -> int:
         )
 
     post_phone_command(server_url, build_mic_meter_command(True))
-    initial_status = wait_for_phone_mic_meter_ready(server_url)
+    initial_status = wait_for_phone_mic_meter_ready(server_url, require_fresh=True)
     server_state = fetch_json(f"{server_url}/api/state")
     phone_server_run_dir = Path(server_state.get("run_dir_path") or prep_run_dir)
 

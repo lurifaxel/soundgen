@@ -1,0 +1,5 @@
+# Current Goal: Figure out why the first source probe in the GUI works (phone sees visible measurements) while every try after does not. Find the bug and fix it. If it affects experiments (not part of the GUI work) fix it there as well. It may not be exactly true that the first source probe in the gui works, but it did at least one time. perhaps it is more after app restart it works? Take every proble where it doesn't find a measurement with a huge grain of salt. As long as all hardware is online and connected the sound should register at the phone.
+
+## Objective
+Figure out why the first source probe in the GUI works (phone sees visible measurements) while every try after does not. Find the bug and fix it. If it affects experiments (not part of the GUI work) fix
+it there as well. It may not be exactly true that the first source probe in the gui works, but it did at least one time. perhaps it is more after app restart it works? Take every proble where it doesn't find a measurement with a huge grain of salt. As long as all hardware is online and connected the sound should register at the phone.

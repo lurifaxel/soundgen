@@ -560,7 +560,7 @@ def run_health_diagnostic(args: argparse.Namespace) -> dict[str, Any]:
             target_tone_frequency_hz=float(args.health_frequency_hz),
         ),
     )
-    initial_status = wait_for_phone_mic_meter_ready(args.server_url)
+    initial_status = wait_for_phone_mic_meter_ready(args.server_url, require_fresh=True)
     if initial_status.get("screen") != "phone-noise-source":
         raise RuntimeError(f"phone is not on expected app screen: {initial_status}")
     if mic_rms_dbfs(initial_status) is None:
@@ -890,7 +890,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             target_tone_frequency_hz=float(frequencies[0]) if frequencies else None,
         ),
     )
-    initial_status = wait_for_phone_mic_meter_ready(args.server_url)
+    initial_status = wait_for_phone_mic_meter_ready(args.server_url, require_fresh=True)
     if initial_status.get("screen") != "phone-noise-source":
         raise RuntimeError(f"phone is not on expected app screen: {initial_status}")
     if mic_rms_dbfs(initial_status) is None:

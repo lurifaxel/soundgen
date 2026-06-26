@@ -526,7 +526,7 @@ def measure_tone_response(
             target_tone_frequency_hz=tone_frequency_hz,
         ),
     )
-    wait_for_phone_app_ready(server_url)
+    wait_for_phone_app_ready(server_url, require_fresh=True)
     wait_for_requested_mic_source(server_url, source, timeout_sec=30.0)
 
     tone_state = ToneState(tone_frequency_hz, 0.0, 0.0)
@@ -772,11 +772,11 @@ def build_prepare_command(args: argparse.Namespace, prep_dir: Path) -> list[str]
         "--server-port",
         str(args.server_port),
     ]
-    if not args.skip_phone_media_volume_calibration and args.phone_media_volume_steps_from_min is not None:
+    if not getattr(args, "skip_phone_media_volume_calibration", False) and getattr(args, "phone_media_volume_steps_from_min", None) is not None:
         cmd.extend(
             [
                 "--phone-media-volume-steps-from-min",
-                str(args.phone_media_volume_steps_from_min),
+                str(getattr(args, "phone_media_volume_steps_from_min", None)),
             ]
         )
     return cmd
@@ -804,7 +804,7 @@ def main() -> int:
 
     # Wait for phone
     print("Waiting for phone to be ready...")
-    wait_for_phone_app_ready(args.server_url, timeout_sec=args.wait_sec)
+    wait_for_phone_app_ready(args.server_url, timeout_sec=args.wait_sec, require_fresh=True)
 
     results = []
     for frequency_hz in args.frequencies:

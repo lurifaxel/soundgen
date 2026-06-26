@@ -518,8 +518,12 @@ def main() -> int:
 
     if not args.skip_prepare:
         prep_cmd = [sys.executable, str(PREPARE_SCRIPT)]
-        if not args.skip_phone_media_volume_calibration and args.phone_media_volume_steps_from_min is not None:
-            prep_cmd = inject_argument(prep_cmd, "--phone-media-volume-steps-from-min", str(args.phone_media_volume_steps_from_min))
+        if not getattr(args, "skip_phone_media_volume_calibration", False) and getattr(args, "phone_media_volume_steps_from_min", None) is not None:
+            prep_cmd = inject_argument(
+                prep_cmd,
+                "--phone-media-volume-steps-from-min",
+                str(getattr(args, "phone_media_volume_steps_from_min", None)),
+            )
         run_command(prep_cmd, label="prepare", verbose=args.verbose)
         prep_report_path = load_report_pointer(PREPARE_RUN_ROOT, "latest_setup_report.json")
         if prep_report_path is None:

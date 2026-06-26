@@ -1975,7 +1975,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         )
 
     post_phone_command(args.server_url, build_mic_meter_command(True))
-    initial_status = wait_for_phone_mic_meter_ready(args.server_url)
+    initial_status = wait_for_phone_mic_meter_ready(args.server_url, require_fresh=True)
     if initial_status.get("screen") != "phone-noise-source":
         raise RuntimeError(f"phone is not on expected app screen: {initial_status}")
     if not phone_mic_meter_is_ready(initial_status):
