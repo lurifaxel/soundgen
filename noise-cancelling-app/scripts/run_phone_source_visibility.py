@@ -5,10 +5,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
+import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 import sounddevice as sd
 
@@ -25,8 +28,53 @@ from run_phone_quiet_spot_search import (
     parse_float_list,
 )
 from src.phone_noise_lab import resolve_sounddevice_output_device_spec
+from src.phone_noise_lab import phone_app_is_ready
+from src.phone_noise_lab import phone_heartbeat_is_fresh
+from src.phone_noise_lab import wait_for_phone_app_ready
 from src.phone_noise_lab import wait_for_phone_mic_meter_ready
 from src.phone_lab_setup import ensure_macos_output_volume
+
+
+PREPARE_SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "prepare_phone_testbed.py"
+
+
+def _run_prepare_phone_testbed(*, server_url: str, output_dir: Path, mac_output_volume: int) -> dict[str, Any]:
+    parsed = urlparse(server_url)
+    port = int(parsed.port or 8765)
+    prep_dir = output_dir / "phone_testbed_prep"
+    prep_dir.mkdir(parents=True, exist_ok=True)
+    cmd = [
+        sys.executable,
+        str(PREPARE_SCRIPT),
+        "--server-url",
+        server_url,
+        "--public-base-url",
+        server_url,
+        "--server-port",
+        str(port),
+        "--adb-reverse-port",
+        str(port),
+        "--metro-port",
+        "8081",
+        "--mac-output-volume",
+        str(int(mac_output_volume)),
+        "--run-dir",
+        str(prep_dir),
+    ]
+    result = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if result.stdout:
+        print(result.stdout, end="" if result.stdout.endswith("\n") else "\n", flush=True)
+    if result.stderr:
+        print(result.stderr, end="" if result.stderr.endswith("\n") else "\n", flush=True)
+    if result.returncode != 0:
+        raise RuntimeError(f"phone testbed prep failed with code {result.returncode}")
+    return {
+        "ok": True,
+        "detail": "phone testbed prepared",
+        "returncode": result.returncode,
+        "command": cmd,
+        "run_dir": str(prep_dir),
+    }
 
 
 def run(args: argparse.Namespace) -> dict[str, Any]:
@@ -61,14 +109,26 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     mac_volume_result = ensure_macos_output_volume(args.mac_output_volume)
     print(f"mac output volume: {mac_volume_result}", flush=True)
 
+    initial_status = fetch_heartbeat(args.server_url)
+    if not phone_app_is_ready(initial_status) or not phone_heartbeat_is_fresh(initial_status):
+        print("phone state is stale or not ready; running phone testbed prep", flush=True)
+        prep_result = _run_prepare_phone_testbed(
+            server_url=args.server_url,
+            output_dir=run_dir,
+            mac_output_volume=args.mac_output_volume,
+        )
+        print(f"prep result: {prep_result}", flush=True)
+        initial_status = wait_for_phone_app_ready(args.server_url, require_fresh=True)
+    else:
+        initial_status = wait_for_phone_app_ready(args.server_url, require_fresh=True)
+
     post_phone_command(
         args.server_url,
         build_mic_meter_command(True, target_tone_frequency_hz=args.source_frequency_hz),
     )
-    initial_status = fetch_heartbeat(args.server_url)
     if initial_status.get("screen") != "phone-noise-source":
         raise RuntimeError(f"phone is not on expected app screen: {initial_status}")
-    initial_status = wait_for_phone_mic_meter_ready(args.server_url)
+    initial_status = wait_for_phone_mic_meter_ready(args.server_url, require_fresh=True)
 
     source_state = ToneState(args.source_frequency_hz, 0.0, 0.0)
     all_samples: list[dict[str, Any]] = []

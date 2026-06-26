@@ -8,6 +8,11 @@ import urllib.request
 from dataclasses import dataclass, asdict
 from pathlib import Path
 
+try:
+    from src.phone_noise_lab import phone_heartbeat_is_fresh
+except ImportError:  # pragma: no cover - supports direct imports from ``src/`` scripts
+    from phone_noise_lab import phone_heartbeat_is_fresh
+
 
 EXPECTED_PHONE_PACKAGE = "com.anonymous.phonenoisesource"
 EXPECTED_PHONE_ACTIVITY_HINT = "MainActivity"
@@ -155,8 +160,14 @@ def run_phone_lab_preflight(
         checks.append(PreflightCheck("adb reverse", False, "adb not available"))
         checks.append(PreflightCheck("phone foreground", False, "adb not available"))
 
-    heartbeat_ok, heartbeat_detail, _ = _read_phone_heartbeat(server_url)
+    heartbeat_ok, heartbeat_detail, heartbeat_status = _read_phone_heartbeat(server_url)
     checks.append(PreflightCheck("phone heartbeat", heartbeat_ok, heartbeat_detail))
+    if heartbeat_ok and isinstance(heartbeat_status, dict):
+        fresh_ok = phone_heartbeat_is_fresh(heartbeat_status)
+        fresh_detail = heartbeat_detail if fresh_ok else f"stale heartbeat: {heartbeat_detail}"
+        checks.append(PreflightCheck("phone heartbeat fresh", fresh_ok, fresh_detail))
+    else:
+        checks.append(PreflightCheck("phone heartbeat fresh", False, heartbeat_detail))
 
     return PreflightResult(
         ok=all(check.ok for check in checks),
