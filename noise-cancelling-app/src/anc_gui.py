@@ -921,9 +921,6 @@ class AncLabApp(tk.Tk):
         if handle is not None and handle.process.poll() is None:
             self._log("speaker source probe already running.")
             return
-        if not self._prepare_phone_demo():
-            self.phone_source_probe_status.set("Phone path is not ready yet; probe not started.")
-            return
         try:
             cmd, run_dir = self._phone_source_probe_cmd()
         except Exception as exc:
