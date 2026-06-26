@@ -1,30 +1,49 @@
-Ideal outcome: Mac and Android app that uses noise cancelling to meaningfully reduces noise levels for the user whilst at their computer.
+# Agent Instructions
 
-## Working Philosophy
+Goal: build a Mac and Android noise-cancelling POC that measurably reduces noise for a user at their computer.
 
-Keep the ideal outcome, workflow directive and milestones at the top of the README.md top of mind at all times. If plans or proposals that aren't aligned with those items surface, ask the user if they have changed their mind and if the README.md file should be updated before starting the work.
+Use `README.md` as the source of truth for milestones, prerequisites, and run commands.
 
-- Commit and push changes to main after every experiment.
-- Prefer deterministic, repeatable workflows over interactive or ad hoc ones.
-- Optimize for automatable setup, bounded runs, and concise post-run artifacts.
-- Make the happy path as easy and predictable as possible so experiments cost fewer tokens and require less supervision.
-- Always look for ways to simplify the harness, reduce runtime, reduce supervision, and cut token cost.
-- If a task can be turned into a one-shot command, wrapper, or checklist step, do that before relying on manual oversight.
-- Use the relevant test suite as the default verification step for any code change, and rerun it after edits before claiming the change is done.
-- Keep experiment inputs, outputs, and calibration data explicit so future runs can be reproduced without guesswork.
-- When a procedure is still noisy or manual, improve the harness or note the limitation rather than compensating with more supervision.
-- Larger changes require an Architecture Decision Record. Fill in the `madr-template.md` and place in `docs/adrs`
-- Commit and push after implementation or documentation changes to not lose history
+## Operating Rules
 
+- Prefer deterministic, repeatable, one-shot workflows.
+- Keep experiment setup, inputs, outputs, and calibration explicit.
+- Reduce runtime, supervision, and token cost when possible.
+- Improve noisy manual procedures instead of working around them.
+- Verify code changes with the relevant test suite before completion.
+- Create an ADR in `docs/adrs/` for larger design changes.
+- Commit and push implementation, experiment, and documentation changes.
 
-Before starting the GUI, the phone app, or any experiment run, make sure the runtime prerequisites are already in place. Use the README prerequisite sections as the source of truth and do not guess. The concrete checklist lives in `README.md` under `Prerequisites` and in `mobile/phone-noise-source/README.md` under `Prerequisites` and `Android build prerequisites`:
-- For the Mac prototype / GUI / experiments: `.venv` is active, Python dependencies are installed, and the required Mac audio devices are visible.
-- For the Android phone app: the supported Node version is active, `adb` and the Android SDK are on `PATH`, and USB debugging is enabled on the phone.
-- For the phone-to-Mac demo path: the phone can reach the Mac server URL you plan to use (`adb reverse` with `http://127.0.0.1:8765` or a LAN URL), and the phone app is on the expected screen before any run starts.
-- Use `./.venv/bin/python scripts/prepare_phone_testbed.py` as the deterministic prep step for phone/Mac demo runs. It should route the Mac output, configure `adb reverse`, start or reuse the phone server and Metro, launch the Android dev client, enable the mic meter, and verify the phone heartbeat before the actual experiment begins.
-- If any prerequisite is missing, set it up before running anything; if you cannot confirm it from the README or the current shell/device state, stop and ask the user rather than assuming.
+## Before Runs
 
-Before starting or changing an experiment, create or update a brief markdown note under `docs/experiments/` using the standard template.
-Name experiment notes as `YYYY-MM-DD_HH-MM_<readable-slug>.md` using the experiment start time in UTC, with the timestamp first and the human-readable slug after it.
+Before starting the GUI, phone app, or experiments, verify prerequisites from `README.md`.
 
-Whenever the active goal changes materially, or the current goal is completed, aborted, or deemed impossible, create or update a dated goal snapshot under `docs/experiments/` using the same filename style: `YYYY-MM-DD_HH-MM_<readable-slug>.md`, based on the current_goal_template.
+For phone/Mac runs, use:
+
+```bash
+./.venv/bin/python scripts/prepare_phone_testbed.py
+```
+
+If prerequisites cannot be confirmed, stop and ask.
+
+## Experiment Notes
+
+Before starting or changing an experiment, create or update a note in `docs/experiments/`.
+
+Use this filename format:
+
+```text
+YYYY-MM-DD_HH-MM_<readable-slug>.md
+```
+
+Use UTC for the timestamp.
+
+When the active goal changes, completes, aborts, or becomes impossible, update a dated goal snapshot.
+
+## Git Workflow
+
+- Check `git status --short` before staging.
+- Stage only files changed for the current task.
+- Leave unrelated user changes untouched.
+- Commit with a concise message that names the intent.
+- Push the current branch after the commit succeeds.
