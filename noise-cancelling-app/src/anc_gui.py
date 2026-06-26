@@ -172,13 +172,43 @@ def format_phone_source_visibility_report_lines(report: dict[str, object]) -> li
         visible_text = ", ".join(f"{float(value):.3f}" for value in visible_amplitudes if isinstance(value, (int, float)))
     else:
         visible_text = "none"
+
+    def format_value(value: object, *, precision: int | None = None) -> str:
+        if isinstance(value, bool):
+            return "True" if value else "False"
+        if isinstance(value, (int, float)):
+            if precision is None:
+                return f"{float(value)}"
+            return f"{float(value):.{precision}f}"
+        if value is None:
+            return "none"
+        return str(value)
+
+    rows = [
+        ("Source output device", source_name, None),
+        ("Probe frequency (Hz)", frequency_hz, 1),
+        ("Tone volume", amplitude, 3),
+        ("Mac output volume", mac_volume, 0),
+        ("Phone source RMS (dBFS)", source_rms_dbfs, 3),
+        ("Phone source tone (dBFS)", source_tone_dbfs, 3),
+        ("Ambient RMS (dBFS)", ambient_rms_dbfs, 3),
+        ("Ambient tone (dBFS)", ambient_tone_dbfs, 3),
+        ("Tone delta (dB)", tone_delta_db, 3),
+        ("RMS delta (dB)", rms_delta_db, 3),
+        ("Visible", visible, None),
+        ("Visible amplitudes", visible_text, None),
+    ]
+    desc_width = max(len(label) for label, _value, _precision in rows)
+    header = f"{'Description':<{desc_width}} | Value"
+    separator = f"{'-' * desc_width}-+-{'-' * 5}"
     return [
-        "Phone source probe finished: "
-        f"{source_name} @ {frequency_hz:.1f} Hz, amp {amplitude:.3f}, "
-        f"mac volume={mac_volume}, phone source rms={source_rms_dbfs} dBFS, phone source tone={source_tone_dbfs} dBFS, "
-        f"ambient rms={ambient_rms_dbfs} dBFS, ambient tone={ambient_tone_dbfs} dBFS, "
-        f"tone delta={tone_delta_db} dB, rms delta={rms_delta_db} dB, visible={bool(visible)}.",
-        f"Visible amplitudes: {visible_text}.",
+        "Speaker source probe results:",
+        header,
+        separator,
+        *[
+            f"{label:<{desc_width}} | {format_value(value, precision=precision)}"
+            for label, value, precision in rows
+        ],
     ]
 
 

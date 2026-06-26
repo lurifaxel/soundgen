@@ -116,10 +116,14 @@ def test_format_phone_source_visibility_report_lines_reports_tone_delta() -> Non
         }
     )
 
-    assert any("JBL Flip 5" in line for line in lines)
-    assert any("mac volume=70" in line for line in lines)
-    assert any("phone source rms=-32.5 dBFS" in line for line in lines)
-    assert any("phone source tone=-24.0 dBFS" in line for line in lines)
-    assert any("tone delta=9.5" in line for line in lines)
-    assert any("visible=True" in line for line in lines)
-    assert any("Visible amplitudes: 0.060" in line for line in lines)
+    assert lines[0] == "Speaker source probe results:"
+    assert any(line.startswith("Description") and "| Value" in line for line in lines)
+    assert any("Source output device" in line and "JBL Flip 5" in line for line in lines)
+    assert any("Probe frequency (Hz)" in line and "140.0" in line for line in lines)
+    assert any("Tone volume" in line and "0.060" in line for line in lines)
+    assert any("Mac output volume" in line and "70" in line for line in lines)
+    assert any("Phone source RMS (dBFS)" in line and "-32.500" in line for line in lines)
+    assert any("Phone source tone (dBFS)" in line and "-24.000" in line for line in lines)
+    assert any("Tone delta (dB)" in line and "9.500" in line for line in lines)
+    assert any("Visible" in line and "True" in line for line in lines)
+    assert any("Visible amplitudes" in line and "0.060" in line for line in lines)
