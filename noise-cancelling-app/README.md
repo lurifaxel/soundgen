@@ -39,7 +39,7 @@ Before starting the GUI, the phone app, or any experiment run, make sure the run
 - Make sure the Mac phone server or measurement runner is already running before the phone tries to connect
 - The GUI device dropdowns are Mac audio devices only; the phone itself is controlled over the server URL, not selected as an audio device
 - The GUI and the phone-runner now share a preflight check that verifies `adb`, `adb reverse`, the phone app foreground screen, and the phone heartbeat before a run is allowed to proceed
-- For a deterministic one-shot prep of the whole testbed, run `./.venv/bin/python scripts/prepare_phone_testbed.py` before the experiment. It routes the Mac output, configures `adb reverse`, starts or reuses the phone server and Metro, launches the Android dev client, enables the mic meter, and verifies the phone heartbeat before you start the real test.
+- For a deterministic one-shot prep of the whole testbed, run `./.venv/bin/python scripts/prepare_phone_testbed.py` before the experiment. It routes the Mac output, configures `adb reverse`, starts or reuses the phone server and Metro, launches the Android dev client, enables the mic meter, and verifies the phone heartbeat before you start the real test. If you need repeatable phone loudness, pass `--phone-media-volume-steps-from-min N`; that controls Android `STREAM_MUSIC`, which may sync with the JBL over Bluetooth absolute volume, but it is not a guaranteed direct JBL hardware-volume control.
 - For a deterministic phone reload after changing the React Native app, run `./.venv/bin/python scripts/reload_phone_testbed.py`. It reuses the same prep flow but forces a clean Metro cache so the phone picks up JS changes predictably.
 - For the one-command phone/Mac experiment path, run `./.venv/bin/python scripts/run_phone_experiment.py --source-output-device <id> --anti-output-device <id> -- <experiment command>`. It prepares the testbed, runs the authority diagnostic, executes the experiment command, and prints a short final summary from the produced `report.json`.
 
@@ -205,12 +205,12 @@ The GUI gives you:
 - device selectors for input/output routing
 - a speaker source probe card that lets you pick an output device, set tone volume and Mac output volume, and read the phone-side dB delta
 
-The probe uses two software loudness controls:
+The probe uses three loudness controls:
 
 - `Tone volume` changes the generated tone amplitude before playback.
 - For JBL source runs, this is the source loudness knob. It maps to the generated `--source-amplitude`.
 - `Mac output volume` changes the macOS system output level before the tone reaches the selected speaker.
-- The JBL itself does not expose a separate software volume control in the current toolchain, so any speaker-side knob remains a manual hardware setting.
+- `Phone media volume` is the Android media stream volume on the connected phone. It is set by the prep script or `scripts/set_phone_media_volume.py`, and may track the JBL if Bluetooth absolute volume is active.
 - The probe report shows the absolute phone-side `rms_mean_dbfs` and `tone_mag_mean_dbfs`, plus the delta against ambient.
 - The probe also enables the phone mic meter automatically before measuring and disables it afterward.
 - The probe measures the exact requested frequency bin, not the generic low-frequency fallback, so the `tone delta` reflects the selected probe tone.
@@ -219,7 +219,8 @@ For the actual source scripts:
 
 - `--source-amplitude` is the JBL source tone level.
 - `--mac-output-volume` is the Mac system loudness used by the speaker probe.
-- Use both when you want the source to be audible and the phone-side dB result to be meaningful.
+- `--phone-media-volume-steps-from-min` sets Android media volume steps from minimum during prep, when enabled.
+- Use these together when you want the source to be audible and the phone-side dB result to be meaningful.
 
 It also has a phone-tone control card:
 

@@ -309,6 +309,22 @@ def build_mic_meter_command(
     }
 
 
+def build_media_volume_command(
+    steps_from_min: int,
+    *,
+    settle_ms: int = 100,
+    command_id: str | None = None,
+) -> dict[str, object]:
+    return {
+        "command_id": command_id or make_command_id("media_volume"),
+        "kind": "set_media_volume_steps_from_min",
+        "stream": "STREAM_MUSIC",
+        "steps_from_min": int(steps_from_min),
+        "settle_ms": int(settle_ms),
+        "created_utc": utc_timestamp(),
+    }
+
+
 def post_phone_command(server_url: str, payload: dict[str, object], timeout_sec: float = 10.0) -> dict[str, object]:
     data = json.dumps(payload).encode("utf-8")
     request = urllib.request.Request(

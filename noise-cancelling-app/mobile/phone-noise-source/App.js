@@ -10,6 +10,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { NativeModules } from "react-native";
 import {
   requestRecordingPermissionsAsync,
   setAudioModeAsync,
@@ -51,6 +52,10 @@ function isMicMeterCommand(command) {
   return command && command.kind === "enable_mic_meter";
 }
 
+function isMediaVolumeCommand(command) {
+  return command && command.kind === "set_media_volume_steps_from_min";
+}
+
 function micMeterToneFrequencyHz(command) {
   if (!command || typeof command !== "object") {
     return null;
@@ -64,6 +69,14 @@ function micMeterToneFrequencyHz(command) {
     return Number.isFinite(toneFrequency) && toneFrequency > 0 ? toneFrequency : null;
   }
   return null;
+}
+
+function mediaVolumeStepsFromMin(command) {
+  if (!isMediaVolumeCommand(command)) {
+    return null;
+  }
+  const direct = Number(command.steps_from_min);
+  return Number.isFinite(direct) ? direct : null;
 }
 
 function normalizeRawCaptureConfig(rawCaptureConfig) {
@@ -84,6 +97,27 @@ function normalizeRawCaptureConfig(rawCaptureConfig) {
     sample_rate: Number.isFinite(sampleRate) && sampleRate > 0 ? sampleRate : 48000,
     target_duration_sec: targetDurationSec,
     target_sample_count: Math.max(1, Math.round(targetDurationSec * (Number.isFinite(sampleRate) && sampleRate > 0 ? sampleRate : 48000))),
+  };
+}
+
+function normalizeMediaVolumeResult(result) {
+  if (!result || typeof result !== "object") {
+    return null;
+  }
+  return {
+    ok: Boolean(result.ok),
+    detail: String(result.detail || ""),
+    stream: String(result.stream || "STREAM_MUSIC"),
+    requested_steps_from_min: Number(result.requested_steps_from_min ?? 0),
+    min_volume: Number(result.min_volume ?? 0),
+    max_volume: Number(result.max_volume ?? 0),
+    initial_volume: Number(result.initial_volume ?? 0),
+    target_volume: Number(result.target_volume ?? 0),
+    final_volume: Number(result.final_volume ?? 0),
+    settle_ms: Number(result.settle_ms ?? 0),
+    method: String(result.method || ""),
+    method_detail: String(result.method_detail || ""),
+    command_id: String(result.command_id || ""),
   };
 }
 
@@ -951,6 +985,21 @@ export default function App() {
     detail: "Mic meter disabled while we stabilize the phone app.",
     raw_audio_capture: null,
   });
+  const [mediaVolumeStatus, setMediaVolumeStatus] = useState({
+    ok: false,
+    detail: "Media volume calibration not run yet.",
+    stream: "STREAM_MUSIC",
+    requested_steps_from_min: 0,
+    min_volume: null,
+    max_volume: null,
+    initial_volume: null,
+    target_volume: null,
+    final_volume: null,
+    settle_ms: null,
+    method: null,
+    method_detail: null,
+    command_id: null,
+  });
   const [micMeterEnabled, setMicMeterEnabled] = useState(false);
 
   const player = useAudioPlayer(null);
@@ -960,6 +1009,7 @@ export default function App() {
   const audioPrimePromiseRef = useRef(null);
   const playingRef = useRef(false);
   const micStatusRef = useRef(micStatus);
+  const mediaVolumeStatusRef = useRef(mediaVolumeStatus);
   const pcmRuntimeInfoRef = useRef({
     js_marker: PCM_MIC_JS_MARKER,
     expected_native_marker: PCM_MIC_EXPECTED_NATIVE_MARKER,
@@ -971,6 +1021,10 @@ export default function App() {
   useEffect(() => {
     micStatusRef.current = micStatus;
   }, [micStatus]);
+
+  useEffect(() => {
+    mediaVolumeStatusRef.current = mediaVolumeStatus;
+  }, [mediaVolumeStatus]);
 
   useEffect(() => {
     let cancelled = false;
@@ -992,6 +1046,67 @@ export default function App() {
     setPlaying(false);
     player.loop = false;
     player.pause();
+  }
+
+  async function setMediaVolumeFromCommand(command) {
+    const native = NativeModules.PhoneMediaVolume;
+    const steps = mediaVolumeStepsFromMin(command);
+    if (!native || typeof native.setMediaVolumeStepsFromMin !== "function") {
+      const next = {
+        ok: false,
+        detail: "PhoneMediaVolume native module unavailable",
+        stream: "STREAM_MUSIC",
+        requested_steps_from_min: steps ?? 0,
+        min_volume: null,
+        max_volume: null,
+        initial_volume: null,
+        target_volume: null,
+        final_volume: null,
+        settle_ms: Number(command?.settle_ms ?? 100),
+        method: "unavailable",
+        method_detail: null,
+        command_id: command?.command_id || null,
+      };
+      mediaVolumeStatusRef.current = next;
+      setMediaVolumeStatus(next);
+      return next;
+    }
+    try {
+      const raw = await native.setMediaVolumeStepsFromMin(
+        Number.isFinite(steps) ? Math.trunc(steps) : 0,
+        Number.isFinite(Number(command?.settle_ms)) ? Math.trunc(Number(command.settle_ms)) : 100,
+      );
+      const next = normalizeMediaVolumeResult(raw) || {
+        ok: false,
+        detail: "native module returned no result",
+      };
+      const withCommand = {
+        ...next,
+        command_id: command?.command_id || next.command_id || null,
+      };
+      mediaVolumeStatusRef.current = withCommand;
+      setMediaVolumeStatus(withCommand);
+      return withCommand;
+    } catch (error) {
+      const next = {
+        ok: false,
+        detail: String(error?.message || error),
+        stream: "STREAM_MUSIC",
+        requested_steps_from_min: steps ?? 0,
+        min_volume: null,
+        max_volume: null,
+        initial_volume: null,
+        target_volume: null,
+        final_volume: null,
+        settle_ms: Number(command?.settle_ms ?? 100),
+        method: "error",
+        method_detail: String(error?.message || error),
+        command_id: command?.command_id || null,
+      };
+      mediaVolumeStatusRef.current = next;
+      setMediaVolumeStatus(next);
+      return next;
+    }
   }
 
   async function sendHeartbeat(url, state) {
@@ -1023,6 +1138,7 @@ export default function App() {
             active_mic_config: micStatusRef.current.active_mic_config || null,
             audio_effects: micStatusRef.current.audio_effects || null,
           },
+          media_volume: mediaVolumeStatusRef.current,
         }),
       });
     } catch {
@@ -1164,6 +1280,8 @@ export default function App() {
           setMicMeterFromCommand(true);
         } else if (state.current_command?.kind === "disable_mic_meter") {
           setMicMeterFromCommand(false);
+        } else if (isMediaVolumeCommand(state.current_command)) {
+          await setMediaVolumeFromCommand(state.current_command);
         } else if (state.current_command?.kind === "stop") {
           await stopPlayback();
           setConnectionDetail("Received stop command from Mac.");
@@ -1213,6 +1331,8 @@ export default function App() {
           setMicMeterFromCommand(true);
         } else if (state.current_command?.kind === "disable_mic_meter") {
           setMicMeterFromCommand(false);
+        } else if (isMediaVolumeCommand(state.current_command)) {
+          void setMediaVolumeFromCommand(state.current_command);
         } else if (state.current_command?.kind === "stop") {
           void stopPlayback();
           setConnectionDetail("Received stop command from Mac.");
@@ -1384,9 +1504,20 @@ export default function App() {
             <>
               <Text style={styles.commandTitle}>{stateSummary.kind}</Text>
               <Text style={styles.commandLine}>Command id: {stateSummary.command_id}</Text>
-              <Text style={styles.commandLine}>Tone: {Number(stateSummary.frequency_hz || 0).toFixed(1)} Hz</Text>
-              <Text style={styles.commandLine}>Amplitude: {Number(stateSummary.amplitude || 0).toFixed(2)}</Text>
-              <Text style={styles.commandLine}>Audio URL: {stateSummary.audio_url || "<none>"}</Text>
+              {isPlayToneCommand(stateSummary) ? (
+                <>
+                  <Text style={styles.commandLine}>Tone: {Number(stateSummary.frequency_hz || 0).toFixed(1)} Hz</Text>
+                  <Text style={styles.commandLine}>Amplitude: {Number(stateSummary.amplitude || 0).toFixed(2)}</Text>
+                  <Text style={styles.commandLine}>Audio URL: {stateSummary.audio_url || "<none>"}</Text>
+                </>
+              ) : null}
+              {isMediaVolumeCommand(stateSummary) ? (
+                <>
+                  <Text style={styles.commandLine}>Stream: {stateSummary.stream || "STREAM_MUSIC"}</Text>
+                  <Text style={styles.commandLine}>Steps from min: {String(stateSummary.steps_from_min ?? 0)}</Text>
+                  <Text style={styles.commandLine}>Settle: {String(stateSummary.settle_ms ?? 0)} ms</Text>
+                </>
+              ) : null}
               <Text style={styles.commandLine}>Last command change: {formatTimestamp(lastCommandChangeAt)}</Text>
             </>
           ) : (
@@ -1404,6 +1535,9 @@ export default function App() {
           <Text style={styles.commandLine}>Last sync: {formatTimestamp(lastStateRefreshAt)}</Text>
           <Text style={styles.commandLine}>Server base URL: {String(currentState?.base_url || serverUrl)}</Text>
           <Text style={styles.commandLine}>Command log file: {String(currentState?.command_log_file || "phone_command_log.jsonl")}</Text>
+          <Text style={styles.commandLine}>
+            Media volume: {mediaVolumeStatus.ok ? `${String(mediaVolumeStatus.final_volume ?? "<none>")} / ${String(mediaVolumeStatus.target_volume ?? "<none>")} (${mediaVolumeStatus.method || "unknown"})` : mediaVolumeStatus.detail}
+          </Text>
           <Text style={styles.commandLine}>
             Mic meter: {micStatus.detail}
           </Text>

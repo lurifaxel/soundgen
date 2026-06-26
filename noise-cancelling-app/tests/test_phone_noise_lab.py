@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 from src.phone_noise_lab import (
     build_mic_meter_command,
+    build_media_volume_command,
     build_phone_tone_command,
     generate_tone_wave,
     phone_app_is_ready,
@@ -192,6 +193,16 @@ def test_build_mic_meter_command_handles_missing_mic_config() -> None:
     assert command["kind"] == "disable_mic_meter"
     assert command["enabled"] is False
     assert command["mic_config"] is None
+
+
+def test_build_media_volume_command_includes_requested_steps() -> None:
+    command = build_media_volume_command(10, settle_ms=150, command_id="media_test")
+
+    assert command["kind"] == "set_media_volume_steps_from_min"
+    assert command["stream"] == "STREAM_MUSIC"
+    assert command["steps_from_min"] == 10
+    assert command["settle_ms"] == 150
+    assert command["command_id"] == "media_test"
 
 
 def test_phone_app_is_ready_requires_screen_connection_audio_and_meter() -> None:

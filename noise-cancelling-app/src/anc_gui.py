@@ -55,6 +55,10 @@ def _macos_switch_audio_source_name() -> str | None:
     return tool
 
 
+def build_macos_output_route_cmd(tool: str, device_name: str) -> list[str]:
+    return [tool, "-s", device_name]
+
+
 def format_phone_tone_measurement_lines(stats: dict[str, object], frequency_hz: float) -> list[str]:
     before = stats.get("before", {})
     during = stats.get("during", {})
@@ -131,6 +135,17 @@ def build_phone_source_visibility_cmd(
         str(float(min_tone_delta_db)),
         "--output-dir",
         str(output_dir),
+    ]
+
+
+def build_phone_media_volume_cmd(*, server_url: str, steps_from_min: int) -> list[str]:
+    return [
+        sys.executable,
+        str(ROOT / "scripts" / "set_phone_media_volume.py"),
+        "--server-url",
+        server_url,
+        "--steps-from-min",
+        str(int(steps_from_min)),
     ]
 
 
@@ -240,6 +255,7 @@ class AncLabApp(tk.Tk):
         self.phone_lab_amplitude = tk.DoubleVar(value=0.2)
         self.phone_lab_duration = tk.DoubleVar(value=10.0)
         self.phone_lab_sample_rate = tk.IntVar(value=48000)
+        self.phone_media_volume_steps_from_min = tk.IntVar(value=10)
         self.phone_source_probe_output = tk.StringVar()
         self.phone_source_probe_frequency = tk.DoubleVar(value=140.0)
         self.phone_source_probe_amplitude = tk.DoubleVar(value=0.06)
@@ -411,6 +427,7 @@ class AncLabApp(tk.Tk):
         self._slider(card, "Tone amplitude", self.phone_lab_amplitude, 0.0, 1.0, 0.01)
         self._slider(card, "Tone duration (sec)", self.phone_lab_duration, 0.25, 20.0, 0.25)
         self._slider(card, "Sample rate", self.phone_lab_sample_rate, 8000, 96000, 1000, is_int=True)
+        self._slider(card, "Media volume steps from min", self.phone_media_volume_steps_from_min, 0, 15, 1, is_int=True)
         url_row = ttk.Frame(card)
         url_row.pack(fill="x", pady=(4, 2))
         ttk.Label(url_row, text="Public phone URL").pack(anchor="w")
@@ -426,7 +443,10 @@ class AncLabApp(tk.Tk):
         btn_row2 = ttk.Frame(card)
         btn_row2.pack(fill="x", pady=(6, 0))
         ttk.Button(btn_row2, text="Stop tone", command=self.stop_phone_tone).pack(side="left", expand=True, fill="x", padx=(0, 6))
-        ttk.Button(btn_row2, text="Stop phone server", command=self.stop_phone_server).pack(side="left", expand=True, fill="x")
+        ttk.Button(btn_row2, text="Set media volume", command=self.run_phone_media_volume_calibration).pack(side="left", expand=True, fill="x")
+        btn_row3 = ttk.Frame(card)
+        btn_row3.pack(fill="x", pady=(6, 0))
+        ttk.Button(btn_row3, text="Stop phone server", command=self.stop_phone_server).pack(side="left", expand=True, fill="x")
 
     def _build_phone_source_probe_card(self, parent: tk.Widget) -> None:
         card = self._card(parent, "Speaker source probe")
@@ -453,6 +473,10 @@ class AncLabApp(tk.Tk):
         self._slider(card, "Poll (sec)", self.phone_source_probe_poll, 0.1, 1.0, 0.05)
         self._slider(card, "Visible threshold (dB)", self.phone_source_probe_min_tone_delta, 0.0, 12.0, 0.1, precision=1)
         self._slider(card, "Sample rate", self.phone_source_probe_sample_rate, 8000, 96000, 1000, is_int=True)
+        route_row = ttk.Frame(card)
+        route_row.pack(fill="x", pady=(6, 0))
+        ttk.Button(route_row, text="Route Mac to JBL Flip 5", command=self.route_mac_output_to_jbl).pack(side="left", expand=True, fill="x", padx=(0, 6))
+        ttk.Button(route_row, text="Route Mac to MacBook speakers", command=self.route_mac_output_to_macbook).pack(side="left", expand=True, fill="x")
         ttk.Label(card, textvariable=self.phone_source_probe_status, wraplength=360).pack(anchor="w", pady=(6, 6))
         btn_row = ttk.Frame(card)
         btn_row.pack(fill="x")
@@ -688,13 +712,16 @@ class AncLabApp(tk.Tk):
     def _ensure_human_audible_default_output(self, speaker_index: int) -> None:
         if speaker_index < 0:
             return
+        self._set_macos_output_device("MacBook Pro Speakers")
+
+    def _set_macos_output_device(self, device_name: str) -> None:
         tool = _macos_switch_audio_source_name()
         if tool is None:
             self._log("SwitchAudioSource not found; leaving the Mac output route unchanged.")
             return
         try:
             result = subprocess.run(
-                [tool, "-s", "MacBook Pro Speakers"],
+                build_macos_output_route_cmd(tool, device_name),
                 cwd=str(ROOT),
                 capture_output=True,
                 text=True,
@@ -702,12 +729,12 @@ class AncLabApp(tk.Tk):
                 check=True,
             )
             detail = (result.stdout or result.stderr or "ok").strip()
-            self._log(f"Set Mac system output to MacBook Pro Speakers ({detail})")
+            self._log(f"Set Mac system output to {device_name} ({detail})")
         except subprocess.CalledProcessError as exc:
             detail = (exc.stdout or exc.stderr or str(exc)).strip()
-            self._log(f"Could not set Mac system output to MacBook Pro Speakers: {detail}")
+            self._log(f"Could not set Mac system output to {device_name}: {detail}")
         except Exception as exc:  # pragma: no cover - defensive startup path
-            self._log(f"Could not set Mac system output to MacBook Pro Speakers: {exc}")
+            self._log(f"Could not set Mac system output to {device_name}: {exc}")
 
     def _set_quiet_spot_device_defaults(self) -> None:
         source_index = self._find_device_index_by_hint("jbl", "flip")
@@ -835,8 +862,8 @@ class AncLabApp(tk.Tk):
         self._stop_process("noise")
 
     def start_anc(self) -> None:
-        if self.anc_mode.get() == "phone_reference" and not self._phone_preflight_is_ready():
-            self._log("Not starting ANC because the phone app is not on the expected screen yet.")
+        if self.anc_mode.get() == "phone_reference" and not self._prepare_phone_demo():
+            self._log("Not starting ANC because the phone prep did not complete.")
             return
         self._start_process("anc", self._base_anc_cmd(), "anc")
 
@@ -1117,10 +1144,41 @@ class AncLabApp(tk.Tk):
             raw = response.read().decode("utf-8")
         return json.loads(raw)
 
+    def _phone_testbed_prep_cmd(self) -> list[str]:
+        server_url = self.phone_lab_public_url.get().strip().rstrip("/") or "http://127.0.0.1:8765"
+        self.phone_lab_public_url.set(server_url)
+        cmd = [
+            sys.executable,
+            str(ROOT / "scripts" / "prepare_phone_testbed.py"),
+            "--server-url",
+            server_url,
+            "--public-base-url",
+            server_url,
+            "--server-port",
+            str(int(self.phone_lab_port.get())),
+            "--adb-reverse-port",
+            str(int(self.phone_lab_port.get())),
+            "--metro-port",
+            "8081",
+            "--mac-output-volume",
+            str(int(self.phone_source_probe_mac_volume.get())),
+            "--run-dir",
+            str(ROOT / "runs" / "phone_testbed_gui"),
+        ]
+        return cmd
+
+    def _phone_media_volume_cmd(self) -> list[str]:
+        server_url = self.phone_lab_public_url.get().strip().rstrip("/") or "http://127.0.0.1:8765"
+        self.phone_lab_public_url.set(server_url)
+        return build_phone_media_volume_cmd(
+            server_url=server_url,
+            steps_from_min=int(self.phone_media_volume_steps_from_min.get()),
+        )
+
     def play_phone_tone(self) -> None:
         self._ensure_adb_reverse(int(self.phone_lab_port.get()))
-        if not self._phone_preflight_is_ready():
-            self._log("Not sending play_tone because the phone app is not ready yet.")
+        if not self._prepare_phone_demo():
+            self._log("Not sending play_tone because the phone prep did not complete.")
             return
         frequency = float(self.phone_lab_frequency.get())
         amplitude = float(self.phone_lab_amplitude.get())
@@ -1201,17 +1259,85 @@ class AncLabApp(tk.Tk):
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError, ValueError) as exc:
             self._log(f"Failed to stop phone tone: {exc}")
 
+    def run_phone_media_volume_calibration(self) -> None:
+        threading.Thread(target=self._run_phone_media_volume_calibration, daemon=True).start()
+
+    def _run_phone_media_volume_calibration(self) -> None:
+        if not self._prepare_phone_demo():
+            self._log("Not running media volume calibration because the phone prep did not complete.")
+            return
+        cmd = self._phone_media_volume_cmd()
+        self._log(f"Running phone media volume calibration: {' '.join(cmd)}")
+        try:
+            result = subprocess.run(
+                cmd,
+                cwd=str(ROOT),
+                capture_output=True,
+                text=True,
+                timeout=120.0,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            self._log("Phone media volume calibration timed out.")
+            return
+        output = (result.stdout or "") + (result.stderr or "")
+        for line in output.splitlines():
+            if line.strip():
+                self._log(f"[phone media volume] {line}")
+        if result.returncode != 0:
+            self._log(f"Phone media volume calibration exited with code {result.returncode}.")
+            return
+        try:
+            report = json.loads(result.stdout or "{}")
+        except json.JSONDecodeError:
+            self._log("Phone media volume calibration finished, but the helper did not return JSON.")
+            return
+        final_volume = report.get("final_volume")
+        target_volume = report.get("target_volume")
+        self._log(
+            f"Phone media volume set to {final_volume} steps from min (target {target_volume})."
+        )
+
+    def route_mac_output_to_jbl(self) -> None:
+        threading.Thread(target=self._route_mac_output_to_jbl, daemon=True).start()
+
+    def route_mac_output_to_macbook(self) -> None:
+        threading.Thread(target=self._route_mac_output_to_macbook, daemon=True).start()
+
+    def _route_mac_output_to_jbl(self) -> None:
+        self._set_macos_output_device("JBL Flip 5")
+
+    def _route_mac_output_to_macbook(self) -> None:
+        self._set_macos_output_device("MacBook Pro Speakers")
+
     def _prepare_phone_demo(self) -> bool:
-        self._ensure_adb_reverse(8081)
-        if not self.start_phone_server():
-            self._log("Phone demo is not ready because the phone server could not be started.")
+        if self._wait_for_phone_preflight(timeout_sec=0.5):
+            return True
+        cmd = self._phone_testbed_prep_cmd()
+        self._log(f"Running full phone testbed prep: {' '.join(cmd)}")
+        try:
+            result = subprocess.run(
+                cmd,
+                cwd=str(ROOT),
+                capture_output=True,
+                text=True,
+                timeout=240.0,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            self._log("Phone testbed prep timed out.")
             return False
-        self._clear_phone_tone_state()
-        self._start_phone_metro()
-        if not self._wait_for_phone_metro():
-            self._log("Phone Metro did not become ready; the phone app may stay on the launcher.")
-        self._launch_phone_app()
-        return self._wait_for_phone_preflight()
+        output = (result.stdout or "") + (result.stderr or "")
+        for line in output.splitlines():
+            if line.strip():
+                self._log(f"[phone testbed prep] {line}")
+        if result.returncode != 0:
+            self._log(f"Phone testbed prep exited with code {result.returncode}.")
+            return False
+        ready = self._wait_for_phone_preflight(timeout_sec=5.0)
+        if not ready:
+            self._log("Phone testbed prep finished, but the phone preflight still is not ready.")
+        return ready
 
     def _auto_start_phone_demo(self) -> None:
         if self.anc_mode.get() != "phone_reference":

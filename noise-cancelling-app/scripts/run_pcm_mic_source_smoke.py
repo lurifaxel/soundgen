@@ -169,7 +169,13 @@ def wait_for_expected_app_markers(
     )
 
 
-def prepare_testbed(server_url: str, mac_output: str) -> None:
+def prepare_testbed(
+    server_url: str,
+    mac_output: str,
+    *,
+    phone_media_volume_steps_from_min: int | None = None,
+    skip_phone_media_volume_calibration: bool = False,
+) -> None:
     cmd = [
         sys.executable,
         str(ROOT / "scripts" / "prepare_phone_testbed.py"),
@@ -182,6 +188,13 @@ def prepare_testbed(server_url: str, mac_output: str) -> None:
         "--mac-output",
         mac_output,
     ]
+    if not skip_phone_media_volume_calibration and phone_media_volume_steps_from_min is not None:
+        cmd.extend(
+            [
+                "--phone-media-volume-steps-from-min",
+                str(phone_media_volume_steps_from_min),
+            ]
+        )
     run_command(cmd, label="prepare-phone-testbed")
 
 
@@ -286,6 +299,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--server-url", default="http://127.0.0.1:8765")
     parser.add_argument("--output-dir", required=True, help="Directory where the run dir will be created")
     parser.add_argument("--mac-output", default="MacBook Pro Speakers")
+    parser.add_argument("--phone-media-volume-steps-from-min", type=int, default=None)
+    parser.add_argument("--skip-phone-media-volume-calibration", action="store_true", default=False)
     parser.add_argument(
         "--skip-prep",
         action="store_true",
@@ -421,7 +436,12 @@ def main() -> int:
     started_utc = utc_now_iso()
     sources_report: list[dict[str, Any]] = []
     if not args.skip_prep:
-        prepare_testbed(args.server_url, args.mac_output)
+        prepare_testbed(
+            args.server_url,
+            args.mac_output,
+            phone_media_volume_steps_from_min=args.phone_media_volume_steps_from_min,
+            skip_phone_media_volume_calibration=args.skip_phone_media_volume_calibration,
+        )
 
     adb = find_adb()
     if args.reset_phone and adb:

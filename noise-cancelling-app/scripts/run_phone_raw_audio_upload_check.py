@@ -87,6 +87,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--tone-amplitude", type=float, default=0.04)
     parser.add_argument("--tone-duration-sec", type=float, default=1.5)
     parser.add_argument("--wait-sec", type=float, default=60.0)
+    parser.add_argument("--phone-media-volume-steps-from-min", type=int, default=None)
+    parser.add_argument("--skip-phone-media-volume-calibration", action="store_true", default=False)
     parser.set_defaults(clear_phone_metro_cache=True)
     parser.add_argument("--clear-phone-metro-cache", action="store_true")
     parser.add_argument("--no-clear-phone-metro-cache", dest="clear_phone_metro_cache", action="store_false")
@@ -116,6 +118,13 @@ def main() -> int:
         "--metro-port",
         "8081",
     ]
+    if not args.skip_phone_media_volume_calibration and args.phone_media_volume_steps_from_min is not None:
+        prep_cmd.extend(
+            [
+                "--phone-media-volume-steps-from-min",
+                str(args.phone_media_volume_steps_from_min),
+            ]
+        )
     if args.clear_phone_metro_cache:
         prep_cmd.append("--clear-phone-metro-cache")
     prep_result = run_command(prep_cmd, label="prepare")

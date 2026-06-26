@@ -218,18 +218,22 @@ def select_recommended_candidate(candidates: list[dict[str, Any]]) -> dict[str, 
     return max(passing, key=score)
 
 
-def run_prep(output_dir: Path, *, run_dir: Path) -> dict[str, Any]:
+def run_prep(args: argparse.Namespace, *, run_dir: Path) -> dict[str, Any]:
     prep_script = ROOT / "scripts" / "prepare_phone_testbed.py"
-    subprocess.run(
-        [
-            sys.executable,
-            str(prep_script),
-            "--run-dir",
-            str(run_dir),
-        ],
-        check=True,
-        cwd=str(ROOT),
-    )
+    cmd = [
+        sys.executable,
+        str(prep_script),
+        "--run-dir",
+        str(run_dir),
+    ]
+    if not args.skip_phone_media_volume_calibration and args.phone_media_volume_steps_from_min is not None:
+        cmd.extend(
+            [
+                "--phone-media-volume-steps-from-min",
+                str(args.phone_media_volume_steps_from_min),
+            ]
+        )
+    subprocess.run(cmd, check=True, cwd=str(ROOT))
     latest = run_dir / "latest_setup_report.json"
     if latest.exists():
         return json.loads(latest.read_text(encoding="utf-8"))
@@ -256,6 +260,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--server-url", default="http://127.0.0.1:8765")
     parser.add_argument("--mic-source", default="default")
     parser.add_argument("--skip-prep", action="store_true")
+    parser.add_argument("--phone-media-volume-steps-from-min", type=int, default=None)
+    parser.add_argument("--skip-phone-media-volume-calibration", action="store_true", default=False)
     parser.add_argument("--output-dir", default="runs/phone_authority_gate_loop")
     return parser.parse_args()
 
@@ -270,7 +276,7 @@ def main() -> int:
 
     prep_report = None
     if not args.skip_prep:
-        prep_report = run_prep(output_dir, run_dir=output_dir / "prep")
+        prep_report = run_prep(args, run_dir=output_dir / "prep")
 
     frequencies = _parse_csv_floats(args.frequencies_hz)
     source_amplitudes = _parse_csv_floats(args.source_amplitudes)

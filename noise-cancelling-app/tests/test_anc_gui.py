@@ -13,6 +13,8 @@ from anc_gui import (  # noqa: E402
     PHONE_METRO_PROJECT_URL,
     PHONE_SOURCE_VISIBILITY_RUN_DIR,
     build_phone_app_launch_cmd,
+    build_macos_output_route_cmd,
+    build_phone_media_volume_cmd,
     build_phone_source_visibility_cmd,
     format_phone_source_visibility_report_lines,
     format_phone_tone_measurement_lines,
@@ -73,6 +75,21 @@ def test_build_phone_source_visibility_cmd_uses_selected_output_device() -> None
     assert cmd[cmd.index("--source-amplitudes") + 1] == "0.06"
     assert cmd[cmd.index("--mac-output-volume") + 1] == "70"
     assert cmd[cmd.index("--output-dir") + 1] == str(PHONE_SOURCE_VISIBILITY_RUN_DIR)
+
+
+def test_build_phone_media_volume_cmd_uses_requested_steps() -> None:
+    cmd = build_phone_media_volume_cmd(server_url="http://127.0.0.1:8765", steps_from_min=12)
+
+    assert cmd[0] == sys.executable
+    assert cmd[1].endswith("scripts/set_phone_media_volume.py")
+    assert cmd[cmd.index("--server-url") + 1] == "http://127.0.0.1:8765"
+    assert cmd[cmd.index("--steps-from-min") + 1] == "12"
+
+
+def test_build_macos_output_route_cmd_targets_requested_device() -> None:
+    cmd = build_macos_output_route_cmd("/usr/local/bin/SwitchAudioSource", "JBL Flip 5")
+
+    assert cmd == ["/usr/local/bin/SwitchAudioSource", "-s", "JBL Flip 5"]
 
 
 def test_format_phone_source_visibility_report_lines_reports_tone_delta() -> None:

@@ -97,6 +97,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--final-hold-predictive-amplitude-step", type=float, default=0.0025)
     parser.add_argument("--settle-sec", type=float, default=0.25)
     parser.add_argument("--diagnostic-settle-sec", type=float, default=0.25)
+    parser.add_argument("--phone-media-volume-steps-from-min", type=int, default=None)
+    parser.add_argument("--skip-phone-media-volume-calibration", action="store_true", default=False)
     return parser.parse_args()
 
 
@@ -295,6 +297,13 @@ def main() -> int:
         "--run-dir",
         str(prep_root),
     ]
+    if not args.skip_phone_media_volume_calibration and args.phone_media_volume_steps_from_min is not None:
+        prep_cmd.extend(
+            [
+                "--phone-media-volume-steps-from-min",
+                str(args.phone_media_volume_steps_from_min),
+            ]
+        )
     run_command(prep_cmd, label="prep", verbose=args.verbose)
     prep_run_dir = latest_run_dir(prep_root)
     prep_report = load_json(prep_run_dir / "setup_report.json")

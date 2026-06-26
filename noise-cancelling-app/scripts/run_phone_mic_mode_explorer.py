@@ -480,6 +480,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--broadband-high-hz", type=float, default=4000.0, help="High cutoff for the broadband probe band")
     parser.add_argument("--summary-out", default=None, help="Optional path for the aggregated summary JSON")
     parser.add_argument("--skip-prep", action="store_true", help="Skip the prep step (server restart, adb reverse, app launch) and use whatever is already running")
+    parser.add_argument("--phone-media-volume-steps-from-min", type=int, default=None)
+    parser.add_argument("--skip-phone-media-volume-calibration", action="store_true", default=False)
     args = parser.parse_args()
     _unsupported = [s for s in args.sources if s in UNSUPPORTED_AUDIO_SOURCES]
     if _unsupported:
@@ -757,7 +759,7 @@ def explore_mode(
 
 
 def build_prepare_command(args: argparse.Namespace, prep_dir: Path) -> list[str]:
-    return [
+    cmd = [
         sys.executable,
         str(PREPARE_SCRIPT),
         "--run-dir",
@@ -770,6 +772,14 @@ def build_prepare_command(args: argparse.Namespace, prep_dir: Path) -> list[str]
         "--server-port",
         str(args.server_port),
     ]
+    if not args.skip_phone_media_volume_calibration and args.phone_media_volume_steps_from_min is not None:
+        cmd.extend(
+            [
+                "--phone-media-volume-steps-from-min",
+                str(args.phone_media_volume_steps_from_min),
+            ]
+        )
+    return cmd
 
 
 def main() -> int:

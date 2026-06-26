@@ -135,7 +135,7 @@ def median_dbfs(values: list[float]) -> float | None:
 
 def build_preflight_command(args: argparse.Namespace, *, prep_run_dir: Path) -> list[str]:
     server_url = args.server_url
-    return [
+    cmd = [
         sys.executable,
         str(PREPARE_SCRIPT),
         "--run-dir",
@@ -155,6 +155,14 @@ def build_preflight_command(args: argparse.Namespace, *, prep_run_dir: Path) -> 
         "--mac-output-volume",
         str(args.mac_output_volume),
     ]
+    if not args.skip_phone_media_volume_calibration and args.phone_media_volume_steps_from_min is not None:
+        cmd.extend(
+            [
+                "--phone-media-volume-steps-from-min",
+                str(args.phone_media_volume_steps_from_min),
+            ]
+        )
+    return cmd
 
 
 def build_raw_capture_config(*, capture_id: str, label: str, sample_rate: int, duration_sec: float) -> dict[str, Any]:
@@ -307,6 +315,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--band-half-width-hz", type=float, default=10.0)
     parser.add_argument("--source-only-stability-gate-db", type=float, default=1.5)
     parser.add_argument("--authority-deficit-gate-db", type=float, default=6.0)
+    parser.add_argument("--phone-media-volume-steps-from-min", type=int, default=None)
+    parser.add_argument("--skip-phone-media-volume-calibration", action="store_true", default=False)
     return parser.parse_args()
 
 

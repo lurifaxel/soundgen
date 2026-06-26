@@ -29,6 +29,7 @@ from src.phone_lab_setup import (
     launch_phone_app,
     get_macos_output_volume,
     phone_metro_health_url,
+    set_phone_media_volume,
     route_macos_output,
     run_setup_preflight,
     start_phone_metro,
@@ -64,6 +65,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--no-launch-phone-app", dest="launch_phone_app", action="store_false")
     parser.add_argument("--enable-mic-meter", action="store_true", default=True)
     parser.add_argument("--no-enable-mic-meter", dest="enable_mic_meter", action="store_false")
+    parser.add_argument("--phone-media-volume-steps-from-min", type=int, default=None)
+    parser.add_argument("--skip-phone-media-volume-calibration", action="store_true", default=False)
     parser.add_argument("--wait-sec", type=float, default=30.0)
     return parser.parse_args()
 
@@ -272,6 +275,34 @@ def main() -> int:
                 "status": ready_status,
             },
         )
+
+    if (
+        not args.skip_phone_media_volume_calibration
+        and args.phone_media_volume_steps_from_min is not None
+        and not args.enable_mic_meter
+    ):
+        record(
+            "phone_media_volume",
+            {
+                "ok": False,
+                "detail": "phone media volume calibration requires mic-meter readiness",
+                "requested_steps_from_min": int(args.phone_media_volume_steps_from_min),
+            },
+        )
+        _write_json(run_dir / "setup_report.json", report)
+        raise SystemExit("phone media volume calibration requires mic-meter readiness")
+
+    if not args.skip_phone_media_volume_calibration and args.phone_media_volume_steps_from_min is not None:
+        media_volume_result = set_phone_media_volume(
+            args.server_url,
+            steps_from_min=int(args.phone_media_volume_steps_from_min),
+            settle_ms=100,
+            timeout_sec=args.wait_sec,
+        )
+        record("phone_media_volume", media_volume_result)
+        if not bool(media_volume_result.get("ok")):
+            _write_json(run_dir / "setup_report.json", report)
+            raise SystemExit("phone media volume calibration failed")
 
     preflight = run_setup_preflight(args.server_url, adb_reverse_port=args.adb_reverse_port)
     record("preflight", preflight)

@@ -22,6 +22,7 @@ if str(ROOT) not in sys.path:
 from src.phone_noise_lab import (
     build_mic_meter_command,
     build_phone_tone_command,
+    build_media_volume_command,
     build_stop_command,
     guess_public_base_url,
     utc_timestamp,
@@ -56,6 +57,21 @@ class PhoneNoiseLabState:
             "connection_state": "unknown",
             "audio_primed": False,
             "playing": False,
+            "media_volume": {
+                "ok": False,
+                "detail": "unknown",
+                "stream": "STREAM_MUSIC",
+                "requested_steps_from_min": 0,
+                "min_volume": None,
+                "max_volume": None,
+                "initial_volume": None,
+                "target_volume": None,
+                "final_volume": None,
+                "settle_ms": None,
+                "method": None,
+                "method_detail": None,
+                "command_id": None,
+            },
             "mic_meter": {
                 "ok": False,
                 "rms_dbfs": -120.0,
@@ -140,6 +156,12 @@ class PhoneNoiseLabState:
             )
         elif kind == "disable_mic_meter":
             command = build_mic_meter_command(False)
+        elif kind == "set_media_volume_steps_from_min":
+            command = build_media_volume_command(
+                int(payload.get("steps_from_min", 0)),
+                settle_ms=int(payload.get("settle_ms", 100)),
+                command_id=str(payload.get("command_id") or ""),
+            )
         else:
             raise ValueError(f"unsupported command kind: {kind!r}")
 
@@ -167,6 +189,7 @@ class PhoneNoiseLabState:
             "connection_state": str(payload.get("connection_state", "unknown") or "unknown"),
             "audio_primed": bool(payload.get("audio_primed", False)),
             "playing": bool(payload.get("playing", False)),
+            "media_volume": payload.get("media_volume") if isinstance(payload.get("media_volume"), dict) else {},
             "current_command_kind": str(payload.get("current_command_kind", "unknown") or "unknown"),
             "mic_meter": payload.get("mic_meter") if isinstance(payload.get("mic_meter"), dict) else {},
             "server_url": str(payload.get("server_url", "") or ""),

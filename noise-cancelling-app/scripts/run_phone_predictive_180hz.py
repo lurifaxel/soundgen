@@ -449,6 +449,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--health-retries", type=int, default=0)
     parser.add_argument("--run-health-diagnostic", action="store_true")
     parser.add_argument("--skip-prepare", action="store_true")
+    parser.add_argument("--phone-media-volume-steps-from-min", type=int, default=None)
+    parser.add_argument("--skip-phone-media-volume-calibration", action="store_true", default=False)
     parser.add_argument(
         "--seed-report",
         default=str(DEFAULT_SEED_REPORT),
@@ -617,7 +619,15 @@ def main() -> int:
     prep_report_path: Path | None = None
     prep_report: dict[str, Any] = {}
     if not args.skip_prepare:
-        run_command([sys.executable, str(PREPARE_SCRIPT)], label="prepare", verbose=args.verbose)
+        prep_cmd = [sys.executable, str(PREPARE_SCRIPT)]
+        if not args.skip_phone_media_volume_calibration and args.phone_media_volume_steps_from_min is not None:
+            prep_cmd.extend(
+                [
+                    "--phone-media-volume-steps-from-min",
+                    str(args.phone_media_volume_steps_from_min),
+                ]
+            )
+        run_command(prep_cmd, label="prepare", verbose=args.verbose)
         prep_report_path = load_report_pointer(PREPARE_RUN_ROOT, "latest_setup_report.json")
         if prep_report_path is None:
             prep_run_dir = latest_run_dir(PREPARE_RUN_ROOT)

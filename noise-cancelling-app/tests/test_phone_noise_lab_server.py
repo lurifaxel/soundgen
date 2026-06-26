@@ -193,6 +193,59 @@ def test_server_preserves_mic_meter_audio_source(tmp_path: Path) -> None:
         thread.join(timeout=5.0)
 
 
+def test_server_preserves_media_volume_command_and_heartbeat(tmp_path: Path) -> None:
+    server, thread = _start_server(tmp_path)
+    host, port = server.server_address
+    base_url = f"http://{host}:{port}"
+    try:
+        command = _post_json(
+            f"{base_url}/api/command",
+            {
+                "kind": "set_media_volume_steps_from_min",
+                "steps_from_min": 10,
+                "settle_ms": 150,
+            },
+        )
+        assert command["command"]["kind"] == "set_media_volume_steps_from_min"
+        assert command["command"]["steps_from_min"] == 10
+        assert command["command"]["settle_ms"] == 150
+
+        heartbeat = _post_json(
+            f"{base_url}/api/phone-heartbeat",
+            {
+                "screen": "phone-noise-source",
+                "connection_state": "connected",
+                "audio_primed": True,
+                "playing": False,
+                "current_command_kind": "set_media_volume_steps_from_min",
+                "media_volume": {
+                    "ok": True,
+                    "detail": "set",
+                    "stream": "STREAM_MUSIC",
+                    "requested_steps_from_min": 10,
+                    "min_volume": 0,
+                    "max_volume": 15,
+                    "initial_volume": 7,
+                    "target_volume": 10,
+                    "final_volume": 10,
+                    "settle_ms": 150,
+                    "method": "AudioManager.setStreamVolume",
+                    "method_detail": "direct",
+                    "command_id": command["command"]["command_id"],
+                },
+            },
+        )
+
+        assert heartbeat["status"]["media_volume"]["ok"] is True
+        assert heartbeat["status"]["media_volume"]["target_volume"] == 10
+        assert heartbeat["status"]["media_volume"]["final_volume"] == 10
+        assert heartbeat["status"]["media_volume"]["command_id"] == command["command"]["command_id"]
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5.0)
+
+
 # ---------------------------------------------------------------------------
 # Tests for the /api/state-stream SSE endpoint
 # ---------------------------------------------------------------------------

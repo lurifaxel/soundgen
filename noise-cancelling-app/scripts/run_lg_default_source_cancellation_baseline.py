@@ -38,6 +38,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--final-hold-anti-floor", type=float, default=0.018)
     parser.add_argument("--final-control-sec", type=float, default=10.0)
     parser.add_argument("--final-hold-segment-sec", type=float, default=10.0)
+    parser.add_argument("--phone-media-volume-steps-from-min", type=int, default=None)
+    parser.add_argument("--skip-phone-media-volume-calibration", action="store_true", default=False)
     parser.add_argument("--output-dir", default="runs/lg_default_source_cancellation_baseline")
     return parser.parse_args()
 
@@ -163,6 +165,13 @@ def main() -> int:
         "--mac-output-volume",
         str(args.mac_output_volume),
     ]
+    if not args.skip_phone_media_volume_calibration and args.phone_media_volume_steps_from_min is not None:
+        prep_cmd.extend(
+            [
+                "--phone-media-volume-steps-from-min",
+                str(args.phone_media_volume_steps_from_min),
+            ]
+        )
     run_command(prep_cmd, label="prepare")
 
     quiet_cmd = [
