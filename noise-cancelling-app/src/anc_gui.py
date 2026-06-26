@@ -227,6 +227,20 @@ def _safe_int(value: float | int) -> int:
     return int(round(float(value)))
 
 
+def mousewheel_scroll_units(event: tk.Event) -> int:
+    delta = getattr(event, "delta", 0) or 0
+    if delta:
+        if abs(delta) < 120:
+            return -1 if delta > 0 else 1
+        units = max(1, int(abs(delta) / 120))
+        return -units if delta > 0 else units
+    if getattr(event, "num", None) == 4:
+        return -1
+    if getattr(event, "num", None) == 5:
+        return 1
+    return 0
+
+
 class AncLabApp(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
@@ -390,13 +404,7 @@ class AncLabApp(tk.Tk):
         self.unbind_all("<Button-5>")
 
     def _on_mousewheel(self, event: tk.Event) -> str | None:
-        delta = 0
-        if hasattr(event, "delta") and event.delta:
-            delta = int(-1 * (event.delta / 120))
-        elif getattr(event, "num", None) == 4:
-            delta = -1
-        elif getattr(event, "num", None) == 5:
-            delta = 1
+        delta = mousewheel_scroll_units(event)
         if delta:
             self.settings_canvas.yview_scroll(delta, "units")
             return "break"

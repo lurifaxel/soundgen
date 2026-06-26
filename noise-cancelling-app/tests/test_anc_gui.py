@@ -18,6 +18,7 @@ from anc_gui import (  # noqa: E402
     build_phone_source_visibility_cmd,
     format_phone_source_visibility_report_lines,
     format_phone_tone_measurement_lines,
+    mousewheel_scroll_units,
 )
 
 
@@ -127,3 +128,24 @@ def test_format_phone_source_visibility_report_lines_reports_tone_delta() -> Non
     assert any("Tone delta (dB)" in line and "9.500" in line for line in lines)
     assert any("Visible" in line and "True" in line for line in lines)
     assert any("Visible amplitudes" in line and "0.060" in line for line in lines)
+
+
+def test_mousewheel_scroll_units_supports_small_trackpad_delta() -> None:
+    class Event:
+        delta = 1
+        num = None
+
+    assert mousewheel_scroll_units(Event()) == -1
+
+
+def test_mousewheel_scroll_units_supports_linux_buttons() -> None:
+    class Event4:
+        delta = 0
+        num = 4
+
+    class Event5:
+        delta = 0
+        num = 5
+
+    assert mousewheel_scroll_units(Event4()) == -1
+    assert mousewheel_scroll_units(Event5()) == 1
