@@ -4,6 +4,7 @@ Ideal outcome: Mac and Android app that uses noise cancelling to meaningfully re
 
 Keep the ideal outcome, workflow directive and milestones at the top of the README.md top of mind at all times. If plans or proposals that aren't aligned with those items surface, ask the user if they have changed their mind and if the README.md file should be updated before starting the work.
 
+- Commit and push changes to main after every experiment.
 - Prefer deterministic, repeatable workflows over interactive or ad hoc ones.
 - Optimize for automatable setup, bounded runs, and concise post-run artifacts.
 - Make the happy path as easy and predictable as possible so experiments cost fewer tokens and require less supervision.
