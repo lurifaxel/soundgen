@@ -1,3 +1,5 @@
+Ideal outcome: Mac and Android app that uses noise cancelling to meaningfully reduces noise levels for the user whilst at their computer.
+
 ## Working Philosophy
 
 Keep the ideal outcome, workflow directive and milestones at the top of the README.md top of mind at all times. If plans or proposals that aren't aligned with those items surface, ask the user if they have changed their mind and if the README.md file should be updated before starting the work.
