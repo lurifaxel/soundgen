@@ -91,3 +91,5 @@ The hardware was moved shortly before this run, so stale assumptions about geome
 The new wrapper exposed two failure classes:
 - stale or frozen phone heartbeat can invalidate sanity checks
 - even with fresher prep, the phone mostly does not hear meaningful `180 Hz` authority from the JBL
+- The phone app itself may also have hung or stayed on the Expo launcher during part of the day, which could explain some failed probes before the deterministic prep path was fixed.
+- A stuck phone app is now a reasonable suspicion for the dead-sounding runs, because later prep changes made the phone app start correctly and the speaker became audible again.
