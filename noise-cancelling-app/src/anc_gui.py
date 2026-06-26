@@ -185,29 +185,33 @@ def format_phone_source_visibility_report_lines(report: dict[str, object]) -> li
         return str(value)
 
     rows = [
-        ("Source output device", source_name, None),
-        ("Probe frequency (Hz)", frequency_hz, 1),
-        ("Tone volume", amplitude, 3),
-        ("Mac output volume", mac_volume, 0),
-        ("Phone source RMS (dBFS)", source_rms_dbfs, 3),
-        ("Phone source tone (dBFS)", source_tone_dbfs, 3),
-        ("Ambient RMS (dBFS)", ambient_rms_dbfs, 3),
-        ("Ambient tone (dBFS)", ambient_tone_dbfs, 3),
-        ("Tone delta (dB)", tone_delta_db, 3),
-        ("RMS delta (dB)", rms_delta_db, 3),
-        ("Visible", visible, None),
-        ("Visible amplitudes", visible_text, None),
+        ("Source output device", source_name, None, "The selected Mac audio output device used for the source tone."),
+        ("Probe frequency (Hz)", frequency_hz, 1, "The requested tone frequency sent to the speaker path."),
+        ("Tone volume", amplitude, 3, "The generated tone amplitude before any system volume scaling."),
+        ("Mac output volume", mac_volume, 0, "The Mac system output level applied to the speaker path."),
+        ("Phone source RMS (dBFS)", source_rms_dbfs, 3, "Overall phone mic level during the source window."),
+        ("Phone source tone (dBFS)", source_tone_dbfs, 3, "Target-band tone energy seen by the phone mic."),
+        ("Ambient RMS (dBFS)", ambient_rms_dbfs, 3, "Overall phone mic level during the ambient window."),
+        ("Ambient tone (dBFS)", ambient_tone_dbfs, 3, "Target-band tone energy during the ambient window."),
+        ("Tone delta (dB)", tone_delta_db, 3, "Source tone minus ambient tone at the target frequency."),
+        ("RMS delta (dB)", rms_delta_db, 3, "Source overall level minus ambient overall level."),
+        ("Visible", visible, None, "True means the tone delta crossed the visibility threshold."),
+        ("Visible amplitudes", visible_text, None, "Source amplitudes that passed the threshold in this run."),
     ]
-    desc_width = max(len(label) for label, _value, _precision in rows)
-    header = f"{'Description':<{desc_width}} | Value"
-    separator = f"{'-' * desc_width}-+-{'-' * 5}"
+    name_width = max(len(label) for label, _value, _precision, _description in rows)
+    value_width = max(
+        len(format_value(value, precision=precision))
+        for _label, value, precision, _description in rows
+    )
+    header = f"{'Name':<{name_width}} | {'Value':<{value_width}} | Description"
+    separator = f"{'-' * name_width}-+-{'-' * value_width}-+-{'-' * 12}"
     return [
         "Speaker source probe results:",
         header,
         separator,
         *[
-            f"{label:<{desc_width}} | {format_value(value, precision=precision)}"
-            for label, value, precision in rows
+            f"{label:<{name_width}} | {format_value(value, precision=precision):<{value_width}} | {description}"
+            for label, value, precision, description in rows
         ],
     ]
 
