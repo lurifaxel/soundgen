@@ -258,6 +258,72 @@ def format_phone_live_monitor_lines(status: dict[str, object]) -> list[str]:
     return lines
 
 
+def format_phone_live_monitor_summary(status: dict[str, object]) -> dict[str, str]:
+    mic = status.get("mic_meter", {}) if isinstance(status, dict) else {}
+    if not isinstance(mic, dict):
+        mic = {}
+    raw_capture = mic.get("raw_audio_capture", {})
+    if not isinstance(raw_capture, dict):
+        raw_capture = {}
+    low_frequency = mic.get("low_frequency_telemetry", {})
+    if not isinstance(low_frequency, dict):
+        low_frequency = {}
+    target_tone = mic.get("target_tone_telemetry", {})
+    if not isinstance(target_tone, dict):
+        target_tone = {}
+
+    def format_num(value: object, *, precision: int = 1) -> str:
+        if isinstance(value, bool):
+            return "True" if value else "False"
+        if isinstance(value, (int, float)):
+            return f"{float(value):.{precision}f}"
+        if value is None:
+            return "none"
+        return str(value)
+
+    tone = target_tone if target_tone else low_frequency
+    if isinstance(tone, dict) and tone:
+        tone_text = (
+            f"freq={format_num(tone.get('frequency_hz'))} Hz "
+            f"mag={format_num(tone.get('magnitude_dbfs'))} dBFS "
+            f"conf={format_num(tone.get('confidence_db'))} dB"
+        )
+        if tone.get("target_frequency_hz") is not None:
+            tone_text += f" target={format_num(tone.get('target_frequency_hz'))} Hz"
+        if tone.get("phase_deg") is not None:
+            tone_text += f" phase={format_num(tone.get('phase_deg'))} deg"
+    else:
+        tone_text = "none"
+
+    if raw_capture:
+        state = "uploaded" if raw_capture.get("uploaded") else "uploading" if raw_capture.get("uploading") else "armed" if raw_capture.get("armed") else "idle"
+        capture_text = (
+            f"id={format_num(raw_capture.get('capture_id'), precision=0)} "
+            f"state={state} "
+            f"samples={format_num(raw_capture.get('sample_count'), precision=0)}/{format_num(raw_capture.get('target_sample_count'), precision=0)}"
+        )
+    else:
+        capture_text = "none"
+
+    return {
+        "heartbeat": (
+            f"screen={format_num(status.get('screen'), precision=0)} "
+            f"connection={format_num(status.get('connection_state'), precision=0)} "
+            f"playing={format_num(status.get('playing'), precision=0)} "
+            f"updated={format_num(status.get('updated_utc'), precision=0)}"
+        ),
+        "meter": (
+            f"ok={format_num(mic.get('ok'))} "
+            f"fresh={format_num(mic.get('freshness_ok'))} "
+            f"rms={format_num(mic.get('rms_dbfs'))} dBFS "
+            f"peak={format_num(mic.get('peak_dbfs'))} dBFS "
+            f"rate={format_num(mic.get('sample_rate'), precision=0)}"
+        ),
+        "tone": tone_text,
+        "capture": capture_text,
+    }
+
+
 def format_phone_source_visibility_report_lines(report: dict[str, object]) -> list[str]:
     config = report.get("config", {})
     results = report.get("results", [])
@@ -369,8 +435,9 @@ class AncLabApp(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
         self.title("Noise Cancelling Lab")
-        self.geometry("1320x920")
-        self.minsize(1180, 820)
+        self.geometry("1240x840")
+        self.minsize(1120, 760)
+        self._sidebar_wraplength = 300
 
         self._processes: dict[str, ProcessHandle] = {}
         self._process_meta: dict[str, dict[str, object]] = {}
@@ -394,11 +461,11 @@ class AncLabApp(tk.Tk):
         style.configure("Card.TFrame", background="#fffdf9", relief="flat")
         style.configure("Header.TFrame", background="#17302d")
         style.configure("Header.TLabel", background="#17302d", foreground="#f4f1eb")
-        style.configure("Title.TLabel", background="#17302d", foreground="#ffffff", font=("Helvetica", 22, "bold"))
+        style.configure("Title.TLabel", background="#17302d", foreground="#ffffff", font=("Helvetica", 20, "bold"))
         style.configure("Subtitle.TLabel", background="#17302d", foreground="#cce3dd", font=("Helvetica", 10))
-        style.configure("Section.TLabel", background="#fffdf9", foreground="#18302d", font=("Helvetica", 13, "bold"))
+        style.configure("Section.TLabel", background="#fffdf9", foreground="#18302d", font=("Helvetica", 12, "bold"))
         style.configure("TLabel", background="#f4efe6", foreground="#20322f")
-        style.configure("TButton", padding=(10, 8))
+        style.configure("TButton", padding=(8, 6))
         style.configure("TCheckbutton", background="#fffdf9")
         style.configure("TRadiobutton", background="#fffdf9")
         style.configure("TCombobox", padding=4)
@@ -486,12 +553,12 @@ class AncLabApp(tk.Tk):
             style="Subtitle.TLabel",
         ).pack(anchor="w", pady=(4, 0))
 
-        body = ttk.Frame(self, padding=(16, 14))
+        body = ttk.Frame(self, padding=(14, 12))
         body.pack(fill="both", expand=True)
 
         left_container = ttk.Frame(body)
         left_container.pack(side="left", fill="y", padx=(0, 12))
-        self.settings_canvas = tk.Canvas(left_container, width=420, highlightthickness=0, bg="#f4efe6")
+        self.settings_canvas = tk.Canvas(left_container, width=380, highlightthickness=0, bg="#f4efe6")
         settings_scrollbar = ttk.Scrollbar(left_container, orient="vertical", command=self.settings_canvas.yview)
         self.settings_canvas.configure(yscrollcommand=settings_scrollbar.set)
         settings_scrollbar.pack(side="right", fill="y")
@@ -517,6 +584,7 @@ class AncLabApp(tk.Tk):
         self._build_anc_card(left)
 
         self._build_control_strip(right)
+        self._build_phone_live_monitor_card(right)
         self._build_log_card(right)
 
         status = ttk.Frame(self, padding=(16, 0, 16, 12))
@@ -548,7 +616,7 @@ class AncLabApp(tk.Tk):
         self.settings_canvas.itemconfigure(self.settings_window, width=event.width)
 
     def _card(self, parent: tk.Widget, title: str) -> ttk.Frame:
-        frame = ttk.Frame(parent, style="Card.TFrame", padding=14)
+        frame = ttk.Frame(parent, style="Card.TFrame", padding=12)
         frame.pack(fill="x", pady=(0, 12))
         ttk.Label(frame, text=title, style="Section.TLabel").pack(anchor="w", pady=(0, 8))
         return frame
@@ -562,7 +630,7 @@ class AncLabApp(tk.Tk):
         ttk.Label(
             card,
             text="Select an output device for test noise. ANC uses its own input/output selectors below.",
-            wraplength=360,
+            wraplength=self._sidebar_wraplength,
         ).pack(anchor="w")
 
     def _build_generator_card(self, parent: tk.Widget) -> None:
@@ -590,7 +658,7 @@ class AncLabApp(tk.Tk):
         ttk.Label(
             card,
             text="Start the phone lab server, then send play_tone / stop commands to the connected phone.",
-            wraplength=360,
+            wraplength=self._sidebar_wraplength,
         ).pack(anchor="w", pady=(0, 8))
         self._slider(card, "Tone frequency (Hz)", self.phone_lab_frequency, 80.0, 2000.0, 1.0)
         self._slider(card, "Tone amplitude", self.phone_lab_amplitude, 0.0, 1.0, 0.01)
@@ -622,7 +690,7 @@ class AncLabApp(tk.Tk):
         ttk.Label(
             card,
             text="Pick JBL Flip 5 or MacBook Pro Speakers, set tone volume and Mac output volume, then watch the phone mic while the tone plays.",
-            wraplength=360,
+            wraplength=self._sidebar_wraplength,
         ).pack(anchor="w", pady=(0, 8))
         source_row = ttk.Frame(card)
         source_row.pack(fill="x", pady=(0, 4))
@@ -649,10 +717,10 @@ class AncLabApp(tk.Tk):
         route_row.pack(fill="x", pady=(6, 0))
         ttk.Button(route_row, text="Route Mac to JBL Flip 5", command=self.route_mac_output_to_jbl).pack(side="left", expand=True, fill="x", padx=(0, 6))
         ttk.Button(route_row, text="Route Mac to MacBook speakers", command=self.route_mac_output_to_macbook).pack(side="left", expand=True, fill="x")
-        ttk.Label(card, textvariable=self.phone_source_probe_status, wraplength=360).pack(anchor="w", pady=(6, 2))
-        ttk.Label(card, textvariable=self.phone_source_probe_monitor_status, wraplength=360).pack(anchor="w", pady=(0, 2))
-        ttk.Label(card, textvariable=self.phone_source_probe_capture_status, wraplength=360).pack(anchor="w", pady=(0, 2))
-        ttk.Label(card, textvariable=self.phone_source_probe_health_status, wraplength=360).pack(anchor="w", pady=(0, 6))
+        ttk.Label(card, textvariable=self.phone_source_probe_status, wraplength=self._sidebar_wraplength).pack(anchor="w", pady=(6, 2))
+        ttk.Label(card, textvariable=self.phone_source_probe_monitor_status, wraplength=self._sidebar_wraplength).pack(anchor="w", pady=(0, 2))
+        ttk.Label(card, textvariable=self.phone_source_probe_capture_status, wraplength=self._sidebar_wraplength).pack(anchor="w", pady=(0, 2))
+        ttk.Label(card, textvariable=self.phone_source_probe_health_status, wraplength=self._sidebar_wraplength).pack(anchor="w", pady=(0, 6))
         btn_row = ttk.Frame(card)
         btn_row.pack(fill="x")
         ttk.Button(btn_row, text="Probe phone dB", command=self.run_phone_source_probe).pack(side="left", expand=True, fill="x", padx=(0, 6))
@@ -674,7 +742,7 @@ class AncLabApp(tk.Tk):
         ttk.Label(
             card,
             text="Run or reload the proven JBL Flip 5 + MacBook Pro Speakers + Android phone mic demo from one place.",
-            wraplength=360,
+            wraplength=self._sidebar_wraplength,
         ).pack(anchor="w", pady=(0, 8))
 
         source_row = ttk.Frame(card)
@@ -693,7 +761,7 @@ class AncLabApp(tk.Tk):
         self._slider(card, "Source amplitude", self.quiet_spot_source_amplitude, 0.0, 1.0, 0.01)
         self._slider(card, "Success threshold (dB)", self.quiet_spot_target_reduction, 0.0, 12.0, 0.1, precision=1)
         self._slider(card, "Success duration (sec)", self.quiet_spot_required_sec, 1.0, 30.0, 1.0)
-        ttk.Label(card, textvariable=self.quiet_spot_status, wraplength=360).pack(anchor="w", pady=(6, 6))
+        ttk.Label(card, textvariable=self.quiet_spot_status, wraplength=self._sidebar_wraplength).pack(anchor="w", pady=(6, 6))
 
         btn_row = ttk.Frame(card)
         btn_row.pack(fill="x")
@@ -778,15 +846,61 @@ class AncLabApp(tk.Tk):
             text=(
                 "Tip: if you want a direct by-ear comparison, keep the noise source and ANC on different output devices."
             ),
-            wraplength=760,
+            wraplength=680,
         ).pack(anchor="w", pady=(10, 0))
+
+    def _build_phone_live_monitor_card(self, parent: tk.Widget) -> None:
+        card = self._card(parent, "Live phone measurement")
+        ttk.Label(
+            card,
+            text="This updates while the monitor runs. It stays separate from the log.",
+            wraplength=680,
+        ).pack(anchor="w", pady=(0, 8))
+
+        self.phone_live_monitor_state = tk.StringVar(value="Stopped.")
+        self.phone_live_monitor_heartbeat = tk.StringVar(value="screen=none connection=none playing=none updated=none")
+        self.phone_live_monitor_meter = tk.StringVar(value="ok=none fresh=none rms=none dBFS peak=none dBFS rate=none")
+        self.phone_live_monitor_tone = tk.StringVar(value="none")
+        self.phone_live_monitor_capture = tk.StringVar(value="none")
+
+        table = ttk.Frame(card)
+        table.pack(fill="x")
+        for row_index, (label, variable) in enumerate(
+            (
+                ("State", self.phone_live_monitor_state),
+                ("Heartbeat", self.phone_live_monitor_heartbeat),
+                ("Meter", self.phone_live_monitor_meter),
+                ("Tone", self.phone_live_monitor_tone),
+                ("Capture", self.phone_live_monitor_capture),
+            )
+        ):
+            ttk.Label(table, text=label).grid(row=row_index, column=0, sticky="nw", padx=(0, 10), pady=2)
+            ttk.Label(table, textvariable=variable, wraplength=680, justify="left").grid(
+                row=row_index, column=1, sticky="nw", pady=2
+            )
+        table.columnconfigure(1, weight=1)
 
     def _build_log_card(self, parent: tk.Widget) -> None:
         card = ttk.Frame(parent, style="Card.TFrame", padding=14)
         card.pack(fill="both", expand=True)
         ttk.Label(card, text="Run log", style="Section.TLabel").pack(anchor="w", pady=(0, 8))
-        self.log_text = tk.Text(card, height=24, wrap="word", bg="#101916", fg="#d8f1e6", insertbackground="#ffffff")
-        self.log_text.pack(fill="both", expand=True)
+        log_frame = ttk.Frame(card)
+        log_frame.pack(fill="both", expand=True)
+        self.log_text = tk.Text(
+            log_frame,
+            height=18,
+            wrap="word",
+            bg="#101916",
+            fg="#d8f1e6",
+            insertbackground="#ffffff",
+            font=("Menlo", 10),
+            padx=8,
+            pady=6,
+        )
+        log_scroll = ttk.Scrollbar(log_frame, orient="vertical", command=self.log_text.yview)
+        self.log_text.configure(yscrollcommand=log_scroll.set)
+        self.log_text.pack(side="left", fill="both", expand=True)
+        log_scroll.pack(side="right", fill="y")
         self.log_text.configure(state="disabled")
 
     def _slider(
@@ -1170,11 +1284,13 @@ class AncLabApp(tk.Tk):
         self.after(0, self._poll_phone_source_live_monitor)
         self._log("Phone mic live monitor started.")
         self.phone_source_probe_monitor_status.set("Phone mic live monitor is running.")
+        self.phone_live_monitor_state.set("Running.")
 
     def stop_phone_source_live_monitor(self) -> None:
         self.phone_source_probe_live_monitor.set(False)
         self.phone_source_probe_monitor_status.set("Phone mic monitor stopped.")
         self._log("Phone mic live monitor stopped.")
+        self.phone_live_monitor_state.set("Stopped.")
 
     def _schedule_phone_source_live_monitor(self) -> None:
         if not bool(self.phone_source_probe_live_monitor.get()):
@@ -1186,15 +1302,18 @@ class AncLabApp(tk.Tk):
             return
         try:
             status = self._fetch_phone_heartbeat()
-            lines = format_phone_live_monitor_lines(status)
-            self.phone_source_probe_monitor_status.set(lines[1] if len(lines) > 1 else "Phone mic monitor active.")
-            self.phone_source_probe_capture_status.set(lines[-1] if lines else "No raw capture.")
-            self._log(lines[0])
-            for line in lines[1:]:
-                self._log(line)
+            summary = format_phone_live_monitor_summary(status)
+            self.phone_live_monitor_state.set("Running.")
+            self.phone_live_monitor_heartbeat.set(summary["heartbeat"])
+            self.phone_live_monitor_meter.set(summary["meter"])
+            self.phone_live_monitor_tone.set(summary["tone"])
+            self.phone_live_monitor_capture.set(summary["capture"])
+            self.phone_source_probe_monitor_status.set("Phone mic live monitor is running.")
         except Exception as exc:
             self.phone_source_probe_monitor_status.set(f"Phone mic monitor error: {exc}")
             self._log(f"Phone mic monitor error: {exc}")
+            self.phone_live_monitor_state.set("Error.")
+            self.phone_live_monitor_capture.set("none")
         finally:
             self._schedule_phone_source_live_monitor()
 

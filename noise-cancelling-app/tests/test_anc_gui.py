@@ -19,6 +19,7 @@ from anc_gui import (  # noqa: E402
     build_phone_source_health_diagnostic_cmd,
     build_phone_source_visibility_cmd,
     format_phone_live_monitor_lines,
+    format_phone_live_monitor_summary,
     format_phone_source_visibility_report_lines,
     format_phone_tone_measurement_lines,
     mousewheel_scroll_units,
@@ -206,6 +207,46 @@ def test_format_phone_live_monitor_lines_reports_current_phone_mic_state() -> No
     assert any("low-frequency" in line for line in lines)
     assert any("target-tone" in line for line in lines)
     assert any("raw-capture" in line and "uploaded" in line for line in lines)
+
+
+def test_format_phone_live_monitor_summary_reports_compact_live_values() -> None:
+    summary = format_phone_live_monitor_summary(
+        {
+            "screen": "phone-noise-source",
+            "connection_state": "connected",
+            "playing": True,
+            "updated_utc": "2026-06-29T12:00:00Z",
+            "mic_meter": {
+                "ok": True,
+                "freshness_ok": True,
+                "rms_dbfs": -41.2,
+                "peak_dbfs": -17.4,
+                "sample_rate": 48000,
+                "low_frequency_telemetry": {
+                    "frequency_hz": 140.0,
+                    "magnitude_dbfs": -31.5,
+                    "confidence_db": 9.0,
+                    "phase_deg": 180.0,
+                },
+                "raw_audio_capture": {
+                    "capture_id": "raw_1",
+                    "sample_count": 24000,
+                    "target_sample_count": 24000,
+                    "uploaded": True,
+                },
+            },
+        }
+    )
+
+    assert summary["heartbeat"].startswith("screen=phone-noise-source")
+    assert "connection=connected" in summary["heartbeat"]
+    assert "ok=True" in summary["meter"]
+    assert "fresh=True" in summary["meter"]
+    assert "rms=-41.2 dBFS" in summary["meter"]
+    assert "freq=140.0 Hz" in summary["tone"]
+    assert "conf=9.0 dB" in summary["tone"]
+    assert "id=raw_1" in summary["capture"]
+    assert "state=uploaded" in summary["capture"]
 
 
 def test_mousewheel_scroll_units_supports_small_trackpad_delta() -> None:
