@@ -1142,6 +1142,10 @@ class AncLabApp(tk.Tk):
         if handle is not None and handle.process.poll() is None:
             self._log("quick source health check already running.")
             return
+        if not self._prepare_phone_demo():
+            self.phone_source_probe_health_status.set("Quick health check not started: phone prep did not complete.")
+            self._log("Quick health check not started because phone prep did not complete.")
+            return
         try:
             self._set_phone_source_health_device_defaults()
             cmd, run_dir = self._phone_source_health_check_cmd()
