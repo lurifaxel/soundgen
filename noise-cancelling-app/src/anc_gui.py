@@ -340,6 +340,7 @@ class ProcessHandle:
     name: str
     process: subprocess.Popen[str]
     log_prefix: str
+    log_path: Path | None = None
 
 
 def _device_label(index: int, device: dict) -> str:
@@ -997,6 +998,14 @@ class AncLabApp(tk.Tk):
         )
         return cmd, PHONE_SOURCE_AUTHORITY_RUN_DIR
 
+    def _set_phone_source_health_device_defaults(self) -> None:
+        source_index = self._find_device_index_by_hint("jbl", "flip")
+        anti_index = self._find_device_index_by_hint("macbook", "pro speakers")
+        if source_index >= 0 and hasattr(self, "phone_source_probe_combo"):
+            self._set_combobox_by_index(self.phone_source_probe_combo, source_index)
+        if anti_index >= 0 and hasattr(self, "anc_output_combo"):
+            self._set_combobox_by_index(self.anc_output_combo, anti_index)
+
     def _phone_source_raw_capture_config(self) -> dict[str, object]:
         capture_id = f"gui_{time.strftime('%Y%m%d-%H%M%S')}"
         frequency_hz = float(self.phone_source_probe_frequency.get())
@@ -1121,7 +1130,12 @@ class AncLabApp(tk.Tk):
             self.phone_source_probe_status.set(f"Speaker source probe not started: {exc}")
             return
         self.phone_source_probe_status.set(f"Running speaker source probe. Artifacts will go to {run_dir}.")
-        self._start_process("phone_source_probe", cmd, "speaker source probe")
+        self._start_process(
+            "phone_source_probe",
+            cmd,
+            "speaker source probe",
+            log_path=run_dir / "speaker_source_probe.log",
+        )
 
     def run_phone_source_health_check(self) -> None:
         handle = self._processes.get("phone_source_health_check")
@@ -1129,13 +1143,20 @@ class AncLabApp(tk.Tk):
             self._log("quick source health check already running.")
             return
         try:
+            self._set_phone_source_health_device_defaults()
             cmd, run_dir = self._phone_source_health_check_cmd()
         except Exception as exc:
             self._log(f"Cannot start quick source health check: {exc}")
             self.phone_source_probe_health_status.set(f"Quick health check not started: {exc}")
             return
         self.phone_source_probe_health_status.set(f"Running quick source health check. Artifacts will go to {run_dir}.")
-        self._start_process("phone_source_health_check", cmd, "quick source health check")
+        self._start_process(
+            "phone_source_health_check",
+            cmd,
+            "quick source health check",
+            cwd=ROOT,
+            log_path=run_dir / "quick_source_health_check.log",
+        )
 
     def start_phone_source_live_monitor(self) -> None:
         if bool(self.phone_source_probe_live_monitor.get()):
@@ -1256,7 +1277,15 @@ class AncLabApp(tk.Tk):
         self.log_text.delete("1.0", "end")
         self.log_text.configure(state="disabled")
 
-    def _start_process(self, key: str, cmd: list[str], label: str, *, cwd: Path = ROOT) -> None:
+    def _start_process(
+        self,
+        key: str,
+        cmd: list[str],
+        label: str,
+        *,
+        cwd: Path = ROOT,
+        log_path: Path | None = None,
+    ) -> None:
         if key in self._processes and self._processes[key].process.poll() is None:
             self._log(f"{label} already running.")
             return
@@ -1266,6 +1295,8 @@ class AncLabApp(tk.Tk):
         if key == "anc" and same_output and "noise" in self._processes and self._processes["noise"].process.poll() is None:
             self._log("Warning: noise generator and ANC are pointed at the same output device.")
         self._log(f"Starting {label}: {' '.join(cmd)}")
+        if log_path is not None:
+            log_path.parent.mkdir(parents=True, exist_ok=True)
         process = subprocess.Popen(
             cmd,
             stdout=subprocess.PIPE,
@@ -1274,8 +1305,8 @@ class AncLabApp(tk.Tk):
             bufsize=1,
             cwd=str(cwd),
         )
-        self._processes[key] = ProcessHandle(name=label, process=process, log_prefix=label)
-        self._process_meta[key] = {"cwd": str(cwd), "cmd": cmd}
+        self._processes[key] = ProcessHandle(name=label, process=process, log_prefix=label, log_path=log_path)
+        self._process_meta[key] = {"cwd": str(cwd), "cmd": cmd, "log_path": str(log_path) if log_path else None}
         threading.Thread(target=self._drain_process, args=(key,), daemon=True).start()
         self._set_status()
 
@@ -2104,9 +2135,17 @@ class AncLabApp(tk.Tk):
         handle = self._processes.get(key)
         if handle is None or handle.process.stdout is None:
             return
+        log_handle = open(handle.log_path, "a", encoding="utf-8") if handle.log_path is not None else None
         for line in handle.process.stdout:
+            if log_handle is not None:
+                log_handle.write(line)
+                if not line.endswith("\n"):
+                    log_handle.write("\n")
+                log_handle.flush()
             self._log(f"[{handle.log_prefix}] {line.rstrip()}")
         handle.process.wait()
+        if log_handle is not None:
+            log_handle.close()
         self._log(f"{handle.name} exited with code {handle.process.returncode}.")
         if key == "phone_source_probe":
             self.after(0, self._log_phone_source_probe_report_summary)
