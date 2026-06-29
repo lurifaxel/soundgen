@@ -165,6 +165,10 @@ def format_phone_source_visibility_report_lines(report: dict[str, object]) -> li
     ambient_rms_dbfs = first_result.get("ambient_rms_dbfs")
     ambient_tone_dbfs = first_result.get("ambient_tone_mag_dbfs")
     tone_delta_db = first_result.get("tone_delta_db")
+    tone_confidence_db = first_result.get("source_tone_confidence_db")
+    frequency_error_hz = first_result.get("frequency_error_hz")
+    telemetry_fresh = first_result.get("telemetry_fresh")
+    reject_reasons = first_result.get("reject_reasons")
     rms_delta_db = first_result.get("rms_delta_db")
     visible = first_result.get("visible")
     visible_amplitudes = report.get("visible_amplitudes", [])
@@ -182,6 +186,8 @@ def format_phone_source_visibility_report_lines(report: dict[str, object]) -> li
             return f"{float(value):.{precision}f}"
         if value is None:
             return "none"
+        if isinstance(value, list):
+            return "; ".join(str(item) for item in value) if value else "none"
         return str(value)
 
     rows = [
@@ -194,8 +200,12 @@ def format_phone_source_visibility_report_lines(report: dict[str, object]) -> li
         ("Ambient RMS (dBFS)", ambient_rms_dbfs, 3, "Overall phone mic level during the ambient window."),
         ("Ambient tone (dBFS)", ambient_tone_dbfs, 3, "Target-band tone energy during the ambient window."),
         ("Tone delta (dB)", tone_delta_db, 3, "Source tone minus ambient tone at the target frequency."),
+        ("Tone confidence (dB)", tone_confidence_db, 3, "How much stronger the requested tone was than nearby bins."),
+        ("Frequency error (Hz)", frequency_error_hz, 1, "Distance between the detected tone and the requested frequency."),
+        ("Telemetry fresh", telemetry_fresh, None, "True means the phone telemetry advanced during the measurement window."),
         ("RMS delta (dB)", rms_delta_db, 3, "Source overall level minus ambient overall level."),
         ("Visible", visible, None, "True means the tone delta crossed the visibility threshold."),
+        ("Reject reasons", reject_reasons, None, "Why the candidate failed the visibility gate."),
         ("Visible amplitudes", visible_text, None, "Source amplitudes that passed the threshold in this run."),
     ]
     name_width = max(len(label) for label, _value, _precision, _description in rows)

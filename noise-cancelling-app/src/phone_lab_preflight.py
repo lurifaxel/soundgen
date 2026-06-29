@@ -9,9 +9,9 @@ from dataclasses import dataclass, asdict
 from pathlib import Path
 
 try:
-    from src.phone_noise_lab import phone_heartbeat_is_fresh
+    from src.phone_noise_lab import phone_heartbeat_is_fresh, phone_mic_meter_is_fresh
 except ImportError:  # pragma: no cover - supports direct imports from ``src/`` scripts
-    from phone_noise_lab import phone_heartbeat_is_fresh
+    from phone_noise_lab import phone_heartbeat_is_fresh, phone_mic_meter_is_fresh
 
 
 EXPECTED_PHONE_PACKAGE = "com.anonymous.phonenoisesource"
@@ -166,8 +166,12 @@ def run_phone_lab_preflight(
         fresh_ok = phone_heartbeat_is_fresh(heartbeat_status)
         fresh_detail = heartbeat_detail if fresh_ok else f"stale heartbeat: {heartbeat_detail}"
         checks.append(PreflightCheck("phone heartbeat fresh", fresh_ok, fresh_detail))
+        mic_fresh_ok = phone_mic_meter_is_fresh(heartbeat_status)
+        mic_detail = heartbeat_detail if mic_fresh_ok else f"stale mic meter: {heartbeat_detail}"
+        checks.append(PreflightCheck("phone mic meter fresh", mic_fresh_ok, mic_detail))
     else:
         checks.append(PreflightCheck("phone heartbeat fresh", False, heartbeat_detail))
+        checks.append(PreflightCheck("phone mic meter fresh", False, heartbeat_detail))
 
     return PreflightResult(
         ok=all(check.ok for check in checks),

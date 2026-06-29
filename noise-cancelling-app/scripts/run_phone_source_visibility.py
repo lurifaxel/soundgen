@@ -23,7 +23,6 @@ from run_phone_quiet_spot_search import (
     build_mic_meter_command,
     fetch_heartbeat,
     post_phone_command,
-    low_frequency_estimate_from_status,
     numeric_or_none,
     parse_float_list,
 )
@@ -178,26 +177,52 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 ambient_tone = numeric_or_none(ambient_score.get("tone_mag_mean_dbfs")) if ambient_score is not None else None
                 source_rms = numeric_or_none(score.get("rms_mean_dbfs"))
                 source_tone = numeric_or_none(score.get("tone_mag_mean_dbfs"))
+                source_confidence = numeric_or_none(score.get("tone_confidence_mean_db"))
+                source_frequency = numeric_or_none(score.get("tone_telemetry_frequency_hz"))
                 rms_delta_db = source_rms - ambient_rms if source_rms is not None and ambient_rms is not None else None
                 tone_delta_db = source_tone - ambient_tone if source_tone is not None and ambient_tone is not None else None
-                estimate = low_frequency_estimate_from_status(fetch_heartbeat(args.server_url))
-                visible = isinstance(tone_delta_db, (int, float)) and tone_delta_db >= args.min_tone_delta_db
+                frequency_error_hz = abs(source_frequency - args.source_frequency_hz) if source_frequency is not None else None
+                telemetry_unique_counts = [
+                    numeric_or_none(score.get("tone_telemetry_updated_at_ms_unique_count")),
+                    numeric_or_none(score.get("mic_meter_updated_at_ms_unique_count")),
+                ]
+                telemetry_unique_count = max((value for value in telemetry_unique_counts if value is not None), default=None)
+                telemetry_fresh = bool(telemetry_unique_count is not None and telemetry_unique_count >= 2)
+                reject_reasons: list[str] = []
+                if not isinstance(tone_delta_db, (int, float)):
+                    reject_reasons.append("tone_delta_missing")
+                elif tone_delta_db < args.min_tone_delta_db:
+                    reject_reasons.append(f"tone_delta_below_{args.min_tone_delta_db:g}_db")
+                if source_confidence is None:
+                    reject_reasons.append("tone_confidence_missing")
+                elif source_confidence < args.min_confidence_db:
+                    reject_reasons.append(f"tone_confidence_below_{args.min_confidence_db:g}_db")
+                if frequency_error_hz is None:
+                    reject_reasons.append("frequency_error_missing")
+                elif frequency_error_hz > args.max_frequency_error_hz:
+                    reject_reasons.append(f"frequency_error_above_{args.max_frequency_error_hz:g}_hz")
+                if not telemetry_fresh:
+                    reject_reasons.append("telemetry_not_fresh")
+                visible = not reject_reasons
                 result = {
                     "candidate": candidate.__dict__,
                     "ambient_score": ambient_score,
-                    "warmup_estimate": estimate,
-                    "frequency_error_hz": None,
+                    "source_tone_confidence_db": source_confidence,
+                    "frequency_error_hz": frequency_error_hz,
+                    "telemetry_fresh": telemetry_fresh,
+                    "telemetry_unique_count": telemetry_unique_count,
                     "ambient_rms_dbfs": ambient_rms,
                     "ambient_tone_mag_dbfs": ambient_tone,
                     "source_rms_dbfs": source_rms,
                     "source_tone_mag_dbfs": source_tone,
                     "rms_delta_db": rms_delta_db,
                     "tone_delta_db": tone_delta_db,
+                    "reject_reasons": reject_reasons,
                     "visible": bool(visible),
                     "score": score,
                 }
                 print(
-                    f"  estimate={estimate} rms={score['rms_mean_dbfs']} tone_delta={tone_delta_db} visible={visible}",
+                    f"  freq_error={frequency_error_hz} confidence={source_confidence} rms={score['rms_mean_dbfs']} tone_delta={tone_delta_db} visible={visible}",
                     flush=True,
                 )
                 results.append(result)

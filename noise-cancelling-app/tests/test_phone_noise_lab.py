@@ -8,6 +8,7 @@ from scipy.io import wavfile
 
 ROOT = Path(__file__).resolve().parents[1]
 
+import src.phone_noise_lab as phone_noise_lab
 from src.phone_noise_lab import (
     build_mic_meter_command,
     build_media_volume_command,
@@ -193,6 +194,31 @@ def test_build_mic_meter_command_handles_missing_mic_config() -> None:
     assert command["kind"] == "disable_mic_meter"
     assert command["enabled"] is False
     assert command["mic_config"] is None
+
+
+def test_phone_mic_meter_is_fresh_uses_phone_freshness_flag() -> None:
+    assert (
+        phone_noise_lab.phone_mic_meter_is_fresh(
+            {
+                "mic_meter": {
+                    "ok": True,
+                    "freshness_ok": True,
+                }
+            }
+        )
+        is True
+    )
+    assert (
+        phone_noise_lab.phone_mic_meter_is_fresh(
+            {
+                "mic_meter": {
+                    "ok": True,
+                    "freshness_ok": False,
+                }
+            }
+        )
+        is False
+    )
 
 
 def test_build_media_volume_command_includes_requested_steps() -> None:

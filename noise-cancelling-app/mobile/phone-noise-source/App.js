@@ -132,6 +132,14 @@ function formatTimestamp(value) {
   }).format(value);
 }
 
+function isMicMeterFresh(status, maxAgeMs = 2000) {
+  const updatedAtMs = Number(status?.updated_at_ms);
+  if (!Number.isFinite(updatedAtMs) || updatedAtMs <= 0) {
+    return false;
+  }
+  return Date.now() - updatedAtMs <= maxAgeMs;
+}
+
 function rmsDbfsFromFloat32(buffer) {
   const frames = new Float32Array(buffer);
   if (!frames.length) {
@@ -1111,6 +1119,13 @@ export default function App() {
 
   async function sendHeartbeat(url, state) {
     try {
+      const micStatus = micStatusRef.current || {};
+      const micMeterFresh = isMicMeterFresh(micStatus);
+      const micMeter = {
+        ...micStatus,
+        ok: Boolean(micStatus.ok) && micMeterFresh,
+        is_streaming: Boolean(micStatus.ok) && micMeterFresh,
+      };
       await fetch(`${url}/api/phone-heartbeat`, {
         method: "POST",
         headers: {
@@ -1130,13 +1145,13 @@ export default function App() {
           revision: Number(state?.revision ?? -1),
           current_command_kind: state?.current_command?.kind || "unknown",
           mic_meter: {
-            ...micStatusRef.current,
-            is_streaming: Boolean(micStatusRef.current.ok),
-            low_frequency_estimate: micStatusRef.current.low_frequency_estimate || null,
-            low_frequency_telemetry: micStatusRef.current.low_frequency_telemetry || null,
-            raw_audio_capture: micStatusRef.current.raw_audio_capture || null,
-            active_mic_config: micStatusRef.current.active_mic_config || null,
-            audio_effects: micStatusRef.current.audio_effects || null,
+            ...micMeter,
+            low_frequency_estimate: micMeter.low_frequency_estimate || null,
+            low_frequency_telemetry: micMeter.low_frequency_telemetry || null,
+            raw_audio_capture: micMeter.raw_audio_capture || null,
+            active_mic_config: micMeter.active_mic_config || null,
+            audio_effects: micMeter.audio_effects || null,
+            freshness_ok: micMeterFresh,
           },
           media_volume: mediaVolumeStatusRef.current,
         }),

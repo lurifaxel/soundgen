@@ -27,6 +27,7 @@ def test_phone_lab_preflight_rejects_wrong_screen(monkeypatch) -> None:
         ),
     )  # noqa: ARG005,E501
     monkeypatch.setattr(preflight, "phone_heartbeat_is_fresh", lambda status: True)  # noqa: ARG005
+    monkeypatch.setattr(preflight, "phone_mic_meter_is_fresh", lambda status: True)  # noqa: ARG005
 
     result = preflight.run_phone_lab_preflight(server_url="http://127.0.0.1:8765")
 
@@ -72,6 +73,7 @@ def test_phone_lab_preflight_accepts_expected_screen(monkeypatch) -> None:
         ),
     )  # noqa: ARG005,E501
     monkeypatch.setattr(preflight, "phone_heartbeat_is_fresh", lambda status: True)  # noqa: ARG005
+    monkeypatch.setattr(preflight, "phone_mic_meter_is_fresh", lambda status: True)  # noqa: ARG005
 
     result = preflight.run_phone_lab_preflight(server_url="http://127.0.0.1:8765")
 
@@ -98,6 +100,7 @@ def test_phone_lab_preflight_rejects_stale_heartbeat(monkeypatch) -> None:
         ),
     )  # noqa: ARG005,E501
     monkeypatch.setattr(preflight, "phone_heartbeat_is_fresh", lambda status: False)  # noqa: ARG005
+    monkeypatch.setattr(preflight, "phone_mic_meter_is_fresh", lambda status: False)  # noqa: ARG005
 
     result = preflight.run_phone_lab_preflight(server_url="http://127.0.0.1:8765")
 

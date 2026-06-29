@@ -353,6 +353,19 @@ def phone_mic_meter_is_ready(status: dict[str, object]) -> bool:
     return isinstance(mic_meter, dict) and bool(mic_meter.get("ok"))
 
 
+def phone_mic_meter_is_fresh(status: dict[str, object], *, max_age_sec: float = 5.0) -> bool:
+    mic_meter = status.get("mic_meter")
+    if not isinstance(mic_meter, dict) or not bool(mic_meter.get("ok")):
+        return False
+    freshness_ok = mic_meter.get("freshness_ok")
+    if isinstance(freshness_ok, bool):
+        return freshness_ok
+    updated_at_ms = mic_meter.get("updated_at_ms")
+    if isinstance(updated_at_ms, (int, float)):
+        return True
+    return False
+
+
 def phone_app_is_ready(status: dict[str, object]) -> bool:
     return (
         str(status.get("screen") or "") == "phone-noise-source"
@@ -391,7 +404,13 @@ def wait_for_phone_mic_meter_ready(
     while time.time() < deadline:
         status = fetch_phone_heartbeat(server_url, timeout_sec=min(2.0, poll_sec * 4.0))
         last_status = status
-        if phone_mic_meter_is_ready(status) and (not require_fresh or phone_heartbeat_is_fresh(status, max_age_sec=max_age_sec)):
+        if (
+            phone_mic_meter_is_ready(status)
+            and (
+                not require_fresh
+                or (phone_heartbeat_is_fresh(status, max_age_sec=max_age_sec) and phone_mic_meter_is_fresh(status, max_age_sec=max_age_sec))
+            )
+        ):
             return status
         time.sleep(poll_sec)
     raise RuntimeError(f"phone mic meter did not become ready before timeout: {last_status}")
@@ -410,7 +429,13 @@ def wait_for_phone_app_ready(
     while time.time() < deadline:
         status = fetch_phone_heartbeat(server_url, timeout_sec=min(2.0, poll_sec * 4.0))
         last_status = status
-        if phone_app_is_ready(status) and (not require_fresh or phone_heartbeat_is_fresh(status, max_age_sec=max_age_sec)):
+        if (
+            phone_app_is_ready(status)
+            and (
+                not require_fresh
+                or (phone_heartbeat_is_fresh(status, max_age_sec=max_age_sec) and phone_mic_meter_is_fresh(status, max_age_sec=max_age_sec))
+            )
+        ):
             return status
         time.sleep(poll_sec)
     raise RuntimeError(f"phone app did not become ready before timeout: {last_status}")
