@@ -26,9 +26,8 @@ from run_phone_quiet_spot_search import (
     build_final_hold_raw_capture_config,
     phone_server_run_dir_from_state,
     raw_audio_score_from_capture,
-    raw_capture_artifact_paths,
     sanitize_capture_label,
-    wait_for_raw_capture_upload,
+    wait_for_raw_capture_artifacts,
 )
 from run_phone_source_visibility import run as run_source_visibility
 from src.phone_noise_lab import (
@@ -184,12 +183,13 @@ def capture_raw_score(
             target_tone_frequency_hz=frequency_hz,
         ),
     )
-    raw_capture_status = wait_for_raw_capture_upload(
+    raw_capture_wait = wait_for_raw_capture_artifacts(
         server_url,
-        str(raw_capture["capture_id"]),
-        timeout_sec=float(wait_timeout_sec),
+        phone_server_run_dir,
+        raw_capture,
+        timeout_sec=max(180.0, float(wait_timeout_sec)),
     )
-    artifacts = raw_capture_artifact_paths(phone_server_run_dir, raw_capture)
+    artifacts = raw_capture_wait["artifacts"]
     raw_score = raw_audio_score_from_capture(
         {"wav_path": artifacts.get("wav_path")},
         frequency_hz=float(frequency_hz),
@@ -197,8 +197,7 @@ def capture_raw_score(
     )
     return {
         **raw_capture,
-        "status": raw_capture_status,
-        "artifacts": artifacts,
+        **raw_capture_wait,
         "raw_audio_score": raw_score,
     }
 

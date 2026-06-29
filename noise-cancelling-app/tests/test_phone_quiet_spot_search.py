@@ -368,8 +368,14 @@ def test_collect_phase_score_arms_raw_capture_after_settle(monkeypatch, tmp_path
     monkeypatch.setattr(quiet, "collect_score", fake_collect_score)
     monkeypatch.setattr(
         quiet,
-        "wait_for_raw_capture_upload",
-        lambda *args, **kwargs: {"ok": True, "capture_id": "raw_1", "uploaded": True},
+        "wait_for_raw_capture_artifacts",
+        lambda *args, **kwargs: {
+            "status": {"capture_id": args[2]["capture_id"], "uploaded": True, "error": None},
+            "artifacts": quiet.raw_capture_artifact_paths(args[1], args[2]),
+            "artifacts_present": True,
+            "missing_artifacts": [],
+            "timed_out": False,
+        },
     )
     monkeypatch.setattr(
         quiet,
@@ -401,6 +407,96 @@ def test_collect_phase_score_arms_raw_capture_after_settle(monkeypatch, tmp_path
     assert score["raw_audio_score"]["tone_mag_dbfs"] == -40.0
     assert events[:3] == ["sleep:0.5", "post:enable_mic_meter", "collect:candidate"]
     assert score["raw_capture"]["artifacts"]["wav_path"].endswith("candidate_180hz.wav")
+
+
+def test_wait_for_raw_capture_artifacts_waits_for_files(monkeypatch, tmp_path) -> None:
+    raw_capture = {
+        "capture_id": "raw_20260626_deadbeef",
+        "label": "source_180hz",
+    }
+    phone_server_run_dir = tmp_path
+    artifacts = quiet.raw_capture_artifact_paths(phone_server_run_dir, raw_capture)
+    wav_path = Path(artifacts["wav_path"])
+    json_path = Path(artifacts["json_path"])
+    calls: list[int] = []
+
+    def fake_fetch_heartbeat(server_url: str, timeout_sec: float = 1.0):  # noqa: ARG001
+        calls.append(1)
+        if len(calls) == 1:
+            return {
+                "mic_meter": {
+                    "raw_audio_capture": {
+                        "capture_id": raw_capture["capture_id"],
+                        "uploaded": True,
+                        "error": None,
+                    }
+                }
+            }
+        wav_path.parent.mkdir(parents=True, exist_ok=True)
+        wav_path.write_bytes(b"RIFF")
+        json_path.write_text("{}", encoding="utf-8")
+        return {
+            "mic_meter": {
+                "raw_audio_capture": {
+                    "capture_id": raw_capture["capture_id"],
+                    "uploaded": True,
+                    "error": None,
+                }
+            }
+        }
+
+    monkeypatch.setattr(quiet, "fetch_heartbeat", fake_fetch_heartbeat)
+    monkeypatch.setattr(quiet.time, "sleep", lambda *_args, **_kwargs: None)
+
+    result = quiet.wait_for_raw_capture_artifacts(
+        "http://127.0.0.1:8765",
+        phone_server_run_dir,
+        raw_capture,
+        timeout_sec=1.0,
+        poll_sec=0.0,
+    )
+
+    assert result["timed_out"] is False
+    assert result["artifacts_present"] is True
+    assert result["missing_artifacts"] == []
+    assert wav_path.exists()
+    assert json_path.exists()
+    assert len(calls) >= 2
+
+
+def test_wait_for_raw_capture_artifacts_times_out_when_files_never_land(monkeypatch, tmp_path) -> None:
+    raw_capture = {
+        "capture_id": "raw_20260626_deadbeef",
+        "label": "source_180hz",
+    }
+    phone_server_run_dir = tmp_path
+
+    monkeypatch.setattr(
+        quiet,
+        "fetch_heartbeat",
+        lambda *_args, **_kwargs: {
+            "mic_meter": {
+                "raw_audio_capture": {
+                    "capture_id": raw_capture["capture_id"],
+                    "uploaded": True,
+                    "error": None,
+                }
+            }
+        },
+    )
+    monkeypatch.setattr(quiet.time, "sleep", lambda *_args, **_kwargs: None)
+
+    result = quiet.wait_for_raw_capture_artifacts(
+        "http://127.0.0.1:8765",
+        phone_server_run_dir,
+        raw_capture,
+        timeout_sec=0.01,
+        poll_sec=0.0,
+    )
+
+    assert result["timed_out"] is True
+    assert result["artifacts_present"] is False
+    assert set(result["missing_artifacts"]) == {"wav_path", "json_path"}
 
 
 def test_raw_capture_artifact_paths_match_server_layout(tmp_path) -> None:

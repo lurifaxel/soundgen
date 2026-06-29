@@ -661,6 +661,66 @@ def raw_capture_artifact_paths(phone_server_run_dir: Path, raw_capture: dict[str
     }
 
 
+def wait_for_raw_capture_artifacts(
+    server_url: str,
+    phone_server_run_dir: Path,
+    raw_capture: dict[str, Any],
+    *,
+    timeout_sec: float = 30.0,
+    poll_sec: float = 0.25,
+) -> dict[str, Any]:
+    artifacts = raw_capture_artifact_paths(phone_server_run_dir, raw_capture)
+    wav_path_value = artifacts.get("wav_path")
+    json_path_value = artifacts.get("json_path")
+    wav_path = Path(str(wav_path_value)) if wav_path_value else None
+    json_path = Path(str(json_path_value)) if json_path_value else None
+    capture_id = str(raw_capture.get("capture_id") or "").strip()
+    deadline = time.monotonic() + max(0.0, float(timeout_sec))
+    last_raw_capture: dict[str, Any] | None = None
+    while time.monotonic() < deadline:
+        status = fetch_heartbeat(server_url)
+        mic_meter = status.get("mic_meter")
+        raw_status = mic_meter.get("raw_audio_capture") if isinstance(mic_meter, dict) else None
+        if isinstance(raw_status, dict) and raw_status.get("capture_id") == capture_id:
+            last_raw_capture = raw_status
+            artifacts_present = bool(wav_path and wav_path.exists() and json_path and json_path.exists())
+            missing_artifacts = [
+                name
+                for name, path in (("wav_path", wav_path), ("json_path", json_path))
+                if path is None or not path.exists()
+            ]
+            if raw_status.get("error"):
+                return {
+                    "status": raw_status,
+                    "artifacts": artifacts,
+                    "artifacts_present": artifacts_present,
+                    "missing_artifacts": missing_artifacts,
+                    "timed_out": False,
+                }
+            if artifacts_present:
+                return {
+                    "status": raw_status,
+                    "artifacts": artifacts,
+                    "artifacts_present": True,
+                    "missing_artifacts": [],
+                    "timed_out": False,
+                }
+        time.sleep(poll_sec)
+    artifacts_present = bool(wav_path and wav_path.exists() and json_path and json_path.exists())
+    missing_artifacts = [
+        name
+        for name, path in (("wav_path", wav_path), ("json_path", json_path))
+        if path is None or not path.exists()
+    ]
+    return {
+        "status": last_raw_capture,
+        "artifacts": artifacts,
+        "artifacts_present": artifacts_present,
+        "missing_artifacts": missing_artifacts,
+        "timed_out": True,
+    }
+
+
 def phone_server_run_dir_from_state(server_url: str, fallback_run_dir: Path) -> Path:
     server_state = fetch_json(f"{server_url}/api/state")
     run_dir_path = server_state.get("run_dir_path") if isinstance(server_state, dict) else None
@@ -745,18 +805,18 @@ def collect_phase_score(
     )
     all_samples.extend(score.pop("samples"))
     if raw_capture is not None:
-        raw_capture_status = wait_for_raw_capture_upload(
+        raw_capture_wait = wait_for_raw_capture_artifacts(
             server_url,
-            str(raw_capture["capture_id"]),
-            timeout_sec=max(10.0, float(duration_sec) + float(settle_sec) + 5.0),
+            phone_server_run_dir,
+            raw_capture,
+            timeout_sec=max(90.0, float(duration_sec) + float(settle_sec) + 20.0),
         )
         score["raw_capture"] = {
             **raw_capture,
-            "status": raw_capture_status,
-            "artifacts": raw_capture_artifact_paths(phone_server_run_dir, raw_capture),
+            **raw_capture_wait,
         }
         raw_capture_score = raw_audio_score_from_capture(
-            {"wav_path": score["raw_capture"]["artifacts"]["wav_path"]},
+            {"wav_path": score["raw_capture"]["artifacts"].get("wav_path")},
             frequency_hz=float(raw_capture_frequency_hz if raw_capture_frequency_hz is not None else candidate.frequency_hz),
         )
         if raw_capture_score is not None:
@@ -1021,6 +1081,9 @@ def collect_score(
     tone_confidence_values: list[float] = []
     tone_stability_values: list[float] = []
     tone_phase_values: list[float] = []
+    tone_frequency_values: list[float] = []
+    mic_meter_updated_at_ms_values: list[float] = []
+    tone_telemetry_updated_at_ms_values: list[float] = []
     clipping_count = 0
     current_candidate = candidate
     while time.monotonic() - started < duration_sec:
@@ -1032,10 +1095,13 @@ def collect_score(
             telemetry = tone_telemetry(status)
             low_frequency = low_frequency_telemetry(status)
             target_tone = target_tone_telemetry(status)
+            mic_meter_updated_at_ms = numeric_or_none(mic_meter.get("updated_at_ms")) if isinstance(mic_meter, dict) else None
+            tone_telemetry_updated_at_ms = numeric_or_none(telemetry.get("updated_at_ms")) if isinstance(telemetry, dict) else None
             peak = numeric_or_none(mic_meter.get("peak_dbfs")) if isinstance(mic_meter, dict) else None
             tone_mag = numeric_or_none(telemetry.get("magnitude_dbfs")) if isinstance(telemetry, dict) else None
             tone_confidence = numeric_or_none(telemetry.get("confidence_db")) if isinstance(telemetry, dict) else None
             tone_phase = numeric_or_none(telemetry.get("phase_deg")) if isinstance(telemetry, dict) else None
+            tone_frequency_hz = numeric_or_none(telemetry.get("frequency_hz")) if isinstance(telemetry, dict) else None
             tone_stability = numeric_or_none(telemetry.get("stability", {}).get("stability_score")) if isinstance(telemetry, dict) and isinstance(telemetry.get("stability"), dict) else None
             clipping = bool(telemetry.get("clipping", {}).get("detected")) if isinstance(telemetry, dict) else False
             sample = {
@@ -1050,6 +1116,9 @@ def collect_score(
                 "low_frequency_telemetry": telemetry,
                 "raw_low_frequency_telemetry": low_frequency,
                 "target_tone_telemetry": target_tone,
+                "mic_meter_updated_at_ms": mic_meter_updated_at_ms,
+                "tone_telemetry_updated_at_ms": tone_telemetry_updated_at_ms,
+                "tone_telemetry_frequency_hz": tone_frequency_hz,
                 "tone_mag_dbfs": tone_mag,
                 "tone_confidence_db": tone_confidence,
                 "tone_phase_deg": tone_phase,
@@ -1067,8 +1136,14 @@ def collect_score(
                 tone_confidence_values.append(tone_confidence)
             if tone_phase is not None:
                 tone_phase_values.append(tone_phase)
+            if tone_frequency_hz is not None:
+                tone_frequency_values.append(tone_frequency_hz)
             if tone_stability is not None:
                 tone_stability_values.append(tone_stability)
+            if mic_meter_updated_at_ms is not None:
+                mic_meter_updated_at_ms_values.append(mic_meter_updated_at_ms)
+            if tone_telemetry_updated_at_ms is not None:
+                tone_telemetry_updated_at_ms_values.append(tone_telemetry_updated_at_ms)
             if clipping:
                 clipping_count += 1
             if anti_state is not None and candidate_updater is not None:
@@ -1105,6 +1180,13 @@ def collect_score(
         "tone_confidence_mean_db": mean_dbfs(tone_confidence_values),
         "tone_phase_mean_deg": circular_mean_deg(tone_phase_values),
         "tone_stability_mean": mean_dbfs(tone_stability_values),
+        "tone_telemetry_frequency_hz": tone_frequency_values[-1] if tone_frequency_values else None,
+        "mic_meter_updated_at_ms": mic_meter_updated_at_ms_values[-1] if mic_meter_updated_at_ms_values else None,
+        "mic_meter_updated_at_ms_unique_count": len({float(value) for value in mic_meter_updated_at_ms_values}),
+        "mic_meter_updated_at_ms_span": (float(max(mic_meter_updated_at_ms_values)) - float(min(mic_meter_updated_at_ms_values))) if len(mic_meter_updated_at_ms_values) >= 2 else None,
+        "tone_telemetry_updated_at_ms": tone_telemetry_updated_at_ms_values[-1] if tone_telemetry_updated_at_ms_values else None,
+        "tone_telemetry_updated_at_ms_unique_count": len({float(value) for value in tone_telemetry_updated_at_ms_values}),
+        "tone_telemetry_updated_at_ms_span": (float(max(tone_telemetry_updated_at_ms_values)) - float(min(tone_telemetry_updated_at_ms_values))) if len(tone_telemetry_updated_at_ms_values) >= 2 else None,
         "tone_clipping_fraction": (clipping_count / len(samples)) if samples else None,
         "samples": samples,
     }
