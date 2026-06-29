@@ -4,16 +4,16 @@
 Fix the issues identified in the most latest current understanding note.
 
 ## Metric
-N/A
+Not specified.
 
 ## Boundary
-N/A
+Not specified.
 
 ## Success criteria
-N/A
+Not specified.
 
 ## Abort criteria
-N/A
+Not specified.
 
 ## Validation path
 Run the focused tests that cover raw-capture waiting, artifact existence, and the source-probe sanity path.

@@ -1,8 +1,8 @@
 # Current Understanding: phone source probe raw capture timing
 
 ## Snapshot
-- Status: `active`
-- Last updated: `2026-06-26 20:24 UTC`
+- Status: `concluded`
+- Last updated: `2026-06-29 06:24 UTC`
 - Scope: what the JBL Flip 5 source-probe run established about raw capture timing, artifact resolution, and stale server state.
 
 ## What We Know
@@ -15,6 +15,8 @@
 - That path came from the phone server state, not from the per-run sanity-check directory.
 - The phone server log shows the raw-upload endpoint was reached.
 - The source-capture command was issued, but no source artifact was found afterward.
+- The harness now waits for the actual WAV and JSON files before scoring.
+- Raw-capture reports now record whether the path came from the heartbeat or from derived server state.
 
 ## What Seems Non-Viable
 - Trusting the report immediately after the raw-capture command returns.
@@ -71,4 +73,5 @@
 
 ## Notes
 - This snapshot is about harness truth, not algorithm quality.
-- The next fix should make the report wait for the artifact it claims to score.
+- The harness fix is in place.
+- The remaining question is runtime validation on the connected hardware.

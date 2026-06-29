@@ -661,6 +661,25 @@ def raw_capture_artifact_paths(phone_server_run_dir: Path, raw_capture: dict[str
     }
 
 
+def raw_capture_artifacts_from_status(
+    phone_server_run_dir: Path,
+    raw_capture: dict[str, Any],
+    raw_status: dict[str, Any] | None,
+) -> dict[str, str]:
+    status_wav_path = str((raw_status or {}).get("wav_path") or "").strip()
+    status_json_path = str((raw_status or {}).get("metadata_path") or "").strip()
+    if status_wav_path and status_json_path:
+        return {
+            "wav_path": status_wav_path,
+            "json_path": status_json_path,
+        }
+    derived = raw_capture_artifact_paths(phone_server_run_dir, raw_capture)
+    return {
+        "wav_path": status_wav_path or derived.get("wav_path", ""),
+        "json_path": status_json_path or derived.get("json_path", ""),
+    }
+
+
 def wait_for_raw_capture_artifacts(
     server_url: str,
     phone_server_run_dir: Path,
@@ -683,6 +702,11 @@ def wait_for_raw_capture_artifacts(
         raw_status = mic_meter.get("raw_audio_capture") if isinstance(mic_meter, dict) else None
         if isinstance(raw_status, dict) and raw_status.get("capture_id") == capture_id:
             last_raw_capture = raw_status
+            artifacts = raw_capture_artifacts_from_status(phone_server_run_dir, raw_capture, raw_status)
+            wav_path_value = artifacts.get("wav_path")
+            json_path_value = artifacts.get("json_path")
+            wav_path = Path(str(wav_path_value)) if wav_path_value else None
+            json_path = Path(str(json_path_value)) if json_path_value else None
             artifacts_present = bool(wav_path and wav_path.exists() and json_path and json_path.exists())
             missing_artifacts = [
                 name
@@ -693,6 +717,7 @@ def wait_for_raw_capture_artifacts(
                 return {
                     "status": raw_status,
                     "artifacts": artifacts,
+                    "artifact_source": "heartbeat" if raw_status.get("wav_path") and raw_status.get("metadata_path") else "derived",
                     "artifacts_present": artifacts_present,
                     "missing_artifacts": missing_artifacts,
                     "timed_out": False,
@@ -701,6 +726,7 @@ def wait_for_raw_capture_artifacts(
                 return {
                     "status": raw_status,
                     "artifacts": artifacts,
+                    "artifact_source": "heartbeat" if raw_status.get("wav_path") and raw_status.get("metadata_path") else "derived",
                     "artifacts_present": True,
                     "missing_artifacts": [],
                     "timed_out": False,
@@ -715,6 +741,9 @@ def wait_for_raw_capture_artifacts(
     return {
         "status": last_raw_capture,
         "artifacts": artifacts,
+        "artifact_source": "heartbeat"
+        if isinstance(last_raw_capture, dict) and last_raw_capture.get("wav_path") and last_raw_capture.get("metadata_path")
+        else "derived",
         "artifacts_present": artifacts_present,
         "missing_artifacts": missing_artifacts,
         "timed_out": True,
@@ -868,21 +897,6 @@ def score_rms_dbfs(score: dict[str, Any]) -> float | None:
         if raw_rms is not None:
             return raw_rms
     return numeric_or_none(score.get("rms_mean_dbfs"))
-
-
-def wait_for_raw_capture_upload(server_url: str, capture_id: str, *, timeout_sec: float = 30.0) -> dict[str, Any] | None:
-    deadline = time.monotonic() + max(0.0, float(timeout_sec))
-    last_raw_capture: dict[str, Any] | None = None
-    while time.monotonic() < deadline:
-        status = fetch_heartbeat(server_url)
-        mic_meter = status.get("mic_meter")
-        raw_capture = mic_meter.get("raw_audio_capture") if isinstance(mic_meter, dict) else None
-        if isinstance(raw_capture, dict) and raw_capture.get("capture_id") == capture_id:
-            last_raw_capture = raw_capture
-            if raw_capture.get("uploaded") or raw_capture.get("error"):
-                return raw_capture
-        time.sleep(0.25)
-    return last_raw_capture
 
 
 def load_secondary_path_report(path: str | None) -> dict[str, Any]:
@@ -2502,9 +2516,10 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                         )
                         all_samples.extend(control_score.pop("samples"))
                         if control_raw_capture is not None:
-                            control_capture = wait_for_raw_capture_upload(
+                            control_capture = wait_for_raw_capture_artifacts(
                                 args.server_url,
-                                str(control_raw_capture["capture_id"]),
+                                phone_server_run_dir,
+                                control_raw_capture,
                                 timeout_sec=final_hold_raw_capture_wait_timeout_sec(
                                     settle_sec=float(args.settle_sec),
                                     hold_sec=float(args.final_hold_sec),
@@ -2512,11 +2527,10 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                             )
                             control_score["raw_capture"] = {
                                 **control_raw_capture,
-                                "status": control_capture,
-                                "artifacts": raw_capture_artifact_paths(phone_server_run_dir, control_raw_capture),
+                                **control_capture,
                             }
                             control_raw_audio_score = raw_audio_score_from_capture(
-                                {"wav_path": control_score["raw_capture"]["artifacts"]["wav_path"]},
+                                {"wav_path": control_score["raw_capture"]["artifacts"].get("wav_path")},
                                 frequency_hz=best_candidate.frequency_hz,
                             )
                             if control_raw_audio_score is not None:
@@ -2557,9 +2571,10 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                     )
                     all_samples.extend(final_score.pop("samples"))
                     if candidate_raw_capture is not None:
-                        candidate_capture = wait_for_raw_capture_upload(
+                        candidate_capture = wait_for_raw_capture_artifacts(
                             args.server_url,
-                            str(candidate_raw_capture["capture_id"]),
+                            phone_server_run_dir,
+                            candidate_raw_capture,
                             timeout_sec=final_hold_raw_capture_wait_timeout_sec(
                                 settle_sec=float(args.settle_sec),
                                 hold_sec=float(args.final_hold_sec),
@@ -2567,11 +2582,10 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                         )
                         final_score["raw_capture"] = {
                             **candidate_raw_capture,
-                            "status": candidate_capture,
-                            "artifacts": raw_capture_artifact_paths(phone_server_run_dir, candidate_raw_capture),
+                            **candidate_capture,
                         }
                         candidate_raw_audio_score = raw_audio_score_from_capture(
-                            {"wav_path": final_score["raw_capture"]["artifacts"]["wav_path"]},
+                            {"wav_path": final_score["raw_capture"]["artifacts"].get("wav_path")},
                             frequency_hz=best_candidate.frequency_hz,
                         )
                         if candidate_raw_audio_score is not None:
@@ -2629,9 +2643,10 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                             )
                             all_samples.extend(control_score.pop("samples"))
                             if control_raw_capture is not None:
-                                control_capture = wait_for_raw_capture_upload(
+                                control_capture = wait_for_raw_capture_artifacts(
                                     args.server_url,
-                                    str(control_raw_capture["capture_id"]),
+                                    phone_server_run_dir,
+                                    control_raw_capture,
                                     timeout_sec=final_hold_raw_capture_wait_timeout_sec(
                                         settle_sec=float(args.settle_sec),
                                         hold_sec=float(duration_sec),
@@ -2639,11 +2654,10 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                                 )
                                 control_score["raw_capture"] = {
                                     **control_raw_capture,
-                                    "status": control_capture,
-                                    "artifacts": raw_capture_artifact_paths(phone_server_run_dir, control_raw_capture),
+                                    **control_capture,
                                 }
                                 control_raw_audio_score = raw_audio_score_from_capture(
-                                    {"wav_path": control_score["raw_capture"]["artifacts"]["wav_path"]},
+                                    {"wav_path": control_score["raw_capture"]["artifacts"].get("wav_path")},
                                     frequency_hz=candidate.frequency_hz,
                                 )
                                 if control_raw_audio_score is not None:
@@ -2699,9 +2713,10 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                         )
                         all_samples.extend(candidate_score.pop("samples"))
                         if candidate_raw_capture is not None:
-                            candidate_capture = wait_for_raw_capture_upload(
+                            candidate_capture = wait_for_raw_capture_artifacts(
                                 args.server_url,
-                                str(candidate_raw_capture["capture_id"]),
+                                phone_server_run_dir,
+                                candidate_raw_capture,
                                 timeout_sec=final_hold_raw_capture_wait_timeout_sec(
                                     settle_sec=float(args.settle_sec),
                                     hold_sec=float(duration_sec),
@@ -2709,11 +2724,10 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                             )
                             candidate_score["raw_capture"] = {
                                 **candidate_raw_capture,
-                                "status": candidate_capture,
-                                "artifacts": raw_capture_artifact_paths(phone_server_run_dir, candidate_raw_capture),
+                                **candidate_capture,
                             }
                             candidate_raw_audio_score = raw_audio_score_from_capture(
-                                {"wav_path": candidate_score["raw_capture"]["artifacts"]["wav_path"]},
+                                {"wav_path": candidate_score["raw_capture"]["artifacts"].get("wav_path")},
                                 frequency_hz=candidate.frequency_hz,
                             )
                             if candidate_raw_audio_score is not None:

@@ -415,7 +415,9 @@ def test_wait_for_raw_capture_artifacts_waits_for_files(monkeypatch, tmp_path) -
         "label": "source_180hz",
     }
     phone_server_run_dir = tmp_path
-    artifacts = quiet.raw_capture_artifact_paths(phone_server_run_dir, raw_capture)
+    heartbeat_wav = tmp_path / "phone_raw_audio" / "raw_20260626_deadbeef_source_180hz.wav"
+    heartbeat_json = tmp_path / "phone_raw_audio" / "raw_20260626_deadbeef_source_180hz.json"
+    artifacts = {"wav_path": str(heartbeat_wav), "json_path": str(heartbeat_json)}
     wav_path = Path(artifacts["wav_path"])
     json_path = Path(artifacts["json_path"])
     calls: list[int] = []
@@ -429,6 +431,8 @@ def test_wait_for_raw_capture_artifacts_waits_for_files(monkeypatch, tmp_path) -
                         "capture_id": raw_capture["capture_id"],
                         "uploaded": True,
                         "error": None,
+                        "wav_path": str(heartbeat_wav),
+                        "metadata_path": str(heartbeat_json),
                     }
                 }
             }
@@ -441,6 +445,8 @@ def test_wait_for_raw_capture_artifacts_waits_for_files(monkeypatch, tmp_path) -
                     "capture_id": raw_capture["capture_id"],
                     "uploaded": True,
                     "error": None,
+                    "wav_path": str(heartbeat_wav),
+                    "metadata_path": str(heartbeat_json),
                 }
             }
         }
@@ -458,6 +464,7 @@ def test_wait_for_raw_capture_artifacts_waits_for_files(monkeypatch, tmp_path) -
 
     assert result["timed_out"] is False
     assert result["artifacts_present"] is True
+    assert result["artifact_source"] == "heartbeat"
     assert result["missing_artifacts"] == []
     assert wav_path.exists()
     assert json_path.exists()
@@ -480,6 +487,8 @@ def test_wait_for_raw_capture_artifacts_times_out_when_files_never_land(monkeypa
                     "capture_id": raw_capture["capture_id"],
                     "uploaded": True,
                     "error": None,
+                    "wav_path": None,
+                    "metadata_path": None,
                 }
             }
         },
@@ -496,6 +505,7 @@ def test_wait_for_raw_capture_artifacts_times_out_when_files_never_land(monkeypa
 
     assert result["timed_out"] is True
     assert result["artifacts_present"] is False
+    assert result["artifact_source"] == "derived"
     assert set(result["missing_artifacts"]) == {"wav_path", "json_path"}
 
 
