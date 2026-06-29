@@ -11,11 +11,14 @@ sys.path.insert(0, str(SRC))
 
 from anc_gui import (  # noqa: E402
     PHONE_METRO_PROJECT_URL,
+    PHONE_SOURCE_AUTHORITY_RUN_DIR,
     PHONE_SOURCE_VISIBILITY_RUN_DIR,
     build_phone_app_launch_cmd,
     build_macos_output_route_cmd,
     build_phone_media_volume_cmd,
+    build_phone_source_health_diagnostic_cmd,
     build_phone_source_visibility_cmd,
+    format_phone_live_monitor_lines,
     format_phone_source_visibility_report_lines,
     format_phone_tone_measurement_lines,
     mousewheel_scroll_units,
@@ -87,6 +90,25 @@ def test_build_phone_media_volume_cmd_uses_requested_steps() -> None:
     assert cmd[cmd.index("--steps-from-min") + 1] == "12"
 
 
+def test_build_phone_source_health_diagnostic_cmd_uses_requested_devices() -> None:
+    cmd = build_phone_source_health_diagnostic_cmd(
+        source_output_device=3,
+        anti_output_device=2,
+        server_url="http://127.0.0.1:8765",
+        health_frequency_hz=140.0,
+        source_amplitude=0.06,
+        anti_amplitude=0.018,
+    )
+
+    assert cmd[0] == sys.executable
+    assert cmd[1].endswith("scripts/run_phone_source_authority.py")
+    assert cmd[cmd.index("--health-diagnostic")] == "--health-diagnostic"
+    assert cmd[cmd.index("--source-output-device") + 1] == "3"
+    assert cmd[cmd.index("--anti-output-device") + 1] == "2"
+    assert cmd[cmd.index("--health-frequency-hz") + 1] == "140.0"
+    assert cmd[cmd.index("--output-dir") + 1] == str(PHONE_SOURCE_AUTHORITY_RUN_DIR)
+
+
 def test_build_macos_output_route_cmd_targets_requested_device() -> None:
     cmd = build_macos_output_route_cmd("/usr/local/bin/SwitchAudioSource", "JBL Flip 5")
 
@@ -139,6 +161,51 @@ def test_format_phone_source_visibility_report_lines_reports_tone_delta() -> Non
     assert any("Visible" in line and "True" in line for line in lines)
     assert any("crossed the visibility threshold" in line for line in lines)
     assert any("Visible amplitudes" in line and "0.060" in line for line in lines)
+
+
+def test_format_phone_live_monitor_lines_reports_current_phone_mic_state() -> None:
+    lines = format_phone_live_monitor_lines(
+        {
+            "screen": "phone-noise-source",
+            "connection_state": "connected",
+            "playing": True,
+            "updated_utc": "2026-06-29T12:00:00Z",
+            "mic_meter": {
+                "ok": True,
+                "freshness_ok": True,
+                "rms_dbfs": -41.2,
+                "peak_dbfs": -17.4,
+                "sample_rate": 48000,
+                "low_frequency_telemetry": {
+                    "frequency_hz": 140.0,
+                    "magnitude_dbfs": -31.5,
+                    "confidence_db": 9.0,
+                    "phase_deg": 180.0,
+                },
+                "target_tone_telemetry": {
+                    "frequency_hz": 140.0,
+                    "target_frequency_hz": 140.0,
+                    "magnitude_dbfs": -31.0,
+                    "confidence_db": 8.5,
+                    "phase_deg": 179.0,
+                },
+                "raw_audio_capture": {
+                    "capture_id": "raw_1",
+                    "label": "gui_source_140hz",
+                    "sample_count": 24000,
+                    "target_sample_count": 24000,
+                    "uploaded": True,
+                    "wav_path": "/tmp/capture.wav",
+                },
+            },
+        }
+    )
+
+    assert any("Phone mic monitor" in line for line in lines)
+    assert any("rms=-41.2 dBFS" in line for line in lines)
+    assert any("low-frequency" in line for line in lines)
+    assert any("target-tone" in line for line in lines)
+    assert any("raw-capture" in line and "uploaded" in line for line in lines)
 
 
 def test_mousewheel_scroll_units_supports_small_trackpad_delta() -> None:

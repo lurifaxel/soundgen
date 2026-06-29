@@ -33,6 +33,7 @@ PHONE_APP_DIR = ROOT / "mobile" / "phone-noise-source"
 PHONE_METRO_PROJECT_URL = "http://127.0.0.1:8081"
 QUIET_SPOT_RUN_DIR = ROOT / "runs" / "phone_quiet_spot_search"
 PHONE_SOURCE_VISIBILITY_RUN_DIR = ROOT / "runs" / "phone_source_visibility_gui"
+PHONE_SOURCE_AUTHORITY_RUN_DIR = ROOT / "runs" / "phone_source_authority_gui"
 
 
 def build_phone_app_launch_cmd(adb: str) -> list[str]:
@@ -147,6 +148,114 @@ def build_phone_media_volume_cmd(*, server_url: str, steps_from_min: int) -> lis
         "--steps-from-min",
         str(int(steps_from_min)),
     ]
+
+
+def build_phone_source_health_diagnostic_cmd(
+    *,
+    source_output_device: int,
+    anti_output_device: int,
+    server_url: str,
+    health_frequency_hz: float,
+    source_amplitude: float,
+    anti_amplitude: float,
+    output_dir: Path = PHONE_SOURCE_AUTHORITY_RUN_DIR,
+) -> list[str]:
+    return [
+        sys.executable,
+        str(ROOT / "scripts" / "run_phone_source_authority.py"),
+        "--health-diagnostic",
+        "--server-url",
+        server_url,
+        "--source-output-device",
+        str(int(source_output_device)),
+        "--anti-output-device",
+        str(int(anti_output_device)),
+        "--health-frequency-hz",
+        str(float(health_frequency_hz)),
+        "--source-amplitude",
+        str(float(source_amplitude)),
+        "--anti-amplitude",
+        str(float(anti_amplitude)),
+        "--settle-sec",
+        "0.5",
+        "--health-segment-sec",
+        "0.5",
+        "--health-gap-sec",
+        "0.25",
+        "--health-probe-repeats",
+        "1",
+        "--health-round-gap-sec",
+        "0.0",
+        "--output-dir",
+        str(output_dir),
+    ]
+
+
+def format_phone_live_monitor_lines(status: dict[str, object]) -> list[str]:
+    mic = status.get("mic_meter", {}) if isinstance(status, dict) else {}
+    if not isinstance(mic, dict):
+        mic = {}
+    raw_capture = mic.get("raw_audio_capture", {})
+    if not isinstance(raw_capture, dict):
+        raw_capture = {}
+    low_frequency = mic.get("low_frequency_telemetry", {})
+    if not isinstance(low_frequency, dict):
+        low_frequency = {}
+    target_tone = mic.get("target_tone_telemetry", {})
+    if not isinstance(target_tone, dict):
+        target_tone = {}
+
+    def format_num(value: object, *, precision: int = 1) -> str:
+        if isinstance(value, bool):
+            return "True" if value else "False"
+        if isinstance(value, (int, float)):
+            return f"{float(value):.{precision}f}"
+        if value is None:
+            return "none"
+        return str(value)
+
+    lines = [
+        "Phone mic monitor:",
+        "  heartbeat: "
+        f"screen={format_num(status.get('screen'), precision=0)} "
+        f"connection_state={format_num(status.get('connection_state'), precision=0)} "
+        f"playing={format_num(status.get('playing'), precision=0)} "
+        f"updated_utc={format_num(status.get('updated_utc'), precision=0)}",
+        "  meter: "
+        f"ok={format_num(mic.get('ok'))} "
+        f"fresh={format_num(mic.get('freshness_ok'))} "
+        f"rms={format_num(mic.get('rms_dbfs'))} dBFS "
+        f"peak={format_num(mic.get('peak_dbfs'))} dBFS "
+        f"sample_rate={format_num(mic.get('sample_rate'), precision=0)}",
+    ]
+    if low_frequency:
+        lines.append(
+            "  low-frequency: "
+            f"freq={format_num(low_frequency.get('frequency_hz'))} Hz "
+            f"mag={format_num(low_frequency.get('magnitude_dbfs'))} dBFS "
+            f"conf={format_num(low_frequency.get('confidence_db'))} dB "
+            f"phase={format_num(low_frequency.get('phase_deg'))} deg"
+        )
+    if target_tone:
+        lines.append(
+            "  target-tone: "
+            f"freq={format_num(target_tone.get('frequency_hz'))} Hz "
+            f"target={format_num(target_tone.get('target_frequency_hz'))} Hz "
+            f"mag={format_num(target_tone.get('magnitude_dbfs'))} dBFS "
+            f"conf={format_num(target_tone.get('confidence_db'))} dB "
+            f"phase={format_num(target_tone.get('phase_deg'))} deg"
+        )
+    if raw_capture:
+        state = "uploaded" if raw_capture.get("uploaded") else "uploading" if raw_capture.get("uploading") else "armed" if raw_capture.get("armed") else "idle"
+        lines.append(
+            "  raw-capture: "
+            f"id={format_num(raw_capture.get('capture_id'), precision=0)} "
+            f"label={format_num(raw_capture.get('label'), precision=0)} "
+            f"samples={format_num(raw_capture.get('sample_count'), precision=0)}/{format_num(raw_capture.get('target_sample_count'), precision=0)} "
+            f"state={state} "
+            f"wav={format_num(raw_capture.get('wav_path'), precision=0) if raw_capture.get('wav_path') else 'none'}"
+        )
+    return lines
 
 
 def format_phone_source_visibility_report_lines(report: dict[str, object]) -> list[str]:
@@ -323,6 +432,9 @@ class AncLabApp(tk.Tk):
         self.phone_source_probe_poll = tk.DoubleVar(value=0.25)
         self.phone_source_probe_min_tone_delta = tk.DoubleVar(value=6.0)
         self.phone_source_probe_sample_rate = tk.IntVar(value=44100)
+        self.phone_source_probe_target_delta = tk.DoubleVar(value=6.0)
+        self.phone_source_probe_raw_capture_sec = tk.DoubleVar(value=1.5)
+        self.phone_source_probe_monitor_poll = tk.DoubleVar(value=0.5)
         self.quiet_spot_source_output = tk.StringVar()
         self.quiet_spot_anti_output = tk.StringVar()
         self.quiet_spot_source_frequency = tk.DoubleVar(value=140.0)
@@ -330,7 +442,11 @@ class AncLabApp(tk.Tk):
         self.quiet_spot_target_reduction = tk.DoubleVar(value=6.0)
         self.quiet_spot_required_sec = tk.DoubleVar(value=10.0)
         self.phone_source_probe_status = tk.StringVar(value="Speaker source probe not started.")
+        self.phone_source_probe_monitor_status = tk.StringVar(value="Phone mic monitor stopped.")
+        self.phone_source_probe_capture_status = tk.StringVar(value="No phone raw capture yet.")
+        self.phone_source_probe_health_status = tk.StringVar(value="Quick source health check not started.")
         self.quiet_spot_status = tk.StringVar(value="Quiet-spot demo not started.")
+        self.phone_source_probe_live_monitor = tk.BooleanVar(value=False)
 
         self.anc_input = tk.StringVar()
         self.anc_output = tk.StringVar()
@@ -504,7 +620,7 @@ class AncLabApp(tk.Tk):
         card = self._card(parent, "Speaker source probe")
         ttk.Label(
             card,
-            text="Pick JBL Flip 5 or MacBook Pro Speakers, set tone volume and Mac output volume, send a short tone, and read the phone-side dB delta from the microphone meter.",
+            text="Pick JBL Flip 5 or MacBook Pro Speakers, set tone volume and Mac output volume, then watch the phone mic while the tone plays.",
             wraplength=360,
         ).pack(anchor="w", pady=(0, 8))
         source_row = ttk.Frame(card)
@@ -524,16 +640,33 @@ class AncLabApp(tk.Tk):
         self._slider(card, "Measure (sec)", self.phone_source_probe_measure, 0.5, 5.0, 0.25)
         self._slider(card, "Poll (sec)", self.phone_source_probe_poll, 0.1, 1.0, 0.05)
         self._slider(card, "Visible threshold (dB)", self.phone_source_probe_min_tone_delta, 0.0, 12.0, 0.1, precision=1)
+        self._slider(card, "Target source delta (dB)", self.phone_source_probe_target_delta, 0.0, 20.0, 0.1, precision=1)
+        self._slider(card, "Raw capture (sec)", self.phone_source_probe_raw_capture_sec, 0.5, 5.0, 0.25)
+        self._slider(card, "Monitor poll (sec)", self.phone_source_probe_monitor_poll, 0.1, 2.0, 0.1)
         self._slider(card, "Sample rate", self.phone_source_probe_sample_rate, 8000, 96000, 1000, is_int=True)
         route_row = ttk.Frame(card)
         route_row.pack(fill="x", pady=(6, 0))
         ttk.Button(route_row, text="Route Mac to JBL Flip 5", command=self.route_mac_output_to_jbl).pack(side="left", expand=True, fill="x", padx=(0, 6))
         ttk.Button(route_row, text="Route Mac to MacBook speakers", command=self.route_mac_output_to_macbook).pack(side="left", expand=True, fill="x")
-        ttk.Label(card, textvariable=self.phone_source_probe_status, wraplength=360).pack(anchor="w", pady=(6, 6))
+        ttk.Label(card, textvariable=self.phone_source_probe_status, wraplength=360).pack(anchor="w", pady=(6, 2))
+        ttk.Label(card, textvariable=self.phone_source_probe_monitor_status, wraplength=360).pack(anchor="w", pady=(0, 2))
+        ttk.Label(card, textvariable=self.phone_source_probe_capture_status, wraplength=360).pack(anchor="w", pady=(0, 2))
+        ttk.Label(card, textvariable=self.phone_source_probe_health_status, wraplength=360).pack(anchor="w", pady=(0, 6))
         btn_row = ttk.Frame(card)
         btn_row.pack(fill="x")
         ttk.Button(btn_row, text="Probe phone dB", command=self.run_phone_source_probe).pack(side="left", expand=True, fill="x", padx=(0, 6))
-        ttk.Button(btn_row, text="Open report dir", command=self.open_phone_source_probe_report_dir).pack(side="left", expand=True, fill="x")
+        ttk.Button(btn_row, text="Quick health check", command=self.run_phone_source_health_check).pack(side="left", expand=True, fill="x")
+        btn_row2 = ttk.Frame(card)
+        btn_row2.pack(fill="x", pady=(6, 0))
+        ttk.Button(btn_row2, text="Start live monitor", command=self.start_phone_source_live_monitor).pack(side="left", expand=True, fill="x", padx=(0, 6))
+        ttk.Button(btn_row2, text="Stop monitor", command=self.stop_phone_source_live_monitor).pack(side="left", expand=True, fill="x")
+        btn_row3 = ttk.Frame(card)
+        btn_row3.pack(fill="x", pady=(6, 0))
+        ttk.Button(btn_row3, text="Record phone audio", command=self.record_phone_source_audio).pack(side="left", expand=True, fill="x", padx=(0, 6))
+        ttk.Button(btn_row3, text="Play last capture", command=self.play_last_phone_source_capture).pack(side="left", expand=True, fill="x")
+        btn_row4 = ttk.Frame(card)
+        btn_row4.pack(fill="x", pady=(6, 0))
+        ttk.Button(btn_row4, text="Open capture dir", command=self.open_phone_source_capture_dir).pack(side="left", expand=True, fill="x")
 
     def _build_quiet_spot_card(self, parent: tk.Widget) -> None:
         card = self._card(parent, "Quiet-spot demo")
@@ -843,6 +976,56 @@ class AncLabApp(tk.Tk):
         )
         return cmd, PHONE_SOURCE_VISIBILITY_RUN_DIR
 
+    def _phone_source_health_check_cmd(self) -> tuple[list[str], Path]:
+        source_idx = self._selected_device_index(self.phone_source_probe_combo)
+        anti_idx = self._selected_device_index(self.anc_output_combo)
+        if source_idx is None:
+            raise RuntimeError("quick health check needs a source output device selected")
+        if anti_idx is None:
+            raise RuntimeError("quick health check needs an anti output device selected")
+        if source_idx == anti_idx:
+            raise RuntimeError("quick health check needs source and anti outputs to be different")
+        server_url = self.phone_lab_public_url.get().strip().rstrip("/") or "http://127.0.0.1:8765"
+        self.phone_lab_public_url.set(server_url)
+        cmd = build_phone_source_health_diagnostic_cmd(
+            source_output_device=source_idx,
+            anti_output_device=anti_idx,
+            server_url=server_url,
+            health_frequency_hz=float(self.phone_source_probe_frequency.get()),
+            source_amplitude=float(self.phone_source_probe_amplitude.get()),
+            anti_amplitude=max(0.0, float(self.phone_source_probe_amplitude.get()) * 0.3),
+        )
+        return cmd, PHONE_SOURCE_AUTHORITY_RUN_DIR
+
+    def _phone_source_raw_capture_config(self) -> dict[str, object]:
+        capture_id = f"gui_{time.strftime('%Y%m%d-%H%M%S')}"
+        frequency_hz = float(self.phone_source_probe_frequency.get())
+        raw_capture_sec = max(0.5, float(self.phone_source_probe_raw_capture_sec.get()))
+        return {
+            "enabled": True,
+            "capture_id": capture_id,
+            "label": f"gui_source_{int(round(frequency_hz))}hz",
+            "sample_rate": int(self.phone_source_probe_sample_rate.get()),
+            "target_duration_sec": raw_capture_sec,
+        }
+
+    def _latest_phone_source_raw_capture_path(self) -> Path | None:
+        try:
+            status = self._fetch_phone_heartbeat()
+        except Exception:
+            return None
+        mic = status.get("mic_meter", {}) if isinstance(status, dict) else {}
+        if not isinstance(mic, dict):
+            return None
+        raw_capture = mic.get("raw_audio_capture", {})
+        if not isinstance(raw_capture, dict):
+            return None
+        wav_path = str(raw_capture.get("wav_path") or "").strip()
+        path = Path(wav_path) if wav_path else None
+        if path is not None and path.exists():
+            return path
+        return None
+
     def _base_generator_cmd(self) -> list[str]:
         cmd = [sys.executable, str(NOISE_GENERATOR)]
         out_idx = self._selected_device_index(self.device_combo)
@@ -940,10 +1123,130 @@ class AncLabApp(tk.Tk):
         self.phone_source_probe_status.set(f"Running speaker source probe. Artifacts will go to {run_dir}.")
         self._start_process("phone_source_probe", cmd, "speaker source probe")
 
+    def run_phone_source_health_check(self) -> None:
+        handle = self._processes.get("phone_source_health_check")
+        if handle is not None and handle.process.poll() is None:
+            self._log("quick source health check already running.")
+            return
+        try:
+            cmd, run_dir = self._phone_source_health_check_cmd()
+        except Exception as exc:
+            self._log(f"Cannot start quick source health check: {exc}")
+            self.phone_source_probe_health_status.set(f"Quick health check not started: {exc}")
+            return
+        self.phone_source_probe_health_status.set(f"Running quick source health check. Artifacts will go to {run_dir}.")
+        self._start_process("phone_source_health_check", cmd, "quick source health check")
+
+    def start_phone_source_live_monitor(self) -> None:
+        if bool(self.phone_source_probe_live_monitor.get()):
+            self._log("Phone mic live monitor already running.")
+            return
+        self.phone_source_probe_live_monitor.set(True)
+        self.after(0, self._poll_phone_source_live_monitor)
+        self._log("Phone mic live monitor started.")
+        self.phone_source_probe_monitor_status.set("Phone mic live monitor is running.")
+
+    def stop_phone_source_live_monitor(self) -> None:
+        self.phone_source_probe_live_monitor.set(False)
+        self.phone_source_probe_monitor_status.set("Phone mic monitor stopped.")
+        self._log("Phone mic live monitor stopped.")
+
+    def _schedule_phone_source_live_monitor(self) -> None:
+        if not bool(self.phone_source_probe_live_monitor.get()):
+            return
+        self.after(max(100, int(float(self.phone_source_probe_monitor_poll.get()) * 1000)), self._poll_phone_source_live_monitor)
+
+    def _poll_phone_source_live_monitor(self) -> None:
+        if not bool(self.phone_source_probe_live_monitor.get()):
+            return
+        try:
+            status = self._fetch_phone_heartbeat()
+            lines = format_phone_live_monitor_lines(status)
+            self.phone_source_probe_monitor_status.set(lines[1] if len(lines) > 1 else "Phone mic monitor active.")
+            self.phone_source_probe_capture_status.set(lines[-1] if lines else "No raw capture.")
+            self._log(lines[0])
+            for line in lines[1:]:
+                self._log(line)
+        except Exception as exc:
+            self.phone_source_probe_monitor_status.set(f"Phone mic monitor error: {exc}")
+            self._log(f"Phone mic monitor error: {exc}")
+        finally:
+            self._schedule_phone_source_live_monitor()
+
+    def record_phone_source_audio(self) -> None:
+        threading.Thread(target=self._record_phone_source_audio, daemon=True).start()
+
+    def _record_phone_source_audio(self) -> None:
+        if not self._prepare_phone_demo():
+            self._log("Not recording phone audio because the phone prep did not complete.")
+            return
+        raw_capture = self._phone_source_raw_capture_config()
+        server_url = self.phone_lab_public_url.get().strip().rstrip("/") or "http://127.0.0.1:8765"
+        self.phone_lab_public_url.set(server_url)
+        self.phone_source_probe_capture_status.set(
+            f"Arming raw capture {raw_capture['capture_id']} for {raw_capture['target_duration_sec']:.1f}s."
+        )
+        try:
+            post_phone_command(server_url, build_mic_meter_command(True, raw_capture=raw_capture, target_tone_frequency_hz=float(self.phone_source_probe_frequency.get())))
+            deadline = time.time() + max(10.0, float(raw_capture["target_duration_sec"]) + 15.0)
+            last_status: dict[str, object] = {}
+            while time.time() < deadline:
+                last_status = self._fetch_phone_heartbeat()
+                mic = last_status.get("mic_meter", {}) if isinstance(last_status, dict) else {}
+                raw_status = mic.get("raw_audio_capture", {}) if isinstance(mic, dict) else {}
+                if isinstance(raw_status, dict) and str(raw_status.get("capture_id") or "") == str(raw_capture["capture_id"]):
+                    state = "uploading" if raw_status.get("uploading") else "uploaded" if raw_status.get("uploaded") else "armed"
+                    wav_path = str(raw_status.get("wav_path") or "").strip()
+                    if wav_path:
+                        self.phone_source_probe_capture_status.set(
+                            f"Phone audio {state}: {Path(wav_path).name}"
+                        )
+                    else:
+                        self.phone_source_probe_capture_status.set(
+                            f"Phone audio {state}: {raw_capture['capture_id']}"
+                        )
+                    if raw_status.get("uploaded") or raw_status.get("error"):
+                        break
+                time.sleep(max(0.1, float(self.phone_source_probe_monitor_poll.get())))
+            else:
+                self.phone_source_probe_capture_status.set("Phone raw capture timed out.")
+                self._log("Phone raw capture timed out.")
+                return
+            final_path = self._latest_phone_source_raw_capture_path()
+            if final_path is not None:
+                self.phone_source_probe_capture_status.set(f"Captured phone audio: {final_path.name}")
+                self._log(f"Phone raw capture saved to {final_path}")
+            else:
+                self.phone_source_probe_capture_status.set("Phone raw capture finished, but no WAV path was reported.")
+        except Exception as exc:
+            self.phone_source_probe_capture_status.set(f"Phone raw capture failed: {exc}")
+            self._log(f"Phone raw capture failed: {exc}")
+
+    def play_last_phone_source_capture(self) -> None:
+        path = self._latest_phone_source_raw_capture_path()
+        if path is None:
+            self._log("No phone raw capture WAV is available yet.")
+            self.phone_source_probe_capture_status.set("No phone raw capture WAV is available yet.")
+            return
+        afplay = shutil.which("afplay")
+        if afplay is None:
+            self._log(f"afplay not found. Latest phone raw capture is {path}")
+            self.phone_source_probe_capture_status.set(f"Latest phone raw capture: {path}")
+            return
+        threading.Thread(target=self._play_capture_file, args=(path,), daemon=True).start()
+
+    def _play_capture_file(self, path: Path) -> None:
+        try:
+            subprocess.run([shutil.which("afplay") or "afplay", str(path)], cwd=str(ROOT), check=False)
+            self._log(f"Played phone raw capture: {path}")
+        except Exception as exc:
+            self._log(f"Could not play phone raw capture {path}: {exc}")
+
     def stop_all(self) -> None:
         self.stop_noise()
         self.stop_anc()
         self.stop_phone_source_probe()
+        self.stop_phone_source_live_monitor()
         self.stop_quiet_spot_demo()
         self.stop_phone_tone()
         self.stop_phone_server()
@@ -981,6 +1284,12 @@ class AncLabApp(tk.Tk):
 
     def _phone_metro_control_url(self) -> str:
         return "http://127.0.0.1:8081/status"
+
+    def _fetch_phone_heartbeat(self) -> dict[str, object]:
+        with urllib.request.urlopen(f"{self._phone_server_control_url()}/api/phone-heartbeat", timeout=2.5) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+        status = payload.get("status") if isinstance(payload, dict) else {}
+        return status if isinstance(status, dict) else {}
 
     def _adb_binary(self) -> str | None:
         adb = shutil.which("adb")
@@ -1620,7 +1929,50 @@ class AncLabApp(tk.Tk):
         for line in lines:
             self._log(line)
         if lines:
-            self.phone_source_probe_status.set(lines[0])
+            target = float(self.phone_source_probe_target_delta.get())
+            observed = None
+            results = report.get("results", [])
+            first_result = results[0] if isinstance(results, list) and results and isinstance(results[0], dict) else {}
+            if isinstance(first_result, dict) and isinstance(first_result.get("tone_delta_db"), (int, float)):
+                observed = float(first_result.get("tone_delta_db"))
+            if observed is not None:
+                self.phone_source_probe_status.set(
+                    f"{lines[0]} Target {target:.1f} dB, observed {observed:.1f} dB."
+                )
+            else:
+                self.phone_source_probe_status.set(lines[0])
+
+    def _latest_phone_source_health_report(self) -> Path | None:
+        if not PHONE_SOURCE_AUTHORITY_RUN_DIR.exists():
+            return None
+        reports = sorted(PHONE_SOURCE_AUTHORITY_RUN_DIR.glob("*/report.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+        return reports[0] if reports else None
+
+    def _log_phone_source_health_report_summary(self, report_path: Path | None = None) -> None:
+        report_path = report_path or self._latest_phone_source_health_report()
+        if report_path is None or not report_path.exists():
+            self._log("Quick source health check finished, but no report.json was found.")
+            return
+        try:
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+        except Exception as exc:
+            self._log(f"Quick source health report could not be read: {exc}")
+            return
+        self._log(f"Quick source health check report: {report_path}")
+        self._log(
+            "  source_delta_db="
+            f"{report.get('source_delta_db')} anti_delta_db={report.get('anti_delta_db')} "
+            f"source_visible={report.get('source_visible')} anti_visible={report.get('anti_visible')} "
+            f"all_have_authority={report.get('all_have_authority')}"
+        )
+        target = float(self.phone_source_probe_target_delta.get())
+        source_delta = report.get("source_delta_db")
+        target_note = "unknown"
+        if isinstance(source_delta, (int, float)):
+            target_note = f"target={target:.1f} dB delta={float(source_delta):.1f} dB gap={float(source_delta) - target:.1f} dB"
+        self.phone_source_probe_health_status.set(
+            f"Quick health check complete: source_delta_db={report.get('source_delta_db')} anti_delta_db={report.get('anti_delta_db')} {target_note}"
+        )
 
     def open_quiet_spot_report_dir(self) -> None:
         QUIET_SPOT_RUN_DIR.mkdir(parents=True, exist_ok=True)
@@ -1629,6 +1981,18 @@ class AncLabApp(tk.Tk):
             self._log(f"Opened quiet spot report dir: {QUIET_SPOT_RUN_DIR}")
         except Exception as exc:  # pragma: no cover - UI convenience only
             self._log(f"Could not open quiet spot report dir: {exc}")
+
+    def open_phone_source_capture_dir(self) -> None:
+        try:
+            capture_dir = self._latest_phone_source_raw_capture_path()
+            if capture_dir is not None:
+                subprocess.run(["open", str(capture_dir.parent)], check=False)
+                self._log(f"Opened phone raw capture dir: {capture_dir.parent}")
+                return
+            subprocess.run(["open", str(PHONE_SOURCE_AUTHORITY_RUN_DIR)], check=False)
+            self._log(f"Opened phone source health dir: {PHONE_SOURCE_AUTHORITY_RUN_DIR}")
+        except Exception as exc:  # pragma: no cover - UI convenience only
+            self._log(f"Could not open phone capture dir: {exc}")
 
     def _latest_quiet_spot_report(self) -> Path | None:
         if not QUIET_SPOT_RUN_DIR.exists():
@@ -1746,6 +2110,8 @@ class AncLabApp(tk.Tk):
         self._log(f"{handle.name} exited with code {handle.process.returncode}.")
         if key == "phone_source_probe":
             self.after(0, self._log_phone_source_probe_report_summary)
+        if key == "phone_source_health_check":
+            self.after(0, self._log_phone_source_health_report_summary)
         if key == "quiet_spot_demo":
             self.after(0, self._log_quiet_spot_report_summary)
         self.after(0, self._set_status)
