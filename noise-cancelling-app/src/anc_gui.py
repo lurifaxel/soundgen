@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import queue
 import re
 import subprocess
@@ -591,6 +592,18 @@ def mousewheel_scroll_units(event: tk.Event) -> int:
     return 0
 
 
+def estimate_explanation_lines(text: str, wraplength: int, *, minimum: int = 2, maximum: int = 6) -> int:
+    paragraphs = [line.strip() for line in text.splitlines() if line.strip()]
+    if not paragraphs:
+        return minimum
+    chars_per_line = max(24, int(round(float(wraplength) / 7.5)))
+    line_count = 0
+    for paragraph in paragraphs:
+        line_count += max(1, math.ceil(len(paragraph) / chars_per_line))
+    line_count += max(0, len(paragraphs) - 1)
+    return max(minimum, min(maximum, line_count))
+
+
 class AncLabApp(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
@@ -856,22 +869,24 @@ class AncLabApp(tk.Tk):
             details_state = tk.BooleanVar(value=False)
             details_holder = ttk.Frame(frame, style="Card.TFrame")
             details_holder.pack(fill="x", pady=(0, 8))
+            details_holder.pack_propagate(False)
+            details_holder.configure(height=estimate_explanation_lines(details_text, self._sidebar_wraplength) * 22)
             details_label = ttk.Label(
                 details_holder,
                 text=details_text,
                 wraplength=self._sidebar_wraplength,
                 justify="left",
             )
+            details_label.pack(anchor="w", fill="x")
+            details_label.configure(text="")
 
             def toggle_details() -> None:
                 if bool(details_state.get()):
-                    details_label.pack_forget()
-                    details_holder.pack_forget()
+                    details_label.configure(text="")
                     details_state.set(False)
                     details_button.configure(text="More")
                 else:
-                    details_holder.pack(fill="x", pady=(0, 8))
-                    details_label.pack(anchor="w", fill="x")
+                    details_label.configure(text=details_text)
                     details_state.set(True)
                     details_button.configure(text="Less")
 
@@ -1468,8 +1483,18 @@ class AncLabApp(tk.Tk):
             title_row,
             "Browse prior experiment notes and run directories, then inspect the related artifacts in the preview and artifact panes.",
         )
+        self.experiment_browser_details_holder = ttk.Frame(top, style="Card.TFrame")
+        self.experiment_browser_details_holder.pack(fill="x", pady=(0, 6))
+        self.experiment_browser_details_holder.pack_propagate(False)
+        self.experiment_browser_details_holder.configure(
+            height=estimate_explanation_lines(
+                "Select a note or run directory to see everything tied to it, including reports, logs, raw captures, and referenced files in other folders. Use the preview pane for a readable summary, then open text in VS Code or audio in the default player.",
+                680,
+            )
+            * 22
+        )
         self.experiment_browser_details = ttk.Label(
-            top,
+            self.experiment_browser_details_holder,
             text=(
                 "Select a note or run directory to see everything tied to it, including reports, logs, raw captures, "
                 "and referenced files in other folders. Use the preview pane for a readable summary, then open text in "
@@ -1478,8 +1503,8 @@ class AncLabApp(tk.Tk):
             wraplength=680,
             justify="left",
         )
-        self.experiment_browser_details.pack(anchor="w", pady=(0, 6))
-        self.experiment_browser_details.pack_forget()
+        self.experiment_browser_details.pack(anchor="w", fill="x")
+        self.experiment_browser_details.configure(text="")
         self._bind_help(
             self.experiment_browser_details,
             "This pane is for rebuilding the trail around a run so you can inspect the evidence before you change anything.",
@@ -1532,11 +1557,17 @@ class AncLabApp(tk.Tk):
         self.refresh_experiments()
 
     def _toggle_experiment_browser_details(self) -> None:
-        if self.experiment_browser_details.winfo_ismapped():
-            self.experiment_browser_details.pack_forget()
+        if self.experiment_browser_details.cget("text"):
+            self.experiment_browser_details.configure(text="")
             self.experiment_browser_details_button.configure(text="More")
         else:
-            self.experiment_browser_details.pack(anchor="w", pady=(0, 6))
+            self.experiment_browser_details.configure(
+                text=(
+                    "Select a note or run directory to see everything tied to it, including reports, logs, raw captures, "
+                    "and referenced files in other folders. Use the preview pane for a readable summary, then open text in "
+                    "VS Code or audio in the default player."
+                )
+            )
             self.experiment_browser_details_button.configure(text="Less")
 
     def _build_control_strip(self, parent: tk.Widget) -> None:

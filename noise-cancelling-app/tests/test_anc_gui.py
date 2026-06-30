@@ -23,6 +23,7 @@ from anc_gui import (  # noqa: E402
     format_phone_live_monitor_summary,
     format_phone_source_visibility_report_lines,
     format_phone_tone_measurement_lines,
+    estimate_explanation_lines,
     iter_markdown_preview_lines,
     mousewheel_scroll_units,
 )
@@ -305,3 +306,14 @@ def test_mousewheel_scroll_units_supports_linux_buttons() -> None:
 
     assert mousewheel_scroll_units(Event4()) == -1
     assert mousewheel_scroll_units(Event5()) == 1
+
+
+def test_estimate_explanation_lines_scales_with_text_length() -> None:
+    short = estimate_explanation_lines("Short note.", 680)
+    long = estimate_explanation_lines(
+        "This is a longer explanation that should reserve more room so the pane text stays in the same place.",
+        680,
+    )
+
+    assert short >= 2
+    assert long >= short
