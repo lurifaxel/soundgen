@@ -619,6 +619,10 @@ class AncLabApp(tk.Tk):
         self._help_tooltip: tk.Toplevel | None = None
         self._help_tooltip_after_id: str | None = None
         self._help_tooltip_widget: tk.Widget | None = None
+        self._phone_live_monitor_after_id: str | None = None
+        self._phone_live_monitor_epoch = 0
+        self._phone_live_monitor_request_id = 0
+        self._phone_live_monitor_active_request: int | None = None
 
         self._build_style()
         self._build_vars()
@@ -2493,8 +2497,11 @@ class AncLabApp(tk.Tk):
             self.phone_live_monitor_state.set("Stopped.")
             self._log("Phone mic live monitor not started because phone prep did not complete.")
             return
+        self._phone_live_monitor_epoch += 1
+        self._phone_live_monitor_active_request = None
+        self._cancel_phone_source_live_monitor_schedule()
         self.phone_source_probe_live_monitor.set(True)
-        self.after(0, self._poll_phone_source_live_monitor)
+        self._schedule_phone_source_live_monitor(delay_ms=0)
         self._log("Phone mic live monitor started.")
         self.phone_source_probe_monitor_status.set("Phone mic live monitor is running.")
         self.phone_live_monitor_state.set("Running.")
@@ -2503,6 +2510,9 @@ class AncLabApp(tk.Tk):
             self.phone_source_live_monitor_toggle_button.configure(text="Stop live monitor")
 
     def stop_phone_source_live_monitor(self) -> None:
+        self._phone_live_monitor_epoch += 1
+        self._phone_live_monitor_active_request = None
+        self._cancel_phone_source_live_monitor_schedule()
         self.phone_source_probe_live_monitor.set(False)
         self.phone_source_probe_monitor_status.set("Phone mic monitor stopped.")
         self._log("Phone mic live monitor stopped.")
@@ -2518,17 +2528,69 @@ class AncLabApp(tk.Tk):
         else:
             self.start_phone_source_live_monitor()
 
-    def _schedule_phone_source_live_monitor(self) -> None:
+    def _cancel_phone_source_live_monitor_schedule(self) -> None:
+        if self._phone_live_monitor_after_id is None:
+            return
+        try:
+            self.after_cancel(self._phone_live_monitor_after_id)
+        except Exception:
+            pass
+        self._phone_live_monitor_after_id = None
+
+    def _schedule_phone_source_live_monitor(self, *, delay_ms: int | None = None) -> None:
         if not bool(self.phone_source_probe_live_monitor.get()):
             return
-        self.after(max(100, int(float(self.phone_source_probe_monitor_poll.get()) * 1000)), self._poll_phone_source_live_monitor)
+        self._cancel_phone_source_live_monitor_schedule()
+        interval_ms = max(100, int(float(self.phone_source_probe_monitor_poll.get()) * 1000))
+        self._phone_live_monitor_after_id = self.after(interval_ms if delay_ms is None else max(0, int(delay_ms)), self._poll_phone_source_live_monitor)
 
     def _poll_phone_source_live_monitor(self) -> None:
+        self._phone_live_monitor_after_id = None
         if not bool(self.phone_source_probe_live_monitor.get()):
             return
+        if self._phone_live_monitor_active_request is not None:
+            return
+        epoch = self._phone_live_monitor_epoch
+        self._phone_live_monitor_request_id += 1
+        request_id = self._phone_live_monitor_request_id
+        self._phone_live_monitor_active_request = request_id
+        threading.Thread(
+            target=self._run_phone_source_live_monitor_poll,
+            args=(epoch, request_id),
+            daemon=True,
+        ).start()
+
+    def _run_phone_source_live_monitor_poll(self, epoch: int, request_id: int) -> None:
         try:
             status = self._fetch_phone_heartbeat()
             summary = format_phone_live_monitor_summary(status)
+            error_message = None
+        except Exception as exc:
+            summary = None
+            error_message = str(exc)
+        self.after(
+            0,
+            lambda: self._finish_phone_source_live_monitor_poll(
+                epoch,
+                request_id,
+                summary=summary,
+                error_message=error_message,
+            ),
+        )
+
+    def _finish_phone_source_live_monitor_poll(
+        self,
+        epoch: int,
+        request_id: int,
+        *,
+        summary: dict[str, str] | None,
+        error_message: str | None,
+    ) -> None:
+        if self._phone_live_monitor_active_request == request_id:
+            self._phone_live_monitor_active_request = None
+        if epoch != self._phone_live_monitor_epoch or not bool(self.phone_source_probe_live_monitor.get()):
+            return
+        if error_message is None and summary is not None:
             self.phone_live_monitor_state.set("Running.")
             self.phone_live_monitor_heartbeat.set(summary["heartbeat"])
             self.phone_live_monitor_meter.set(summary["meter"])
@@ -2536,14 +2598,14 @@ class AncLabApp(tk.Tk):
             self.phone_live_monitor_capture.set(summary["capture"])
             self.phone_source_probe_monitor_status.set("Phone mic live monitor is running.")
             self.manual_db_status.set(summary["meter"])
-        except Exception as exc:
-            self.phone_source_probe_monitor_status.set(f"Phone mic monitor error: {exc}")
-            self._log(f"Phone mic monitor error: {exc}")
+        else:
+            detail = error_message or "unknown error"
+            self.phone_source_probe_monitor_status.set(f"Phone mic monitor error: {detail}")
+            self._log(f"Phone mic monitor error: {detail}")
             self.phone_live_monitor_state.set("Error.")
             self.phone_live_monitor_capture.set("none")
-            self.manual_db_status.set(f"Phone dBFS unavailable: {exc}")
-        finally:
-            self._schedule_phone_source_live_monitor()
+            self.manual_db_status.set(f"Phone dBFS unavailable: {detail}")
+        self._schedule_phone_source_live_monitor()
 
     def play_last_phone_source_capture(self) -> None:
         path = self._latest_phone_source_raw_capture_path()
@@ -2625,7 +2687,11 @@ class AncLabApp(tk.Tk):
         return "http://127.0.0.1:8081/status"
 
     def _fetch_phone_heartbeat(self) -> dict[str, object]:
-        with urllib.request.urlopen(f"{self._phone_server_control_url()}/api/phone-heartbeat", timeout=2.5) as response:
+        request = urllib.request.Request(
+            f"{self._phone_server_control_url()}/api/phone-heartbeat",
+            headers={"Connection": "close", "Cache-Control": "no-cache"},
+        )
+        with urllib.request.urlopen(request, timeout=1.5) as response:
             payload = json.loads(response.read().decode("utf-8"))
         status = payload.get("status") if isinstance(payload, dict) else {}
         return status if isinstance(status, dict) else {}

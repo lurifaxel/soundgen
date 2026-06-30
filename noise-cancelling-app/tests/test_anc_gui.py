@@ -10,6 +10,7 @@ SRC = ROOT / "src"
 sys.path.insert(0, str(SRC))
 
 from anc_gui import (  # noqa: E402
+    AncLabApp,
     PHONE_METRO_PROJECT_URL,
     PHONE_SOURCE_AUTHORITY_RUN_DIR,
     PHONE_SOURCE_VISIBILITY_RUN_DIR,
@@ -27,6 +28,17 @@ from anc_gui import (  # noqa: E402
     iter_markdown_preview_lines,
     mousewheel_scroll_units,
 )
+
+
+class _Var:
+    def __init__(self, value):
+        self.value = value
+
+    def get(self):
+        return self.value
+
+    def set(self, value) -> None:
+        self.value = value
 
 
 def test_phone_app_launch_cmd_uses_project_url_without_categories() -> None:
@@ -250,6 +262,81 @@ def test_format_phone_live_monitor_summary_reports_compact_live_values() -> None
     assert "conf=9.0 dB" in summary["tone"]
     assert "id=raw_1" in summary["capture"]
     assert "state=uploaded" in summary["capture"]
+
+
+def test_finish_phone_live_monitor_poll_updates_current_run_only() -> None:
+    scheduled: list[str] = []
+    logged: list[str] = []
+    fake = type("FakeApp", (), {})()
+    fake._phone_live_monitor_active_request = 7
+    fake._phone_live_monitor_epoch = 3
+    fake.phone_source_probe_live_monitor = _Var(True)
+    fake.phone_live_monitor_state = _Var("Stopped.")
+    fake.phone_live_monitor_heartbeat = _Var("none")
+    fake.phone_live_monitor_meter = _Var("none")
+    fake.phone_live_monitor_tone = _Var("none")
+    fake.phone_live_monitor_capture = _Var("none")
+    fake.phone_source_probe_monitor_status = _Var("Stopped.")
+    fake.manual_db_status = _Var("none")
+    fake._log = logged.append
+    fake._schedule_phone_source_live_monitor = lambda: scheduled.append("scheduled")
+
+    AncLabApp._finish_phone_source_live_monitor_poll(
+        fake,
+        3,
+        7,
+        summary={
+            "heartbeat": "screen=phone-noise-source",
+            "meter": "ok=True fresh=True rms=-40.0 dBFS peak=-20.0 dBFS rate=48000",
+            "tone": "freq=140.0 Hz",
+            "capture": "none",
+        },
+        error_message=None,
+    )
+
+    assert fake._phone_live_monitor_active_request is None
+    assert fake.phone_live_monitor_state.get() == "Running."
+    assert fake.phone_live_monitor_meter.get().startswith("ok=True")
+    assert fake.manual_db_status.get().startswith("ok=True")
+    assert scheduled == ["scheduled"]
+    assert logged == []
+
+
+def test_finish_phone_live_monitor_poll_ignores_stale_worker_result() -> None:
+    scheduled: list[str] = []
+    logged: list[str] = []
+    fake = type("FakeApp", (), {})()
+    fake._phone_live_monitor_active_request = None
+    fake._phone_live_monitor_epoch = 5
+    fake.phone_source_probe_live_monitor = _Var(True)
+    fake.phone_live_monitor_state = _Var("Running.")
+    fake.phone_live_monitor_heartbeat = _Var("old")
+    fake.phone_live_monitor_meter = _Var("old")
+    fake.phone_live_monitor_tone = _Var("old")
+    fake.phone_live_monitor_capture = _Var("old")
+    fake.phone_source_probe_monitor_status = _Var("old")
+    fake.manual_db_status = _Var("old")
+    fake._log = logged.append
+    fake._schedule_phone_source_live_monitor = lambda: scheduled.append("scheduled")
+
+    AncLabApp._finish_phone_source_live_monitor_poll(
+        fake,
+        4,
+        9,
+        summary={
+            "heartbeat": "new",
+            "meter": "new",
+            "tone": "new",
+            "capture": "new",
+        },
+        error_message=None,
+    )
+
+    assert fake.phone_live_monitor_heartbeat.get() == "old"
+    assert fake.phone_live_monitor_meter.get() == "old"
+    assert fake.manual_db_status.get() == "old"
+    assert scheduled == []
+    assert logged == []
 
 
 def test_collect_experiment_artifacts_includes_referenced_external_paths(tmp_path: Path) -> None:
