@@ -2457,6 +2457,11 @@ class AncLabApp(tk.Tk):
         if bool(self.phone_source_probe_live_monitor.get()):
             self._log("Phone mic live monitor already running.")
             return
+        if not self._prepare_phone_demo():
+            self.phone_source_probe_monitor_status.set("Phone mic live monitor not started: phone prep did not complete.")
+            self.phone_live_monitor_state.set("Stopped.")
+            self._log("Phone mic live monitor not started because phone prep did not complete.")
+            return
         self.phone_source_probe_live_monitor.set(True)
         self.after(0, self._poll_phone_source_live_monitor)
         self._log("Phone mic live monitor started.")
