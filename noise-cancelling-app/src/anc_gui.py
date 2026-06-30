@@ -1547,9 +1547,15 @@ class AncLabApp(tk.Tk):
         self._bind_help(quick_actions_label, "Fast start and stop actions for the current test.")
         row = ttk.Frame(card)
         row.pack(fill="x")
-        ttk.Button(row, text="Start noise + ANC", command=self.start_both).pack(side="left", padx=(0, 8))
-        ttk.Button(row, text="Stop all", command=self.stop_all).pack(side="left", padx=(0, 8))
-        ttk.Button(row, text="Clear log", command=self.clear_log).pack(side="left")
+        start_both_button = ttk.Button(row, text="Start noise + ANC", command=self.start_both)
+        start_both_button.pack(side="left", padx=(0, 8))
+        stop_all_button = ttk.Button(row, text="Stop all", command=self.stop_all)
+        stop_all_button.pack(side="left", padx=(0, 8))
+        clear_log_button = ttk.Button(row, text="Clear log", command=self.clear_log)
+        clear_log_button.pack(side="left")
+        self._bind_help(start_both_button, "Start the noise source and the ANC controller together.")
+        self._bind_help(stop_all_button, "Stop everything the GUI started.")
+        self._bind_help(clear_log_button, "Clear the visible log text.")
         quick_tip = ttk.Label(
             card,
             text=(
