@@ -353,16 +353,48 @@ def phone_mic_meter_is_ready(status: dict[str, object]) -> bool:
     return isinstance(mic_meter, dict) and bool(mic_meter.get("ok"))
 
 
+def _phone_mic_meter_latest_activity_ms(mic_meter: dict[str, object]) -> float | None:
+    candidates: list[float] = []
+
+    def add(value: object) -> None:
+        if isinstance(value, (int, float)):
+            numeric = float(value)
+            if numeric > 0:
+                candidates.append(numeric)
+
+    add(mic_meter.get("updated_at_ms"))
+    stream_heartbeat = mic_meter.get("stream_heartbeat")
+    if isinstance(stream_heartbeat, dict):
+        add(stream_heartbeat.get("last_buffer_at_ms"))
+    low_frequency = mic_meter.get("low_frequency_telemetry")
+    if isinstance(low_frequency, dict):
+        add(low_frequency.get("updated_at_ms"))
+    target_tone = mic_meter.get("target_tone_telemetry")
+    if isinstance(target_tone, dict):
+        add(target_tone.get("updated_at_ms"))
+    if not candidates:
+        return None
+    return max(candidates)
+
+
 def phone_mic_meter_is_fresh(status: dict[str, object], *, max_age_sec: float = 5.0) -> bool:
     mic_meter = status.get("mic_meter")
     if not isinstance(mic_meter, dict) or not bool(mic_meter.get("ok")):
         return False
     freshness_ok = mic_meter.get("freshness_ok")
+    if freshness_ok is True:
+        return freshness_ok
+    stream_heartbeat = mic_meter.get("stream_heartbeat")
+    if isinstance(stream_heartbeat, dict):
+        last_buffer_age_ms = stream_heartbeat.get("last_buffer_age_ms")
+        if isinstance(last_buffer_age_ms, (int, float)) and float(last_buffer_age_ms) >= 0:
+            return float(last_buffer_age_ms) <= float(max_age_sec) * 1000.0
+    latest_activity_ms = _phone_mic_meter_latest_activity_ms(mic_meter)
+    if latest_activity_ms is not None:
+        age_ms = (time.time() * 1000.0) - latest_activity_ms
+        return age_ms <= float(max_age_sec) * 1000.0
     if isinstance(freshness_ok, bool):
         return freshness_ok
-    updated_at_ms = mic_meter.get("updated_at_ms")
-    if isinstance(updated_at_ms, (int, float)):
-        return True
     return False
 
 

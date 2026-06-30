@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import time
 
 import numpy as np
 from scipy.io import wavfile
@@ -208,12 +209,43 @@ def test_phone_mic_meter_is_fresh_uses_phone_freshness_flag() -> None:
         )
         is True
     )
+
+
+def test_phone_mic_meter_is_fresh_falls_back_to_recent_activity_when_flag_is_false() -> None:
+    now_ms = time.time() * 1000.0
+
     assert (
         phone_noise_lab.phone_mic_meter_is_fresh(
             {
                 "mic_meter": {
                     "ok": True,
                     "freshness_ok": False,
+                    "updated_at_ms": now_ms,
+                    "stream_heartbeat": {
+                        "last_buffer_at_ms": now_ms,
+                        "last_buffer_age_ms": 250.0,
+                    },
+                }
+            }
+        )
+        is True
+    )
+
+
+def test_phone_mic_meter_is_fresh_rejects_stale_activity() -> None:
+    stale_ms = (time.time() - 20.0) * 1000.0
+
+    assert (
+        phone_noise_lab.phone_mic_meter_is_fresh(
+            {
+                "mic_meter": {
+                    "ok": True,
+                    "freshness_ok": False,
+                    "updated_at_ms": stale_ms,
+                    "stream_heartbeat": {
+                        "last_buffer_at_ms": stale_ms,
+                        "last_buffer_age_ms": 20_000.0,
+                    },
                 }
             }
         )

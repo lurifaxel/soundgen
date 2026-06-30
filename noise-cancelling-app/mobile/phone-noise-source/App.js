@@ -132,8 +132,17 @@ function formatTimestamp(value) {
   }).format(value);
 }
 
-function isMicMeterFresh(status, maxAgeMs = 2000) {
-  const updatedAtMs = Number(status?.updated_at_ms);
+function isMicMeterFresh(status, maxAgeMs = 5000) {
+  const lastBufferAgeMs = Number(status?.stream_heartbeat?.last_buffer_age_ms);
+  if (Number.isFinite(lastBufferAgeMs) && lastBufferAgeMs >= 0) {
+    return lastBufferAgeMs <= maxAgeMs;
+  }
+  const updatedAtMs = Math.max(
+    Number(status?.updated_at_ms) || 0,
+    Number(status?.stream_heartbeat?.last_buffer_at_ms) || 0,
+    Number(status?.low_frequency_telemetry?.updated_at_ms) || 0,
+    Number(status?.target_tone_telemetry?.updated_at_ms) || 0,
+  );
   if (!Number.isFinite(updatedAtMs) || updatedAtMs <= 0) {
     return false;
   }
@@ -1147,8 +1156,8 @@ export default function App() {
       const micMeterFresh = isMicMeterFresh(micStatus);
       const micMeter = {
         ...micStatus,
-        ok: Boolean(micStatus.ok) && micMeterFresh,
-        is_streaming: Boolean(micStatus.ok) && micMeterFresh,
+        ok: Boolean(micStatus.ok),
+        is_streaming: typeof micStatus.is_streaming === "boolean" ? micStatus.is_streaming : Boolean(micStatus.ok),
       };
       await fetch(`${url}/api/phone-heartbeat`, {
         method: "POST",
