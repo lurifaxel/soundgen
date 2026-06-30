@@ -1013,6 +1013,7 @@ export default function App() {
   const player = useAudioPlayer(null);
   const activeCommandIdRef = useRef(null);
   const lastSeenRevisionRef = useRef(-1);
+  const currentStateRef = useRef(currentState);
   const audioPrimedRef = useRef(false);
   const audioPrimePromiseRef = useRef(null);
   const playingRef = useRef(false);
@@ -1029,6 +1030,10 @@ export default function App() {
   useEffect(() => {
     micStatusRef.current = micStatus;
   }, [micStatus]);
+
+  useEffect(() => {
+    currentStateRef.current = currentState;
+  }, [currentState]);
 
   useEffect(() => {
     mediaVolumeStatusRef.current = mediaVolumeStatus;
@@ -1314,6 +1319,7 @@ export default function App() {
     let cancelled = false;
     let es = null;
     let pollTimer = null;
+    let heartbeatTimer = null;
     let backoffMs = 1000;
 
     function applyState(state) {
@@ -1418,6 +1424,13 @@ export default function App() {
           void refreshState(url);
         }, 1000);
       }
+
+      heartbeatTimer = setInterval(() => {
+        if (cancelled) {
+          return;
+        }
+        void sendHeartbeat(url, currentStateRef.current);
+      }, 1000);
     }
 
     void start();
@@ -1434,6 +1447,10 @@ export default function App() {
       if (pollTimer) {
         clearInterval(pollTimer);
         pollTimer = null;
+      }
+      if (heartbeatTimer) {
+        clearInterval(heartbeatTimer);
+        heartbeatTimer = null;
       }
       void stopPlayback();
     };
