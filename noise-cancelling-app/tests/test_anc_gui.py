@@ -18,10 +18,12 @@ from anc_gui import (  # noqa: E402
     build_phone_media_volume_cmd,
     build_phone_source_health_diagnostic_cmd,
     build_phone_source_visibility_cmd,
+    collect_experiment_artifacts,
     format_phone_live_monitor_lines,
     format_phone_live_monitor_summary,
     format_phone_source_visibility_report_lines,
     format_phone_tone_measurement_lines,
+    iter_markdown_preview_lines,
     mousewheel_scroll_units,
 )
 
@@ -247,6 +249,41 @@ def test_format_phone_live_monitor_summary_reports_compact_live_values() -> None
     assert "conf=9.0 dB" in summary["tone"]
     assert "id=raw_1" in summary["capture"]
     assert "state=uploaded" in summary["capture"]
+
+
+def test_collect_experiment_artifacts_includes_referenced_external_paths(tmp_path: Path) -> None:
+    experiment = tmp_path / "docs" / "experiments" / "2026-06-30_10-00_demo.md"
+    external_run = tmp_path / "runs" / "demo_run" / "report.json"
+    external_audio = tmp_path / "runs" / "demo_run" / "capture.wav"
+    experiment.parent.mkdir(parents=True, exist_ok=True)
+    external_run.parent.mkdir(parents=True, exist_ok=True)
+    experiment.write_text(
+        "\n".join(
+            [
+                "# Demo",
+                f"Report: [report]({external_run.relative_to(tmp_path)})",
+                f"Audio: {external_audio}",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    external_run.write_text("{}", encoding="utf-8")
+    external_audio.write_bytes(b"RIFF")
+
+    artifacts = collect_experiment_artifacts(experiment)
+
+    assert experiment in artifacts
+    assert external_run in artifacts
+    assert external_audio in artifacts
+
+
+def test_iter_markdown_preview_lines_marks_headings_and_bullets() -> None:
+    lines = iter_markdown_preview_lines("# Title\n\n- item\n```text\ncode\n```\n> quote")
+
+    assert ("Title", "h1") in lines
+    assert ("• item", "bullet") in lines
+    assert ("code", "code") in lines
+    assert ("▌ quote", "quote") in lines
 
 
 def test_mousewheel_scroll_units_supports_small_trackpad_delta() -> None:

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import queue
+import re
 import subprocess
 import sys
 import threading
@@ -35,6 +36,34 @@ PHONE_METRO_PROJECT_URL = "http://127.0.0.1:8081"
 QUIET_SPOT_RUN_DIR = ROOT / "runs" / "phone_quiet_spot_search"
 PHONE_SOURCE_VISIBILITY_RUN_DIR = ROOT / "runs" / "phone_source_visibility_gui"
 PHONE_SOURCE_AUTHORITY_RUN_DIR = ROOT / "runs" / "phone_source_authority_gui"
+
+TEXT_ARTIFACT_SUFFIXES = {
+    ".md",
+    ".txt",
+    ".log",
+    ".json",
+    ".csv",
+    ".py",
+    ".sh",
+    ".yaml",
+    ".yml",
+    ".html",
+    ".htm",
+    ".xml",
+}
+AUDIO_ARTIFACT_SUFFIXES = {".wav", ".mp3", ".flac", ".aiff", ".aif", ".m4a"}
+
+MARKDOWN_LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
+PATH_TOKEN_RE = re.compile(
+    r"(?<![\w.-])("
+    r"(?:/Users/[^\s'\"\)]+)"
+    r"|(?:runs/[^\s'\"\)]+)"
+    r"|(?:docs/[^\s'\"\)]+)"
+    r"|(?:mobile/[^\s'\"\)]+)"
+    r"|(?:src/[^\s'\"\)]+)"
+    r"|(?:tests/[^\s'\"\)]+)"
+    r")"
+)
 MANUAL_CANCELLATION_RUN_DIR = ROOT / "runs" / "manual_cancellation_gui"
 EXPERIMENT_NOTES_DIR = ROOT / "docs" / "experiments"
 
@@ -327,6 +356,134 @@ def format_phone_live_monitor_summary(status: dict[str, object]) -> dict[str, st
     }
 
 
+def is_text_artifact(path: Path) -> bool:
+    return path.suffix.lower() in TEXT_ARTIFACT_SUFFIXES
+
+
+def is_audio_artifact(path: Path) -> bool:
+    return path.suffix.lower() in AUDIO_ARTIFACT_SUFFIXES
+
+
+def _candidate_reference_paths(text: str) -> list[str]:
+    values: list[str] = []
+    values.extend(MARKDOWN_LINK_RE.findall(text))
+    values.extend(match.group(1) for match in PATH_TOKEN_RE.finditer(text))
+    return values
+
+
+def _resolve_reference_path(base: Path, value: str) -> Path | None:
+    candidate = value.strip().strip("'\"`")
+    if not candidate:
+        return None
+    for marker in ("#", "?"):
+        if marker in candidate:
+            candidate = candidate.split(marker, 1)[0]
+    if candidate.startswith("file://"):
+        candidate = candidate[7:]
+    if not candidate:
+        return None
+    path = Path(candidate)
+    if path.is_absolute():
+        return path if path.exists() else None
+    search_roots = [base, *base.parents, ROOT]
+    for root in search_roots:
+        resolved = (root / candidate).resolve()
+        if resolved.exists():
+            return resolved
+    return None
+
+
+def collect_experiment_artifacts(path: Path) -> list[Path]:
+    seen: set[Path] = set()
+    collected: list[Path] = []
+    queue_paths: list[Path] = [path]
+    while queue_paths:
+        current = queue_paths.pop(0)
+        if not current.exists() or current in seen:
+            continue
+        if current.is_dir():
+            seen.add(current)
+            files = sorted(p for p in current.rglob("*") if p.is_file())
+        else:
+            files = [current]
+        for file_path in files:
+            if not file_path.exists() or file_path in seen:
+                continue
+            seen.add(file_path)
+            collected.append(file_path)
+            if not is_text_artifact(file_path):
+                continue
+            try:
+                text = file_path.read_text(encoding="utf-8", errors="replace")
+            except Exception:
+                continue
+            for ref in _candidate_reference_paths(text):
+                resolved = _resolve_reference_path(file_path.parent, ref)
+                if resolved is not None and resolved not in seen:
+                    queue_paths.append(resolved)
+    collected.sort(key=lambda p: (str(p.parent), p.name))
+    return collected
+
+
+def iter_markdown_preview_lines(text: str) -> list[tuple[str, str]]:
+    lines: list[tuple[str, str]] = []
+    code_block = False
+    for raw_line in text.splitlines():
+        line = raw_line.rstrip()
+        if line.startswith("```"):
+            code_block = not code_block
+            continue
+        if code_block:
+            lines.append((raw_line, "code"))
+            continue
+        if line.startswith("# "):
+            lines.append((line[2:].strip(), "h1"))
+        elif line.startswith("## "):
+            lines.append((line[3:].strip(), "h2"))
+        elif line.startswith("### "):
+            lines.append((line[4:].strip(), "h3"))
+        elif line.startswith(("- ", "* ")):
+            lines.append((f"• {line[2:].strip()}", "bullet"))
+        elif re.match(r"^\s*\d+\.\s+", line):
+            lines.append((line, "number"))
+        elif line.startswith("> "):
+            lines.append((f"▌ {line[2:].strip()}", "quote"))
+        elif line.strip() == "":
+            lines.append(("", "blank"))
+        else:
+            lines.append((line, "body"))
+    return lines
+
+
+def render_markdown_preview(widget: tk.Text, text: str) -> None:
+    widget.configure(state="normal")
+    widget.delete("1.0", "end")
+    widget.tag_configure("md_h1", font=("Menlo", 13, "bold"), foreground="#17302d", spacing1=8, spacing3=4)
+    widget.tag_configure("md_h2", font=("Menlo", 12, "bold"), foreground="#17302d", spacing1=6, spacing3=3)
+    widget.tag_configure("md_h3", font=("Menlo", 11, "bold"), foreground="#17302d", spacing1=4, spacing3=2)
+    widget.tag_configure("md_bullet", lmargin1=16, lmargin2=24, spacing1=2)
+    widget.tag_configure("md_number", lmargin1=16, lmargin2=24, spacing1=2)
+    widget.tag_configure("md_quote", foreground="#52615e", lmargin1=14, lmargin2=24, spacing1=2)
+    widget.tag_configure("md_code", font=("Menlo", 10), background="#eef3ef", foreground="#20322f", lmargin1=12, lmargin2=12)
+    widget.tag_configure("md_body", spacing1=1, spacing3=1)
+    for line, kind in iter_markdown_preview_lines(text):
+        if kind == "blank":
+            widget.insert("end", "\n")
+            continue
+        tag = {
+            "h1": "md_h1",
+            "h2": "md_h2",
+            "h3": "md_h3",
+            "bullet": "md_bullet",
+            "number": "md_number",
+            "quote": "md_quote",
+            "code": "md_code",
+            "body": "md_body",
+        }.get(kind, "md_body")
+        widget.insert("end", line + "\n", tag)
+    widget.configure(state="disabled")
+
+
 def format_phone_source_visibility_report_lines(report: dict[str, object]) -> list[str]:
     config = report.get("config", {})
     results = report.get("results", [])
@@ -446,6 +603,9 @@ class AncLabApp(tk.Tk):
         self._process_meta: dict[str, dict[str, object]] = {}
         self._log_queue: queue.Queue[str] = queue.Queue()
         self._device_entries: list[tuple[int, str]] = []
+        self._help_tooltip: tk.Toplevel | None = None
+        self._help_tooltip_after_id: str | None = None
+        self._help_tooltip_widget: tk.Widget | None = None
 
         self._build_style()
         self._build_vars()
@@ -555,11 +715,15 @@ class AncLabApp(tk.Tk):
         self.manual_capture_sec = tk.DoubleVar(value=5.0)
         self.manual_status = tk.StringVar(value="Manual cancellation session stopped.")
         self.manual_db_status = tk.StringVar(value="Phone dBFS: monitor stopped.")
+        self.manual_source_toggle_text = tk.StringVar(value="Start source")
+        self.manual_anti_toggle_text = tk.StringVar(value="Start anti-noise")
         self._manual_restart_after_id: str | None = None
         self._manual_session_dir: Path | None = None
 
         self.experiment_root = tk.StringVar(value="All experiment artifacts")
         self.experiment_status = tk.StringVar(value="Select an experiment or artifact.")
+        self.experiment_browser_status = tk.StringVar(value="Choose a note or run directory to inspect its artifacts.")
+        self.experiment_browser_details_open = tk.BooleanVar(value=False)
         self._experiment_artifact_paths: list[Path] = []
 
         self.status_text = tk.StringVar(value="Ready.")
@@ -614,8 +778,12 @@ class AncLabApp(tk.Tk):
 
         status = ttk.Frame(self, padding=(16, 0, 16, 12))
         status.pack(fill="x")
-        ttk.Label(status, textvariable=self.status_text).pack(side="left")
-        ttk.Label(status, textvariable=self.device_text, justify="right").pack(side="right")
+        status_label = ttk.Label(status, textvariable=self.status_text)
+        status_label.pack(side="left")
+        device_label = ttk.Label(status, textvariable=self.device_text, justify="right")
+        device_label.pack(side="right")
+        self._bind_help(status_label, "Shows whether the GUI is idle or running background work.")
+        self._bind_help(device_label, "Shows the current output-device summary.")
 
     def _scrollable_tab(self, title: str) -> ttk.Frame:
         outer = ttk.Frame(self.settings_notebook)
@@ -662,18 +830,121 @@ class AncLabApp(tk.Tk):
     def _on_settings_canvas_configure(self, event: tk.Event) -> None:
         self.settings_canvas.itemconfigure(self.settings_window, width=event.width)
 
-    def _card(self, parent: tk.Widget, title: str) -> ttk.Frame:
+    def _card(self, parent: tk.Widget, title: str, *, help_text: str | None = None, details_text: str | None = None) -> ttk.Frame:
         frame = ttk.Frame(parent, style="Card.TFrame", padding=12)
         frame.pack(fill="x", pady=(0, 12))
-        ttk.Label(frame, text=title, style="Section.TLabel").pack(anchor="w", pady=(0, 8))
+        header = ttk.Frame(frame, style="Card.TFrame")
+        header.pack(fill="x")
+        title_label = ttk.Label(header, text=title, style="Section.TLabel")
+        title_label.pack(side="left", anchor="w", pady=(0, 8))
+        self._bind_help(title_label, help_text or title)
+        if details_text:
+            details_state = tk.BooleanVar(value=False)
+            details_holder = ttk.Frame(frame, style="Card.TFrame")
+            details_holder.pack(fill="x", pady=(0, 8))
+            details_label = ttk.Label(
+                details_holder,
+                text=details_text,
+                wraplength=self._sidebar_wraplength,
+                justify="left",
+            )
+
+            def toggle_details() -> None:
+                if bool(details_state.get()):
+                    details_label.pack_forget()
+                    details_state.set(False)
+                    details_button.configure(text="More")
+                else:
+                    details_label.pack(anchor="w", fill="x")
+                    details_state.set(True)
+                    details_button.configure(text="Less")
+
+            details_button = ttk.Button(header, text="More", width=5, command=toggle_details)
+            details_button.pack(side="right", anchor="e")
+            self._bind_help(details_button, f"Expand or collapse the longer explanation for {title.lower()}.")
+            self._bind_help(details_holder, details_text)
+            self._bind_help(details_label, details_text)
         return frame
 
+    def _bind_help(self, widget: tk.Widget, text: str | None) -> None:
+        message = (text or "").strip()
+        if not message:
+            return
+
+        def enter(_event: tk.Event) -> None:
+            self._queue_help_tooltip(widget, message)
+
+        def leave(_event: tk.Event) -> None:
+            self._cancel_help_tooltip()
+
+        widget.bind("<Enter>", enter, add="+")
+        widget.bind("<Leave>", leave, add="+")
+        widget.bind("<FocusIn>", enter, add="+")
+        widget.bind("<FocusOut>", leave, add="+")
+
+    def _queue_help_tooltip(self, widget: tk.Widget, text: str) -> None:
+        self._cancel_help_tooltip()
+        self._help_tooltip_widget = widget
+        self._help_tooltip_after_id = self.after(350, lambda: self._show_help_tooltip(widget, text))
+
+    def _cancel_help_tooltip(self) -> None:
+        if self._help_tooltip_after_id is not None:
+            try:
+                self.after_cancel(self._help_tooltip_after_id)
+            except Exception:
+                pass
+            self._help_tooltip_after_id = None
+        self._hide_help_tooltip()
+
+    def _hide_help_tooltip(self) -> None:
+        if self._help_tooltip is not None:
+            self._help_tooltip.destroy()
+            self._help_tooltip = None
+        self._help_tooltip_widget = None
+
+    def _show_help_tooltip(self, widget: tk.Widget, text: str) -> None:
+        self._help_tooltip_after_id = None
+        self._hide_help_tooltip()
+        try:
+            x = widget.winfo_rootx() + 18
+            y = widget.winfo_rooty() + widget.winfo_height() + 10
+        except Exception:
+            x = self.winfo_rootx() + 24
+            y = self.winfo_rooty() + 24
+        tip = tk.Toplevel(self)
+        tip.wm_overrideredirect(True)
+        tip.wm_geometry(f"+{x}+{y}")
+        tip.configure(background="#17302d")
+        label = ttk.Label(
+            tip,
+            text=text,
+            justify="left",
+            wraplength=340,
+            padding=(10, 8),
+            background="#17302d",
+            foreground="#f4f1eb",
+        )
+        label.pack()
+        self._help_tooltip = tip
+
     def _build_device_card(self, parent: tk.Widget) -> None:
-        card = self._card(parent, "Audio devices")
-        ttk.Button(card, text="Refresh devices", command=self._refresh_devices).pack(anchor="w")
+        card = self._card(
+            parent,
+            "Audio devices",
+            help_text="Pick which local audio interfaces the GUI will use for noise generation, ANC, and phone-source routing.",
+            details_text=(
+                "Use this pane to refresh the hardware list, confirm the Mac sees the JBL and the phone-facing devices, "
+                "and keep the output assignments consistent across runs. The chooser at the top sets the standalone noise "
+                "generator. The ANC pane keeps its own input and output so you can compare paths without ambiguity."
+            ),
+        )
+        refresh_button = ttk.Button(card, text="Refresh devices", command=self._refresh_devices)
+        refresh_button.pack(anchor="w")
+        self._bind_help(refresh_button, "Refresh the Mac audio device list after plugging or unplugging hardware.")
         self.device_combo = ttk.Combobox(card, textvariable=self.generator_output, state="readonly", width=44)
         self.device_combo.pack(fill="x", pady=(8, 6))
         self.device_combo.bind("<<ComboboxSelected>>", lambda _event: self._sync_device_selection())
+        self._bind_help(self.device_combo, "Select the output device for the standalone noise generator.")
         ttk.Label(
             card,
             text="Select an output device for test noise. ANC uses its own input/output selectors below.",
@@ -681,7 +952,16 @@ class AncLabApp(tk.Tk):
         ).pack(anchor="w")
 
     def _build_generator_card(self, parent: tk.Widget) -> None:
-        card = self._card(parent, "Test noise generator")
+        card = self._card(
+            parent,
+            "Test noise generator",
+            help_text="Generate repeatable synthetic noise on the selected Mac output device.",
+            details_text=(
+                "This pane is for synthetic noise, not the phone source. Use it when you want a bounded, repeatable "
+                "signal to feed the ANC chain or to sanity-check the local audio route. The sliders change the noise "
+                "shape and run length; the buttons start and stop the generator without affecting the other panes."
+            ),
+        )
         self._slider(card, "Amplitude", self.generator_amplitude, 0.0, 1.0, 0.01)
         self._slider(card, "Pink blend", self.generator_blend, 0.0, 1.0, 0.01)
         self._slider(card, "Repeat seconds", self.generator_repeat, 0.0, 30.0, 0.5)
@@ -693,15 +973,32 @@ class AncLabApp(tk.Tk):
         mode_row.pack(fill="x", pady=(4, 2))
         ttk.Label(mode_row, text="Mode").pack(side="left")
         for label, value in (("White", "white"), ("Pink", "pink"), ("Blend", "blend")):
-            ttk.Radiobutton(mode_row, text=label, value=value, variable=self.generator_mode).pack(side="left", padx=4)
-        ttk.Checkbutton(card, text="Use deterministic seed", variable=self.generator_random_seed).pack(anchor="w", pady=(4, 8))
+            radio = ttk.Radiobutton(mode_row, text=label, value=value, variable=self.generator_mode)
+            radio.pack(side="left", padx=4)
+            self._bind_help(radio, f"Switch the generator to {label.lower()} noise.")
+        deterministic_check = ttk.Checkbutton(card, text="Use deterministic seed", variable=self.generator_random_seed)
+        deterministic_check.pack(anchor="w", pady=(4, 8))
+        self._bind_help(deterministic_check, "Keep the noise generator repeatable across runs.")
         btn_row = ttk.Frame(card)
         btn_row.pack(fill="x")
-        ttk.Button(btn_row, text="Start noise", command=self.start_noise).pack(side="left", expand=True, fill="x", padx=(0, 6))
-        ttk.Button(btn_row, text="Stop noise", command=self.stop_noise).pack(side="left", expand=True, fill="x")
+        start_noise = ttk.Button(btn_row, text="Start noise", command=self.start_noise)
+        start_noise.pack(side="left", expand=True, fill="x", padx=(0, 6))
+        stop_noise = ttk.Button(btn_row, text="Stop noise", command=self.stop_noise)
+        stop_noise.pack(side="left", expand=True, fill="x")
+        self._bind_help(start_noise, "Start the synthetic noise generator.")
+        self._bind_help(stop_noise, "Stop the synthetic noise generator.")
 
     def _build_phone_lab_card(self, parent: tk.Widget) -> None:
-        card = self._card(parent, "Phone tone source")
+        card = self._card(
+            parent,
+            "Phone tone source",
+            help_text="Run the phone-side tone source and set its volume before a source-probe or capture run.",
+            details_text=(
+                "Use this pane to start the Android tone source, stop it, and set the phone media volume. It is useful "
+                "for validating that the phone app is alive, the local server is reachable, and the tone source can be "
+                "heard or captured before you move to the more demanding cancellation experiments."
+            ),
+        )
         ttk.Label(
             card,
             text="Start the phone lab server, then send play_tone / stop commands to the connected phone.",
@@ -715,25 +1012,51 @@ class AncLabApp(tk.Tk):
         url_row = ttk.Frame(card)
         url_row.pack(fill="x", pady=(4, 2))
         ttk.Label(url_row, text="Public phone URL").pack(anchor="w")
-        ttk.Entry(url_row, textvariable=self.phone_lab_public_url).pack(fill="x", pady=(4, 0))
+        phone_url_entry = ttk.Entry(url_row, textvariable=self.phone_lab_public_url)
+        phone_url_entry.pack(fill="x", pady=(4, 0))
         port_row = ttk.Frame(card)
         port_row.pack(fill="x", pady=(6, 8))
         ttk.Label(port_row, text="Server port").pack(side="left")
-        ttk.Spinbox(port_row, from_=1024, to=65535, textvariable=self.phone_lab_port, width=8).pack(side="right")
+        phone_port_spinbox = ttk.Spinbox(port_row, from_=1024, to=65535, textvariable=self.phone_lab_port, width=8)
+        phone_port_spinbox.pack(side="right")
         btn_row = ttk.Frame(card)
         btn_row.pack(fill="x")
-        ttk.Button(btn_row, text="Start phone server", command=self.start_phone_server).pack(side="left", expand=True, fill="x", padx=(0, 6))
-        ttk.Button(btn_row, text="Play tone", command=self.play_phone_tone).pack(side="left", expand=True, fill="x")
+        start_server = ttk.Button(btn_row, text="Start phone server", command=self.start_phone_server)
+        start_server.pack(side="left", expand=True, fill="x", padx=(0, 6))
+        play_tone = ttk.Button(btn_row, text="Play tone", command=self.play_phone_tone)
+        play_tone.pack(side="left", expand=True, fill="x")
         btn_row2 = ttk.Frame(card)
         btn_row2.pack(fill="x", pady=(6, 0))
-        ttk.Button(btn_row2, text="Stop tone", command=self.stop_phone_tone).pack(side="left", expand=True, fill="x", padx=(0, 6))
-        ttk.Button(btn_row2, text="Set media volume", command=self.run_phone_media_volume_calibration).pack(side="left", expand=True, fill="x")
+        stop_tone = ttk.Button(btn_row2, text="Stop tone", command=self.stop_phone_tone)
+        stop_tone.pack(side="left", expand=True, fill="x", padx=(0, 6))
+        set_volume = ttk.Button(btn_row2, text="Set media volume", command=self.run_phone_media_volume_calibration)
+        set_volume.pack(side="left", expand=True, fill="x")
         btn_row3 = ttk.Frame(card)
         btn_row3.pack(fill="x", pady=(6, 0))
-        ttk.Button(btn_row3, text="Stop phone server", command=self.stop_phone_server).pack(side="left", expand=True, fill="x")
+        stop_server = ttk.Button(btn_row3, text="Stop phone server", command=self.stop_phone_server)
+        stop_server.pack(side="left", expand=True, fill="x")
+        for widget, help_text in (
+            (start_server, "Start or reuse the local phone control server."),
+            (play_tone, "Tell the connected phone to start the tone source."),
+            (stop_tone, "Stop the phone tone without shutting down the rest of the testbed."),
+            (set_volume, "Set Android media volume to the current GUI value."),
+            (stop_server, "Stop the phone control server process."),
+            (phone_url_entry, "The local URL the phone app uses for control traffic."),
+            (phone_port_spinbox, "The port the local phone control server listens on."),
+        ):
+            self._bind_help(widget, help_text)
 
     def _build_phone_source_probe_card(self, parent: tk.Widget) -> None:
-        card = self._card(parent, "Speaker source probe")
+        card = self._card(
+            parent,
+            "Speaker source probe",
+            help_text="Run a short source-only probe and measure what the phone mic hears.",
+            details_text=(
+                "This pane is for quick loudness checks and source visibility probes. Use it when you want to confirm "
+                "that the JBL or Mac output is actually reaching the phone, then compare the ambient and source windows "
+                "before you move on to a longer health check or cancellation run."
+            ),
+        )
         ttk.Label(
             card,
             text="Pick JBL Flip 5 or MacBook Pro Speakers, set tone volume and Mac output volume, then watch the phone mic while the tone plays.",
@@ -749,6 +1072,7 @@ class AncLabApp(tk.Tk):
             width=24,
         )
         self.phone_source_probe_combo.pack(side="right", fill="x", expand=True, padx=(8, 0))
+        self._bind_help(self.phone_source_probe_combo, "Choose the output device that will play the source tone.")
         self._slider(card, "Probe frequency (Hz)", self.phone_source_probe_frequency, 80.0, 300.0, 1.0)
         self._slider(card, "Tone volume", self.phone_source_probe_amplitude, 0.0, 1.0, 0.01)
         self._slider(card, "Mac output volume", self.phone_source_probe_mac_volume, 0, 100, 1, is_int=True)
@@ -762,30 +1086,60 @@ class AncLabApp(tk.Tk):
         self._slider(card, "Sample rate", self.phone_source_probe_sample_rate, 8000, 96000, 1000, is_int=True)
         route_row = ttk.Frame(card)
         route_row.pack(fill="x", pady=(6, 0))
-        ttk.Button(route_row, text="Route Mac to JBL Flip 5", command=self.route_mac_output_to_jbl).pack(side="left", expand=True, fill="x", padx=(0, 6))
-        ttk.Button(route_row, text="Route Mac to MacBook speakers", command=self.route_mac_output_to_macbook).pack(side="left", expand=True, fill="x")
+        route_jbl = ttk.Button(route_row, text="Route Mac to JBL Flip 5", command=self.route_mac_output_to_jbl)
+        route_jbl.pack(side="left", expand=True, fill="x", padx=(0, 6))
+        route_mac = ttk.Button(route_row, text="Route Mac to MacBook speakers", command=self.route_mac_output_to_macbook)
+        route_mac.pack(side="left", expand=True, fill="x")
+        self._bind_help(route_jbl, "Switch the Mac output route to the JBL source speaker.")
+        self._bind_help(route_mac, "Switch the Mac output route back to the built-in speakers.")
         ttk.Label(card, textvariable=self.phone_source_probe_status, wraplength=self._sidebar_wraplength).pack(anchor="w", pady=(6, 2))
         ttk.Label(card, textvariable=self.phone_source_probe_monitor_status, wraplength=self._sidebar_wraplength).pack(anchor="w", pady=(0, 2))
         ttk.Label(card, textvariable=self.phone_source_probe_capture_status, wraplength=self._sidebar_wraplength).pack(anchor="w", pady=(0, 2))
         ttk.Label(card, textvariable=self.phone_source_probe_health_status, wraplength=self._sidebar_wraplength).pack(anchor="w", pady=(0, 6))
         btn_row = ttk.Frame(card)
         btn_row.pack(fill="x")
-        ttk.Button(btn_row, text="Probe phone dB", command=self.run_phone_source_probe).pack(side="left", expand=True, fill="x", padx=(0, 6))
-        ttk.Button(btn_row, text="Quick health check", command=self.run_phone_source_health_check).pack(side="left", expand=True, fill="x")
+        probe_button = ttk.Button(btn_row, text="Probe phone dB", command=self.run_phone_source_probe)
+        probe_button.pack(side="left", expand=True, fill="x", padx=(0, 6))
+        health_button = ttk.Button(btn_row, text="Quick health check", command=self.run_phone_source_health_check)
+        health_button.pack(side="left", expand=True, fill="x")
         btn_row2 = ttk.Frame(card)
         btn_row2.pack(fill="x", pady=(6, 0))
-        ttk.Button(btn_row2, text="Start live monitor", command=self.start_phone_source_live_monitor).pack(side="left", expand=True, fill="x", padx=(0, 6))
-        ttk.Button(btn_row2, text="Stop monitor", command=self.stop_phone_source_live_monitor).pack(side="left", expand=True, fill="x")
+        live_button = ttk.Button(btn_row2, text="Start live monitor", command=self.start_phone_source_live_monitor)
+        live_button.pack(side="left", expand=True, fill="x", padx=(0, 6))
+        stop_monitor_button = ttk.Button(btn_row2, text="Stop monitor", command=self.stop_phone_source_live_monitor)
+        stop_monitor_button.pack(side="left", expand=True, fill="x")
         btn_row3 = ttk.Frame(card)
         btn_row3.pack(fill="x", pady=(6, 0))
-        ttk.Button(btn_row3, text="Record phone audio", command=self.record_phone_source_audio).pack(side="left", expand=True, fill="x", padx=(0, 6))
-        ttk.Button(btn_row3, text="Play last capture", command=self.play_last_phone_source_capture).pack(side="left", expand=True, fill="x")
+        record_button = ttk.Button(btn_row3, text="Record phone audio", command=self.record_phone_source_audio)
+        record_button.pack(side="left", expand=True, fill="x", padx=(0, 6))
+        play_capture_button = ttk.Button(btn_row3, text="Play last capture", command=self.play_last_phone_source_capture)
+        play_capture_button.pack(side="left", expand=True, fill="x")
         btn_row4 = ttk.Frame(card)
         btn_row4.pack(fill="x", pady=(6, 0))
-        ttk.Button(btn_row4, text="Open capture dir", command=self.open_phone_source_capture_dir).pack(side="left", expand=True, fill="x")
+        open_capture_button = ttk.Button(btn_row4, text="Open capture dir", command=self.open_phone_source_capture_dir)
+        open_capture_button.pack(side="left", expand=True, fill="x")
+        for widget, help_text in (
+            (probe_button, "Run the short source-visibility probe and write a report."),
+            (health_button, "Run the short authority check that compares source and anti-source authority."),
+            (live_button, "Start polling the phone heartbeat and meter into the live measurement pane."),
+            (stop_monitor_button, "Stop the live phone measurement polling."),
+            (record_button, "Arm and record phone audio so you can replay what the phone heard."),
+            (play_capture_button, "Play the most recent captured phone audio through the Mac."),
+            (open_capture_button, "Open the folder that contains the latest phone capture or health-check artifacts."),
+        ):
+            self._bind_help(widget, help_text)
 
     def _build_quiet_spot_card(self, parent: tk.Widget) -> None:
-        card = self._card(parent, "Quiet-spot demo")
+        card = self._card(
+            parent,
+            "Quiet-spot demo",
+            help_text="Run the longer source-plus-anti search that tries to find a useful cancellation setting.",
+            details_text=(
+                "Use this pane when the source path is already trusted and you want the optimization loop to search "
+                "for a useful anti-tone. The preset and replay actions are here so you can compare new candidate families "
+                "against the best previous result without rebuilding the whole testbed from scratch."
+            ),
+        )
         ttk.Label(
             card,
             text="Run or reload the proven JBL Flip 5 + MacBook Pro Speakers + Android phone mic demo from one place.",
@@ -797,12 +1151,14 @@ class AncLabApp(tk.Tk):
         ttk.Label(source_row, text="Source output").pack(side="left")
         self.quiet_spot_source_combo = ttk.Combobox(source_row, textvariable=self.quiet_spot_source_output, state="readonly", width=24)
         self.quiet_spot_source_combo.pack(side="right", fill="x", expand=True, padx=(8, 0))
+        self._bind_help(self.quiet_spot_source_combo, "Choose the source output device for the quiet-spot demo.")
 
         anti_row = ttk.Frame(card)
         anti_row.pack(fill="x", pady=(0, 4))
         ttk.Label(anti_row, text="Anti output").pack(side="left")
         self.quiet_spot_anti_combo = ttk.Combobox(anti_row, textvariable=self.quiet_spot_anti_output, state="readonly", width=24)
         self.quiet_spot_anti_combo.pack(side="right", fill="x", expand=True, padx=(8, 0))
+        self._bind_help(self.quiet_spot_anti_combo, "Choose the anti output device for the quiet-spot demo.")
 
         self._slider(card, "Source frequency (Hz)", self.quiet_spot_source_frequency, 80.0, 300.0, 1.0)
         self._slider(card, "Source amplitude", self.quiet_spot_source_amplitude, 0.0, 1.0, 0.01)
@@ -812,16 +1168,38 @@ class AncLabApp(tk.Tk):
 
         btn_row = ttk.Frame(card)
         btn_row.pack(fill="x")
-        ttk.Button(btn_row, text="Load 140 Hz preset", command=self.load_quiet_spot_preset).pack(side="left", expand=True, fill="x", padx=(0, 6))
-        ttk.Button(btn_row, text="Run quiet-spot demo", command=self.run_quiet_spot_demo).pack(side="left", expand=True, fill="x")
+        load_preset = ttk.Button(btn_row, text="Load 140 Hz preset", command=self.load_quiet_spot_preset)
+        load_preset.pack(side="left", expand=True, fill="x", padx=(0, 6))
+        run_demo = ttk.Button(btn_row, text="Run quiet-spot demo", command=self.run_quiet_spot_demo)
+        run_demo.pack(side="left", expand=True, fill="x")
         btn_row2 = ttk.Frame(card)
         btn_row2.pack(fill="x", pady=(6, 0))
-        ttk.Button(btn_row2, text="Replay best candidate", command=self.replay_best_quiet_spot_candidate).pack(side="left", expand=True, fill="x", padx=(0, 6))
-        ttk.Button(btn_row2, text="Stop demo", command=self.stop_quiet_spot_demo).pack(side="left", expand=True, fill="x", padx=(0, 6))
-        ttk.Button(btn_row2, text="Open report dir", command=self.open_quiet_spot_report_dir).pack(side="left", expand=True, fill="x")
+        replay_button = ttk.Button(btn_row2, text="Replay best candidate", command=self.replay_best_quiet_spot_candidate)
+        replay_button.pack(side="left", expand=True, fill="x", padx=(0, 6))
+        stop_demo_button = ttk.Button(btn_row2, text="Stop demo", command=self.stop_quiet_spot_demo)
+        stop_demo_button.pack(side="left", expand=True, fill="x", padx=(0, 6))
+        open_report_button = ttk.Button(btn_row2, text="Open report dir", command=self.open_quiet_spot_report_dir)
+        open_report_button.pack(side="left", expand=True, fill="x")
+        for widget, help_text in (
+            (load_preset, "Load the default 140 Hz configuration used by recent runs."),
+            (run_demo, "Run the full search loop and write the resulting report."),
+            (replay_button, "Re-run the best candidate from the most recent report."),
+            (stop_demo_button, "Stop the quiet-spot demo process."),
+            (open_report_button, "Open the folder containing quiet-spot reports and artifacts."),
+        ):
+            self._bind_help(widget, help_text)
 
     def _build_anc_card(self, parent: tk.Widget) -> None:
-        card = self._card(parent, "Noise cancelling")
+        card = self._card(
+            parent,
+            "Noise cancelling",
+            help_text="Start the controller path that mixes reference input, anti output, and optional phone-based tuning.",
+            details_text=(
+                "Use this pane for the controller itself, not for source probing. The mode selector chooses the control "
+                "family, the sliders shape the tuning, and the start or stop buttons only affect the ANC process. This "
+                "is the pane to use once the source path has already been checked."
+            ),
+        )
         device_row = ttk.Frame(card)
         device_row.pack(fill="x", pady=(0, 8))
         ttk.Label(device_row, text="Input").grid(row=0, column=0, sticky="w")
@@ -831,17 +1209,23 @@ class AncLabApp(tk.Tk):
         self.anc_output_combo = ttk.Combobox(device_row, textvariable=self.anc_output, state="readonly", width=20)
         self.anc_output_combo.grid(row=1, column=1, sticky="ew", padx=(8, 0), pady=(6, 0))
         device_row.columnconfigure(1, weight=1)
+        self._bind_help(self.anc_input_combo, "Select the input device used as the ANC reference path.")
+        self._bind_help(self.anc_output_combo, "Select the output device used for the ANC anti-tone.")
 
         mode_row = ttk.Frame(card)
         mode_row.pack(fill="x", pady=(0, 6))
         ttk.Label(mode_row, text="ANC mode").pack(side="left")
         for label, value in (("Tone", "tone"), ("Phone ref", "phone_reference"), ("Realtime", "realtime")):
-            ttk.Radiobutton(mode_row, text=label, value=value, variable=self.anc_mode).pack(side="left", padx=4)
+            radio = ttk.Radiobutton(mode_row, text=label, value=value, variable=self.anc_mode)
+            radio.pack(side="left", padx=4)
+            self._bind_help(radio, f"Use the {label.lower()} controller mode.")
 
         phone_ref_row = ttk.Frame(card)
         phone_ref_row.pack(fill="x", pady=(0, 6))
         ttk.Label(phone_ref_row, text="Phone server URL").pack(anchor="w")
-        ttk.Entry(phone_ref_row, textvariable=self.phone_lab_public_url).pack(fill="x", pady=(4, 0))
+        phone_ref_entry = ttk.Entry(phone_ref_row, textvariable=self.phone_lab_public_url)
+        phone_ref_entry.pack(fill="x", pady=(4, 0))
+        self._bind_help(phone_ref_entry, "The phone server URL used by the phone-reference mode.")
 
         self._slider(card, "Duration (sec)", self.anc_duration, 1.0, 120.0, 1.0)
         self._slider(card, "Frequency (Hz)", self.anc_frequency, 20.0, 500.0, 1.0)
@@ -860,27 +1244,50 @@ class AncLabApp(tk.Tk):
         ref_row = ttk.Frame(card)
         ref_row.pack(fill="x", pady=(4, 0))
         ttk.Label(ref_row, text="Reference channel").pack(side="left")
-        ttk.Combobox(
+        ref_combo = ttk.Combobox(
             ref_row,
             textvariable=self.anc_reference_channel,
             values=["", "0", "1", "2", "3", "4", "5", "6", "7", "8"],
             state="readonly",
             width=6,
-        ).pack(side="right")
+        )
+        ref_combo.pack(side="right")
+        self._bind_help(ref_combo, "Select the reference channel when you already know the live input map.")
         checks = ttk.Frame(card)
         checks.pack(fill="x", pady=(8, 6))
-        ttk.Checkbutton(checks, text="Disable LMS", variable=self.anc_disable_lms).grid(row=0, column=0, sticky="w")
-        ttk.Checkbutton(checks, text="Calibrate phase", variable=self.anc_calibrate_phase).grid(row=0, column=1, sticky="w", padx=(10, 0))
-        ttk.Checkbutton(checks, text="Tone online tune", variable=self.anc_tone_online).grid(row=1, column=0, sticky="w", pady=(4, 0))
-        ttk.Checkbutton(checks, text="Tone hillclimb", variable=self.anc_tone_hillclimb).grid(row=1, column=1, sticky="w", padx=(10, 0), pady=(4, 0))
+        disable_lms = ttk.Checkbutton(checks, text="Disable LMS", variable=self.anc_disable_lms)
+        disable_lms.grid(row=0, column=0, sticky="w")
+        calibrate_phase = ttk.Checkbutton(checks, text="Calibrate phase", variable=self.anc_calibrate_phase)
+        calibrate_phase.grid(row=0, column=1, sticky="w", padx=(10, 0))
+        tone_online = ttk.Checkbutton(checks, text="Tone online tune", variable=self.anc_tone_online)
+        tone_online.grid(row=1, column=0, sticky="w", pady=(4, 0))
+        tone_hillclimb = ttk.Checkbutton(checks, text="Tone hillclimb", variable=self.anc_tone_hillclimb)
+        tone_hillclimb.grid(row=1, column=1, sticky="w", padx=(10, 0), pady=(4, 0))
+        self._bind_help(disable_lms, "Turn off LMS adaptation.")
+        self._bind_help(calibrate_phase, "Run a phase calibration step before the tone controller starts.")
+        self._bind_help(tone_online, "Let the controller keep adjusting the tone during runtime.")
+        self._bind_help(tone_hillclimb, "Search a small local phase and amplitude neighborhood during tone mode.")
 
         btn_row = ttk.Frame(card)
         btn_row.pack(fill="x")
-        ttk.Button(btn_row, text="Start ANC", command=self.start_anc).pack(side="left", expand=True, fill="x", padx=(0, 6))
-        ttk.Button(btn_row, text="Stop ANC", command=self.stop_anc).pack(side="left", expand=True, fill="x")
+        start_button = ttk.Button(btn_row, text="Start ANC", command=self.start_anc)
+        start_button.pack(side="left", expand=True, fill="x", padx=(0, 6))
+        stop_button = ttk.Button(btn_row, text="Stop ANC", command=self.stop_anc)
+        stop_button.pack(side="left", expand=True, fill="x")
+        self._bind_help(start_button, "Start the controller with the current ANC settings.")
+        self._bind_help(stop_button, "Stop the ANC process.")
 
     def _build_manual_cancellation_card(self, parent: tk.Widget) -> None:
-        card = self._card(parent, "Manual tone cancellation")
+        card = self._card(
+            parent,
+            "Manual tone cancellation",
+            help_text="Run source and anti tones by hand, then trim them while watching the phone meter.",
+            details_text=(
+                "This pane is for fast, hands-on cancellation experiments. Start the source and anti tones separately "
+                "when you want to test one path at a time. Use the toggle buttons to stop either side without ending "
+                "the whole session, and keep the live phone meter visible so you can tell whether the change was real."
+            ),
+        )
         ttk.Label(
             card,
             text="Start a source tone and a separate anti-tone, then tweak magnitude and phase while watching phone dBFS.",
@@ -891,11 +1298,13 @@ class AncLabApp(tk.Tk):
         ttk.Label(source_row, text="Source output").pack(side="left")
         self.manual_source_combo = ttk.Combobox(source_row, textvariable=self.manual_source_output, state="readonly", width=24)
         self.manual_source_combo.pack(side="right", fill="x", expand=True, padx=(8, 0))
+        self._bind_help(self.manual_source_combo, "Choose the device that plays the source tone.")
         anti_row = ttk.Frame(card)
         anti_row.pack(fill="x", pady=(0, 4))
         ttk.Label(anti_row, text="Anti output").pack(side="left")
         self.manual_anti_combo = ttk.Combobox(anti_row, textvariable=self.manual_anti_output, state="readonly", width=24)
         self.manual_anti_combo.pack(side="right", fill="x", expand=True, padx=(8, 0))
+        self._bind_help(self.manual_anti_combo, "Choose the device that plays the anti-tone.")
         self._slider(card, "Designated tone (Hz)", self.manual_frequency, 60.0, 500.0, 1.0)
         self._slider(card, "Source magnitude", self.manual_source_amplitude, 0.0, 1.0, 0.01)
         self._slider(card, "Source phase (deg)", self.manual_source_phase, 0.0, 360.0, 1.0)
@@ -909,22 +1318,74 @@ class AncLabApp(tk.Tk):
         ttk.Label(card, textvariable=self.manual_db_status, wraplength=self._sidebar_wraplength).pack(anchor="w", pady=(0, 6))
         row = ttk.Frame(card)
         row.pack(fill="x")
-        ttk.Button(row, text="Start source", command=self.start_manual_source_tone).pack(side="left", expand=True, fill="x", padx=(0, 6))
-        ttk.Button(row, text="Start anti-noise", command=self.start_manual_anti_tone).pack(side="left", expand=True, fill="x")
+        source_toggle = ttk.Button(row, textvariable=self.manual_source_toggle_text, command=self.toggle_manual_source_tone)
+        source_toggle.pack(side="left", expand=True, fill="x", padx=(0, 6))
+        anti_toggle = ttk.Button(row, textvariable=self.manual_anti_toggle_text, command=self.toggle_manual_anti_tone)
+        anti_toggle.pack(side="left", expand=True, fill="x")
         row2 = ttk.Frame(card)
         row2.pack(fill="x", pady=(6, 0))
-        ttk.Button(row2, text="Start session", command=self.start_manual_cancellation_session).pack(side="left", expand=True, fill="x", padx=(0, 6))
-        ttk.Button(row2, text="Stop session", command=self.stop_manual_cancellation_session).pack(side="left", expand=True, fill="x")
+        start_session = ttk.Button(row2, text="Start session", command=self.start_manual_cancellation_session)
+        start_session.pack(side="left", expand=True, fill="x", padx=(0, 6))
+        stop_session = ttk.Button(row2, text="Stop session", command=self.stop_manual_cancellation_session)
+        stop_session.pack(side="left", expand=True, fill="x")
         row3 = ttk.Frame(card)
         row3.pack(fill="x", pady=(6, 0))
-        ttk.Button(row3, text="Record phone audio", command=self.record_manual_phone_audio).pack(side="left", expand=True, fill="x", padx=(0, 6))
-        ttk.Button(row3, text="Play last capture", command=self.play_last_phone_source_capture).pack(side="left", expand=True, fill="x")
+        record_capture = ttk.Button(row3, text="Record phone audio", command=self.record_manual_phone_audio)
+        record_capture.pack(side="left", expand=True, fill="x", padx=(0, 6))
+        play_capture = ttk.Button(row3, text="Play last capture", command=self.play_last_phone_source_capture)
+        play_capture.pack(side="left", expand=True, fill="x")
+        self._bind_help(start_session, "Start both source and anti tones together.")
+        self._bind_help(stop_session, "Stop both manual tones and end the session.")
+        self._bind_help(record_capture, "Record what the phone mic hears during the manual session.")
+        self._bind_help(play_capture, "Play the latest phone capture from the manual session.")
+        self._bind_help(source_toggle, "Toggle the source tone on the selected source output.")
+        self._bind_help(anti_toggle, "Toggle the anti-tone on the selected anti output.")
+        self._sync_manual_toggle_labels()
+
+    def _manual_source_is_running(self) -> bool:
+        handle = self._processes.get("manual_source_tone")
+        return handle is not None and handle.process.poll() is None
+
+    def _manual_anti_is_running(self) -> bool:
+        handle = self._processes.get("manual_anti_tone")
+        return handle is not None and handle.process.poll() is None
+
+    def _sync_manual_toggle_labels(self) -> None:
+        self.manual_source_toggle_text.set("Stop source" if self._manual_source_is_running() else "Start source")
+        self.manual_anti_toggle_text.set("Stop anti-noise" if self._manual_anti_is_running() else "Start anti-noise")
 
     def _build_experiment_browser(self, parent: tk.Widget) -> None:
         top = ttk.Frame(parent, padding=10)
         top.pack(fill="both", expand=True)
-        ttk.Label(top, text="Past experiments", style="Section.TLabel").pack(anchor="w", pady=(0, 8))
-        ttk.Button(top, text="Refresh experiments", command=self.refresh_experiments).pack(anchor="w", pady=(0, 8))
+        title_row = ttk.Frame(top)
+        title_row.pack(fill="x", pady=(0, 6))
+        ttk.Label(title_row, text="Past experiments", style="Section.TLabel").pack(side="left")
+        self.experiment_browser_details_button = ttk.Button(title_row, text="More", width=5, command=self._toggle_experiment_browser_details)
+        self.experiment_browser_details_button.pack(side="right")
+        self._bind_help(self.experiment_browser_details_button, "Show or hide the longer explanation for the experiment browser.")
+        self._bind_help(
+            title_row,
+            "Browse prior experiment notes and run directories, then inspect the related artifacts in the preview and artifact panes.",
+        )
+        self.experiment_browser_details = ttk.Label(
+            top,
+            text=(
+                "Select a note or run directory to see everything tied to it, including reports, logs, raw captures, "
+                "and referenced files in other folders. Use the preview pane for a readable summary, then open text in "
+                "VS Code or audio in the default player."
+            ),
+            wraplength=680,
+            justify="left",
+        )
+        self.experiment_browser_details.pack(anchor="w", pady=(0, 6))
+        self.experiment_browser_details.pack_forget()
+        self._bind_help(
+            self.experiment_browser_details,
+            "This pane is for rebuilding the trail around a run so you can inspect the evidence before you change anything.",
+        )
+        refresh_button = ttk.Button(top, text="Refresh experiments", command=self.refresh_experiments)
+        refresh_button.pack(anchor="w", pady=(0, 8))
+        self._bind_help(refresh_button, "Rescan the experiment notes and run directories.")
         paned = ttk.PanedWindow(top, orient="vertical")
         paned.pack(fill="both", expand=True)
         lists = ttk.Frame(paned)
@@ -935,6 +1396,7 @@ class AncLabApp(tk.Tk):
         self.experiment_list.configure(yscrollcommand=exp_scroll.set)
         exp_scroll.pack(side="right", fill="y")
         self.experiment_list.bind("<<ListboxSelect>>", lambda _event: self._load_selected_experiment())
+        self._bind_help(self.experiment_list, "Pick a note or run directory. The artifact list and preview update from this selection.")
         artifacts = ttk.Frame(paned)
         paned.add(artifacts, weight=1)
         self.artifact_list = tk.Listbox(artifacts, height=8, exportselection=False)
@@ -943,19 +1405,34 @@ class AncLabApp(tk.Tk):
         self.artifact_list.configure(yscrollcommand=art_scroll.set)
         art_scroll.pack(side="right", fill="y")
         self.artifact_list.bind("<<ListboxSelect>>", lambda _event: self._preview_selected_artifact())
+        self._bind_help(self.artifact_list, "These are the files related to the selected experiment, including linked artifacts from other folders.")
         viewer_frame = ttk.Frame(top)
         viewer_frame.pack(fill="both", expand=True, pady=(8, 0))
-        self.experiment_viewer = tk.Text(viewer_frame, height=12, wrap="word", bg="#fffdf9", fg="#20322f", font=("Menlo", 10))
+        self.experiment_viewer = tk.Text(viewer_frame, height=12, wrap="word", bg="#fffdf9", fg="#20322f", font=("Menlo", 10), padx=8, pady=6)
         self.experiment_viewer.pack(side="left", fill="both", expand=True)
         view_scroll = ttk.Scrollbar(viewer_frame, orient="vertical", command=self.experiment_viewer.yview)
         self.experiment_viewer.configure(yscrollcommand=view_scroll.set)
         view_scroll.pack(side="right", fill="y")
+        self._bind_help(self.experiment_viewer, "Preview the selected note, log, or artifact without opening another app.")
         buttons = ttk.Frame(top)
         buttons.pack(fill="x", pady=(8, 0))
-        ttk.Button(buttons, text="Play selected audio", command=self.play_selected_artifact).pack(side="left", expand=True, fill="x", padx=(0, 6))
-        ttk.Button(buttons, text="Open selected", command=self.open_selected_artifact).pack(side="left", expand=True, fill="x")
-        ttk.Label(top, textvariable=self.experiment_status, wraplength=self._sidebar_wraplength).pack(anchor="w", pady=(6, 0))
+        play_button = ttk.Button(buttons, text="Play selected audio", command=self.play_selected_artifact)
+        play_button.pack(side="left", expand=True, fill="x", padx=(0, 6))
+        open_button = ttk.Button(buttons, text="Open selected", command=self.open_selected_artifact)
+        open_button.pack(side="left", expand=True, fill="x")
+        self._bind_help(play_button, "Play the selected audio artifact with the default Mac player.")
+        self._bind_help(open_button, "Open text artifacts in VS Code, and audio artifacts in the default player.")
+        ttk.Label(top, textvariable=self.experiment_browser_status, wraplength=680).pack(anchor="w", pady=(6, 0))
+        ttk.Label(top, textvariable=self.experiment_status, wraplength=self._sidebar_wraplength).pack(anchor="w", pady=(4, 0))
         self.refresh_experiments()
+
+    def _toggle_experiment_browser_details(self) -> None:
+        if self.experiment_browser_details.winfo_ismapped():
+            self.experiment_browser_details.pack_forget()
+            self.experiment_browser_details_button.configure(text="More")
+        else:
+            self.experiment_browser_details.pack(anchor="w", pady=(0, 6))
+            self.experiment_browser_details_button.configure(text="Less")
 
     def _build_control_strip(self, parent: tk.Widget) -> None:
         card = ttk.Frame(parent, style="Card.TFrame", padding=14)
@@ -1027,6 +1504,7 @@ class AncLabApp(tk.Tk):
         self.log_text.pack(side="left", fill="both", expand=True)
         log_scroll.pack(side="right", fill="y")
         self.log_text.configure(state="disabled")
+        self._bind_help(self.log_text, "This log shows process launches, errors, and summaries from the running GUI commands.")
 
     def _slider(
         self,
@@ -1043,6 +1521,7 @@ class AncLabApp(tk.Tk):
         row = ttk.Frame(parent)
         row.pack(fill="x", pady=4)
         label_var = tk.StringVar()
+        step = float(resolution) if float(resolution) > 0 else 1.0
 
         def refresh_label(_value: object | None = None) -> None:
             raw = variable.get()
@@ -1051,39 +1530,42 @@ class AncLabApp(tk.Tk):
             else:
                 label_var.set(f"{label}: {float(raw):.{precision}f}")
 
+        def nudge(direction: int) -> None:
+            raw = float(variable.get())
+            new_value = max(float(minimum), min(float(maximum), raw + (step * direction)))
+            if is_int:
+                variable.set(int(round(new_value)))
+            else:
+                variable.set(new_value)
+            refresh_label()
+
         refresh_label()
         ttk.Label(row, textvariable=label_var).pack(anchor="w")
-        if is_int:
-            scale = tk.Scale(
-                row,
-                variable=variable,
-                from_=minimum,
-                to=maximum,
-                resolution=resolution,
-                orient="horizontal",
-                showvalue=False,
-                length=340,
-                command=refresh_label,
-                bg="#fffdf9",
-                highlightthickness=0,
-                troughcolor="#dfe8e5",
-            )
-        else:
-            scale = tk.Scale(
-                row,
-                variable=variable,
-                from_=minimum,
-                to=maximum,
-                resolution=resolution,
-                orient="horizontal",
-                showvalue=False,
-                length=340,
-                command=refresh_label,
-                bg="#fffdf9",
-                highlightthickness=0,
-                troughcolor="#dfe8e5",
-            )
-        scale.pack(fill="x")
+        control_row = ttk.Frame(row)
+        control_row.pack(fill="x")
+        minus_button = ttk.Button(control_row, text="-", width=3, command=lambda: nudge(-1))
+        minus_button.pack(side="left", padx=(0, 6))
+        scale = tk.Scale(
+            control_row,
+            variable=variable,
+            from_=minimum,
+            to=maximum,
+            resolution=resolution,
+            orient="horizontal",
+            showvalue=False,
+            length=250,
+            command=refresh_label,
+            bg="#fffdf9",
+            highlightthickness=0,
+            troughcolor="#dfe8e5",
+        )
+        scale.pack(side="left", fill="x", expand=True)
+        plus_button = ttk.Button(control_row, text="+", width=3, command=lambda: nudge(1))
+        plus_button.pack(side="left", padx=(6, 0))
+        self._bind_help(row, f"Adjust {label.lower()} with the slider or the +/- buttons.")
+        self._bind_help(minus_button, f"Decrease {label.lower()} by one step.")
+        self._bind_help(plus_button, f"Increase {label.lower()} by one step.")
+        self._bind_help(scale, f"Drag to set {label.lower()}.")
 
     def _refresh_devices(self) -> None:
         devices = sd.query_devices()
@@ -1390,6 +1872,12 @@ class AncLabApp(tk.Tk):
             "manual source tone",
         )
         self.manual_status.set("Manual source tone running.")
+        self._sync_manual_toggle_labels()
+
+    def stop_manual_source_tone(self) -> None:
+        self._stop_process("manual_source_tone")
+        self.manual_status.set("Manual source tone stopped.")
+        self._sync_manual_toggle_labels()
 
     def start_manual_anti_tone(self) -> None:
         anti_idx = self._selected_device_index(self.manual_anti_combo)
@@ -1406,6 +1894,24 @@ class AncLabApp(tk.Tk):
             "manual anti-noise tone",
         )
         self.manual_status.set("Manual anti-noise tone running.")
+        self._sync_manual_toggle_labels()
+
+    def stop_manual_anti_tone(self) -> None:
+        self._stop_process("manual_anti_tone")
+        self.manual_status.set("Manual anti-noise tone stopped.")
+        self._sync_manual_toggle_labels()
+
+    def toggle_manual_source_tone(self) -> None:
+        if self._manual_source_is_running():
+            self.stop_manual_source_tone()
+        else:
+            self.start_manual_source_tone()
+
+    def toggle_manual_anti_tone(self) -> None:
+        if self._manual_anti_is_running():
+            self.stop_manual_anti_tone()
+        else:
+            self.start_manual_anti_tone()
 
     def start_manual_cancellation_session(self) -> None:
         self._manual_session_dir = MANUAL_CANCELLATION_RUN_DIR / time.strftime("%Y%m%d-%H%M%S")
@@ -1417,8 +1923,8 @@ class AncLabApp(tk.Tk):
         self._log(f"Manual cancellation session started: {self._manual_session_dir}")
 
     def stop_manual_cancellation_session(self) -> None:
-        self._stop_process("manual_source_tone")
-        self._stop_process("manual_anti_tone")
+        self.stop_manual_source_tone()
+        self.stop_manual_anti_tone()
         self.stop_phone_source_live_monitor()
         self.manual_status.set("Manual cancellation session stopped.")
         if messagebox.askyesno(
@@ -1465,13 +1971,13 @@ class AncLabApp(tk.Tk):
 
     def _restart_running_manual_tones(self) -> None:
         self._manual_restart_after_id = None
-        source_running = self._processes.get("manual_source_tone") is not None and self._processes["manual_source_tone"].process.poll() is None
-        anti_running = self._processes.get("manual_anti_tone") is not None and self._processes["manual_anti_tone"].process.poll() is None
+        source_running = self._manual_source_is_running()
+        anti_running = self._manual_anti_is_running()
         if source_running:
-            self._stop_process("manual_source_tone")
+            self.stop_manual_source_tone()
             self.start_manual_source_tone()
         if anti_running:
-            self._stop_process("manual_anti_tone")
+            self.stop_manual_anti_tone()
             self.start_manual_anti_tone()
         if source_running or anti_running:
             self.manual_status.set("Manual tones restarted with the latest tweak values.")
@@ -1491,19 +1997,24 @@ class AncLabApp(tk.Tk):
             self._experiment_paths.append(path)
             self.experiment_list.insert("end", str(path.relative_to(ROOT)))
         self.experiment_status.set(f"Loaded {len(candidates)} experiment notes/run directories.")
+        self.experiment_browser_status.set("Select an experiment or run directory to load its related artifacts.")
 
     def _load_selected_experiment(self) -> None:
         selection = self.experiment_list.curselection()
         if not selection:
             return
         path = self._experiment_paths[int(selection[0])]
-        artifacts = [path] if path.is_file() else sorted([p for p in path.rglob("*") if p.is_file()])
+        artifacts = collect_experiment_artifacts(path)
         self._experiment_artifact_paths = artifacts
         self.artifact_list.delete(0, "end")
         for artifact in artifacts:
-            label = str(artifact.relative_to(path.parent if path.is_file() else path))
+            try:
+                label = str(artifact.relative_to(path.parent if path.is_file() else path))
+            except ValueError:
+                label = str(artifact.relative_to(ROOT))
             self.artifact_list.insert("end", label)
         self.experiment_status.set(f"{path.relative_to(ROOT)} has {len(artifacts)} artifacts.")
+        self.experiment_browser_status.set(f"Loaded {len(artifacts)} artifacts for {path.relative_to(ROOT)}.")
         if artifacts:
             self.artifact_list.selection_set(0)
             self._preview_selected_artifact()
@@ -1524,10 +2035,14 @@ class AncLabApp(tk.Tk):
         self.experiment_viewer.configure(state="normal")
         self.experiment_viewer.delete("1.0", "end")
         suffix = path.suffix.lower()
-        if suffix in {".md", ".txt", ".log", ".json", ".csv"}:
+        if is_text_artifact(path):
             text = path.read_text(encoding="utf-8", errors="replace")
-            self.experiment_viewer.insert("end", text[:60000])
-        elif suffix in {".wav", ".mp3", ".flac", ".aiff", ".aif", ".m4a"}:
+            if suffix == ".md":
+                render_markdown_preview(self.experiment_viewer, f"# {path.relative_to(ROOT)}\n\n{text[:60000]}")
+            else:
+                self.experiment_viewer.insert("end", f"{path.relative_to(ROOT)}\n\n")
+                self.experiment_viewer.insert("end", text[:60000])
+        elif is_audio_artifact(path):
             self.experiment_viewer.insert("end", f"Audio artifact: {path}\nUse Play selected audio to listen.")
         else:
             self.experiment_viewer.insert("end", f"Artifact: {path}\nUse Open selected to inspect it with the system viewer.")
@@ -1548,7 +2063,14 @@ class AncLabApp(tk.Tk):
         if path is None:
             return
         try:
-            subprocess.run(["open", str(path)], check=False)
+            if is_audio_artifact(path):
+                subprocess.run(["open", str(path)], check=False)
+            elif is_text_artifact(path) and shutil.which("code") is not None:
+                subprocess.run(["code", "-r", str(path)], check=False)
+            elif is_text_artifact(path):
+                subprocess.run(["open", "-a", "Visual Studio Code", str(path)], check=False)
+            else:
+                subprocess.run(["open", str(path)], check=False)
         except Exception as exc:
             self._log(f"Could not open artifact {path}: {exc}")
 
@@ -2588,6 +3110,8 @@ class AncLabApp(tk.Tk):
         handle = self._processes.get(key)
         if handle is None or handle.process.poll() is not None:
             self._log(f"{key} is not running.")
+            if key in {"manual_source_tone", "manual_anti_tone"}:
+                self._sync_manual_toggle_labels()
             self._set_status()
             return
         self._log(f"Stopping {handle.name}...")
@@ -2596,6 +3120,8 @@ class AncLabApp(tk.Tk):
             handle.process.wait(timeout=3.0)
         except subprocess.TimeoutExpired:
             handle.process.kill()
+        if key in {"manual_source_tone", "manual_anti_tone"}:
+            self._sync_manual_toggle_labels()
         self._set_status()
 
     def _drain_process(self, key: str) -> None:
@@ -2620,6 +3146,8 @@ class AncLabApp(tk.Tk):
             self.after(0, self._log_phone_source_health_report_summary)
         if key == "quiet_spot_demo":
             self.after(0, self._log_quiet_spot_report_summary)
+        if key in {"manual_source_tone", "manual_anti_tone"}:
+            self.after(0, self._sync_manual_toggle_labels)
         self.after(0, self._set_status)
 
     def _pump_logs(self) -> None:
