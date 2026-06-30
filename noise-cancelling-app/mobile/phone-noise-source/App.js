@@ -407,6 +407,25 @@ function MicRecorderHost({
         channels: 1,
         encoding: "int16",
         audioSource: micConfig?.audio_source || "default",
+        onStatus: (status) => {
+          const next = {
+            ...micStatusRef.current,
+            ok: Boolean(status?.isStreaming),
+            is_streaming: Boolean(status?.isStreaming),
+            updated_at_ms: Number.isFinite(Number(status?.updatedAtMs)) ? Number(status.updatedAtMs) : Date.now(),
+            detail: status?.detail || "Mic meter active",
+            stream_heartbeat: {
+              active_source_value: Number.isFinite(Number(status?.activeSourceValue)) ? Number(status.activeSourceValue) : null,
+              buffer_count: Number.isFinite(Number(status?.bufferCount)) ? Number(status.bufferCount) : null,
+              last_buffer_at_ms: Number.isFinite(Number(status?.lastBufferAtMs)) ? Number(status.lastBufferAtMs) : null,
+              last_buffer_age_ms: Number.isFinite(Number(status?.lastBufferAgeMs)) ? Number(status.lastBufferAgeMs) : null,
+              last_read_bytes: Number.isFinite(Number(status?.lastReadBytes)) ? Number(status.lastReadBytes) : null,
+            },
+          };
+          micStatusRef.current = next;
+          setLocalStatus(next);
+          onStatus(next);
+        },
         onBuffer: (buffer) => {
           micBufferCountRef.current += 1;
           const sampleRate = Number(buffer.sampleRate || 48000);

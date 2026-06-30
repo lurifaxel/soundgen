@@ -25,6 +25,7 @@ function resolveNativeModule() {
  * @param {number} [options.channels=1]
  * @param {"int16"|"float32"} [options.encoding="int16"]
  * @param {string} [options.audioSource="default"]
+ * @param {(status: object) => void} [options.onStatus]
  * @param {(buffer: { encoding: string, sampleRate: number, channels: number, timestamp: number, data: Uint8Array | null }) => void} [options.onBuffer]
  */
 export function usePcmMicStream(options = {}) {
@@ -33,11 +34,14 @@ export function usePcmMicStream(options = {}) {
     channels = 1,
     encoding = 'int16',
     audioSource = 'default',
+    onStatus,
     onBuffer,
   } = options;
 
   const onBufferRef = useRef(onBuffer);
   onBufferRef.current = onBuffer;
+  const onStatusRef = useRef(onStatus);
+  onStatusRef.current = onStatus;
   const desiredAudioSourceRef = useRef(audioSource);
   desiredAudioSourceRef.current = audioSource;
 
@@ -101,7 +105,11 @@ export function usePcmMicStream(options = {}) {
           }
         });
         statusSub = emitter.addListener('pcmMicStatus', (event) => {
-          setIsStreamingRef.current(Boolean(event && event.isStreaming));
+          const nextStatus = decodeStatusEvent(event);
+          setIsStreamingRef.current(Boolean(nextStatus.isStreaming));
+          if (onStatusRef.current) {
+            onStatusRef.current(nextStatus);
+          }
         });
         console.log('[pcm-mic] create ok id=' + createResult.id);
         const desiredSource = desiredAudioSourceRef.current || initialAudioSource;
@@ -236,6 +244,31 @@ function decodeBufferEvent(event) {
     channels: event && typeof event.channels === 'number' ? event.channels : 1,
     timestamp: event && typeof event.timestamp === 'number' ? event.timestamp : 0,
     data: bytes,
+  };
+}
+
+function decodeStatusEvent(event) {
+  if (!event || typeof event !== 'object') {
+    return {
+      isStreaming: false,
+      activeSourceValue: -1,
+      updatedAtMs: null,
+      bufferCount: null,
+      lastBufferAtMs: null,
+      lastBufferAgeMs: null,
+      lastReadBytes: null,
+      detail: 'unknown',
+    };
+  }
+  return {
+    isStreaming: Boolean(event.isStreaming),
+    activeSourceValue: typeof event.activeSourceValue === 'number' ? event.activeSourceValue : -1,
+    updatedAtMs: typeof event.updatedAtMs === 'number' ? event.updatedAtMs : null,
+    bufferCount: typeof event.bufferCount === 'number' ? event.bufferCount : null,
+    lastBufferAtMs: typeof event.lastBufferAtMs === 'number' ? event.lastBufferAtMs : null,
+    lastBufferAgeMs: typeof event.lastBufferAgeMs === 'number' ? event.lastBufferAgeMs : null,
+    lastReadBytes: typeof event.lastReadBytes === 'number' ? event.lastReadBytes : null,
+    detail: typeof event.detail === 'string' ? event.detail : 'status',
   };
 }
 
