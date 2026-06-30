@@ -678,6 +678,10 @@ class AncLabApp(tk.Tk):
         self.phone_source_probe_health_status = tk.StringVar(value="Quick source health check not started.")
         self.quiet_spot_status = tk.StringVar(value="Quiet-spot demo not started.")
         self.phone_source_probe_live_monitor = tk.BooleanVar(value=False)
+        self.phone_source_live_monitor_toggle_text = tk.StringVar(value="Start live monitor")
+        self.phone_source_probe_record_toggle_text = tk.StringVar(value="Start recording")
+        self._phone_source_probe_recording_active = False
+        self._phone_source_probe_record_stop_requested = threading.Event()
 
         self.anc_input = tk.StringVar()
         self.anc_output = tk.StringVar()
@@ -717,8 +721,18 @@ class AncLabApp(tk.Tk):
         self.manual_db_status = tk.StringVar(value="Phone dBFS: monitor stopped.")
         self.manual_source_toggle_text = tk.StringVar(value="Start source")
         self.manual_anti_toggle_text = tk.StringVar(value="Start anti-noise")
+        self.manual_session_toggle_text = tk.StringVar(value="Start session")
+        self.manual_record_toggle_text = tk.StringVar(value="Start recording")
         self._manual_restart_after_id: str | None = None
         self._manual_session_dir: Path | None = None
+        self._manual_session_active = False
+        self._manual_recording_active = False
+        self._manual_record_stop_requested = threading.Event()
+        self.manual_source_toggle_button: ttk.Button | None = None
+        self.manual_anti_toggle_button: ttk.Button | None = None
+        self.manual_session_toggle_button: ttk.Button | None = None
+        self.manual_record_toggle_button: ttk.Button | None = None
+        self.phone_source_live_monitor_toggle_button: ttk.Button | None = None
 
         self.experiment_root = tk.StringVar(value="All experiment artifacts")
         self.experiment_status = tk.StringVar(value="Select an experiment or artifact.")
@@ -852,9 +866,11 @@ class AncLabApp(tk.Tk):
             def toggle_details() -> None:
                 if bool(details_state.get()):
                     details_label.pack_forget()
+                    details_holder.pack_forget()
                     details_state.set(False)
                     details_button.configure(text="More")
                 else:
+                    details_holder.pack(fill="x", pady=(0, 8))
                     details_label.pack(anchor="w", fill="x")
                     details_state.set(True)
                     details_button.configure(text="Less")
@@ -1057,11 +1073,13 @@ class AncLabApp(tk.Tk):
                 "before you move on to a longer health check or cancellation run."
             ),
         )
-        ttk.Label(
+        source_help = ttk.Label(
             card,
             text="Pick JBL Flip 5 or MacBook Pro Speakers, set tone volume and Mac output volume, then watch the phone mic while the tone plays.",
             wraplength=self._sidebar_wraplength,
-        ).pack(anchor="w", pady=(0, 8))
+        )
+        source_help.pack(anchor="w", pady=(0, 8))
+        self._bind_help(source_help, "This pane checks whether the speaker path reaches the phone at the expected tone and loudness.")
         source_row = ttk.Frame(card)
         source_row.pack(fill="x", pady=(0, 4))
         ttk.Label(source_row, text="Probe output").pack(side="left")
@@ -1092,10 +1110,18 @@ class AncLabApp(tk.Tk):
         route_mac.pack(side="left", expand=True, fill="x")
         self._bind_help(route_jbl, "Switch the Mac output route to the JBL source speaker.")
         self._bind_help(route_mac, "Switch the Mac output route back to the built-in speakers.")
-        ttk.Label(card, textvariable=self.phone_source_probe_status, wraplength=self._sidebar_wraplength).pack(anchor="w", pady=(6, 2))
-        ttk.Label(card, textvariable=self.phone_source_probe_monitor_status, wraplength=self._sidebar_wraplength).pack(anchor="w", pady=(0, 2))
-        ttk.Label(card, textvariable=self.phone_source_probe_capture_status, wraplength=self._sidebar_wraplength).pack(anchor="w", pady=(0, 2))
-        ttk.Label(card, textvariable=self.phone_source_probe_health_status, wraplength=self._sidebar_wraplength).pack(anchor="w", pady=(0, 6))
+        probe_status_label = ttk.Label(card, textvariable=self.phone_source_probe_status, wraplength=self._sidebar_wraplength)
+        probe_status_label.pack(anchor="w", pady=(6, 2))
+        monitor_status_label = ttk.Label(card, textvariable=self.phone_source_probe_monitor_status, wraplength=self._sidebar_wraplength)
+        monitor_status_label.pack(anchor="w", pady=(0, 2))
+        capture_status_label = ttk.Label(card, textvariable=self.phone_source_probe_capture_status, wraplength=self._sidebar_wraplength)
+        capture_status_label.pack(anchor="w", pady=(0, 2))
+        health_status_label = ttk.Label(card, textvariable=self.phone_source_probe_health_status, wraplength=self._sidebar_wraplength)
+        health_status_label.pack(anchor="w", pady=(0, 6))
+        self._bind_help(probe_status_label, "Status from the latest source-probe run.")
+        self._bind_help(monitor_status_label, "Status from the live phone monitor.")
+        self._bind_help(capture_status_label, "Status for the latest raw phone capture.")
+        self._bind_help(health_status_label, "Status from the quick health check.")
         btn_row = ttk.Frame(card)
         btn_row.pack(fill="x")
         probe_button = ttk.Button(btn_row, text="Probe phone dB", command=self.run_phone_source_probe)
@@ -1104,13 +1130,19 @@ class AncLabApp(tk.Tk):
         health_button.pack(side="left", expand=True, fill="x")
         btn_row2 = ttk.Frame(card)
         btn_row2.pack(fill="x", pady=(6, 0))
-        live_button = ttk.Button(btn_row2, text="Start live monitor", command=self.start_phone_source_live_monitor)
+        live_button = ttk.Button(
+            btn_row2,
+            textvariable=self.phone_source_live_monitor_toggle_text,
+            command=self.toggle_phone_source_live_monitor,
+        )
         live_button.pack(side="left", expand=True, fill="x", padx=(0, 6))
-        stop_monitor_button = ttk.Button(btn_row2, text="Stop monitor", command=self.stop_phone_source_live_monitor)
-        stop_monitor_button.pack(side="left", expand=True, fill="x")
         btn_row3 = ttk.Frame(card)
         btn_row3.pack(fill="x", pady=(6, 0))
-        record_button = ttk.Button(btn_row3, text="Record phone audio", command=self.record_phone_source_audio)
+        record_button = ttk.Button(
+            btn_row3,
+            textvariable=self.phone_source_probe_record_toggle_text,
+            command=self.toggle_phone_source_audio_recording,
+        )
         record_button.pack(side="left", expand=True, fill="x", padx=(0, 6))
         play_capture_button = ttk.Button(btn_row3, text="Play last capture", command=self.play_last_phone_source_capture)
         play_capture_button.pack(side="left", expand=True, fill="x")
@@ -1121,9 +1153,8 @@ class AncLabApp(tk.Tk):
         for widget, help_text in (
             (probe_button, "Run the short source-visibility probe and write a report."),
             (health_button, "Run the short authority check that compares source and anti-source authority."),
-            (live_button, "Start polling the phone heartbeat and meter into the live measurement pane."),
-            (stop_monitor_button, "Stop the live phone measurement polling."),
-            (record_button, "Arm and record phone audio so you can replay what the phone heard."),
+            (live_button, "Start or stop polling the phone heartbeat and meter."),
+            (record_button, "Start or stop a raw phone capture, even if nothing is currently playing."),
             (play_capture_button, "Play the most recent captured phone audio through the Mac."),
             (open_capture_button, "Open the folder that contains the latest phone capture or health-check artifacts."),
         ):
@@ -1288,11 +1319,13 @@ class AncLabApp(tk.Tk):
                 "the whole session, and keep the live phone meter visible so you can tell whether the change was real."
             ),
         )
-        ttk.Label(
+        manual_help = ttk.Label(
             card,
             text="Start a source tone and a separate anti-tone, then tweak magnitude and phase while watching phone dBFS.",
             wraplength=self._sidebar_wraplength,
-        ).pack(anchor="w", pady=(0, 8))
+        )
+        manual_help.pack(anchor="w", pady=(0, 8))
+        self._bind_help(manual_help, "This pane is for hands-on cancellation work, one path at a time.")
         source_row = ttk.Frame(card)
         source_row.pack(fill="x", pady=(0, 4))
         ttk.Label(source_row, text="Source output").pack(side="left")
@@ -1314,29 +1347,37 @@ class AncLabApp(tk.Tk):
         self._slider(card, "Raw capture sec", self.manual_capture_sec, 0.5, 20.0, 0.5)
         for var in (self.manual_frequency, self.manual_source_amplitude, self.manual_source_phase, self.manual_anti_amplitude, self.manual_anti_phase):
             var.trace_add("write", lambda *_args: self._schedule_manual_tone_restart())
-        ttk.Label(card, textvariable=self.manual_status, wraplength=self._sidebar_wraplength).pack(anchor="w", pady=(6, 2))
-        ttk.Label(card, textvariable=self.manual_db_status, wraplength=self._sidebar_wraplength).pack(anchor="w", pady=(0, 6))
+        manual_status_label = ttk.Label(card, textvariable=self.manual_status, wraplength=self._sidebar_wraplength)
+        manual_status_label.pack(anchor="w", pady=(6, 2))
+        manual_db_label = ttk.Label(card, textvariable=self.manual_db_status, wraplength=self._sidebar_wraplength)
+        manual_db_label.pack(anchor="w", pady=(0, 6))
+        self._bind_help(manual_status_label, "Shows the current manual-session state.")
+        self._bind_help(manual_db_label, "Shows the latest phone dBFS reading from the live monitor.")
         row = ttk.Frame(card)
         row.pack(fill="x")
-        source_toggle = ttk.Button(row, textvariable=self.manual_source_toggle_text, command=self.toggle_manual_source_tone)
+        source_toggle = ttk.Button(row, text=self.manual_source_toggle_text.get(), command=self.toggle_manual_source_tone)
         source_toggle.pack(side="left", expand=True, fill="x", padx=(0, 6))
-        anti_toggle = ttk.Button(row, textvariable=self.manual_anti_toggle_text, command=self.toggle_manual_anti_tone)
+        anti_toggle = ttk.Button(row, text=self.manual_anti_toggle_text.get(), command=self.toggle_manual_anti_tone)
         anti_toggle.pack(side="left", expand=True, fill="x")
+        self.manual_source_toggle_button = source_toggle
+        self.manual_anti_toggle_button = anti_toggle
         row2 = ttk.Frame(card)
         row2.pack(fill="x", pady=(6, 0))
-        start_session = ttk.Button(row2, text="Start session", command=self.start_manual_cancellation_session)
-        start_session.pack(side="left", expand=True, fill="x", padx=(0, 6))
-        stop_session = ttk.Button(row2, text="Stop session", command=self.stop_manual_cancellation_session)
-        stop_session.pack(side="left", expand=True, fill="x")
+        session_toggle = ttk.Button(row2, text=self.manual_session_toggle_text.get(), command=self.toggle_manual_cancellation_session)
+        session_toggle.pack(side="left", expand=True, fill="x", padx=(0, 6))
+        self.manual_session_toggle_button = session_toggle
         row3 = ttk.Frame(card)
         row3.pack(fill="x", pady=(6, 0))
-        record_capture = ttk.Button(row3, text="Record phone audio", command=self.record_manual_phone_audio)
+        record_capture = ttk.Button(row3, text=self.manual_record_toggle_text.get(), command=self.toggle_manual_phone_audio_recording)
         record_capture.pack(side="left", expand=True, fill="x", padx=(0, 6))
         play_capture = ttk.Button(row3, text="Play last capture", command=self.play_last_phone_source_capture)
         play_capture.pack(side="left", expand=True, fill="x")
-        self._bind_help(start_session, "Start both source and anti tones together.")
-        self._bind_help(stop_session, "Stop both manual tones and end the session.")
-        self._bind_help(record_capture, "Record what the phone mic hears during the manual session.")
+        self.manual_record_toggle_button = record_capture
+        self._bind_help(
+            session_toggle,
+            "Start or stop the manual source and anti tones plus the live phone monitor. Recording is controlled separately.",
+        )
+        self._bind_help(record_capture, "Start or stop a phone capture independently of playback or the session state.")
         self._bind_help(play_capture, "Play the latest phone capture from the manual session.")
         self._bind_help(source_toggle, "Toggle the source tone on the selected source output.")
         self._bind_help(anti_toggle, "Toggle the anti-tone on the selected anti output.")
@@ -1351,8 +1392,22 @@ class AncLabApp(tk.Tk):
         return handle is not None and handle.process.poll() is None
 
     def _sync_manual_toggle_labels(self) -> None:
-        self.manual_source_toggle_text.set("Stop source" if self._manual_source_is_running() else "Start source")
-        self.manual_anti_toggle_text.set("Stop anti-noise" if self._manual_anti_is_running() else "Start anti-noise")
+        source_label = "Stop source" if self._manual_source_is_running() else "Start source"
+        anti_label = "Stop anti-source" if self._manual_anti_is_running() else "Start anti-source"
+        session_label = "Stop session" if self._manual_session_active else "Start session"
+        record_label = "Stop recording" if self._manual_recording_active else "Start recording"
+        self.manual_source_toggle_text.set(source_label)
+        self.manual_anti_toggle_text.set(anti_label)
+        self.manual_session_toggle_text.set(session_label)
+        self.manual_record_toggle_text.set(record_label)
+        if hasattr(self, "manual_source_toggle_button"):
+            self.manual_source_toggle_button.configure(text=source_label)
+        if hasattr(self, "manual_anti_toggle_button"):
+            self.manual_anti_toggle_button.configure(text=anti_label)
+        if hasattr(self, "manual_session_toggle_button"):
+            self.manual_session_toggle_button.configure(text=session_label)
+        if hasattr(self, "manual_record_toggle_button"):
+            self.manual_record_toggle_button.configure(text=record_label)
 
     def _build_experiment_browser(self, parent: tk.Widget) -> None:
         top = ttk.Frame(parent, padding=10)
@@ -1422,8 +1477,12 @@ class AncLabApp(tk.Tk):
         open_button.pack(side="left", expand=True, fill="x")
         self._bind_help(play_button, "Play the selected audio artifact with the default Mac player.")
         self._bind_help(open_button, "Open text artifacts in VS Code, and audio artifacts in the default player.")
-        ttk.Label(top, textvariable=self.experiment_browser_status, wraplength=680).pack(anchor="w", pady=(6, 0))
-        ttk.Label(top, textvariable=self.experiment_status, wraplength=self._sidebar_wraplength).pack(anchor="w", pady=(4, 0))
+        browser_status_label = ttk.Label(top, textvariable=self.experiment_browser_status, wraplength=680)
+        browser_status_label.pack(anchor="w", pady=(6, 0))
+        experiment_status_label = ttk.Label(top, textvariable=self.experiment_status, wraplength=self._sidebar_wraplength)
+        experiment_status_label.pack(anchor="w", pady=(4, 0))
+        self._bind_help(browser_status_label, "Shows the current selection and artifact-loading state for the browser.")
+        self._bind_help(experiment_status_label, "Shows the currently selected experiment path or artifact path.")
         self.refresh_experiments()
 
     def _toggle_experiment_browser_details(self) -> None:
@@ -1437,27 +1496,33 @@ class AncLabApp(tk.Tk):
     def _build_control_strip(self, parent: tk.Widget) -> None:
         card = ttk.Frame(parent, style="Card.TFrame", padding=14)
         card.pack(fill="x", pady=(0, 12))
-        ttk.Label(card, text="Quick actions", style="Section.TLabel").pack(anchor="w", pady=(0, 8))
+        quick_actions_label = ttk.Label(card, text="Quick actions", style="Section.TLabel")
+        quick_actions_label.pack(anchor="w", pady=(0, 8))
+        self._bind_help(quick_actions_label, "Immediate start and stop actions for the currently selected test path.")
         row = ttk.Frame(card)
         row.pack(fill="x")
         ttk.Button(row, text="Start noise + ANC", command=self.start_both).pack(side="left", padx=(0, 8))
         ttk.Button(row, text="Stop all", command=self.stop_all).pack(side="left", padx=(0, 8))
         ttk.Button(row, text="Clear log", command=self.clear_log).pack(side="left")
-        ttk.Label(
+        quick_tip = ttk.Label(
             card,
             text=(
                 "Tip: if you want a direct by-ear comparison, keep the noise source and ANC on different output devices."
             ),
             wraplength=680,
-        ).pack(anchor="w", pady=(10, 0))
+        )
+        quick_tip.pack(anchor="w", pady=(10, 0))
+        self._bind_help(quick_tip, "Use different outputs when you want to compare source and ANC paths by ear.")
 
     def _build_phone_live_monitor_card(self, parent: tk.Widget) -> None:
         card = self._card(parent, "Live phone measurement")
-        ttk.Label(
+        monitor_help = ttk.Label(
             card,
             text="This updates while the monitor runs. It stays separate from the log.",
             wraplength=680,
-        ).pack(anchor="w", pady=(0, 8))
+        )
+        monitor_help.pack(anchor="w", pady=(0, 8))
+        self._bind_help(monitor_help, "Use this pane to watch the phone meter without opening the log.")
 
         self.phone_live_monitor_state = tk.StringVar(value="Stopped.")
         self.phone_live_monitor_heartbeat = tk.StringVar(value="screen=none connection=none playing=none updated=none")
@@ -1476,11 +1541,25 @@ class AncLabApp(tk.Tk):
                 ("Capture", self.phone_live_monitor_capture),
             )
         ):
-            ttk.Label(table, text=label).grid(row=row_index, column=0, sticky="nw", padx=(0, 10), pady=2)
-            ttk.Label(table, textvariable=variable, wraplength=680, justify="left").grid(
+            label_widget = ttk.Label(table, text=label)
+            label_widget.grid(row=row_index, column=0, sticky="nw", padx=(0, 10), pady=2)
+            value_label = ttk.Label(table, textvariable=variable, wraplength=680, justify="left")
+            value_label.grid(
                 row=row_index, column=1, sticky="nw", pady=2
             )
+            self._bind_help(label_widget, f"{label} for the live phone measurement.")
+            self._bind_help(value_label, f"{label} for the live phone measurement.")
         table.columnconfigure(1, weight=1)
+        monitor_row = ttk.Frame(card)
+        monitor_row.pack(fill="x", pady=(8, 0))
+        monitor_toggle = ttk.Button(
+            monitor_row,
+            textvariable=self.phone_source_live_monitor_toggle_text,
+            command=self.toggle_phone_source_live_monitor,
+        )
+        monitor_toggle.pack(side="left", expand=True, fill="x")
+        self.phone_source_live_monitor_toggle_button = monitor_toggle
+        self._bind_help(monitor_toggle, "Start or stop polling the live phone heartbeat and meter.")
 
     def _build_log_card(self, parent: tk.Widget) -> None:
         card = ttk.Frame(parent, style="Card.TFrame", padding=14)
@@ -1913,31 +1992,42 @@ class AncLabApp(tk.Tk):
         else:
             self.start_manual_anti_tone()
 
+    def toggle_manual_cancellation_session(self) -> None:
+        if self._manual_session_active:
+            self.stop_manual_cancellation_session()
+        else:
+            self.start_manual_cancellation_session()
+
     def start_manual_cancellation_session(self) -> None:
         self._manual_session_dir = MANUAL_CANCELLATION_RUN_DIR / time.strftime("%Y%m%d-%H%M%S")
         self._manual_session_dir.mkdir(parents=True, exist_ok=True)
+        self._manual_session_active = True
         self.start_phone_source_live_monitor()
         self.start_manual_source_tone()
         self.start_manual_anti_tone()
         self.manual_status.set(f"Manual cancellation session running. Artifacts: {self._manual_session_dir}")
         self._log(f"Manual cancellation session started: {self._manual_session_dir}")
+        self._sync_manual_toggle_labels()
 
     def stop_manual_cancellation_session(self) -> None:
         self.stop_manual_source_tone()
         self.stop_manual_anti_tone()
         self.stop_phone_source_live_monitor()
+        self._manual_session_active = False
         self.manual_status.set("Manual cancellation session stopped.")
         if messagebox.askyesno(
             "Store manual session?",
-            "Store the raw audio detected at the phone and the generated GUI logs for this session?",
+            "Store the generated GUI logs and any existing phone capture for this session?",
         ):
             self._save_manual_session_artifacts()
+        self._sync_manual_toggle_labels()
 
     def _save_manual_session_artifacts(self) -> None:
         run_dir = self._manual_session_dir or (MANUAL_CANCELLATION_RUN_DIR / time.strftime("%Y%m%d-%H%M%S"))
         run_dir.mkdir(parents=True, exist_ok=True)
         log_path = run_dir / "gui_log.txt"
         log_path.write_text(self.log_text.get("1.0", "end"), encoding="utf-8")
+        latest_capture = self._latest_phone_source_raw_capture_path()
         config = {
             "frequency_hz": float(self.manual_frequency.get()),
             "source_amplitude": float(self.manual_source_amplitude.get()),
@@ -1946,23 +2036,190 @@ class AncLabApp(tk.Tk):
             "anti_phase_deg": float(self.manual_anti_phase.get()),
             "source_output_device": self._selected_device_index(self.manual_source_combo),
             "anti_output_device": self._selected_device_index(self.manual_anti_combo),
+            "latest_phone_capture": str(latest_capture) if latest_capture is not None else None,
             "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         }
         (run_dir / "manual_session.json").write_text(json.dumps(config, indent=2), encoding="utf-8")
         self._log(f"Stored manual session logs/config in {run_dir}")
-        self.record_manual_phone_audio()
         self.refresh_experiments()
 
-    def record_manual_phone_audio(self) -> None:
-        old_sec = float(self.phone_source_probe_raw_capture_sec.get())
-        old_freq = float(self.phone_source_probe_frequency.get())
-        self.phone_source_probe_raw_capture_sec.set(float(self.manual_capture_sec.get()))
-        self.phone_source_probe_frequency.set(float(self.manual_frequency.get()))
+    def toggle_manual_phone_audio_recording(self) -> None:
+        if self._manual_recording_active:
+            self.stop_manual_phone_audio_recording()
+        else:
+            self.start_manual_phone_audio_recording()
+
+    def start_manual_phone_audio_recording(self) -> None:
+        if self._manual_recording_active:
+            return
+        self._manual_recording_active = True
+        self._manual_record_stop_requested.clear()
+        self._sync_manual_toggle_labels()
+        threading.Thread(target=self._record_manual_phone_audio, daemon=True).start()
+
+    def stop_manual_phone_audio_recording(self) -> None:
+        if not self._manual_recording_active:
+            return
+        self._manual_record_stop_requested.set()
         try:
-            self.record_phone_source_audio()
+            post_phone_command(self.phone_lab_public_url.get().strip().rstrip("/") or "http://127.0.0.1:8765", build_mic_meter_command(False))
+        except Exception as exc:
+            self._log(f"Could not stop manual phone recording cleanly: {exc}")
+        self.phone_source_probe_capture_status.set("Stopping manual phone recording...")
+        self._sync_manual_toggle_labels()
+
+    def record_manual_phone_audio(self) -> None:
+        self.start_manual_phone_audio_recording()
+
+    def _record_manual_phone_audio(self) -> None:
+        try:
+            old_sec = float(self.phone_source_probe_raw_capture_sec.get())
+            old_freq = float(self.phone_source_probe_frequency.get())
+            self.phone_source_probe_raw_capture_sec.set(float(self.manual_capture_sec.get()))
+            self.phone_source_probe_frequency.set(float(self.manual_frequency.get()))
+            if not self._prepare_phone_demo():
+                self._log("Not recording manual phone audio because the phone prep did not complete.")
+                return
+            raw_capture = self._phone_source_raw_capture_config()
+            server_url = self.phone_lab_public_url.get().strip().rstrip("/") or "http://127.0.0.1:8765"
+            self.phone_lab_public_url.set(server_url)
+            self.phone_source_probe_capture_status.set(
+                f"Arming manual phone capture {raw_capture['capture_id']} for {raw_capture['target_duration_sec']:.1f}s."
+            )
+            post_phone_command(
+                server_url,
+                build_mic_meter_command(True, raw_capture=raw_capture, target_tone_frequency_hz=float(self.manual_frequency.get())),
+            )
+            deadline = time.time() + max(10.0, float(raw_capture["target_duration_sec"]) + 15.0)
+            last_status: dict[str, object] = {}
+            while time.time() < deadline:
+                if self._manual_record_stop_requested.is_set():
+                    self.phone_source_probe_capture_status.set("Manual phone recording stopping.")
+                    self._log("Manual phone recording stopping.")
+                    break
+                last_status = self._fetch_phone_heartbeat()
+                mic = last_status.get("mic_meter", {}) if isinstance(last_status, dict) else {}
+                raw_status = mic.get("raw_audio_capture", {}) if isinstance(mic, dict) else {}
+                if isinstance(raw_status, dict) and str(raw_status.get("capture_id") or "") == str(raw_capture["capture_id"]):
+                    state = "uploading" if raw_status.get("uploading") else "uploaded" if raw_status.get("uploaded") else "armed"
+                    wav_path = str(raw_status.get("wav_path") or "").strip()
+                    if wav_path:
+                        self.phone_source_probe_capture_status.set(
+                            f"Manual phone audio {state}: {Path(wav_path).name}"
+                        )
+                    else:
+                        self.phone_source_probe_capture_status.set(
+                            f"Manual phone audio {state}: {raw_capture['capture_id']}"
+                        )
+                    if raw_status.get("uploaded") or raw_status.get("error"):
+                        break
+                time.sleep(max(0.1, float(self.phone_source_probe_monitor_poll.get())))
+            else:
+                self.phone_source_probe_capture_status.set("Manual phone raw capture timed out.")
+                self._log("Manual phone raw capture timed out.")
+                return
+            final_path = self._latest_phone_source_raw_capture_path()
+            if final_path is not None:
+                self.phone_source_probe_capture_status.set(f"Captured manual phone audio: {final_path.name}")
+                self._log(f"Manual phone raw capture saved to {final_path}")
+            else:
+                self.phone_source_probe_capture_status.set("Manual phone raw capture finished, but no WAV path was reported.")
         finally:
-            self.phone_source_probe_raw_capture_sec.set(old_sec)
-            self.phone_source_probe_frequency.set(old_freq)
+            try:
+                self.phone_source_probe_raw_capture_sec.set(old_sec)
+                self.phone_source_probe_frequency.set(old_freq)
+            except Exception:
+                pass
+            self._manual_recording_active = False
+            self._manual_record_stop_requested.clear()
+            self._sync_manual_toggle_labels()
+
+    def _sync_phone_source_probe_record_labels(self) -> None:
+        label = "Stop recording" if self._phone_source_probe_recording_active else "Start recording"
+        self.phone_source_probe_record_toggle_text.set(label)
+
+    def toggle_phone_source_audio_recording(self) -> None:
+        if self._phone_source_probe_recording_active:
+            self.stop_phone_source_audio_recording()
+        else:
+            self.start_phone_source_audio_recording()
+
+    def start_phone_source_audio_recording(self) -> None:
+        if self._phone_source_probe_recording_active:
+            return
+        self._phone_source_probe_recording_active = True
+        self._phone_source_probe_record_stop_requested.clear()
+        self._sync_phone_source_probe_record_labels()
+        threading.Thread(target=self._record_phone_source_audio, daemon=True).start()
+
+    def stop_phone_source_audio_recording(self) -> None:
+        if not self._phone_source_probe_recording_active:
+            return
+        self._phone_source_probe_record_stop_requested.set()
+        try:
+            post_phone_command(
+                self.phone_lab_public_url.get().strip().rstrip("/") or "http://127.0.0.1:8765",
+                build_mic_meter_command(False),
+            )
+        except Exception as exc:
+            self._log(f"Could not stop phone audio recording cleanly: {exc}")
+        self.phone_source_probe_capture_status.set("Stopping phone audio recording...")
+        self._sync_phone_source_probe_record_labels()
+
+    def record_phone_source_audio(self) -> None:
+        self.start_phone_source_audio_recording()
+
+    def _record_phone_source_audio(self) -> None:
+        try:
+            if not self._prepare_phone_demo():
+                self._log("Not recording phone audio because the phone prep did not complete.")
+                return
+            raw_capture = self._phone_source_raw_capture_config()
+            server_url = self.phone_lab_public_url.get().strip().rstrip("/") or "http://127.0.0.1:8765"
+            self.phone_lab_public_url.set(server_url)
+            self.phone_source_probe_capture_status.set(
+                f"Arming raw capture {raw_capture['capture_id']} for {raw_capture['target_duration_sec']:.1f}s."
+            )
+            post_phone_command(
+                server_url,
+                build_mic_meter_command(True, raw_capture=raw_capture, target_tone_frequency_hz=float(self.phone_source_probe_frequency.get())),
+            )
+            deadline = time.time() + max(10.0, float(raw_capture["target_duration_sec"]) + 15.0)
+            while time.time() < deadline:
+                if self._phone_source_probe_record_stop_requested.is_set():
+                    self.phone_source_probe_capture_status.set("Phone audio recording stopping.")
+                    self._log("Phone audio recording stopping.")
+                    break
+                status = self._fetch_phone_heartbeat()
+                mic = status.get("mic_meter", {}) if isinstance(status, dict) else {}
+                raw_status = mic.get("raw_audio_capture", {}) if isinstance(mic, dict) else {}
+                if isinstance(raw_status, dict) and str(raw_status.get("capture_id") or "") == str(raw_capture["capture_id"]):
+                    state = "uploading" if raw_status.get("uploading") else "uploaded" if raw_status.get("uploaded") else "armed"
+                    wav_path = str(raw_status.get("wav_path") or "").strip()
+                    if wav_path:
+                        self.phone_source_probe_capture_status.set(f"Phone audio {state}: {Path(wav_path).name}")
+                    else:
+                        self.phone_source_probe_capture_status.set(f"Phone audio {state}: {raw_capture['capture_id']}")
+                    if raw_status.get("uploaded") or raw_status.get("error"):
+                        break
+                time.sleep(max(0.1, float(self.phone_source_probe_monitor_poll.get())))
+            else:
+                self.phone_source_probe_capture_status.set("Phone raw capture timed out.")
+                self._log("Phone raw capture timed out.")
+                return
+            final_path = self._latest_phone_source_raw_capture_path()
+            if final_path is not None:
+                self.phone_source_probe_capture_status.set(f"Captured phone audio: {final_path.name}")
+                self._log(f"Phone raw capture saved to {final_path}")
+            else:
+                self.phone_source_probe_capture_status.set("Phone raw capture finished, but no WAV path was reported.")
+        except Exception as exc:
+            self.phone_source_probe_capture_status.set(f"Phone raw capture failed: {exc}")
+            self._log(f"Phone raw capture failed: {exc}")
+        finally:
+            self._phone_source_probe_recording_active = False
+            self._phone_source_probe_record_stop_requested.clear()
+            self._sync_phone_source_probe_record_labels()
 
     def _schedule_manual_tone_restart(self) -> None:
         if self._manual_restart_after_id is not None:
@@ -2146,13 +2403,25 @@ class AncLabApp(tk.Tk):
         self._log("Phone mic live monitor started.")
         self.phone_source_probe_monitor_status.set("Phone mic live monitor is running.")
         self.phone_live_monitor_state.set("Running.")
+        self.phone_source_live_monitor_toggle_text.set("Stop live monitor")
+        if hasattr(self, "phone_source_live_monitor_toggle_button"):
+            self.phone_source_live_monitor_toggle_button.configure(text="Stop live monitor")
 
     def stop_phone_source_live_monitor(self) -> None:
         self.phone_source_probe_live_monitor.set(False)
         self.phone_source_probe_monitor_status.set("Phone mic monitor stopped.")
         self._log("Phone mic live monitor stopped.")
         self.phone_live_monitor_state.set("Stopped.")
+        self.phone_source_live_monitor_toggle_text.set("Start live monitor")
+        if hasattr(self, "phone_source_live_monitor_toggle_button"):
+            self.phone_source_live_monitor_toggle_button.configure(text="Start live monitor")
         self.manual_db_status.set("Phone dBFS: monitor stopped.")
+
+    def toggle_phone_source_live_monitor(self) -> None:
+        if bool(self.phone_source_probe_live_monitor.get()):
+            self.stop_phone_source_live_monitor()
+        else:
+            self.start_phone_source_live_monitor()
 
     def _schedule_phone_source_live_monitor(self) -> None:
         if not bool(self.phone_source_probe_live_monitor.get()):
@@ -2180,55 +2449,6 @@ class AncLabApp(tk.Tk):
             self.manual_db_status.set(f"Phone dBFS unavailable: {exc}")
         finally:
             self._schedule_phone_source_live_monitor()
-
-    def record_phone_source_audio(self) -> None:
-        threading.Thread(target=self._record_phone_source_audio, daemon=True).start()
-
-    def _record_phone_source_audio(self) -> None:
-        if not self._prepare_phone_demo():
-            self._log("Not recording phone audio because the phone prep did not complete.")
-            return
-        raw_capture = self._phone_source_raw_capture_config()
-        server_url = self.phone_lab_public_url.get().strip().rstrip("/") or "http://127.0.0.1:8765"
-        self.phone_lab_public_url.set(server_url)
-        self.phone_source_probe_capture_status.set(
-            f"Arming raw capture {raw_capture['capture_id']} for {raw_capture['target_duration_sec']:.1f}s."
-        )
-        try:
-            post_phone_command(server_url, build_mic_meter_command(True, raw_capture=raw_capture, target_tone_frequency_hz=float(self.phone_source_probe_frequency.get())))
-            deadline = time.time() + max(10.0, float(raw_capture["target_duration_sec"]) + 15.0)
-            last_status: dict[str, object] = {}
-            while time.time() < deadline:
-                last_status = self._fetch_phone_heartbeat()
-                mic = last_status.get("mic_meter", {}) if isinstance(last_status, dict) else {}
-                raw_status = mic.get("raw_audio_capture", {}) if isinstance(mic, dict) else {}
-                if isinstance(raw_status, dict) and str(raw_status.get("capture_id") or "") == str(raw_capture["capture_id"]):
-                    state = "uploading" if raw_status.get("uploading") else "uploaded" if raw_status.get("uploaded") else "armed"
-                    wav_path = str(raw_status.get("wav_path") or "").strip()
-                    if wav_path:
-                        self.phone_source_probe_capture_status.set(
-                            f"Phone audio {state}: {Path(wav_path).name}"
-                        )
-                    else:
-                        self.phone_source_probe_capture_status.set(
-                            f"Phone audio {state}: {raw_capture['capture_id']}"
-                        )
-                    if raw_status.get("uploaded") or raw_status.get("error"):
-                        break
-                time.sleep(max(0.1, float(self.phone_source_probe_monitor_poll.get())))
-            else:
-                self.phone_source_probe_capture_status.set("Phone raw capture timed out.")
-                self._log("Phone raw capture timed out.")
-                return
-            final_path = self._latest_phone_source_raw_capture_path()
-            if final_path is not None:
-                self.phone_source_probe_capture_status.set(f"Captured phone audio: {final_path.name}")
-                self._log(f"Phone raw capture saved to {final_path}")
-            else:
-                self.phone_source_probe_capture_status.set("Phone raw capture finished, but no WAV path was reported.")
-        except Exception as exc:
-            self.phone_source_probe_capture_status.set(f"Phone raw capture failed: {exc}")
-            self._log(f"Phone raw capture failed: {exc}")
 
     def play_last_phone_source_capture(self) -> None:
         path = self._latest_phone_source_raw_capture_path()
@@ -2258,6 +2478,10 @@ class AncLabApp(tk.Tk):
         self.stop_quiet_spot_demo()
         self._stop_process("manual_source_tone")
         self._stop_process("manual_anti_tone")
+        self.stop_manual_phone_audio_recording()
+        self.stop_phone_source_audio_recording()
+        self._manual_session_active = False
+        self._sync_manual_toggle_labels()
         self.stop_phone_tone()
         self.stop_phone_server()
 
