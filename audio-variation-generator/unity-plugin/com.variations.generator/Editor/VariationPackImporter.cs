@@ -44,7 +44,7 @@ namespace AudioVariation.Editor
                     pack.variations.Add(new VariationPack.VariationEntry
                     {
                         clip = clip,
-                        recommended_weight = fileMeta.recommended_weight
+                        recommendedWeight = fileMeta.recommended_weight
                     });
                 }
             }
