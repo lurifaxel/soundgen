@@ -52,6 +52,8 @@ EDITOR_HEAD = """
     peaks: [],
     drag: null,
     loadToken: 0,
+    playbackContext: null,
+    playbackGain: null,
   };
   const byId = (id) => document.getElementById(id);
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -203,7 +205,7 @@ EDITOR_HEAD = """
     context.font = "12px system-ui, sans-serif";
     context.fillText(`${state.trim_start.toFixed(2)}s`, 8, height - 8);
     context.textAlign = "right";
-    context.fillText(`${state.trim_end.toFixed(2)}s`, width - 8, height - 8);
+    context.fillText(`${effectiveDuration().toFixed(2)}s`, width - 8, height - 8);
     context.textAlign = "left";
     postState();
     state.volume_points.forEach((point) => {
@@ -229,7 +231,31 @@ EDITOR_HEAD = """
 
   function formatTime(seconds) {
     const safe = Math.max(0, Number(seconds) || 0);
+    if (safe < 60) return `${safe.toFixed(2)}s`;
     return `${Math.floor(safe / 60)}:${String(Math.floor(safe % 60)).padStart(2, "0")}`;
+  }
+
+  function volumeAtSourceTime(time) {
+    if (!state.volume_points.length) return 1;
+    if (time <= state.volume_points[0].time) return state.volume_points[0].volume;
+    for (let index = 1; index < state.volume_points.length; index += 1) {
+      const previous = state.volume_points[index - 1];
+      const current = state.volume_points[index];
+      if (time <= current.time) {
+        const span = Math.max(0.000001, current.time - previous.time);
+        const amount = (time - previous.time) / span;
+        return previous.volume + (current.volume - previous.volume) * amount;
+      }
+    }
+    return state.volume_points[state.volume_points.length - 1].volume;
+  }
+
+  function updatePlaybackVolume() {
+    if (state.playbackGain) state.playbackGain.gain.value = volumeAtSourceTime(audioElement().currentTime);
+  }
+
+  function audioElement() {
+    return byId("sound-editor-audio");
   }
 
   function renderPlayer() {
@@ -319,6 +345,7 @@ EDITOR_HEAD = """
       audio.playbackRate = 1;
       draw();
       renderSpeed();
+      renderPlayer();
       setStatus(`Source ready. Drag orange edges to trim. Drag blue points to set volume. Duration ${state.duration.toFixed(2)}s.`);
       await audioContext.close();
     } catch (error) {
@@ -334,6 +361,16 @@ EDITOR_HEAD = """
     const audio = byId("sound-editor-audio");
     const element = canvas();
     const speed = byId("sound-editor-speed");
+    try {
+      state.playbackContext = new (window.AudioContext || window.webkitAudioContext)();
+      const source = state.playbackContext.createMediaElementSource(audio);
+      state.playbackGain = state.playbackContext.createGain();
+      source.connect(state.playbackGain).connect(state.playbackContext.destination);
+      audio.volume = 0;
+    } catch (_) {
+      state.playbackContext = null;
+      state.playbackGain = null;
+    }
     audio.addEventListener("loadedmetadata", () => {
       state.duration = audio.duration || 0;
       audio.playbackRate = state.speed;
@@ -343,12 +380,15 @@ EDITOR_HEAD = """
     audio.addEventListener("error", () => setStatus("The editor could not load this source. Generate it again or use the main player."));
     audio.addEventListener("play", () => {
       if (audio.currentTime < state.trim_start || audio.currentTime >= state.trim_end) audio.currentTime = state.trim_start;
+      updatePlaybackVolume();
+      if (state.playbackContext && state.playbackContext.state === "suspended") state.playbackContext.resume();
     });
     audio.addEventListener("timeupdate", () => {
       if (state.trim_end > state.trim_start && audio.currentTime >= state.trim_end) {
         audio.pause();
         audio.currentTime = state.trim_start;
       }
+      updatePlaybackVolume();
       renderPlayer();
     });
     audio.addEventListener("ended", renderPlayer);
@@ -372,6 +412,7 @@ EDITOR_HEAD = """
     speed.addEventListener("input", () => {
       state.speed = Number(speed.value);
       audio.playbackRate = state.speed;
+      updatePlaybackVolume();
       renderSpeed();
       postState();
     });
@@ -471,7 +512,7 @@ EDITOR_HTML = """
     <audio id="sound-editor-audio" preload="auto" style="display:none"></audio>
     <div class="sound-editor-player" role="group" aria-label="Edited source playback">
       <button id="sound-editor-play" type="button" aria-label="Play edited source">▶</button>
-      <input id="sound-editor-progress" type="range" min="0" max="0.01" step="0.01" value="0" aria-label="Edited source position">
+    <input id="sound-editor-progress" type="range" min="0" max="0.01" step="0.001" value="0" aria-label="Edited source position">
       <span id="sound-editor-player-time" class="sound-editor-player-time">0:00 / 0:00</span>
     </div>
     <canvas id="sound-editor-canvas" class="sound-editor-canvas" aria-label="Source sound waveform"></canvas>
