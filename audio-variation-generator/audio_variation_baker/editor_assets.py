@@ -29,6 +29,10 @@ EDITOR_HEAD = """
   .sound-editor-toolbar { display: flex; justify-content: flex-end; gap: 6px; margin-bottom: 8px; }
   .sound-editor-toolbar button { border: 1px solid #d9dee7; border-radius: 6px; background: #fff; color: #4f78b8; cursor: pointer; font-size: 18px; line-height: 1; padding: 5px 9px; }
   .sound-editor-toolbar button:hover { background: #f1f5fb; }
+  .sound-editor-player { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; margin-bottom: 14px; padding: 9px 12px; border-radius: 6px; background: #444; color: #fff; }
+  .sound-editor-player button { border: 0; background: transparent; color: #fff; cursor: pointer; font-size: 18px; padding: 0; }
+  .sound-editor-player input { width: 100%; accent-color: #ff7a00; }
+  .sound-editor-player-time { min-width: 82px; text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; }
 </style>
 <script>
 (() => {
@@ -216,6 +220,30 @@ EDITOR_HEAD = """
     const duration = byId("sound-editor-duration");
     if (speed && value) value.textContent = `${Number(speed.value).toFixed(2)}x`;
     if (duration && state.duration) duration.textContent = `Edited length: ${((state.trim_end - state.trim_start) / state.speed).toFixed(2)}s`;
+    renderPlayer();
+  }
+
+  function effectiveDuration() {
+    return state.trim_end > state.trim_start ? (state.trim_end - state.trim_start) / state.speed : 0;
+  }
+
+  function formatTime(seconds) {
+    const safe = Math.max(0, Number(seconds) || 0);
+    return `${Math.floor(safe / 60)}:${String(Math.floor(safe % 60)).padStart(2, "0")}`;
+  }
+
+  function renderPlayer() {
+    const audio = byId("sound-editor-audio");
+    const progress = byId("sound-editor-progress");
+    const time = byId("sound-editor-player-time");
+    if (!audio || !progress || !time) return;
+    const total = effectiveDuration();
+    const elapsed = state.speed ? Math.max(0, Math.min(total, (audio.currentTime - state.trim_start) / state.speed)) : 0;
+    progress.max = String(Math.max(0.01, total));
+    progress.value = String(elapsed);
+    time.textContent = `${formatTime(elapsed)} / ${formatTime(total)}`;
+    const play = byId("sound-editor-play");
+    if (play) play.textContent = audio.paused ? "▶" : "❚❚";
   }
 
   function pointerPosition(event) {
@@ -321,7 +349,11 @@ EDITOR_HEAD = """
         audio.pause();
         audio.currentTime = state.trim_start;
       }
+      renderPlayer();
     });
+    audio.addEventListener("ended", renderPlayer);
+    audio.addEventListener("pause", renderPlayer);
+    audio.addEventListener("play", renderPlayer);
     element.addEventListener("pointerdown", (event) => {
       const position = pointerPosition(event);
       state.drag = handleAt(position);
@@ -343,6 +375,19 @@ EDITOR_HEAD = """
       renderSpeed();
       postState();
     });
+    const play = byId("sound-editor-play");
+    const progress = byId("sound-editor-progress");
+    if (play) play.addEventListener("click", async () => {
+      if (audio.paused) {
+        if (audio.currentTime < state.trim_start || audio.currentTime >= state.trim_end) audio.currentTime = state.trim_start;
+        try { await audio.play(); } catch (_) { setStatus("Playback was blocked. Click play again to start the sound."); }
+      } else audio.pause();
+      renderPlayer();
+    });
+    if (progress) progress.addEventListener("input", () => {
+      audio.currentTime = state.trim_start + Number(progress.value) * state.speed;
+      renderPlayer();
+    });
     const download = byId("sound-editor-download");
     const reset = byId("sound-editor-reset");
     if (download) download.addEventListener("click", () => {
@@ -360,6 +405,7 @@ EDITOR_HEAD = """
       speed.value = "1";
       audio.playbackRate = 1;
       audio.currentTime = 0;
+      renderPlayer();
       renderSpeed();
       draw();
       postState();
@@ -383,6 +429,7 @@ EDITOR_HEAD = """
     }, 400);
     draw();
     renderSpeed();
+    renderPlayer();
   }
 
   window.__soundEditor = {
@@ -421,7 +468,12 @@ EDITOR_HTML = """
       <button id="sound-editor-reset" type="button" title="Reset all edits" aria-label="Reset all edits">↺</button>
     </div>
     <div id="sound-editor-status" class="sound-editor-status">Generate or select a source sound to begin.</div>
-    <audio id="sound-editor-audio" controls style="width:100%; margin-bottom:14px"></audio>
+    <audio id="sound-editor-audio" preload="auto" style="display:none"></audio>
+    <div class="sound-editor-player" role="group" aria-label="Edited source playback">
+      <button id="sound-editor-play" type="button" aria-label="Play edited source">▶</button>
+      <input id="sound-editor-progress" type="range" min="0" max="0.01" step="0.01" value="0" aria-label="Edited source position">
+      <span id="sound-editor-player-time" class="sound-editor-player-time">0:00 / 0:00</span>
+    </div>
     <canvas id="sound-editor-canvas" class="sound-editor-canvas" aria-label="Source sound waveform"></canvas>
     <label class="sound-editor-speed">Speed <input id="sound-editor-speed" type="range" min="0.25" max="4" step="0.05" value="1"><span id="sound-editor-speed-value">1.00x</span></label>
     <div id="sound-editor-duration" class="sound-editor-help">Edited length: 0.00s</div>
