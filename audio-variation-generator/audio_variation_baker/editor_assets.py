@@ -54,6 +54,7 @@ EDITOR_HEAD = """
     loadToken: 0,
     playbackContext: null,
     playbackGain: null,
+    playbackSource: null,
   };
   const byId = (id) => document.getElementById(id);
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -251,11 +252,25 @@ EDITOR_HEAD = """
   }
 
   function updatePlaybackVolume() {
-    if (state.playbackGain) state.playbackGain.gain.value = volumeAtSourceTime(audioElement().currentTime);
+    const audio = audioElement();
+    const volume = volumeAtSourceTime(audio.currentTime);
+    if (state.playbackGain) state.playbackGain.gain.value = volume;
+    else audio.volume = clamp(volume, 0, 1);
   }
 
   function audioElement() {
     return byId("sound-editor-audio");
+  }
+
+  async function ensurePlaybackGraph() {
+    if (!state.playbackContext) {
+      state.playbackContext = new (window.AudioContext || window.webkitAudioContext)();
+      state.playbackSource = state.playbackContext.createMediaElementSource(audioElement());
+      state.playbackGain = state.playbackContext.createGain();
+      state.playbackSource.connect(state.playbackGain).connect(state.playbackContext.destination);
+    }
+    if (state.playbackContext.state === "suspended") await state.playbackContext.resume();
+    updatePlaybackVolume();
   }
 
   function renderPlayer() {
@@ -361,16 +376,6 @@ EDITOR_HEAD = """
     const audio = byId("sound-editor-audio");
     const element = canvas();
     const speed = byId("sound-editor-speed");
-    try {
-      state.playbackContext = new (window.AudioContext || window.webkitAudioContext)();
-      const source = state.playbackContext.createMediaElementSource(audio);
-      state.playbackGain = state.playbackContext.createGain();
-      source.connect(state.playbackGain).connect(state.playbackContext.destination);
-      audio.volume = 0;
-    } catch (_) {
-      state.playbackContext = null;
-      state.playbackGain = null;
-    }
     audio.addEventListener("loadedmetadata", () => {
       state.duration = audio.duration || 0;
       audio.playbackRate = state.speed;
@@ -422,14 +427,10 @@ EDITOR_HEAD = """
       if (audio.paused) {
         if (audio.currentTime < state.trim_start || audio.currentTime >= state.trim_end) audio.currentTime = state.trim_start;
         try {
-          if (state.playbackContext && state.playbackContext.state === "suspended") {
-            await state.playbackContext.resume();
-          }
-          updatePlaybackVolume();
+          await ensurePlaybackGraph();
           await audio.play();
         } catch (_) {
-          if (state.playbackGain) state.playbackGain.gain.value = 1;
-          audio.volume = 1;
+          updatePlaybackVolume();
           try { await audio.play(); } catch (_) { setStatus("Playback was blocked. Click play again to start the sound."); }
         }
       } else audio.pause();
@@ -493,6 +494,12 @@ EDITOR_HEAD = """
       speed: state.speed,
     }),
     ready: () => state.duration > 0,
+    playbackState: () => ({
+      context: state.playbackContext ? state.playbackContext.state : "native",
+      gain: state.playbackGain ? state.playbackGain.gain.value : audioElement().volume,
+      paused: audioElement().paused,
+      currentTime: audioElement().currentTime,
+    }),
   };
   window.__soundEditorInit = init;
   const watchEditor = () => {
