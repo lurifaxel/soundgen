@@ -189,6 +189,7 @@ def generate_remote_source(provider, prompt, duration, influence, loop, model_id
 
 
 def edit_source_with_provider(provider, source_path, prompt, model_id, noise_level, local_path, local_steps, local_cfg, local_apg, local_seed, local_negative_prompt, local_dtype, source_name):
+    source_path = _extract_file_path(source_path)
     if not source_path:
         return "Generate or select a source sound first.", None, None, None, gr.update(interactive=False), gr.update(interactive=False), gr.update(interactive=False)
     if not prompt or not prompt.strip():
@@ -489,7 +490,7 @@ with gr.Blocks(title="Audio Variation Generator") as demo:
 
     edit_btn.click(
         fn=edit_source_with_provider,
-        inputs=[edit_provider, selected_source, edit_prompt, edit_model, edit_noise, local_model_path, local_steps, local_cfg, local_apg, local_seed, local_negative_prompt, local_dtype, source_name],
+        inputs=[edit_provider, source_audio, edit_prompt, edit_model, edit_noise, local_model_path, local_steps, local_cfg, local_apg, local_seed, local_negative_prompt, local_dtype, source_name],
         outputs=[source_status, source_url_box, selected_source, source_audio, source_apply_btn, generate_btn, generate_from_source_btn],
     )
 
