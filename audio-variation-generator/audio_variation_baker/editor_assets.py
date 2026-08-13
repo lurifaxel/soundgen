@@ -1,357 +1,436 @@
 EDITOR_HEAD = """
 <style>
+  #source-url-box, #source-url-box *, .source-url-bridge, #source-playback { display: none !important; }
+  #editor-state-box, #editor-state-box *, .editor-state-bridge { display: none !important; }
+  .download-bridge { display: none !important; }
   .sound-editor-shell {
-    position: relative;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: 18px;
+    border: 1px solid #d9dee7;
+    border-radius: 12px;
     padding: 16px;
-    background:
-      linear-gradient(180deg, rgba(255,255,255,0.03), rgba(255,255,255,0.01)),
-      linear-gradient(135deg, rgba(19, 21, 27, 0.94), rgba(11, 13, 18, 0.98));
-    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.24);
-    color: #eef2f7;
-    min-height: 360px;
+    background: #ffffff;
+    color: #20242b;
   }
-
-  .sound-editor-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 12px;
-    margin-bottom: 12px;
-    font-size: 13px;
-    opacity: 0.9;
+  .sound-editor-title { font-size: 16px; font-weight: 650; margin-bottom: 8px; }
+  .sound-editor-status, .sound-editor-help { color: #687181; font-size: 13px; }
+  .sound-editor-status { margin-bottom: 12px; }
+  .sound-editor-canvas {
+    width: 100%;
+    height: 180px;
+    display: block;
+    border: 1px solid #ffd1a3;
+    border-radius: 8px;
+    background: #fffaf5;
+    cursor: ew-resize;
+    touch-action: none;
   }
-
-  .sound-editor-chip {
-    padding: 6px 10px;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.06);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    white-space: nowrap;
-  }
-
-  .sound-editor-track {
-    position: relative;
-    min-height: 220px;
-    border-radius: 14px;
-    overflow: hidden;
-    background: rgba(255, 255, 255, 0.03);
-  }
-
-  .sound-editor-waveform {
-    height: 220px;
-  }
-
-  .sound-editor-timeline {
-    margin-top: 8px;
-  }
-
-  .sound-editor-overlay {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-  }
-
-  .sound-editor-volume-line {
-    position: absolute;
-    left: 0;
-    right: 0;
-    height: 0;
-    border-top: 2px solid rgba(255, 175, 89, 0.95);
-    box-shadow: 0 0 0 1px rgba(255, 175, 89, 0.25);
-    pointer-events: auto;
-    cursor: ns-resize;
-  }
-
-  .sound-editor-volume-line::before {
-    content: "";
-    position: absolute;
-    right: 14px;
-    top: -7px;
-    width: 14px;
-    height: 14px;
-    border-radius: 50%;
-    background: #ffaf59;
-    box-shadow: 0 0 0 3px rgba(255, 175, 89, 0.18);
-  }
-
-  .sound-editor-volume-label {
-    position: absolute;
-    right: 36px;
-    top: -18px;
-    font-size: 11px;
-    padding: 2px 6px;
-    border-radius: 999px;
-    background: rgba(15, 17, 22, 0.92);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    color: #fff;
-    pointer-events: none;
-  }
-
-  .sound-editor-help {
-    margin-top: 12px;
-    display: grid;
-    gap: 4px;
-    font-size: 12px;
-    color: rgba(238, 242, 247, 0.72);
-  }
-
-  .sound-editor-help strong {
-    color: rgba(255, 255, 255, 0.96);
-  }
+  .sound-editor-help { margin-top: 10px; line-height: 1.45; }
+  .sound-editor-speed { display: grid; grid-template-columns: 70px 1fr 48px; gap: 10px; align-items: center; margin-top: 12px; color: #687181; font-size: 13px; }
+  .sound-editor-speed input { width: 100%; accent-color: #ff7a00; }
+  .sound-editor-toolbar { display: flex; justify-content: flex-end; gap: 6px; margin-bottom: 8px; }
+  .sound-editor-toolbar button { border: 1px solid #d9dee7; border-radius: 6px; background: #fff; color: #4f78b8; cursor: pointer; font-size: 18px; line-height: 1; padding: 5px 9px; }
+  .sound-editor-toolbar button:hover { background: #f1f5fb; }
 </style>
-<script type="module">
-  import WaveSurfer from "https://unpkg.com/wavesurfer.js@7/dist/wavesurfer.esm.js";
-  import RegionsPlugin from "https://unpkg.com/wavesurfer.js@7/dist/plugins/regions.esm.js";
-  import TimelinePlugin from "https://unpkg.com/wavesurfer.js@7/dist/plugins/timeline.esm.js";
-
-  const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
-
+<script>
+(() => {
+  window.addEventListener("message", (event) => {
+    if (event.data && event.data.type === "sound-editor-state") {
+      window.__soundEditorState = event.data.state;
+    }
+  });
   const state = {
-    wavesurfer: null,
-    region: null,
-    volume: 1.0,
+    trim_start: 0,
+    trim_end: 0,
+    volume_start: 1,
+    volume_end: 1,
+    volume_points: [],
+    speed: 1,
     duration: 0,
-    sourceUrl: null,
-    ready: false,
+    peaks: [],
+    drag: null,
+    loadToken: 0,
   };
+  const byId = (id) => document.getElementById(id);
+  const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+  const canvas = () => byId("sound-editor-canvas");
 
-  function getSourceUrlElement() {
-    return document.querySelector("#source-url-box input");
-  }
-
-  function getState() {
-    if (!state.wavesurfer) {
-      return { trim_start: 0, trim_end: 0, volume: 1 };
-    }
-    const region = state.region;
-    return {
-      trim_start: region ? region.start : 0,
-      trim_end: region ? region.end : state.duration,
-      volume: state.volume,
-    };
-  }
-
-  function syncVolumeLine(trackEl) {
-    const line = trackEl.querySelector(".sound-editor-volume-line");
-    const label = trackEl.querySelector(".sound-editor-volume-label");
-    if (!line) return;
-    const height = trackEl.getBoundingClientRect().height || 1;
-    const volume = clamp(state.volume, 0, 2);
-    const y = height * (1 - volume / 2);
-    line.style.top = `${y}px`;
-    if (label) {
-      label.textContent = `${volume.toFixed(2)}x`;
-      label.style.top = `${Math.max(0, y - 18)}px`;
-    }
-  }
-
-  function setVolumeFromPointer(trackEl, clientY) {
-    const rect = trackEl.getBoundingClientRect();
-    const normalized = clamp((clientY - rect.top) / rect.height, 0, 1);
-    state.volume = clamp((1 - normalized) * 2, 0, 2);
-    syncVolumeLine(trackEl);
-  }
-
-  function ensureSingleRegion(regions) {
-    regions.clearRegions();
-    const region = regions.addRegion({
-      start: 0,
-      end: state.duration,
-      drag: true,
-      resize: true,
-      color: "rgba(255, 175, 89, 0.18)",
-    });
-    bindRegion(region);
-  }
-
-  function bindRegion(region) {
-    if (state.region && state.region !== region) {
-      state.region.remove();
-    }
-    state.region = region;
-    region.on("remove", () => {
-      if (state.region === region) {
-        state.region = null;
-      }
-    });
-  }
-
-  async function loadUrl(url) {
-    if (!state.wavesurfer || !url || url === state.sourceUrl) return;
-    state.sourceUrl = url;
-    state.ready = false;
-    state.region = null;
+  function documents() {
+    const result = [document];
     try {
-      await state.wavesurfer.load(url);
-    } catch (error) {
-      console.error("Failed to load source audio:", error);
+      if (window.parent && window.parent.document && window.parent.document !== document) result.push(window.parent.document);
+    } catch (_) {}
+    return result;
+  }
+
+  function findInDocuments(selector) {
+    for (const root of documents()) {
+      const element = root.querySelector(selector);
+      if (element) return element;
     }
+    return null;
   }
 
-  function updateStatus(text) {
-    const el = document.getElementById("sound-editor-status");
-    if (el) el.textContent = text;
-  }
-
-  function initEditor() {
-    const root = document.getElementById("sound-editor-root");
-    if (!root || state.wavesurfer) return;
-
-    root.innerHTML = `
-      <div class="sound-editor-shell">
-        <div class="sound-editor-header">
-          <div id="sound-editor-status" class="sound-editor-chip">Load a source to start editing.</div>
-          <div class="sound-editor-chip">Drag inside the waveform to trim. Drag the orange line to set volume.</div>
-        </div>
-        <div class="sound-editor-track" id="sound-editor-track">
-          <div id="sound-editor-waveform" class="sound-editor-waveform"></div>
-          <div id="sound-editor-overlay" class="sound-editor-overlay">
-            <div class="sound-editor-volume-line">
-              <div class="sound-editor-volume-label">1.00x</div>
-            </div>
-          </div>
-        </div>
-        <div id="sound-editor-timeline" class="sound-editor-timeline"></div>
-        <div class="sound-editor-help">
-          <div><strong>Trim:</strong> drag a range on the waveform and resize the left/right edges.</div>
-          <div><strong>Volume:</strong> drag the orange line up or down.</div>
-        </div>
-      </div>
-    `;
-
-    const waveformEl = document.getElementById("sound-editor-waveform");
-    const timelineEl = document.getElementById("sound-editor-timeline");
-    const trackEl = document.getElementById("sound-editor-track");
-    const overlayEl = document.getElementById("sound-editor-overlay");
-    const volumeLine = overlayEl.querySelector(".sound-editor-volume-line");
-    let activePointer = null;
-
-    const regions = RegionsPlugin.create();
-    const timeline = TimelinePlugin.create({ container: timelineEl });
-    const wavesurfer = WaveSurfer.create({
-      container: waveformEl,
-      height: 220,
-      waveColor: "rgba(144, 157, 176, 0.65)",
-      progressColor: "#ffaf59",
-      cursorColor: "rgba(255,255,255,0.9)",
-      barWidth: 2,
-      barGap: 1,
-      barRadius: 2,
-      minPxPerSec: 40,
-      normalize: true,
-      dragToSeek: true,
-      interact: true,
-      plugins: [regions, timeline],
-    });
-
-    state.wavesurfer = wavesurfer;
-    regions.enableDragSelection({
-      drag: true,
-      resize: true,
-      color: "rgba(255, 175, 89, 0.18)",
-    });
-    regions.on("region-created", (region) => {
-      bindRegion(region);
-    });
-
-    const resizeObserver = new ResizeObserver(() => syncVolumeLine(trackEl));
-    resizeObserver.observe(trackEl);
-
-    wavesurfer.on("ready", () => {
-      state.duration = wavesurfer.getDuration() || 0;
-      state.ready = true;
-      ensureSingleRegion(regions);
-      state.volume = 1.0;
-      syncVolumeLine(trackEl);
-      updateStatus(`Source ready. Duration ${state.duration.toFixed(2)}s.`);
-    });
-
-    wavesurfer.on("error", (error) => {
-      console.error(error);
-      updateStatus("Failed to load source audio.");
-    });
-
-    overlayEl.addEventListener("pointerdown", (event) => {
-      activePointer = event.pointerId;
-      overlayEl.setPointerCapture(event.pointerId);
-      setVolumeFromPointer(trackEl, event.clientY);
-      event.preventDefault();
-      event.stopPropagation();
-    });
-
-    overlayEl.addEventListener("pointermove", (event) => {
-      if (activePointer !== event.pointerId) return;
-      setVolumeFromPointer(trackEl, event.clientY);
-    });
-
-    overlayEl.addEventListener("pointerup", (event) => {
-      if (activePointer !== event.pointerId) return;
-      activePointer = null;
-      try { overlayEl.releasePointerCapture(event.pointerId); } catch {}
-      setVolumeFromPointer(trackEl, event.clientY);
-    });
-
-    overlayEl.addEventListener("pointercancel", () => {
-      activePointer = null;
-    });
-
-    const clearSelection = () => {
-      if (state.duration > 0) {
-        ensureSingleRegion(regions);
-      }
+  function postState() {
+    const statePayload = {
+      trim_start: state.trim_start,
+      trim_end: state.trim_end,
+      volume_start: state.volume_start,
+      volume_end: state.volume_end,
+      volume_points: state.volume_points,
+      speed: state.speed,
     };
+    window.__soundEditorState = statePayload;
+    try { window.parent.postMessage({ type: "sound-editor-state", state: statePayload }, "*"); } catch (_) {}
+  }
 
-    const clearButton = document.createElement("button");
-    clearButton.type = "button";
-    clearButton.textContent = "Reset Trim";
-    clearButton.className = "sound-editor-chip";
-    clearButton.style.cursor = "pointer";
-    clearButton.addEventListener("click", clearSelection);
-
-    const playButton = document.createElement("button");
-    playButton.type = "button";
-    playButton.textContent = "Play / Pause";
-    playButton.className = "sound-editor-chip";
-    playButton.style.cursor = "pointer";
-    playButton.addEventListener("click", () => wavesurfer.playPause());
-
-    const header = root.querySelector(".sound-editor-header");
-    header.insertBefore(playButton, header.firstChild);
-    header.insertBefore(clearButton, playButton.nextSibling);
-
-    const sourceUrlInput = getSourceUrlElement();
-    if (sourceUrlInput) {
-      const observer = new MutationObserver(() => loadUrl(sourceUrlInput.value));
-      observer.observe(sourceUrlInput, { attributes: true, attributeFilter: ["value"] });
-      setInterval(() => loadUrl(sourceUrlInput.value), 600);
-      loadUrl(sourceUrlInput.value);
+  function sourceUrl() {
+    const input = findInDocuments("#source-url-box input, #source-url-box textarea");
+    const value = input ? input.value.trim() : "";
+    if (value) {
+      if (value.startsWith("/gradio_api/file=") || value.startsWith("http://") || value.startsWith("https://")) return value;
+      if (value.startsWith("/")) return `/gradio_api/file=${encodeURI(value)}`;
+      return value;
     }
+    const players = documents().flatMap((root) => [...root.querySelectorAll("audio")]);
+    const playback = players.find((element) => element.id !== "sound-editor-audio" && element.currentSrc && element.duration > 0);
+    return playback ? playback.currentSrc : "";
+  }
 
-    syncVolumeLine(trackEl);
+  function setStatus(message) {
+    const element = byId("sound-editor-status");
+    if (element) element.textContent = message;
+  }
+
+  function xForTime(time, width) {
+    return state.duration ? (time / state.duration) * width : 0;
+  }
+
+  function timeForX(x, width) {
+    return state.duration ? clamp(x / width, 0, 1) * state.duration : 0;
+  }
+
+  function yForVolume(volume, height) {
+    const top = 22;
+    const bottom = height - 34;
+    return bottom - (clamp(volume, 0, 2) / 2) * (bottom - top);
+  }
+
+  function volumeForY(y, height) {
+    const top = 22;
+    const bottom = height - 34;
+    return clamp(((bottom - y) / (bottom - top)) * 2, 0, 2);
+  }
+
+  function resizeCanvas() {
+    const element = canvas();
+    if (!element) return null;
+    const ratio = window.devicePixelRatio || 1;
+    const width = Math.max(1, element.clientWidth);
+    const height = Math.max(1, element.clientHeight);
+    element.width = Math.round(width * ratio);
+    element.height = Math.round(height * ratio);
+    const context = element.getContext("2d");
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    return { context, width, height };
+  }
+
+  function draw() {
+    const sized = resizeCanvas();
+    if (!sized) return;
+    const { context, width, height } = sized;
+    context.clearRect(0, 0, width, height);
+    context.fillStyle = "#fffaf5";
+    context.fillRect(0, 0, width, height);
+    if (!state.duration) return;
+
+    const startX = xForTime(state.trim_start, width);
+    const endX = xForTime(state.trim_end, width);
+    context.fillStyle = "rgba(255, 122, 0, 0.10)";
+    context.fillRect(startX, 0, Math.max(0, endX - startX), height);
+    context.fillStyle = "rgba(80, 90, 110, 0.10)";
+    context.fillRect(0, 0, startX, height);
+    context.fillRect(endX, 0, Math.max(0, width - endX), height);
+
+    const center = (height - 34) / 2 + 4;
+    const amplitude = (height - 62) / 2;
+    context.strokeStyle = "#f08a24";
+    context.lineWidth = 1;
+    context.beginPath();
+    state.peaks.forEach((peak, index) => {
+      const x = (index / Math.max(1, state.peaks.length - 1)) * width;
+      context.moveTo(x, center - peak * amplitude);
+      context.lineTo(x, center + peak * amplitude);
+    });
+    context.stroke();
+
+    context.setLineDash([5, 4]);
+    context.strokeStyle = "#4f78b8";
+    context.lineWidth = 2;
+    context.beginPath();
+    state.volume_points.forEach((point, index) => {
+      const x = xForTime(point.time, width);
+      const y = yForVolume(point.volume, height);
+      if (index === 0) context.moveTo(x, y);
+      else context.lineTo(x, y);
+    });
+    context.stroke();
+    context.setLineDash([]);
+
+    [startX, endX].forEach((x) => {
+      context.strokeStyle = "#ff7a00";
+      context.lineWidth = 3;
+      context.beginPath();
+      context.moveTo(x, 0);
+      context.lineTo(x, height - 25);
+      context.stroke();
+    });
+
+    state.volume_points.forEach((point) => {
+      const x = xForTime(point.time, width);
+      context.fillStyle = "#4f78b8";
+      context.beginPath();
+      context.arc(x, yForVolume(point.volume, height), 7, 0, Math.PI * 2);
+      context.fill();
+      context.strokeStyle = "#ffffff";
+      context.lineWidth = 2;
+      context.stroke();
+    });
+
+    context.fillStyle = "#687181";
+    context.font = "12px system-ui, sans-serif";
+    context.fillText(`${state.trim_start.toFixed(2)}s`, 8, height - 8);
+    context.textAlign = "right";
+    context.fillText(`${state.trim_end.toFixed(2)}s`, width - 8, height - 8);
+    context.textAlign = "left";
+    postState();
+    state.volume_points.forEach((point) => {
+      const x = xForTime(point.time, width);
+      context.textAlign = x > width - 80 ? "right" : "left";
+      context.fillText(`${point.volume.toFixed(2)}x`, x + (x > width - 80 ? -8 : 8), yForVolume(point.volume, height) - 10);
+    });
+    context.textAlign = "left";
+  }
+
+  function renderSpeed() {
+    const speed = byId("sound-editor-speed");
+    const value = byId("sound-editor-speed-value");
+    const duration = byId("sound-editor-duration");
+    if (speed && value) value.textContent = `${Number(speed.value).toFixed(2)}x`;
+    if (duration && state.duration) duration.textContent = `Edited length: ${((state.trim_end - state.trim_start) / state.speed).toFixed(2)}s`;
+  }
+
+  function pointerPosition(event) {
+    const element = canvas();
+    const rect = element.getBoundingClientRect();
+    return { x: clamp(event.clientX - rect.left, 0, rect.width), y: clamp(event.clientY - rect.top, 0, rect.height), width: rect.width, height: rect.height };
+  }
+
+  function handleAt(position) {
+    const startX = xForTime(state.trim_start, position.width);
+    const endX = xForTime(state.trim_end, position.width);
+    for (const point of state.volume_points) {
+      const pointX = xForTime(point.time, position.width);
+      const pointY = yForVolume(point.volume, position.height);
+      if (Math.abs(position.x - pointX) < 14 && Math.abs(position.y - pointY) < 14) return { kind: "volume", point };
+    }
+    if (Math.abs(position.x - startX) < 14) return "trim_start";
+    if (Math.abs(position.x - endX) < 14) return "trim_end";
+    if (state.duration) {
+      const point = { time: timeForX(position.x, position.width), volume: volumeForY(position.y, position.height) };
+      state.volume_points.push(point);
+      state.volume_points.sort((a, b) => a.time - b.time);
+      return { kind: "volume", point };
+    }
+    return null;
+  }
+
+  function updateFromPointer(position) {
+    const time = timeForX(position.x, position.width);
+    if (state.drag === "trim_start") state.trim_start = clamp(time, 0, state.trim_end - 0.01);
+    if (state.drag === "trim_end") state.trim_end = clamp(time, state.trim_start + 0.01, state.duration);
+    if (state.drag && state.drag.kind === "volume") {
+      state.drag.point.time = time;
+      state.drag.point.volume = volumeForY(position.y, position.height);
+      state.volume_points.sort((a, b) => a.time - b.time);
+      state.volume_start = state.volume_points[0].volume;
+      state.volume_end = state.volume_points[state.volume_points.length - 1].volume;
+    }
+    draw();
+    renderSpeed();
+  }
+
+  async function loadWaveform(url) {
+    const audio = byId("sound-editor-audio");
+    const token = ++state.loadToken;
+    try {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const buffer = await response.arrayBuffer();
+      const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+      const decoded = await audioContext.decodeAudioData(buffer.slice(0));
+      if (token !== state.loadToken) {
+        await audioContext.close();
+        return;
+      }
+      const channel = decoded.getChannelData(0);
+      const count = Math.min(1000, Math.max(240, Math.floor(canvas().clientWidth * 2)));
+      const block = Math.max(1, Math.floor(channel.length / count));
+      state.peaks = Array.from({ length: count }, (_, index) => {
+        let peak = 0;
+        const begin = index * block;
+        const finish = Math.min(channel.length, begin + block);
+        for (let sample = begin; sample < finish; sample += 1) peak = Math.max(peak, Math.abs(channel[sample]));
+        return peak;
+      });
+      state.duration = decoded.duration || audio.duration || 0;
+      state.trim_start = 0;
+      state.trim_end = state.duration;
+      state.volume_start = 1;
+      state.volume_end = 1;
+      state.volume_points = [{ time: 0, volume: 1 }, { time: state.duration, volume: 1 }];
+      state.speed = 1;
+      audio.playbackRate = 1;
+      draw();
+      renderSpeed();
+      setStatus(`Source ready. Drag orange edges to trim. Drag blue points to set volume. Duration ${state.duration.toFixed(2)}s.`);
+      await audioContext.close();
+    } catch (error) {
+      if (token !== state.loadToken) return;
+      setStatus(`The waveform could not load: ${error.message}`);
+    }
+  }
+
+  function init() {
+    if (!byId("sound-editor-root") || byId("sound-editor-ready")) return;
+    byId("sound-editor-root").setAttribute("data-ready", "true");
+    byId("sound-editor-shell").id = "sound-editor-ready";
+    const audio = byId("sound-editor-audio");
+    const element = canvas();
+    const speed = byId("sound-editor-speed");
+    audio.addEventListener("loadedmetadata", () => {
+      state.duration = audio.duration || 0;
+      audio.playbackRate = state.speed;
+      draw();
+      renderSpeed();
+    });
+    audio.addEventListener("error", () => setStatus("The editor could not load this source. Generate it again or use the main player."));
+    audio.addEventListener("play", () => {
+      if (audio.currentTime < state.trim_start || audio.currentTime >= state.trim_end) audio.currentTime = state.trim_start;
+    });
+    audio.addEventListener("timeupdate", () => {
+      if (state.trim_end > state.trim_start && audio.currentTime >= state.trim_end) {
+        audio.pause();
+        audio.currentTime = state.trim_start;
+      }
+    });
+    element.addEventListener("pointerdown", (event) => {
+      const position = pointerPosition(event);
+      state.drag = handleAt(position);
+      if (state.drag) element.setPointerCapture(event.pointerId);
+    });
+    element.addEventListener("pointermove", (event) => {
+      if (!state.drag) return;
+      updateFromPointer(pointerPosition(event));
+    });
+    element.addEventListener("pointerup", () => {
+      state.drag = null;
+      state.volume_points.sort((a, b) => a.time - b.time);
+      postState();
+    });
+    element.addEventListener("pointercancel", () => { state.drag = null; });
+    speed.addEventListener("input", () => {
+      state.speed = Number(speed.value);
+      audio.playbackRate = state.speed;
+      renderSpeed();
+      postState();
+    });
+    const download = byId("sound-editor-download");
+    const reset = byId("sound-editor-reset");
+    if (download) download.addEventListener("click", () => {
+      const target = findInDocuments("#download-edited-source button");
+      if (target) target.click();
+      else setStatus("Download is not ready yet.");
+    });
+    if (reset) reset.addEventListener("click", () => {
+      state.trim_start = 0;
+      state.trim_end = state.duration;
+      state.volume_start = 1;
+      state.volume_end = 1;
+      state.volume_points = [{ time: 0, volume: 1 }, { time: state.duration, volume: 1 }];
+      state.speed = 1;
+      speed.value = "1";
+      audio.playbackRate = 1;
+      audio.currentTime = 0;
+      renderSpeed();
+      draw();
+      postState();
+      setStatus("Edits reset. The source sound is unchanged until you apply an edit.");
+    });
+    window.addEventListener("resize", draw);
+
+    let lastUrl = "";
+    window.setInterval(() => {
+      const url = sourceUrl();
+      if (!url || url === lastUrl) return;
+      lastUrl = url;
+      state.loadToken += 1;
+      state.duration = 0;
+      state.peaks = [];
+      draw();
+      audio.src = url;
+      audio.load();
+      setStatus("Loading source waveform...");
+      loadWaveform(url);
+    }, 400);
+    draw();
+    renderSpeed();
   }
 
   window.__soundEditor = {
-    getState,
-    ready: () => state.ready,
+    getState: () => ({
+      trim_start: state.trim_start,
+      trim_end: state.trim_end,
+      volume_start: state.volume_start,
+      volume_end: state.volume_end,
+      volume_points: state.volume_points,
+      speed: state.speed,
+    }),
+    ready: () => state.duration > 0,
   };
-
-  const boot = () => {
-    initEditor();
-    const root = document.getElementById("sound-editor-root");
-    if (root) {
-      syncVolumeLine(document.getElementById("sound-editor-track"));
-    }
+  window.__soundEditorInit = init;
+  const watchEditor = () => {
+    init();
+    window.setTimeout(init, 500);
+    window.setInterval(init, 300);
+    const observer = new MutationObserver(() => init());
+    observer.observe(document.body, { childList: true, subtree: true });
   };
-
-  window.addEventListener("load", () => {
-    setTimeout(boot, 400);
-    setTimeout(boot, 1200);
-  });
+  if (document.readyState === "loading") window.addEventListener("DOMContentLoaded", watchEditor);
+  else watchEditor();
+})();
 </script>
 """
 
+EDITOR_JS = "() => {" + EDITOR_HEAD.split("<script>\n", 1)[1].rsplit("</script>", 1)[0] + "}"
+
 EDITOR_HTML = """
-<div id="sound-editor-root"></div>
+<div id="sound-editor-root">
+  <div id="sound-editor-shell" class="sound-editor-shell">
+    <div class="sound-editor-title">Edit Source Sound</div>
+    <div class="sound-editor-toolbar">
+      <button id="sound-editor-download" type="button" title="Download sound with current edits" aria-label="Download sound with current edits">⇩</button>
+      <button id="sound-editor-reset" type="button" title="Reset all edits" aria-label="Reset all edits">↺</button>
+    </div>
+    <div id="sound-editor-status" class="sound-editor-status">Generate or select a source sound to begin.</div>
+    <audio id="sound-editor-audio" controls style="width:100%; margin-bottom:14px"></audio>
+    <canvas id="sound-editor-canvas" class="sound-editor-canvas" aria-label="Source sound waveform"></canvas>
+    <label class="sound-editor-speed">Speed <input id="sound-editor-speed" type="range" min="0.25" max="4" step="0.05" value="1"><span id="sound-editor-speed-value">1.00x</span></label>
+    <div id="sound-editor-duration" class="sound-editor-help">Edited length: 0.00s</div>
+    <div class="sound-editor-help">Drag orange edges to trim. Click the waveform to add blue volume points, then drag them. The blue line shows volume changes.</div>
+  </div>
+</div>
+<script>
+  window.setInterval(() => {
+    if (window.__soundEditorInit) window.__soundEditorInit();
+  }, 300);
+</script>
 """

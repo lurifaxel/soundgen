@@ -22,7 +22,7 @@ Unity requires packages to follow a specific structure for the Asset Store.
 
 1.  **Isolate the Plugin**: The code for the plugin is located in `audio-variation-generator/unity-plugin/com.variations.generator/`.
 2.  **Project Alignment**: Open a fresh Unity project (2021.3 LTS recommended) and import this folder into your `Assets` directory.
-3.  **Clean Dependencies**: Ensure no local paths or absolute machine-specific strings are hardcoded. (The `AudioVariationBridge.cs` is already designed to handle this via the UI).
+3.  **Clean Dependencies**: Ensure no local paths or absolute machine-specific strings are hardcoded. Keep the Unity package focused on metadata import and playback.
 
 ---
 
@@ -48,7 +48,7 @@ Use the following professional copy to maximize conversions.
 **SoundGen: Dynamic Audio Variation Engine**
 
 ### **Short Description**
-*Turn 1 sound into 100. A Python-powered DSP bridge for generating high-quality, game-ready audio variations directly in the Unity Editor.*
+*Turn 1 sound into 100. Import baked variation packs, preview them in Unity, and play them through a lightweight runtime API.*
 
 ### **Long Description**
 **Stop the Repetition.**
@@ -59,14 +59,10 @@ Instead of manually editing WAV files in an external DAW, SoundGen uses a powerf
 **Key Technology**
 Unlike simple random pitch-shifting, SoundGen uses sophisticated algorithms (including Spotify’s `pedalboard` and `audiomentations`) to apply subtle spectral tilt, EQ jitter, micro-timing variations, and transient sharpening. The result is a pack of sounds that feel like different "takes" of the same object, preserving the identity of your original sound while providing the variety your game needs.
 
-**Remote Generation Integration**
-Don't have a source sound yet? Use the integrated Text-to-Audio bridge to generate high-quality sound effects from simple prompts (e.g., "heavy stone door sliding") and immediately generate a variation pack from the result.
-
 ### **Features**
-*   **Editor-Integrated Workflow**: Generate, audition, and manage variations without leaving Unity.
-*   **High-Quality DSP**: Uses industry-standard libraries for professional-sounding results.
-*   **Multi-Format Support**: Works with WAV, MP3, OGG, and FLAC.
-*   **Smart Evaluation UI**: A dedicated review window with auto-play looping to quickly audit your generated packs.
+*   **Editor-Integrated Workflow**: Import, preview, and manage generated packs inside Unity.
+*   **Native Importer**: Converts `variation_pack.json` folders into `VariationPack` ScriptableObjects.
+*   **Playback Browser**: A dedicated review window for auditioning and stepping through variations.
 *   **Seed-Based Logic**: 100% reproducible results for consistent version control.
 *   **Lightweight Runtime**: Generated variations are standard `AudioClip` assets. No Python needed at game runtime.
 *   **VariationPack System**: Custom ScriptableObjects to easily reference and play variations in C#.

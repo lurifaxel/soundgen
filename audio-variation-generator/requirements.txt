@@ -7,5 +7,6 @@ pedalboard
 audiomentations
 elevenlabs
 python-dotenv
+fal-client
 pytest
 pytest-mock

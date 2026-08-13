@@ -16,6 +16,17 @@ Requires Python 3.11+.
 pip install -r requirements.txt
 ```
 
+### API key setup
+
+The web app and CLI load `ELEVENLABS_API_KEY` from a local `.env` file.
+Copy the example file, then replace the placeholder with your key:
+
+```bash
+cp .env.example .env
+```
+
+Keep `.env` private. It is ignored by Git.
+
 ## Usage
 
 ### Batch CLI
@@ -46,6 +57,54 @@ Launch a local web interface for interactive experimentation:
 python audio_variation_baker/app.py
 ```
 Open the URL (usually `http://127.0.0.1:7860`) in your browser to upload files and preview variations.
+The app watches the repository and reloads automatically after Python or editor asset changes.
+
+### Providers and credentials
+
+The Source page can generate with ElevenLabs, fal.ai, or Local Stable Audio.
+Choose the provider, then choose a searchable model. fal.ai and Local Stable
+Audio editing use the selected source audio and your edit prompt.
+
+Add these credentials to `.env`:
+
+```env
+ELEVENLABS_API_KEY=your_elevenlabs_api_key_here
+FAL_KEY=your_fal_api_key_here
+# Optional. The default is ~/stable-audio-3/optimized/mlx/sa3.
+# STABLE_AUDIO_LOCAL_PATH=/Users/your-name/stable-audio-3/optimized/mlx/sa3
+```
+
+Install the fal.ai client once after updating dependencies:
+
+```bash
+pip install -r requirements.txt
+```
+
+Use **Edit Source** for prompt-guided audio editing. Lower edit strength
+preserves more of the original. Higher strength creates a larger change.
+
+### Local Stable Audio
+
+Install the Apple Silicon MLX version using the official bootstrap command:
+
+```bash
+curl -LsSf https://raw.githubusercontent.com/Stability-AI/stable-audio-3/main/optimized/mlx/bootstrap.sh | bash
+```
+
+Choose `sm-sfx` during setup. The app uses `~/stable-audio-3/optimized/mlx/sa3`
+by default. Set `STABLE_AUDIO_LOCAL_PATH` when using another installation path.
+Local generation and editing produce WAV files without API credits.
+If the first model download stalls, add `HF_HUB_DISABLE_XET=1` to `.env` and restart the app.
+
+Local model settings include sampling steps, prompt guidance, adaptive guidance,
+seed, negative prompt, and compute precision. The app selects `same-s` for the
+small models and `same-l` for `medium`. `sm-sfx` is the recommended default.
+
+Generated source sounds and variation ZIP files are saved under:
+
+```text
+~/Downloads/Audio Variation Generator/
+```
 
 ## Technical Details
 

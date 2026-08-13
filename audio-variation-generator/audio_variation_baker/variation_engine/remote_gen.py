@@ -2,7 +2,11 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
+import subprocess
+import tempfile
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
@@ -42,6 +46,15 @@ class RemoteSfxResult:
     audio_bytes: bytes
     output_format: str
     character_cost: str | None = None
+
+
+FAL_TEXT_TO_SFX_MODEL = "fal-ai/stable-audio-3/small/sfx/text-to-audio"
+FAL_AUDIO_TO_AUDIO_SFX_MODEL = "fal-ai/stable-audio-3/small/sfx/audio-to-audio"
+LOCAL_STABLE_AUDIO_MODELS = ["sm-sfx", "sm-music", "medium"]
+LOCAL_STABLE_AUDIO_MODEL = "sm-sfx"
+DEFAULT_LOCAL_STABLE_AUDIO_PATH = (
+    "~/stable-audio-3/optimized/mlx/sa3"
+)
 
 
 def _resolve_api_key(api_key: str | None) -> str:
@@ -135,3 +148,265 @@ def generate_remote_sfx(
 
 def remote_sfx_extension(output_format: str | None) -> str:
     return _guess_extension(output_format)
+
+
+def _resolve_fal_key(api_key: str | None = None) -> str:
+    resolved = api_key or os.getenv("FAL_KEY")
+    if not resolved:
+        raise ValueError("fal.ai API key is required. Set FAL_KEY in .env.")
+    return resolved
+
+
+def _fal_audio_url(result: dict[str, Any]) -> str:
+    audio = result.get("audio") or result.get("audio_file")
+    if isinstance(audio, dict) and audio.get("url"):
+        return str(audio["url"])
+    raise RuntimeError("fal.ai returned no audio file.")
+
+
+def _download_url(url: str) -> bytes:
+    try:
+        with urlopen(url) as response:
+            return response.read()
+    except (HTTPError, URLError) as exc:
+        raise RuntimeError(f"Could not download fal.ai audio result: {exc}") from exc
+
+
+def generate_fal_sfx(
+    prompt: str,
+    model_id: str = FAL_TEXT_TO_SFX_MODEL,
+    duration_seconds: float | None = None,
+    output_format: str = "mp3",
+    api_key: str | None = None,
+) -> RemoteSfxResult:
+    """Generate a sound effect with a fal.ai hosted Stable Audio model."""
+    try:
+        import fal_client
+    except ImportError as exc:
+        raise RuntimeError("Install fal-client with: pip install fal-client") from exc
+
+    key = _resolve_fal_key(api_key)
+    os.environ["FAL_KEY"] = key
+    arguments: dict[str, Any] = {"prompt": prompt, "output_format": output_format}
+    if duration_seconds is not None and duration_seconds > 0:
+        arguments["duration"] = duration_seconds
+
+    result = fal_client.subscribe(model_id, arguments=arguments, with_logs=False)
+    return RemoteSfxResult(
+        audio_bytes=_download_url(_fal_audio_url(result)),
+        output_format=output_format,
+    )
+
+
+def edit_fal_sfx(
+    source_path: str,
+    prompt: str,
+    model_id: str = FAL_AUDIO_TO_AUDIO_SFX_MODEL,
+    noise_level: float = 0.65,
+    api_key: str | None = None,
+) -> RemoteSfxResult:
+    """Transform an existing sound with a fal.ai Stable Audio prompt."""
+    try:
+        import fal_client
+    except ImportError as exc:
+        raise RuntimeError("Install fal-client with: pip install fal-client") from exc
+
+    key = _resolve_fal_key(api_key)
+    os.environ["FAL_KEY"] = key
+    source_url = fal_client.upload_file(source_path)
+    result = fal_client.subscribe(
+        model_id,
+        arguments={
+            "prompt": prompt,
+            "audio_url": source_url,
+            "init_noise_level": max(0.1, min(1.0, noise_level)),
+            "output_format": "mp3",
+        },
+        with_logs=False,
+    )
+    return RemoteSfxResult(
+        audio_bytes=_download_url(_fal_audio_url(result)),
+        output_format="mp3",
+    )
+
+
+def _resolve_local_stable_audio_path(cli_path: str | None = None) -> Path:
+    configured = cli_path or os.getenv("STABLE_AUDIO_LOCAL_PATH")
+    candidates: list[Path] = []
+    if configured:
+        candidates.append(Path(configured).expanduser())
+    discovered = shutil.which("sa3")
+    if discovered:
+        candidates.append(Path(discovered))
+    candidates.extend(
+        [
+            Path(DEFAULT_LOCAL_STABLE_AUDIO_PATH).expanduser(),
+            Path.home() / "stable-audio-3" / "stable-audio-3" / "optimized" / "mlx" / "sa3",
+            Path.cwd() / "stable-audio-3" / "optimized" / "mlx" / "sa3",
+            Path.cwd() / "stable-audio-3" / "stable-audio-3" / "optimized" / "mlx" / "sa3",
+        ]
+    )
+    for candidate in candidates:
+        path = candidate / "sa3" if candidate.is_dir() else candidate
+        if path.exists() and os.access(path, os.X_OK):
+            return path
+    if configured:
+        raise ValueError(f"Local Stable Audio is not executable: {Path(configured).expanduser()}")
+    raise ValueError(
+        "Local Stable Audio was not found. Install it, put sa3 on PATH, or set "
+        "STABLE_AUDIO_LOCAL_PATH to the sa3 executable."
+    )
+
+
+def _run_local_stable_audio(
+    args: list[str],
+    output_format: str = "wav",
+) -> RemoteSfxResult:
+    command_env = os.environ.copy()
+    # Xet can stall on some macOS installations. The regular Hub downloader is reliable.
+    command_env.setdefault("HF_HUB_DISABLE_XET", "1")
+    try:
+        completed = subprocess.run(
+            args,
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=600,
+            env=command_env,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError("Local Stable Audio timed out after 10 minutes.") from exc
+    except OSError as exc:
+        raise RuntimeError(f"Could not start Local Stable Audio: {exc}") from exc
+
+    if completed.returncode != 0:
+        detail = (completed.stderr or completed.stdout).strip()
+        raise RuntimeError(
+            f"Local Stable Audio failed with exit code {completed.returncode}: {detail}"
+        )
+
+    output_path = Path(args[args.index("--out") + 1])
+    if not output_path.exists() or output_path.stat().st_size == 0:
+        raise RuntimeError("Local Stable Audio produced no audio file.")
+    return RemoteSfxResult(
+        audio_bytes=output_path.read_bytes(),
+        output_format=output_format,
+    )
+
+
+def generate_local_sfx(
+    prompt: str,
+    model_id: str = LOCAL_STABLE_AUDIO_MODEL,
+    duration_seconds: float | None = None,
+    cli_path: str | None = None,
+    steps: int = 8,
+    cfg: float = 1.0,
+    apg: float = 1.0,
+    seed: int | None = None,
+    negative_prompt: str | None = None,
+    dit_dtype: str = "fp16",
+) -> RemoteSfxResult:
+    """Generate a sound effect with the local Stable Audio MLX CLI."""
+    local_path = _resolve_local_stable_audio_path(cli_path)
+    with tempfile.TemporaryDirectory(prefix="audio-variation-local-") as temp_dir:
+        output_path = Path(temp_dir) / "generated.wav"
+        model = model_id or LOCAL_STABLE_AUDIO_MODEL
+        decoder = "same-l" if model == "medium" else "same-s"
+        args = [
+            str(local_path),
+            "--dit",
+            model,
+            "--decoder",
+            decoder,
+            "--steps",
+            str(max(1, min(16, int(steps)))),
+            "--cfg",
+            str(max(0.0, min(10.0, float(cfg)))),
+            "--apg",
+            str(max(0.0, min(10.0, float(apg)))),
+            "--dit-dtype",
+            dit_dtype if dit_dtype in {"fp16", "fp32"} else "fp16",
+            "--prompt",
+            prompt,
+            "--out",
+            str(output_path),
+        ]
+        if duration_seconds is not None and duration_seconds > 0:
+            args.extend(["--seconds", str(duration_seconds)])
+        if seed is not None:
+            args.extend(["--seed", str(int(seed))])
+        if negative_prompt and negative_prompt.strip():
+            args.extend(["--negative-prompt", negative_prompt.strip()])
+        return _run_local_stable_audio(args)
+
+
+def _local_audio_input(source_path: str, temp_dir: str) -> str:
+    """Convert source audio to the 44.1 kHz PCM WAV format expected by Stable Audio."""
+    try:
+        import librosa
+        import soundfile as sf
+    except ImportError as exc:
+        raise RuntimeError(
+            "Local editing needs librosa and soundfile to convert non-WAV audio."
+        ) from exc
+
+    try:
+        audio, sample_rate = librosa.load(source_path, sr=44100, mono=False)
+    except Exception as exc:
+        raise RuntimeError(f"Could not read source audio for local editing: {exc}") from exc
+
+    converted_path = Path(temp_dir) / "source.wav"
+    if getattr(audio, "ndim", 1) == 2:
+        audio = audio.T
+    sf.write(converted_path, audio, sample_rate, subtype="PCM_16")
+    return str(converted_path)
+
+
+def edit_local_sfx(
+    source_path: str,
+    prompt: str,
+    model_id: str = LOCAL_STABLE_AUDIO_MODEL,
+    noise_level: float = 0.65,
+    cli_path: str | None = None,
+    steps: int = 8,
+    cfg: float = 1.0,
+    apg: float = 1.0,
+    seed: int | None = None,
+    negative_prompt: str | None = None,
+    dit_dtype: str = "fp16",
+) -> RemoteSfxResult:
+    """Edit an existing sound with the local Stable Audio MLX CLI."""
+    local_path = _resolve_local_stable_audio_path(cli_path)
+    with tempfile.TemporaryDirectory(prefix="audio-variation-local-edit-") as temp_dir:
+        input_path = _local_audio_input(source_path, temp_dir)
+        output_path = Path(temp_dir) / "edited.wav"
+        model = model_id or LOCAL_STABLE_AUDIO_MODEL
+        decoder = "same-l" if model == "medium" else "same-s"
+        args = [
+            str(local_path),
+            "--dit",
+            model,
+            "--decoder",
+            decoder,
+            "--steps",
+            str(max(1, min(16, int(steps)))),
+            "--cfg",
+            str(max(0.0, min(10.0, float(cfg)))),
+            "--apg",
+            str(max(0.0, min(10.0, float(apg)))),
+            "--dit-dtype",
+            dit_dtype if dit_dtype in {"fp16", "fp32"} else "fp16",
+            "--prompt",
+            prompt,
+            "--init-audio",
+            input_path,
+            "--init-noise-level",
+            str(max(0.1, min(1.0, noise_level))),
+            "--out",
+            str(output_path),
+        ]
+        if seed is not None:
+            args.extend(["--seed", str(int(seed))])
+        if negative_prompt and negative_prompt.strip():
+            args.extend(["--negative-prompt", negative_prompt.strip()])
+        return _run_local_stable_audio(args)

@@ -1,52 +1,71 @@
 import os
-import numpy as np
-import io
-import soundfile as sf
+from unittest.mock import MagicMock
+
 import pytest
-from unittest.mock import MagicMock, patch
-from audio_variation_baker.variation_engine.remote_gen import generate_remote_sfx
+
+from audio_variation_baker.variation_engine.remote_gen import (
+    generate_local_sfx,
+    generate_remote_sfx,
+)
+
 
 def test_generate_remote_sfx_mock(mocker):
-    # Mock ElevenLabs client
-    mock_client_class = mocker.patch("audio_variation_baker.variation_engine.remote_gen.ElevenLabs")
-    mock_client = mock_client_class.return_value
-
-    # Create dummy audio data to be returned by the iterator
-    sr = 44100
-    duration = 0.1
-    t = np.linspace(0, duration, int(sr * duration))
-    data = 0.5 * np.sin(2 * np.pi * 440 * t).astype(np.float32)
-
-    buffer = io.BytesIO()
-    sf.write(buffer, data, sr, format='WAV')
-    audio_bytes = buffer.getvalue()
-
-    # Setup the mock to return an iterator of bytes
-    mock_client.text_to_sound_effects.convert.return_value = iter([audio_bytes])
-
-    # Set environment variable
+    response = MagicMock()
+    response.read.return_value = b"audio-bytes"
+    response.headers = {"character-cost": "100"}
+    response.__enter__.return_value = response
+    urlopen = mocker.patch(
+        "audio_variation_baker.variation_engine.remote_gen.urlopen",
+        return_value=response,
+    )
     mocker.patch.dict(os.environ, {"ELEVENLABS_API_KEY": "test-key"})
 
-    # Call the function
-    result_data, result_sr = generate_remote_sfx(
+    result = generate_remote_sfx(
         prompt="test prompt",
         duration_seconds=1.0,
-        prompt_influence=0.5
+        prompt_influence=0.5,
     )
 
-    # Verify results
-    assert result_sr == sr
-    assert len(result_data) == len(data)
-    np.testing.assert_allclose(result_data, data, atol=1e-4)
+    assert result.audio_bytes == b"audio-bytes"
+    assert result.output_format == "mp3_44100_128"
+    assert result.character_cost == "100"
+    assert urlopen.call_args.args[0].headers["Xi-api-key"] == "test-key"
 
-    # Verify API called correctly
-    mock_client.text_to_sound_effects.convert.assert_called_once_with(
-        text="test prompt",
-        duration_seconds=1.0,
-        prompt_influence=0.5
-    )
 
 def test_generate_remote_sfx_no_api_key(mocker):
     mocker.patch.dict(os.environ, {}, clear=True)
     with pytest.raises(ValueError, match="ELEVENLABS_API_KEY"):
         generate_remote_sfx(prompt="test")
+
+
+def test_generate_local_sfx_runs_installed_cli(tmp_path):
+    cli_path = tmp_path / "sa3"
+    cli_path.write_text(
+        "#!/usr/bin/env python3\n"
+        "from pathlib import Path\n"
+        "import sys\n"
+        "Path(sys.argv[sys.argv.index('--out') + 1]).write_bytes(b'RIFF-local')\n"
+    )
+    cli_path.chmod(0o755)
+
+    result = generate_local_sfx(
+        prompt="rocket thruster",
+        duration_seconds=2.0,
+        cli_path=str(cli_path),
+    )
+
+    assert result.audio_bytes == b"RIFF-local"
+    assert result.output_format == "wav"
+
+
+def test_resolve_local_stable_audio_discovers_nested_install(tmp_path, mocker):
+    from audio_variation_baker.variation_engine.remote_gen import _resolve_local_stable_audio_path
+
+    executable = tmp_path / "stable-audio-3" / "stable-audio-3" / "optimized" / "mlx" / "sa3"
+    executable.parent.mkdir(parents=True)
+    executable.write_text("#!/bin/sh\n")
+    executable.chmod(0o755)
+    mocker.patch("audio_variation_baker.variation_engine.remote_gen.Path.home", return_value=tmp_path)
+    mocker.patch("audio_variation_baker.variation_engine.remote_gen.shutil.which", return_value=None)
+
+    assert _resolve_local_stable_audio_path() == executable
