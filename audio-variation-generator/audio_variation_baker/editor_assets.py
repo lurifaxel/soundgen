@@ -421,7 +421,17 @@ EDITOR_HEAD = """
     if (play) play.addEventListener("click", async () => {
       if (audio.paused) {
         if (audio.currentTime < state.trim_start || audio.currentTime >= state.trim_end) audio.currentTime = state.trim_start;
-        try { await audio.play(); } catch (_) { setStatus("Playback was blocked. Click play again to start the sound."); }
+        try {
+          if (state.playbackContext && state.playbackContext.state === "suspended") {
+            await state.playbackContext.resume();
+          }
+          updatePlaybackVolume();
+          await audio.play();
+        } catch (_) {
+          if (state.playbackGain) state.playbackGain.gain.value = 1;
+          audio.volume = 1;
+          try { await audio.play(); } catch (_) { setStatus("Playback was blocked. Click play again to start the sound."); }
+        }
       } else audio.pause();
       renderPlayer();
     });
