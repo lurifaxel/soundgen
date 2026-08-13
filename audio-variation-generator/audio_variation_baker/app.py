@@ -325,6 +325,7 @@ with gr.Blocks(title="Audio Variation Generator") as demo:
                         with gr.Tab("Generate", id="Generate"):
                             provider = gr.Dropdown(choices=PROVIDERS, value="Local Stable Audio", label="Generation Provider")
                             remote_prompt = gr.Textbox(
+                                value="SNES-game spaceship thruster",
                                 placeholder="e.g., footsteps on gravel",
                                 label="Prompt",
                             )
