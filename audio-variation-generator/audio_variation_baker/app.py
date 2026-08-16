@@ -99,6 +99,74 @@ def _local_model_updates(model):
     return decoder, note
 
 
+GENERATION_PREFERENCE_DEFAULTS = {
+    "provider": "Local Stable Audio",
+    "prompt": "SNES-game spaceship thruster",
+    "duration": 0.0,
+    "influence": 0.3,
+    "loop": False,
+    "model_id": LOCAL_STABLE_AUDIO_MODEL,
+    "output_format": "mp3_44100_128",
+    "api_key": "",
+    "local_steps": 8,
+    "local_cfg": 1.0,
+    "local_apg": 1.0,
+    "local_seed": None,
+    "local_negative_prompt": "",
+    "local_dtype": "fp16",
+    "local_model_path": os.getenv("STABLE_AUDIO_LOCAL_PATH", ""),
+}
+
+
+def _capture_generation_preferences(provider, prompt, duration, influence, loop, model_id, output_format, api_key, local_steps, local_cfg, local_apg, local_seed, local_negative_prompt, local_dtype, local_model_path):
+    """Return generation controls for browser persistence."""
+    return {
+        "provider": provider,
+        "prompt": prompt,
+        "duration": duration,
+        "influence": influence,
+        "loop": loop,
+        "model_id": model_id,
+        "output_format": output_format,
+        "api_key": api_key,
+        "local_steps": local_steps,
+        "local_cfg": local_cfg,
+        "local_apg": local_apg,
+        "local_seed": local_seed,
+        "local_negative_prompt": local_negative_prompt,
+        "local_dtype": local_dtype,
+        "local_model_path": local_model_path,
+    }
+
+
+def _restore_generation_preferences(preferences):
+    """Restore persisted generation controls and provider-specific model choices."""
+    values = {**GENERATION_PREFERENCE_DEFAULTS, **(preferences or {})}
+    provider = values["provider"] if values["provider"] in PROVIDERS else GENERATION_PREFERENCE_DEFAULTS["provider"]
+    choices = PROVIDER_MODELS[provider]
+    model_id = values["model_id"] if values["model_id"] in choices else choices[0]
+    is_eleven = provider == "ElevenLabs"
+    is_local = provider == "Local Stable Audio"
+    local_update = gr.update(visible=is_local)
+    return (
+        gr.update(value=provider),
+        gr.update(value=values["prompt"]),
+        gr.update(value=values["duration"]),
+        gr.update(value=values["influence"], visible=is_eleven),
+        gr.update(value=values["loop"], visible=is_eleven),
+        gr.update(choices=choices, value=model_id),
+        gr.update(value=values["output_format"], visible=is_eleven),
+        gr.update(value=values["api_key"], visible=is_eleven),
+        gr.update(value=values["local_steps"], **local_update),
+        gr.update(value=values["local_cfg"], **local_update),
+        gr.update(value=values["local_apg"], **local_update),
+        gr.update(value=values["local_seed"], **local_update),
+        gr.update(value=values["local_negative_prompt"], **local_update),
+        gr.update(value=values["local_dtype"], **local_update),
+        gr.update(value=values["local_model_path"], **local_update),
+    )
+
+
 def _safe_name(value: str | None, fallback: str) -> str:
     name = (value or fallback).strip() or fallback
     return re.sub(r"[^A-Za-z0-9._-]+", "_", name)
@@ -183,7 +251,7 @@ def generate_remote_source(provider, prompt, duration, influence, loop, model_id
         source_path = _download_path(source_label, remote_sfx_extension(result.output_format))
         source_path.write_bytes(result.audio_bytes)
         summary = f'Generated source audio for "{source_label}". Press play below to listen.'
-        return summary, path_to_gradio_url(str(source_path)), str(source_path), str(source_path), gr.update(interactive=True), gr.update(interactive=True), gr.update(interactive=True)
+        return summary, path_to_gradio_url(str(source_path), cache_bust=True), str(source_path), str(source_path), gr.update(interactive=True), gr.update(interactive=True), gr.update(interactive=True)
     except Exception as e:
         return f"Error: {e}", None, None, None, gr.update(interactive=False), gr.update(interactive=False), gr.update(interactive=False)
 
@@ -223,7 +291,7 @@ def edit_source_with_provider(provider, source_path, prompt, model_id, noise_lev
         edited_path.write_bytes(result.audio_bytes)
         return (
             f"Created a {provider} edit for {source_label}.",
-            path_to_gradio_url(str(edited_path)),
+            path_to_gradio_url(str(edited_path), cache_bust=True),
             str(edited_path),
             str(edited_path),
             gr.update(interactive=True),
@@ -250,7 +318,7 @@ def apply_source_edit(source_path, source_name, editor_state_json):
             f"volume {state['volume_start']:.2f}x to {state['volume_end']:.2f}x, "
             f"speed {state['speed']:.2f}x."
         )
-        return summary, path_to_gradio_url(edited_path), edited_path, edited_path, gr.update(interactive=True), gr.update(interactive=True), gr.update(interactive=True)
+        return summary, path_to_gradio_url(edited_path, cache_bust=True), edited_path, edited_path, gr.update(interactive=True), gr.update(interactive=True), gr.update(interactive=True)
     except Exception as e:
         return f"Error: {e}", None, None, None, gr.update(interactive=False), gr.update(interactive=False), gr.update(interactive=False)
 
@@ -308,6 +376,10 @@ with gr.Blocks(title="Audio Variation Generator") as demo:
     gr.Markdown("Step 1: choose or generate a source sound. Step 2: generate variations from that sound.")
 
     selected_source = gr.State(value=None)
+    generation_preferences = gr.BrowserState(
+        default_value=GENERATION_PREFERENCE_DEFAULTS,
+        storage_key="audio-variation-generator-generation-preferences",
+    )
 
     with gr.Tabs():
         with gr.Tab("1. Source"):
@@ -552,6 +624,44 @@ with gr.Blocks(title="Audio Variation Generator") as demo:
         fn=lambda path: path,
         inputs=[variation_select],
         outputs=[variation_audio],
+    )
+
+    generation_controls = [
+        provider,
+        remote_prompt,
+        remote_duration,
+        remote_influence,
+        remote_loop,
+        remote_model_id,
+        remote_output_format,
+        remote_api_key,
+        local_steps,
+        local_cfg,
+        local_apg,
+        local_seed,
+        local_negative_prompt,
+        local_dtype,
+        local_model_path,
+    ]
+    for control in generation_controls:
+        control.change(
+            fn=_capture_generation_preferences,
+            inputs=generation_controls,
+            outputs=[generation_preferences],
+            queue=False,
+        )
+    remote_prompt.input(
+        fn=_capture_generation_preferences,
+        inputs=generation_controls,
+        outputs=[generation_preferences],
+        queue=False,
+    )
+
+    demo.load(
+        fn=_restore_generation_preferences,
+        inputs=[generation_preferences],
+        outputs=generation_controls,
+        queue=False,
     )
 
 if __name__ == "__main__":

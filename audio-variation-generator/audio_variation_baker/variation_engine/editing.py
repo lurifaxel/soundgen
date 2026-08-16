@@ -12,8 +12,15 @@ import librosa
 from audio_variation_baker.variation_engine.io import load_audio, save_audio
 
 
-def path_to_gradio_url(path: str) -> str:
-    return f"/gradio_api/file={quote(path)}"
+def path_to_gradio_url(path: str, cache_bust: bool = False) -> str:
+    """Build a Gradio file URL, optionally invalidating cached browser audio."""
+    url = f"/gradio_api/file={quote(path)}"
+    if cache_bust:
+        try:
+            url += f"?v={Path(path).stat().st_mtime_ns}"
+        except OSError:
+            pass
+    return url
 
 
 def _sanitize_name(name: str | None) -> str:

@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from audio_variation_baker.variation_engine.editing import apply_editor_state
+from audio_variation_baker.variation_engine.editing import apply_editor_state, path_to_gradio_url
 
 
 def test_apply_editor_state_applies_linear_volume_envelope(tmp_path):
@@ -71,3 +71,13 @@ def test_apply_editor_state_supports_middle_volume_points(tmp_path):
     assert rendered[0] == pytest.approx(1, abs=1e-4)
     assert rendered[50] == pytest.approx(0, abs=1e-4)
     assert state["volume_points"][1]["volume"] == 0
+
+
+def test_path_to_gradio_url_can_invalidate_cached_audio(tmp_path):
+    source = tmp_path / "source.wav"
+    source.write_bytes(b"audio")
+
+    url = path_to_gradio_url(str(source), cache_bust=True)
+
+    assert url.startswith(f"/gradio_api/file={str(source).replace(' ', '%20')}")
+    assert "?v=" in url
