@@ -258,6 +258,16 @@ def _resolve_local_stable_audio_path(cli_path: str | None = None) -> Path:
     )
 
 
+def local_editing_weights_ready(
+    model_id: str = LOCAL_STABLE_AUDIO_MODEL,
+    cli_path: str | None = None,
+) -> bool:
+    """Return whether the codec encoder required for local editing is installed."""
+    local_path = _resolve_local_stable_audio_path(cli_path)
+    encoder = "same_l_encoder_f32.npz" if model_id == "medium" else "same_s_encoder_f32.npz"
+    return (local_path.parent / "models" / "mlx" / encoder).exists()
+
+
 def _run_local_stable_audio(
     args: list[str],
     output_format: str = "wav",
@@ -340,7 +350,7 @@ def generate_local_sfx(
         return _run_local_stable_audio(args)
 
 
-def _local_audio_input(source_path: str, temp_dir: str) -> str:
+def _local_audio_input(source_path: str, temp_dir: str) -> tuple[str, float]:
     """Convert source audio to the 44.1 kHz PCM WAV format expected by Stable Audio."""
     try:
         import librosa
@@ -356,10 +366,12 @@ def _local_audio_input(source_path: str, temp_dir: str) -> str:
         raise RuntimeError(f"Could not read source audio for local editing: {exc}") from exc
 
     converted_path = Path(temp_dir) / "source.wav"
+    sample_count = audio.shape[-1] if getattr(audio, "ndim", 1) > 1 else len(audio)
+    duration_seconds = sample_count / sample_rate if sample_rate else 0.0
     if getattr(audio, "ndim", 1) == 2:
         audio = audio.T
     sf.write(converted_path, audio, sample_rate, subtype="PCM_16")
-    return str(converted_path)
+    return str(converted_path), duration_seconds
 
 
 def edit_local_sfx(
@@ -378,7 +390,7 @@ def edit_local_sfx(
     """Edit an existing sound with the local Stable Audio MLX CLI."""
     local_path = _resolve_local_stable_audio_path(cli_path)
     with tempfile.TemporaryDirectory(prefix="audio-variation-local-edit-") as temp_dir:
-        input_path = _local_audio_input(source_path, temp_dir)
+        input_path, duration_seconds = _local_audio_input(source_path, temp_dir)
         output_path = Path(temp_dir) / "edited.wav"
         model = model_id or LOCAL_STABLE_AUDIO_MODEL
         decoder = "same-l" if model == "medium" else "same-s"
@@ -402,6 +414,8 @@ def edit_local_sfx(
             input_path,
             "--init-noise-level",
             str(max(0.1, min(1.0, noise_level))),
+            "--seconds",
+            str(max(0.1, duration_seconds)),
             "--out",
             str(output_path),
         ]

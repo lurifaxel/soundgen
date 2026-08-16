@@ -84,3 +84,35 @@ def test_regenerating_source_returns_a_cache_busted_url(monkeypatch, tmp_path) -
     assert result[1].startswith("/gradio_api/file=")
     assert "?v=" in result[1]
     assert result[2] == str(output_path)
+
+
+def test_local_edit_reports_one_time_encoder_setup(monkeypatch, tmp_path) -> None:
+    source_path = tmp_path / "source.wav"
+    source_path.write_bytes(b"source")
+    monkeypatch.setattr(app, "local_editing_weights_ready", lambda model, path: False)
+    monkeypatch.setattr(
+        app,
+        "edit_source_with_provider",
+        lambda *args: ("done", None, None, None, None, None, None),
+    )
+
+    updates = list(
+        app.edit_source_with_progress(
+            "Local Stable Audio",
+            str(source_path),
+            "deeper",
+            "sm-sfx",
+            0.65,
+            "",
+            8,
+            1.0,
+            1.0,
+            None,
+            "",
+            "fp16",
+            "source_sound",
+        )
+    )
+
+    assert "215 MB" in updates[0][0]
+    assert updates[-1][0] == "done"

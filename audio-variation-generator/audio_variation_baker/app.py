@@ -17,7 +17,8 @@ _reload_requested = "--reload" in sys.argv or os.getenv("AUDIO_VARIATION_RELOAD"
 # Gradio enables its in-process source reloader when these variables are set.
 # Keep this enabled for normal `python audio_variation_baker/app.py` startup.
 repo_root = Path(__file__).resolve().parents[1]
-os.environ.setdefault("GRADIO_WATCH_DIRS", str(repo_root))
+watch_dirs = [repo_root / "audio_variation_baker", repo_root / "tests"]
+os.environ.setdefault("GRADIO_WATCH_DIRS", ",".join(str(path) for path in watch_dirs))
 os.environ.setdefault("GRADIO_WATCH_MODULE_NAME", "audio_variation_baker.app")
 os.environ.setdefault("GRADIO_WATCH_DEMO_PATH", str(Path(__file__).resolve()))
 os.environ.setdefault("GRADIO_WATCH_DEMO_NAME", "demo")
@@ -42,6 +43,7 @@ from audio_variation_baker.variation_engine.remote_gen import (
     generate_fal_sfx,
     generate_local_sfx,
     generate_remote_sfx,
+    local_editing_weights_ready,
     remote_sfx_extension,
 )
 
@@ -107,7 +109,6 @@ GENERATION_PREFERENCE_DEFAULTS = {
     "loop": False,
     "model_id": LOCAL_STABLE_AUDIO_MODEL,
     "output_format": "mp3_44100_128",
-    "api_key": "",
     "local_steps": 8,
     "local_cfg": 1.0,
     "local_apg": 1.0,
@@ -128,7 +129,6 @@ def _capture_generation_preferences(provider, prompt, duration, influence, loop,
         "loop": loop,
         "model_id": model_id,
         "output_format": output_format,
-        "api_key": api_key,
         "local_steps": local_steps,
         "local_cfg": local_cfg,
         "local_apg": local_apg,
@@ -156,7 +156,7 @@ def _restore_generation_preferences(preferences):
         gr.update(value=values["loop"], visible=is_eleven),
         gr.update(choices=choices, value=model_id),
         gr.update(value=values["output_format"], visible=is_eleven),
-        gr.update(value=values["api_key"], visible=is_eleven),
+        gr.update(value="", visible=is_eleven),
         gr.update(value=values["local_steps"], **local_update),
         gr.update(value=values["local_cfg"], **local_update),
         gr.update(value=values["local_apg"], **local_update),
@@ -302,6 +302,43 @@ def edit_source_with_provider(provider, source_path, prompt, model_id, noise_lev
         return f"{provider} edit failed: {e}", None, None, None, gr.update(interactive=True), gr.update(interactive=True), gr.update(interactive=True)
 
 
+def edit_source_with_progress(provider, source_path, prompt, model_id, noise_level, local_path, local_steps, local_cfg, local_apg, local_seed, local_negative_prompt, local_dtype, source_name):
+    """Show local setup progress before running the blocking edit operation."""
+    resolved_source = _extract_file_path(source_path)
+    if resolved_source and provider == "Local Stable Audio":
+        ready = local_editing_weights_ready(model_id or LOCAL_STABLE_AUDIO_MODEL, local_path or None)
+        size = "1.7 GB" if model_id == "medium" else "215 MB"
+        message = (
+            "Preparing local edit."
+            if ready
+            else f"Downloading the one-time {size} local editing encoder, then editing the source."
+        )
+        yield (
+            message,
+            path_to_gradio_url(resolved_source),
+            resolved_source,
+            resolved_source,
+            gr.update(interactive=False),
+            gr.update(interactive=False),
+            gr.update(interactive=False),
+        )
+    yield edit_source_with_provider(
+        provider,
+        source_path,
+        prompt,
+        model_id,
+        noise_level,
+        local_path,
+        local_steps,
+        local_cfg,
+        local_apg,
+        local_seed,
+        local_negative_prompt,
+        local_dtype,
+        source_name,
+    )
+
+
 def apply_source_edit(source_path, source_name, editor_state_json):
     if not source_path:
         return "Please select or generate a source sound first.", None, None, None, gr.update(interactive=False), gr.update(interactive=False), gr.update(interactive=False)
@@ -378,7 +415,11 @@ with gr.Blocks(title="Audio Variation Generator") as demo:
     selected_source = gr.State(value=None)
     generation_preferences = gr.BrowserState(
         default_value=GENERATION_PREFERENCE_DEFAULTS,
-        storage_key="audio-variation-generator-generation-preferences",
+        storage_key="audio-variation-generator-generation-preferences-v2",
+        secret=os.getenv(
+            "AUDIO_VARIATION_BROWSER_STATE_SECRET",
+            "audio-variation-generator-preferences-v2",
+        ),
     )
 
     with gr.Tabs():
@@ -561,7 +602,7 @@ with gr.Blocks(title="Audio Variation Generator") as demo:
     )
 
     edit_btn.click(
-        fn=edit_source_with_provider,
+        fn=edit_source_with_progress,
         inputs=[edit_provider, source_audio, edit_prompt, edit_model, edit_noise, local_model_path, local_steps, local_cfg, local_apg, local_seed, local_negative_prompt, local_dtype, source_name],
         outputs=[source_status, source_url_box, selected_source, source_audio, source_apply_btn, generate_btn, generate_from_source_btn],
     )

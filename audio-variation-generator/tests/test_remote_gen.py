@@ -1,9 +1,13 @@
 import os
 from unittest.mock import MagicMock
 
+import numpy as np
 import pytest
+import soundfile as sf
 
 from audio_variation_baker.variation_engine.remote_gen import (
+    RemoteSfxResult,
+    edit_local_sfx,
     generate_local_sfx,
     generate_remote_sfx,
 )
@@ -69,3 +73,44 @@ def test_resolve_local_stable_audio_discovers_nested_install(tmp_path, mocker):
     mocker.patch("audio_variation_baker.variation_engine.remote_gen.shutil.which", return_value=None)
 
     assert _resolve_local_stable_audio_path() == executable
+
+
+def test_edit_local_sfx_uses_source_duration(tmp_path, mocker):
+    cli_path = tmp_path / "sa3"
+    cli_path.write_text("#!/bin/sh\n")
+    cli_path.chmod(0o755)
+    source_path = tmp_path / "source.wav"
+    sf.write(source_path, np.zeros(22050, dtype=np.float32), 44100)
+    captured = {}
+
+    def fake_run(args, output_format="wav"):
+        captured["args"] = args
+        return RemoteSfxResult(audio_bytes=b"edited", output_format=output_format)
+
+    mocker.patch(
+        "audio_variation_baker.variation_engine.remote_gen._run_local_stable_audio",
+        side_effect=fake_run,
+    )
+
+    edit_local_sfx(
+        source_path=str(source_path),
+        prompt="deeper",
+        cli_path=str(cli_path),
+    )
+
+    seconds_index = captured["args"].index("--seconds") + 1
+    assert float(captured["args"][seconds_index]) == pytest.approx(0.5)
+
+
+def test_local_editing_weights_ready_checks_encoder(tmp_path, mocker):
+    from audio_variation_baker.variation_engine.remote_gen import local_editing_weights_ready
+
+    cli_path = tmp_path / "sa3"
+    cli_path.write_text("#!/bin/sh\n")
+    cli_path.chmod(0o755)
+    encoder = tmp_path / "models" / "mlx" / "same_s_encoder_f32.npz"
+    encoder.parent.mkdir(parents=True)
+
+    assert local_editing_weights_ready("sm-sfx", str(cli_path)) is False
+    encoder.write_bytes(b"weights")
+    assert local_editing_weights_ready("sm-sfx", str(cli_path)) is True
