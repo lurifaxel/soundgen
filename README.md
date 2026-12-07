@@ -1,6 +1,13 @@
 # SoundGen Experiments
 
-This repository contains experiments around audio meant to prove concepts that could become commercial products.
+SoundGen is a collection of audio experiments exploring tools for game sound creation and noise cancellation.
+
+## How it works
+
+The Audio Variation Generator takes source sounds through a reproducible DSP pipeline, checks
+the results, and exports variation packs for Unity. Its Unity editor extension connects that
+workflow to a game project. The separate Noise Cancelling App explores measurable cancellation
+with a Mac audio prototype, a phone sound source, and repeatable experiment scripts.
 
 ## Projects
 
@@ -14,3 +21,7 @@ A local Python-based tool plus a native Unity package that turns 1–10 short WA
 
 ## Instructions
 Each project directory contains a `README.md` describing the purpose and a way to get started.
+
+## Copyright and use
+
+Copyright © 2026 Axel Norell. All rights reserved. This repository is shared publicly for viewing and evaluation. No permission is granted to use, copy, modify, distribute, or create derivative works from its contents.
