@@ -255,10 +255,11 @@ def _open_sse_raw(host: str, port: int, path: str, *, timeout_sec: float = 5.0) 
     import socket
     s = socket.create_connection((host, port), timeout=timeout_sec)
     s.sendall(f"GET {path} HTTP/1.1\r\nHost: {host}:{port}\r\nConnection: keep-alive\r\n\r\n".encode("ascii"))
-    # Read and discard the headers.
+    # Read and discard the headers, one byte at a time so that no body bytes are
+    # consumed when the first event arrives in the same packet.
     buf = b""
     while b"\r\n\r\n" not in buf:
-        chunk = s.recv(1024)
+        chunk = s.recv(1)
         if not chunk:
             break
         buf += chunk

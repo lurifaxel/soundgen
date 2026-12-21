@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import sys
 from argparse import Namespace
 from pathlib import Path
 
@@ -13,11 +14,13 @@ SCRIPT = ROOT / "scripts" / "run_phone_noise_lab_measurement.py"
 spec = importlib.util.spec_from_file_location("run_phone_noise_lab_measurement", SCRIPT)
 assert spec is not None and spec.loader is not None
 runner = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = runner
 spec.loader.exec_module(runner)
 
 preflight_spec = importlib.util.spec_from_file_location("phone_lab_preflight", ROOT / "src" / "phone_lab_preflight.py")
 assert preflight_spec is not None and preflight_spec.loader is not None
 preflight = importlib.util.module_from_spec(preflight_spec)
+sys.modules[preflight_spec.name] = preflight
 preflight_spec.loader.exec_module(preflight)
 
 

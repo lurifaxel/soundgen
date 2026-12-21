@@ -1,5 +1,7 @@
 # SoundGen Experiments
 
+[![tests](https://github.com/lurifaxel/soundgen/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/lurifaxel/soundgen/actions/workflows/tests.yml)
+
 SoundGen is a collection of audio experiments exploring tools for game sound creation and noise cancellation.
 
 ## How it works

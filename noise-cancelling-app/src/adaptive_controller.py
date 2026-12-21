@@ -36,7 +36,7 @@ class AdaptiveNLMSController:
 
     def adapt(self, x_vec: np.ndarray, error_value: float) -> None:
         norm = float(np.dot(x_vec, x_vec) + self.eps)
-        self.weights = (1.0 - self.cfg.leak) * self.weights - (self.cfg.step_size / norm) * float(error_value) * x_vec
+        self.weights = (1.0 - self.cfg.leak) * self.weights + (self.cfg.step_size / norm) * float(error_value) * x_vec
 
     def process(self, reference: np.ndarray, error_signal: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
         n = len(reference)
@@ -50,7 +50,7 @@ class AdaptiveNLMSController:
             y = float(np.clip(y, -self.cfg.output_limit, self.cfg.output_limit))
             e = float(reference[k] + y) if error_signal is None else float(error_signal[k])
             norm = float(np.dot(x_vec, x_vec) + self.eps)
-            self.weights = (1.0 - self.cfg.leak) * self.weights - (self.cfg.step_size / norm) * e * x_vec
+            self.weights = (1.0 - self.cfg.leak) * self.weights + (self.cfg.step_size / norm) * e * x_vec
             out[k] = y
             err[k] = e
 

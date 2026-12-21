@@ -5,6 +5,7 @@ import sys
 import json
 from types import SimpleNamespace
 from pathlib import Path
+import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,6 +30,9 @@ def write_report(path: Path, payload: dict) -> None:
     path.write_text(json.dumps(payload), encoding="utf-8")
 
 
+@pytest.mark.recordings(
+    "runs/phone_secondary_path_calibration_test/report.json",
+)
 def test_predictive_wrapper_includes_final_hold_raw_capture_flag() -> None:
     args = SimpleNamespace(
         source_output_device="JBL Flip 6",
@@ -70,6 +74,9 @@ def test_predictive_wrapper_includes_final_hold_raw_capture_flag() -> None:
     assert cmd[cmd.index("--final-hold-anti-floor") + 1] == "0.018"
 
 
+@pytest.mark.recordings(
+    "runs/phone_secondary_path_calibration_test/report.json",
+)
 def test_predictive_wrapper_enables_raw_audio_scoring() -> None:
     args = SimpleNamespace(
         source_output_device="JBL Flip 6",
@@ -102,6 +109,9 @@ def test_predictive_wrapper_enables_raw_audio_scoring() -> None:
     assert "--score-raw-capture" in cmd
 
 
+@pytest.mark.recordings(
+    "runs/phone_secondary_path_calibration_test/report.json",
+)
 def test_predictive_wrapper_clamps_hold_seed_to_health_anti_floor(monkeypatch) -> None:
     args = SimpleNamespace(
         source_output_device="JBL Flip 6",
@@ -137,6 +147,9 @@ def test_predictive_wrapper_clamps_hold_seed_to_health_anti_floor(monkeypatch) -
     assert cmd[cmd.index("--search-amplitudes") + 1] == "0.018"
 
 
+@pytest.mark.recordings(
+    "runs/phone_secondary_path_calibration_test/report.json",
+)
 def test_predictive_wrapper_uses_secondary_path_report_seed(monkeypatch) -> None:
     args = SimpleNamespace(
         source_output_device="JBL Flip 6",
@@ -182,6 +195,9 @@ def test_predictive_wrapper_uses_secondary_path_report_seed(monkeypatch) -> None
     assert cmd[cmd.index("--search-phases-deg") + 1] == f"{candidate['phase_deg']:g}"
 
 
+@pytest.mark.recordings(
+    "runs/phone_source_authority/20260605-064636_phone_source_authority/report.json",
+)
 def test_predictive_wrapper_prefers_authority_report_seed_when_available() -> None:
     authority_report = ROOT / "runs" / "phone_source_authority" / "20260605-064636_phone_source_authority" / "report.json"
     args = SimpleNamespace(

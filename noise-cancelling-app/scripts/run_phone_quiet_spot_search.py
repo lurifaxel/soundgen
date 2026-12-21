@@ -451,6 +451,8 @@ class SineCallback:
         self.state = state
         self.sample_rate = sample_rate
         self.sample_index = 0
+        # Oscillator phase carried from one audio block to the next.
+        self.carried_phase_rad = 0.0
         self.source_variance = source_variance or SourceVarianceConfig()
 
     def __call__(self, outdata: np.ndarray, frames: int, _time: Any, status: sd.CallbackFlags) -> None:
@@ -481,9 +483,10 @@ class SineCallback:
             )
         else:
             phase_offset = 0.0
-        phase = phase_rad + (2.0 * math.pi / float(self.sample_rate)) * np.cumsum(
-            np.concatenate(([0.0], frequency_hz[:-1]))
-        ) + phase_offset
+        steps = (2.0 * math.pi / float(self.sample_rate)) * frequency_hz
+        oscillator = self.carried_phase_rad + np.cumsum(np.concatenate(([0.0], steps[:-1])))
+        self.carried_phase_rad = float((self.carried_phase_rad + np.sum(steps)) % (2.0 * math.pi))
+        phase = phase_rad + oscillator + phase_offset
         signal = amplitude * np.sin(phase)
         outdata[:] = np.column_stack([signal, signal]).astype(np.float32)
 
