@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -521,6 +522,9 @@ def test_raw_capture_artifact_paths_match_server_layout(tmp_path) -> None:
     assert paths["json_path"].endswith("phone_raw_audio/raw_20260604_deadbeef_final_hold_predictive_180hz.json")
 
 
+@pytest.mark.recordings(
+    "runs/phone_predictive_180hz/20260604-170914_phone_quiet_spot_search/report.json",
+)
 def test_raw_audio_score_from_capture_prefers_a_centered_short_window() -> None:
     report_path = ROOT / "runs" / "phone_predictive_180hz" / "20260604-170914_phone_quiet_spot_search" / "report.json"
     report = json.loads(report_path.read_text(encoding="utf-8"))
@@ -575,6 +579,9 @@ def test_score_helpers_prefer_raw_audio_scores_when_available() -> None:
     assert quiet.score_rms_dbfs(score) == -51.25
 
 
+@pytest.mark.recordings(
+    "runs/phone_predictive_180hz/20260604-170914_phone_quiet_spot_search/phone_mic_samples.jsonl",
+)
 def test_continuous_predictive_tracker_uses_complex_step_on_real_180hz_sample() -> None:
     report_path = ROOT / "runs" / "phone_predictive_180hz" / "20260604-170914_phone_quiet_spot_search" / "phone_mic_samples.jsonl"
     sample = None
@@ -644,6 +651,9 @@ def test_build_continuous_predictive_tracker_uses_normalized_complex_step() -> N
     assert summary["complex_step_max_update_magnitude"] == 0.0025
 
 
+@pytest.mark.recordings(
+    "runs/phone_predictive_180hz/20260606-154817_phone_quiet_spot_search/report.json",
+)
 def test_continuous_predictive_tracker_replay_updates_without_amplitude_saturation() -> None:
     run_dir = ROOT / "runs" / "phone_predictive_180hz" / "20260606-154817_phone_quiet_spot_search"
     report = json.loads((run_dir / "report.json").read_text(encoding="utf-8"))

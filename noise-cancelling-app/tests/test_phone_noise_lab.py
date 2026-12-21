@@ -21,6 +21,7 @@ from src.phone_noise_lab import (
     render_phone_noise_lab_summary_svg,
     summarize_phone_noise_windows,
 )
+import pytest
 
 
 def test_generate_tone_wave_is_deterministic_and_bounded() -> None:
@@ -123,6 +124,9 @@ def test_render_phone_noise_lab_summary_svg_writes_artifact(tmp_path: Path) -> N
     assert svg_path.exists()
 
 
+@pytest.mark.recordings(
+    "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup/phone_raw_audio/raw_20260604-133120_d353f081_baseline_1_180hz.wav",
+)
 def test_summarize_raw_audio_band_uses_real_recorded_waveforms() -> None:
     baseline_path = ROOT / "runs" / "phone_sine_null_sweep" / "20260604-112018_phone_sine_null_sweep" / "prep" / "20260604-112019_phone_testbed_setup" / "phone_raw_audio" / "raw_20260604-133120_d353f081_baseline_1_180hz.wav"
     authority_path = ROOT / "runs" / "phone_sine_null_sweep" / "20260604-112018_phone_sine_null_sweep" / "prep" / "20260604-112019_phone_testbed_setup" / "phone_raw_audio" / "raw_20260604-133151_59860c40_authority_0_06_180hz.wav"
@@ -143,6 +147,9 @@ def test_summarize_raw_audio_band_uses_real_recorded_waveforms() -> None:
     assert baseline["tone_mag_dbfs"] != authority["tone_mag_dbfs"]
 
 
+@pytest.mark.recordings(
+    "runs/phone_predictive_180hz/20260604-170914_phone_quiet_spot_search/report.json",
+)
 def test_summarize_raw_audio_window_extracts_stable_real_tone_windows() -> None:
     raw_path = ROOT / "runs" / "phone_predictive_180hz" / "20260604-170914_phone_quiet_spot_search" / "report.json"
     report = json.loads(raw_path.read_text(encoding="utf-8"))

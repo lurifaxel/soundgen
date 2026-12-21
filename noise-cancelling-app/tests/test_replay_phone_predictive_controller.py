@@ -5,6 +5,7 @@ import json
 import importlib.util
 import sys
 from pathlib import Path
+import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -75,6 +76,9 @@ def test_pair_window_scores_computes_reduction() -> None:
     assert paired[1]["tone_reduction_db"] == -0.5
 
 
+@pytest.mark.recordings(
+    "runs/phone_sine_null_sweep/20260604-133022_phone_sine_null_sweep/report.json",
+)
 def test_summarize_raw_capture_window_uses_real_audio_artifacts() -> None:
     report_path = ROOT / "runs" / "phone_sine_null_sweep" / "20260604-133022_phone_sine_null_sweep" / "report.json"
     report = json.loads(report_path.read_text(encoding="utf-8"))
@@ -110,6 +114,9 @@ def test_summarize_raw_capture_window_uses_real_audio_artifacts() -> None:
     assert control_window["tone_phase_mean_deg"] is not None
 
 
+@pytest.mark.recordings(
+    "runs/phone_sine_null_sweep/20260604-133022_phone_sine_null_sweep/report.json",
+)
 def test_collect_report_raw_capture_pairs_uses_saved_run_report() -> None:
     report_path = ROOT / "runs" / "phone_sine_null_sweep" / "20260604-133022_phone_sine_null_sweep" / "report.json"
     report = json.loads(report_path.read_text(encoding="utf-8"))
@@ -124,6 +131,9 @@ def test_collect_report_raw_capture_pairs_uses_saved_run_report() -> None:
     assert pair["paired"]["tone_reduction_db"] != 0.0
 
 
+@pytest.mark.recordings(
+    "runs/phone_predictive_180hz/20260604-170914_phone_quiet_spot_search/report.json",
+)
 def test_collect_report_raw_capture_pairs_uses_final_hold_raw_captures() -> None:
     report_path = ROOT / "runs" / "phone_predictive_180hz" / "20260604-170914_phone_quiet_spot_search" / "report.json"
     report = json.loads(report_path.read_text(encoding="utf-8"))
@@ -175,6 +185,9 @@ def test_collect_report_raw_capture_pairs_falls_back_to_saved_raw_audio_scores()
     assert pair["control_window"]["raw_audio_score"]["band_source"] == "report_score"
 
 
+@pytest.mark.recordings(
+    "runs/phone_predictive_180hz/20260604-170914_phone_quiet_spot_search/report.json",
+)
 def test_complex_tone_error_update_reduces_predicted_residual_on_real_180hz_capture() -> None:
     report_path = ROOT / "runs" / "phone_predictive_180hz" / "20260604-170914_phone_quiet_spot_search" / "report.json"
     report = json.loads(report_path.read_text(encoding="utf-8"))
@@ -203,6 +216,9 @@ def test_collect_complex_tone_updates_skips_scores_without_complex_coefficients(
     assert updates == []
 
 
+@pytest.mark.recordings(
+    "runs/phone_predictive_180hz/20260604-170914_phone_quiet_spot_search/report.json",
+)
 def test_collect_control_law_variants_returns_ten_named_passes() -> None:
     report_path = ROOT / "runs" / "phone_predictive_180hz" / "20260604-170914_phone_quiet_spot_search" / "report.json"
     report = json.loads(report_path.read_text(encoding="utf-8"))
@@ -231,6 +247,9 @@ def test_collect_control_law_variants_returns_ten_named_passes() -> None:
     )
 
 
+@pytest.mark.recordings(
+    "runs/phone_predictive_180hz/20260618-094540_phone_quiet_spot_search/report.json",
+)
 def test_collect_replay_perturbation_matrix_returns_parameter_grid() -> None:
     run_dir = ROOT / "runs" / "phone_predictive_180hz" / "20260618-094540_phone_quiet_spot_search"
     report = json.loads((run_dir / "report.json").read_text(encoding="utf-8"))
@@ -381,6 +400,9 @@ def test_collect_replay_durability_matrix_ranks_the_more_durable_cell_first() ->
     assert ranked[0]["durability_score"] > ranked[1]["durability_score"]
 
 
+@pytest.mark.recordings(
+    "runs/phone_predictive_180hz/20260618-094540_phone_quiet_spot_search/report.json",
+)
 def test_collect_replay_perturbation_matrix_selected_durability_cell_tracks_hardware_valid_band() -> None:
     run_dir = ROOT / "runs" / "phone_predictive_180hz" / "20260618-094540_phone_quiet_spot_search"
     report = json.loads((run_dir / "report.json").read_text(encoding="utf-8"))
