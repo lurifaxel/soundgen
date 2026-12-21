@@ -1,0 +1,9 @@
+{
+  "capture_id": "raw_20260618-094551_4e9840dc",
+  "label": "baseline_180hz",
+  "sample_rate": 48000,
+  "sample_count": 24000,
+  "duration_sec": 0.5,
+  "artifact": "raw_20260618-094551_4e9840dc_baseline_180hz.wav",
+  "created_utc": "2026-06-18T09:45:53Z"
+}

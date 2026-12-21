@@ -1,0 +1,355 @@
+{
+  "started_utc": "2026-06-04T13:30:23.871519+00:00",
+  "server_url": "http://127.0.0.1:8765",
+  "public_base_url": "http://127.0.0.1:8765",
+  "run_dir": "runs/phone_sine_null_sweep/20260604-133022_phone_sine_null_sweep/prep/20260604-133023_phone_testbed_setup",
+  "steps": [
+    {
+      "step": "mac_output",
+      "ok": true,
+      "detail": "output audio device set to \"MacBook Pro Speakers\"",
+      "current_output": "MacBook Pro Speakers",
+      "device_name": "MacBook Pro Speakers"
+    },
+    {
+      "step": "mac_output_volume",
+      "ok": true,
+      "detail": "ok",
+      "target_volume": 70,
+      "current_volume": 70
+    },
+    {
+      "step": "adb_reverse_8765",
+      "ok": true,
+      "detail": "ok",
+      "port": 8765,
+      "adb": "/home/user/Library/Android/sdk/platform-tools/adb"
+    },
+    {
+      "step": "adb_reverse_8081",
+      "ok": true,
+      "detail": "ok",
+      "port": 8081,
+      "adb": "/home/user/Library/Android/sdk/platform-tools/adb"
+    },
+    {
+      "step": "phone_server",
+      "ok": true,
+      "detail": "already healthy"
+    },
+    {
+      "step": "phone_metro",
+      "ok": true,
+      "detail": "already healthy"
+    },
+    {
+      "step": "phone_launch",
+      "ok": true,
+      "detail": "Starting: Intent { act=android.intent.action.VIEW dat=exp+phone-noise-source://expo-development-client/?url=exp://127.0.0.1:8081 }",
+      "dev_url": "exp+phone-noise-source://expo-development-client/?url=exp%3A%2F%2F127.0.0.1%3A8081"
+    },
+    {
+      "step": "phone_foreground_ready",
+      "ok": true,
+      "detail": "mFocusedApp=Token{6865f0 ActivityRecord{5ab2e33 u0 com.anonymous.phonenoisesource/.MainActivity t129}} | mCurrentFocus=Window{9c69a9b u0 com.anonymous.phonenoisesource/com.anonymous.phonenoisesource.MainActivity} | mFocusedApp=AppWindowToken{4432c87 token=Token{6865f0 ActivityRecord{5ab2e33 u0 com.anonymous.phonenoisesource/.MainActivity t129}}}"
+    },
+    {
+      "step": "mic_meter",
+      "ok": true,
+      "detail": "mic meter command sent",
+      "response": {
+        "ok": true,
+        "command": {
+          "command_id": "mic_meter_20260604-133025_ce710496",
+          "kind": "enable_mic_meter",
+          "enabled": true,
+          "raw_capture": null,
+          "created_utc": "2026-06-04T13:30:25Z"
+        },
+        "state": {
+          "revision": 152,
+          "command_count": 152,
+          "base_url": "http://127.0.0.1:8765",
+          "run_dir": "20260604-112019_phone_testbed_setup",
+          "run_dir_path": "runs/phone_sine_null_sweep/20260604-112018_phone_sine_null_sweep/prep/20260604-112019_phone_testbed_setup",
+          "sample_rate": 48000,
+          "current_command": {
+            "command_id": "mic_meter_20260604-133025_ce710496",
+            "kind": "enable_mic_meter",
+            "enabled": true,
+            "raw_capture": null,
+            "created_utc": "2026-06-04T13:30:25Z"
+          },
+          "phone_client_status": {
+            "screen": "phone-noise-source",
+            "connection_state": "connected",
+            "audio_primed": true,
+            "playing": false,
+            "mic_meter": {
+              "ok": true,
+              "rms_dbfs": -62.78879447168785,
+              "peak_dbfs": -52.46710664538475,
+              "sample_rate": 48000,
+              "updated_at_ms": 1780579825177,
+              "detail": "Mic meter active",
+              "is_streaming": true,
+              "low_frequency_estimate": {
+                "frequency_hz": 60,
+                "magnitude_dbfs": -76.19236124196183,
+                "confidence_db": 10.198864668177691,
+                "phase_deg": 325.3353770183971
+              },
+              "low_frequency_telemetry": {
+                "frequency_hz": 60,
+                "magnitude_dbfs": -76.19236124196183,
+                "phase_deg": 325.3353770183971,
+                "confidence_db": 10.198864668177691,
+                "min_hz": 40,
+                "max_hz": 260,
+                "step_hz": 5,
+                "window_sec": 1,
+                "top_candidates": [
+                  {
+                    "frequency_hz": 60,
+                    "magnitude_dbfs": -76.19236124196183
+                  },
+                  {
+                    "frequency_hz": 95,
+                    "magnitude_dbfs": -86.39122591013953
+                  },
+                  {
+                    "frequency_hz": 70,
+                    "magnitude_dbfs": -87.51277171915866
+                  }
+                ],
+                "band_levels": [
+                  {
+                    "name": "40-80",
+                    "low_hz": 40,
+                    "high_hz": 80,
+                    "magnitude_dbfs": -76.19236124196183,
+                    "frequency_hz": 60,
+                    "phase_deg": 325.3353770183971
+                  },
+                  {
+                    "name": "80-120",
+                    "low_hz": 80,
+                    "high_hz": 120,
+                    "magnitude_dbfs": -86.39122591013953,
+                    "frequency_hz": 95,
+                    "phase_deg": 47.1948360465928
+                  },
+                  {
+                    "name": "120-180",
+                    "low_hz": 120,
+                    "high_hz": 180,
+                    "magnitude_dbfs": -88.25737447487647,
+                    "frequency_hz": 125,
+                    "phase_deg": 81.83829650504447
+                  },
+                  {
+                    "name": "180-260",
+                    "low_hz": 180,
+                    "high_hz": 260,
+                    "magnitude_dbfs": -93.0829940761676,
+                    "frequency_hz": 225,
+                    "phase_deg": 93.81860692173979
+                  }
+                ],
+                "clipping": {
+                  "detected": false,
+                  "peak_ratio": 0.002044677734375,
+                  "peak_dbfs": -53.78750264517783
+                },
+                "stability": {
+                  "ok": false,
+                  "stability_score": 0.3446637977878595,
+                  "frequency_span_hz": 0,
+                  "magnitude_span_db": 3.932017213272843,
+                  "sample_count": 4
+                },
+                "updated_at_ms": 1780579825177
+              },
+              "target_tone_estimate": null,
+              "target_tone_telemetry": null,
+              "raw_audio_capture": {
+                "ok": true,
+                "capture_id": "raw_20260604-132948_bf4f8b10",
+                "label": "authority_0_06_140hz",
+                "sample_rate": 48000,
+                "sample_count": 19200,
+                "target_sample_count": 19200,
+                "started_at_ms": 1780579789055,
+                "completed_at_ms": 1780579790146,
+                "uploading": false,
+                "uploaded": true,
+                "error": null,
+                "armed": false
+              }
+            },
+            "server_url": "http://127.0.0.1:8765",
+            "revision": 151,
+            "updated_utc": "2026-06-04T13:30:25Z"
+          },
+          "command_log_file": "phone_command_log.jsonl"
+        }
+      }
+    },
+    {
+      "step": "phone_ready",
+      "ok": true,
+      "detail": "phone heartbeat and mic meter are ready",
+      "status": {
+        "screen": "phone-noise-source",
+        "connection_state": "connected",
+        "audio_primed": true,
+        "playing": false,
+        "mic_meter": {
+          "ok": true,
+          "rms_dbfs": -62.78879447168785,
+          "peak_dbfs": -52.46710664538475,
+          "sample_rate": 48000,
+          "updated_at_ms": 1780579825177,
+          "detail": "Mic meter active",
+          "is_streaming": true,
+          "low_frequency_estimate": {
+            "frequency_hz": 60,
+            "magnitude_dbfs": -76.19236124196183,
+            "confidence_db": 10.198864668177691,
+            "phase_deg": 325.3353770183971
+          },
+          "low_frequency_telemetry": {
+            "frequency_hz": 60,
+            "magnitude_dbfs": -76.19236124196183,
+            "phase_deg": 325.3353770183971,
+            "confidence_db": 10.198864668177691,
+            "min_hz": 40,
+            "max_hz": 260,
+            "step_hz": 5,
+            "window_sec": 1,
+            "top_candidates": [
+              {
+                "frequency_hz": 60,
+                "magnitude_dbfs": -76.19236124196183
+              },
+              {
+                "frequency_hz": 95,
+                "magnitude_dbfs": -86.39122591013953
+              },
+              {
+                "frequency_hz": 70,
+                "magnitude_dbfs": -87.51277171915866
+              }
+            ],
+            "band_levels": [
+              {
+                "name": "40-80",
+                "low_hz": 40,
+                "high_hz": 80,
+                "magnitude_dbfs": -76.19236124196183,
+                "frequency_hz": 60,
+                "phase_deg": 325.3353770183971
+              },
+              {
+                "name": "80-120",
+                "low_hz": 80,
+                "high_hz": 120,
+                "magnitude_dbfs": -86.39122591013953,
+                "frequency_hz": 95,
+                "phase_deg": 47.1948360465928
+              },
+              {
+                "name": "120-180",
+                "low_hz": 120,
+                "high_hz": 180,
+                "magnitude_dbfs": -88.25737447487647,
+                "frequency_hz": 125,
+                "phase_deg": 81.83829650504447
+              },
+              {
+                "name": "180-260",
+                "low_hz": 180,
+                "high_hz": 260,
+                "magnitude_dbfs": -93.0829940761676,
+                "frequency_hz": 225,
+                "phase_deg": 93.81860692173979
+              }
+            ],
+            "clipping": {
+              "detected": false,
+              "peak_ratio": 0.002044677734375,
+              "peak_dbfs": -53.78750264517783
+            },
+            "stability": {
+              "ok": false,
+              "stability_score": 0.3446637977878595,
+              "frequency_span_hz": 0,
+              "magnitude_span_db": 3.932017213272843,
+              "sample_count": 4
+            },
+            "updated_at_ms": 1780579825177
+          },
+          "target_tone_estimate": null,
+          "target_tone_telemetry": null,
+          "raw_audio_capture": {
+            "ok": true,
+            "capture_id": "raw_20260604-132948_bf4f8b10",
+            "label": "authority_0_06_140hz",
+            "sample_rate": 48000,
+            "sample_count": 19200,
+            "target_sample_count": 19200,
+            "started_at_ms": 1780579789055,
+            "completed_at_ms": 1780579790146,
+            "uploading": false,
+            "uploaded": true,
+            "error": null,
+            "armed": false
+          }
+        },
+        "server_url": "http://127.0.0.1:8765",
+        "revision": 151,
+        "updated_utc": "2026-06-04T13:30:25Z"
+      }
+    },
+    {
+      "step": "preflight",
+      "ok": true,
+      "adb_path": "/home/user/Library/Android/sdk/platform-tools/adb",
+      "server_url": "http://127.0.0.1:8765",
+      "checks": [
+        {
+          "name": "adb available",
+          "ok": true,
+          "detail": "/home/user/Library/Android/sdk/platform-tools/adb"
+        },
+        {
+          "name": "adb device",
+          "ok": true,
+          "detail": "PHONE_SERIAL         device usb:1-1 product:lucye_global_com model:LG_H870 device:lucye transport_id:11"
+        },
+        {
+          "name": "adb reverse",
+          "ok": true,
+          "detail": "ok"
+        },
+        {
+          "name": "phone foreground",
+          "ok": true,
+          "detail": "mFocusedApp=Token{6865f0 ActivityRecord{5ab2e33 u0 com.anonymous.phonenoisesource/.MainActivity t129 f}} | mCurrentFocus=null | mFocusedApp=AppWindowToken{d02f7c8 token=Token{4343ae5 ActivityRecord{ca019dc u0 com.anonymous.phonenoisesource/.MainActivity t129}}}"
+        },
+        {
+          "name": "phone heartbeat",
+          "ok": true,
+          "detail": "screen='phone-noise-source', connection_state='connected', updated_utc='2026-06-04T13:30:25Z'"
+        }
+      ]
+    }
+  ],
+  "ok": true,
+  "artifacts": {
+    "setup_report": "runs/phone_sine_null_sweep/20260604-133022_phone_sine_null_sweep/prep/20260604-133023_phone_testbed_setup/setup_report.json",
+    "phone_server_log": "phone_server.log",
+    "phone_metro_log": "phone_metro.log"
+  },
+  "created_utc": "2026-06-04T13:30:25Z"
+}
