@@ -3,8 +3,11 @@ import math
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import scripts.run_phone_solve as phone_solve
 from scripts.run_phone_solve import control_loop
 from src.phasor_control import AntiToneCommand, PhasorController
 
@@ -56,3 +59,10 @@ def test_control_loop_does_nothing_without_a_shared_clock() -> None:
 
     assert applied == []
     assert {h["reason"] for h in history} == {"no_shared_clock_telemetry"}
+
+
+def test_rejects_source_and_anti_on_the_same_output(monkeypatch) -> None:
+    monkeypatch.setattr(phone_solve, "resolve_sounddevice_output_device_spec", lambda spec, role: (3, "JBL Flip 5"))
+
+    with pytest.raises(RuntimeError, match="same physical output"):
+        phone_solve.resolve_output_devices("JBL Flip 5", "3")

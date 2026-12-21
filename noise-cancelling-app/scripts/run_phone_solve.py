@@ -25,7 +25,12 @@ from src.phasor_control import (
     PhasorController,
     measurement_from_telemetry,
 )
-from src.phone_noise_lab import build_mic_meter_command, fetch_phone_heartbeat, post_phone_command
+from src.phone_noise_lab import (
+    build_mic_meter_command,
+    fetch_phone_heartbeat,
+    post_phone_command,
+    resolve_sounddevice_output_device_spec,
+)
 
 
 def control_loop(
@@ -72,6 +77,17 @@ def control_loop(
     return history
 
 
+def resolve_output_devices(source_spec: str, anti_spec: str) -> tuple[int, int]:
+    source_index, source_name = resolve_sounddevice_output_device_spec(source_spec, role="source")
+    anti_index, anti_name = resolve_sounddevice_output_device_spec(anti_spec, role="anti")
+    if source_index == anti_index:
+        raise RuntimeError(
+            "source and anti output devices resolve to the same physical output: "
+            f"{source_spec!r} and {anti_spec!r} are both {source_index}:{source_name or anti_name}"
+        )
+    return source_index, anti_index
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--source-output-device", required=True)
@@ -95,12 +111,11 @@ def main() -> None:
     source = ToneState(args.frequency_hz, 0.0, 0.0)
     anti = ToneState(args.frequency_hz, 0.0, 0.0)
 
-    def device(name: str) -> int | str:
-        return int(name) if name.isdigit() else name
+    source_index, anti_index = resolve_output_devices(args.source_output_device, args.anti_output_device)
 
-    def stream(name: str, state: ToneState, sample_rate: int) -> sd.OutputStream:
+    def stream(device_index: int, state: ToneState, sample_rate: int) -> sd.OutputStream:
         return sd.OutputStream(
-            device=device(name),
+            device=device_index,
             channels=2,
             samplerate=sample_rate,
             dtype="float32",
@@ -121,7 +136,7 @@ def main() -> None:
     post_phone_command(
         args.server_url, build_mic_meter_command(True, target_tone_frequency_hz=args.frequency_hz)
     )
-    with stream(args.source_output_device, source, 44_100), stream(args.anti_output_device, anti, 48_000):
+    with stream(source_index, source, 44_100), stream(anti_index, anti, 48_000):
         source.set(args.frequency_hz, args.source_amplitude, 0.0)
         history = control_loop(
             controller,
