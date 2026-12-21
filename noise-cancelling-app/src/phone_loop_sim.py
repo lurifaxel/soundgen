@@ -32,7 +32,7 @@ class LoopConfig:
     anti_offset_hz: float = 0.001  # anti speaker clock against the phone clock
     noise_rms: float = 0.0005  # noise in one measured phasor
     window_sec: float = 1.0
-    update_interval_sec: float = 1.5  # command delay plus one full window
+    update_interval_sec: float = 4.0  # the runner waits for a window recorded after its command
     stale_probability: float = 0.1
     shared_clock: bool = True  # False: each window's phase starts at a random point
     duration_sec: float = 120.0

@@ -21,6 +21,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 from run_phone_quiet_spot_search import SineCallback, ToneState, sd
 from src.phasor_control import (
     AntiToneCommand,
+    Measurement,
     PhasorConfig,
     PhasorController,
     measurement_from_telemetry,
@@ -40,26 +41,53 @@ def control_loop(
     *,
     steps: int,
     settle_sec: float,
+    margin_sec: float = 2.0,
+    poll_sec: float = 0.25,
+    max_polls: int = 20,
     sleep: Callable[[float], None] = time.sleep,
 ) -> list[dict]:
+    """Run the controller on readings recorded entirely after its last command.
+
+    A reading may already be old when it arrives, so after each command the loop notes
+    where the newest window ends and only accepts one that starts `margin_sec` later.
+    That margin must cover the age of a reading plus the speaker's output delay.
+    """
+
+    def read_window() -> tuple[Measurement | None, float, float]:
+        telemetry = read_telemetry()
+        measurement = measurement_from_telemetry(telemetry)
+        if measurement is None:
+            return None, 0.0, 0.0
+        half = float(telemetry["window_sec"]) / 2.0
+        return measurement, measurement.time_sec - half, measurement.time_sec + half
+
     history: list[dict] = []
-    last_time = None
+    mark, _, newest_end = read_window()
     for step in range(steps):
-        # Long enough for the command to be heard and then fill a whole phone window.
         sleep(settle_sec)
-        measurement = measurement_from_telemetry(read_telemetry())
+        measurement, start, _ = read_window()
+        polls = 0
+        while (
+            measurement is not None
+            and mark is not None
+            and measurement.clock_id == mark.clock_id
+            and start < newest_end + margin_sec
+            and polls < max_polls
+        ):
+            sleep(poll_sec)
+            polls += 1
+            measurement, start, _ = read_window()
         if measurement is None:
             history.append({"step": step, "reason": "no_shared_clock_telemetry"})
             continue
-        fresh = last_time is None or measurement.time_sec - last_time >= settle_sec / 2
-        if not fresh and measurement.time_sec >= last_time:
+        if mark is not None and measurement.clock_id == mark.clock_id and start < newest_end + margin_sec:
             history.append({"step": step, "reason": "stale"})
             continue
-        last_time = measurement.time_sec
         source_level = controller.source_level
         tracking = controller.state == "track"
         command = controller.update(measurement)
         apply_command(command)
+        mark, _, newest_end = read_window()
         level = abs(measurement.phasor)
         history.append(
             {
@@ -99,6 +127,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--max-anti-amplitude", type=float, default=0.06)
     parser.add_argument("--steps", type=int, default=40)
     parser.add_argument("--settle-sec", type=float, default=1.8)
+    parser.add_argument("--margin-sec", type=float, default=2.0, help="reading age plus output delay")
     parser.add_argument("--run-root", default=str(ROOT / "runs" / "phone_solve"))
     return parser.parse_args()
 
@@ -144,6 +173,7 @@ def main() -> None:
             apply_command,
             steps=args.steps,
             settle_sec=args.settle_sec,
+            margin_sec=args.margin_sec,
         )
 
     run_dir = Path(args.run_root) / datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")

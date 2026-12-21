@@ -66,3 +66,38 @@ def test_rejects_source_and_anti_on_the_same_output(monkeypatch) -> None:
 
     with pytest.raises(RuntimeError, match="same physical output"):
         phone_solve.resolve_output_devices("JBL Flip 5", "3")
+
+
+def test_control_loop_waits_for_a_window_recorded_after_the_command() -> None:
+    # The phone's newest reading can be old, so it may predate the last command.
+    age_sec, window_sec, clock = 1.5, 1.0, {"now": 10.0}
+    applied_at: list[float] = [0.0]
+    used_window_starts: list[tuple[float, float]] = []
+
+    def read_telemetry():
+        end = clock["now"] - age_sec
+        return {
+            "reference_phase_deg": 0.0,
+            "magnitude_dbfs": -34.0,
+            "window_start_sample": round((end - window_sec) * 8000),
+            "window_sample_rate_hz": 8000,
+            "window_sec": window_sec,
+            "sample_clock_id": "a",
+        }
+
+    class Recorder(PhasorController):
+        def update(self, measurement):
+            used_window_starts.append((measurement.time_sec - window_sec / 2, applied_at[-1]))
+            return super().update(measurement)
+
+    control_loop(
+        Recorder(),
+        read_telemetry,
+        lambda _command: applied_at.append(clock["now"]),
+        steps=8,
+        settle_sec=1.8,
+        sleep=lambda seconds: clock.update(now=clock["now"] + seconds),
+    )
+
+    assert used_window_starts
+    assert all(start >= applied for start, applied in used_window_starts)

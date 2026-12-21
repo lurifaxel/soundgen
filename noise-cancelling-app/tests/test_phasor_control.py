@@ -29,7 +29,7 @@ def test_cancels_whatever_the_speaker_path_phase_is(path_phase_deg: float) -> No
 
 
 def test_follows_clock_drift() -> None:
-    assert _median_over_seeds(source_offset_hz=0.02, anti_offset_hz=-0.01) > 10.0
+    assert _median_over_seeds(source_offset_hz=0.008, anti_offset_hz=-0.002) > 10.0
 
 
 def test_without_a_shared_clock_it_cannot_cancel() -> None:

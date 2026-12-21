@@ -29,7 +29,8 @@ the speaker produced the requested tone.
 
 A new controller solves for the anti-tone instead of searching for it. In a
 [simulation](src/phone_loop_sim.py) of the phone loop it reduces the tone by about 30 dB, given
-a shared clock, a quiet microphone and slow drift. That is a model, not a measurement.
+a shared clock, a quiet microphone and speaker clocks within about 0.01 Hz of each other. It
+fails when they are further apart. That is a model, not a measurement.
 See the [decision record](docs/adrs/0002-phasor-controller.md).
 
 ## Quick start (no hardware needed)
