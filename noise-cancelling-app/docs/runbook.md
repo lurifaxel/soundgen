@@ -578,7 +578,13 @@ An agent can repeatedly:
 3. run `python tests/optimize_sim.py`,
 4. compare best reduction metrics over time.
 
-Important: realtime cancellation and offline simulation now share the same adaptive controller implementation in `src/adaptive_controller.py`, so simulation-driven improvements directly apply to live dynamic cancellation behavior.
+Important: the live modes and the offline simulator do not share one adaptive controller, so a simulation result does not carry over to live cancellation by itself.
+
+| Path | Adaptive controller |
+| --- | --- |
+| `phone_reference` mode | `src/adaptive_controller.py` |
+| `realtime` mode | `nlms`, `rls` and `ap` use `src/padasip_controller.py`; other values use a loop inside `src/noise_canceller.py` |
+| offline simulation | `padasip_*` values use `src/padasip_controller.py`; `builtin` uses a filtered-x loop inside `src/anc_simulation.py` |
 
 ## Theory artifact (beginner-friendly)
 
