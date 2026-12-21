@@ -1,8 +1,9 @@
 """Shared pytest configuration.
 
 Some tests replay measurements captured on the real hardware rig. Those files live
-under ``runs/``, which is not committed, so the tests are marked ``recordings`` and
-skip on a machine that does not have them.
+under ``runs/``. That directory is ignored by Git, so the few files the tests need
+were added with ``git add -f``. Tests are marked ``recordings`` and skip if a file
+is missing.
 """
 
 from pathlib import Path

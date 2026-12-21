@@ -40,8 +40,8 @@ python -m pytest
 
 On Linux, install PortAudio and Tk first (`apt install libportaudio2 python3-tk`).
 
-Some tests replay recordings from the hardware rig. Those recordings are not in the repository,
-so the tests are skipped when the files are missing.
+Some tests replay recordings from the hardware rig. The ones they need are committed under
+`runs/`. Two further tests need a connected phone and are skipped by default.
 
 ## Running on hardware
 
