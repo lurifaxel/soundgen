@@ -534,6 +534,21 @@ Artifacts are saved under `runs/<timestamp>/`:
 - Start with stable single-frequency tone before broader-band ambitions.
 - The phone-source app is intended to be opened on the phone and pointed at the Mac server URL on the local Wi-Fi network.
 
+## Solve-and-track controller
+
+This controller measures the source, plays one small probe tone, solves for the anti-tone and then tracks drift. It needs the current phone app (reload it with `scripts/reload_phone_testbed.py`). It has not been run on hardware yet, so start with low amplitudes.
+
+```bash
+python scripts/prepare_phone_testbed.py
+python scripts/run_phone_solve.py \
+  --source-output-device "JBL Flip 5" \
+  --anti-output-device "MacBook Pro Speakers"
+```
+
+The report is written under `runs/phone_solve/`. To compare changes without hardware, run `python src/phone_loop_sim.py`.
+
+Before the first run, record the phone mic with only the source playing, then only the anti-tone, and check that both show a single peak at the requested frequency.
+
 ## Simulation + test loop (train → evaluate → improve)
 
 To make ANC logic improvement repeatable and automatable without depending on physical hardware every run, this repo now includes an offline simulator and test suite.

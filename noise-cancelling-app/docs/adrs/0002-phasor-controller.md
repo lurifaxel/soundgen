@@ -1,0 +1,31 @@
+# 0002: Solve for the anti-tone on a shared sample clock
+
+Status: accepted, not yet run on hardware. Date: 2026-12-21.
+
+## Context
+
+- The tone generator restarted its phase at every audio block, so the source and
+  anti-tone came out at different frequencies (172 Hz and 188 Hz in the committed
+  recordings). Earlier search results therefore say nothing about what is achievable.
+- The phone measured phase from the start of each window, so phases from two windows
+  could not be compared.
+- The controller searched over amplitude and phase instead of using the measured
+  effect of its own output.
+
+## Decision
+
+- The phone counts samples continuously and reports phase relative to sample 0.
+- `src/phasor_control.py` fits the source's drift, probes once to get the speaker
+  path, solves for the anti-tone, then corrects it and its frequency.
+- `src/phone_loop_sim.py` models delay, window averaging, noise, stale readings and
+  two speaker clocks, so changes can be compared before using the rig.
+
+## Consequences
+
+- The phone app must be updated before `scripts/run_phone_solve.py` can run.
+- One tone only, in a fixed geometry.
+- In simulation the controller fails when the anti-tone clock is about 0.1 Hz from the
+  source clock, and cannot cancel without the shared clock.
+- A dropped audio buffer on the phone would shift the sample count unnoticed. The
+  controller would see a jump and recalibrate.
+- The older search and tracker scripts are kept but not updated to use this.

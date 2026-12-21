@@ -5,6 +5,9 @@ Some items below are from older LG_H870 phone-tone or phone-reference experiment
 
 ## Current Learnings
 
+- **Read first:** every phone rig measurement made before 2026-12-21 used a tone generator that restarted its phase at each audio block. The source played at 172 Hz and the anti-tone at 188 Hz instead of 180 Hz. Treat the reduction figures, preferred phases and geometry conclusions below as invalid.
+- Check that a speaker produces the requested frequency before tuning anything against it.
+
 - The experiment note for each run stays in `docs/experiments/YYYY-MM-DD_HH-MM_<slug>.md`.
 - The skill should stay generic; specific findings belong here or in the relevant experiment note.
 - A one-shot experiment wrapper is only reliable if it knows the experiment output root it should inspect afterward. If it guesses the wrong root, it can read a stale report from another family and make the run look inconsistent.

@@ -16,17 +16,21 @@ flowchart LR
 
 ## Status
 
-Meaningful noise cancellation is **not** achieved yet.
+Meaningful noise cancellation has **not** been shown on hardware.
 
-| What | Result |
-| --- | --- |
-| Best repeatable tone reduction on hardware (180 Hz sweep) | about 5 dB, against a 6 dB target |
-| Longer holds | unstable; some made the tone much louder |
-| Promising single runs (for example 9.3 dB) | did not survive a retest |
+The hardware results so far are not valid. A bug in the tone generator restarted the phase at
+every audio block, so a 180 Hz source played at 172 Hz and the anti-tone at 188 Hz. Two different
+notes cannot cancel. Reductions seen in those runs (up to about 9 dB in single runs, about 5 dB
+repeatably) say nothing about what the rig can do. The bug is fixed and tested; the rig has not
+been rerun since.
 
-Much of the work went into not believing results too early: rejecting stale telemetry, comparing
-each candidate with a source-only control window, and retesting winners. See the
-[experiment lessons](docs/experiments/lessons.md).
+It went unnoticed because the checks compared one measurement with another and never checked that
+the speaker produced the requested tone.
+
+A new controller solves for the anti-tone instead of searching for it. In a
+[simulation](src/phone_loop_sim.py) of the phone loop it reduces the tone by about 30 dB, given
+a shared clock, a quiet microphone and slow drift. That is a model, not a measurement.
+See the [decision record](docs/adrs/0002-phasor-controller.md).
 
 ## Quick start (no hardware needed)
 
@@ -34,7 +38,7 @@ each candidate with a source-only control window, and retesting winners. See the
 python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-python src/anc_simulation.py --seed 123   # offline simulator
+python src/phone_loop_sim.py              # simulate the phone loop
 python -m pytest
 ```
 
