@@ -34,3 +34,10 @@ Status: accepted. Date: 2026-12-21. First run on hardware 2026-12-22 at 180 Hz, 
 - A dropped audio buffer on the phone would shift the sample count unnoticed. The
   controller would see a jump and recalibrate.
 - The older search and tracker scripts are kept but not updated to use this.
+
+## Addition: several tones
+
+`HarmonicController` runs one controller per tone and splits the amplitude limit between
+them. The phone reports the extra tones from the same window as the main one. A tone the
+source barely produces is left alone. A given clock difference in parts per million is a
+larger difference in hertz on a higher tone, so overtones are lost before the main tone.

@@ -296,6 +296,7 @@ def build_mic_meter_command(
     mic_config: dict[str, object] | None = None,
     raw_capture: dict[str, object] | None = None,
     target_tone_frequency_hz: float | None = None,
+    extra_tone_frequencies_hz: list[float] | None = None,
 ) -> dict[str, object]:
     kind = "enable_mic_meter" if enabled else "disable_mic_meter"
     return {
@@ -305,6 +306,7 @@ def build_mic_meter_command(
         "mic_config": mic_config if isinstance(mic_config, dict) else None,
         "raw_capture": raw_capture if isinstance(raw_capture, dict) else None,
         "target_tone_frequency_hz": float(target_tone_frequency_hz) if isinstance(target_tone_frequency_hz, (int, float)) else None,
+        "extra_tone_frequencies_hz": [float(value) for value in extra_tone_frequencies_hz or []],
         "created_utc": utc_timestamp(),
     }
 

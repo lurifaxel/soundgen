@@ -72,6 +72,11 @@ function micMeterToneFrequencyHz(command) {
   return null;
 }
 
+function extraToneFrequenciesHz(command) {
+  const values = Array.isArray(command?.extra_tone_frequencies_hz) ? command.extra_tone_frequencies_hz : [];
+  return values.map(Number).filter((value) => Number.isFinite(value) && value > 0);
+}
+
 function mediaVolumeStepsFromMin(command) {
   if (!isMediaVolumeCommand(command)) {
     return null;
@@ -395,6 +400,7 @@ function MicRecorderHost({
     audioSource,
     micConfig,
     targetToneFrequencyHz,
+    extraToneFrequencies,
     serverUrl,
     onStatus,
     setLocalStatus,
@@ -537,6 +543,19 @@ function MicRecorderHost({
                     windowStartSample,
                     analysisSampleRate,
                   ),
+                  extra_tones: extraToneFrequencies.map((frequency) => {
+                    const estimate = estimateToneCandidate(analysisSamples, analysisSampleRate, frequency);
+                    return {
+                      frequency_hz: frequency,
+                      magnitude_dbfs: estimate.magnitude_dbfs,
+                      reference_phase_deg: referencePhaseDeg(
+                        estimate.phase_deg,
+                        frequency,
+                        windowStartSample,
+                        analysisSampleRate,
+                      ),
+                    };
+                  }),
                   stability: computeStability(history),
                   updated_at_ms: Date.now(),
                 };
@@ -709,7 +728,7 @@ function MicRecorderHost({
       }, [micStream, micConfig?.audio_source]);
 }
 
-function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureConfig, rawCaptureConfigKey, micConfig }) {
+function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, extraToneFrequencies, rawCaptureConfig, rawCaptureConfigKey, micConfig }) {
   const [localStatus, setLocalStatus] = useState({
     ok: false,
     rms_dbfs: -120,
@@ -990,6 +1009,7 @@ function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureC
         audioSource={micConfig?.audio_source || "default"}
         micConfig={micConfig}
         targetToneFrequencyHz={targetToneFrequencyHz}
+        extraToneFrequencies={extraToneFrequencies}
         serverUrl={serverUrl}
         onStatus={onStatus}
         setLocalStatus={setLocalStatus}
@@ -1516,6 +1536,7 @@ export default function App() {
 
   const stateSummary = currentState?.current_command || null;
   const targetToneFrequencyHz = micMeterToneFrequencyHz(currentState?.current_command);
+  const extraToneFrequencies = extraToneFrequenciesHz(currentState?.current_command);
   const rawCaptureConfig = isMicMeterCommand(currentState?.current_command)
     ? normalizeRawCaptureConfig(currentState.current_command.raw_capture)
     : null;
@@ -1635,6 +1656,7 @@ export default function App() {
               onStatus={setMicStatus}
               serverUrl={serverUrl}
               targetToneFrequencyHz={targetToneFrequencyHz}
+              extraToneFrequencies={extraToneFrequencies}
               rawCaptureConfig={rawCaptureConfig}
               rawCaptureConfigKey={rawCaptureConfigKey}
               micConfig={micConfig}

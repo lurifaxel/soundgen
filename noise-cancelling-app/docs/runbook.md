@@ -549,6 +549,20 @@ The report is written under `runs/phone_solve/`. To compare changes without hard
 
 Before the first run, record the phone mic with only the source playing, then only the anti-tone, and check that both show a single peak at the requested frequency.
 
+## A hum with overtones
+
+`scripts/run_phone_solve_harmonics.py` cancels several tones at once, one solver per tone. It plays the hum itself. It needs the phone app from the same commit (reload it with `scripts/reload_phone_testbed.py`). It has not been run on hardware yet.
+
+```bash
+python scripts/run_phone_solve_harmonics.py \
+  --source-output-device "JBL Flip 6" \
+  --anti-output-device "MacBook Pro Speakers" \
+  --frequencies-hz 180,360,540 \
+  --verify
+```
+
+`--verify` holds the result and records raw phone audio with the anti-tone on, off and on. If the phone server runs from another checkout, pass `--server-root`. To simulate, run `python src/harmonic_sim.py`.
+
 ## Simulation + test loop (train → evaluate → improve)
 
 To make ANC logic improvement repeatable and automatable without depending on physical hardware every run, this repo now includes an offline simulator and test suite.

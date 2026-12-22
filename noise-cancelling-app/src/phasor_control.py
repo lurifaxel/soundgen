@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import cmath
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
@@ -49,6 +49,7 @@ class PhasorConfig:
     min_probe_change: float = 0.2  # probe must move the phasor by this fraction of the source
     recalibrate_ratio: float = 0.7  # residual above this fraction of the source is failure
     recalibrate_after: int = 3  # consecutive failing readings before starting over
+    min_source_level: float = 0.0  # leave a tone alone if the source is quieter than this
 
 
 def demodulate(samples: np.ndarray, sample_rate: int, frequency_hz: float, start_sample: int = 0) -> complex:
@@ -117,11 +118,16 @@ class PhasorController:
             self.baseline.append(measurement)
             if len(self.baseline) >= self.config.baseline_windows:
                 self._fit_source()
+                if self.source_level < self.config.min_source_level:
+                    self.state, self.reason = "idle", "source_too_quiet"
+                    return self.command()
                 self.knob = complex(self.config.probe_amplitude)
                 self.state, self.reason = "probe", "probing"
             return self.command()
         dt = measurement.time_sec - previous.time_sec
 
+        if self.state == "idle":
+            return self.command()
         if self.state == "probe":
             predicted = self._source_at(measurement.time_sec)
             change = measurement.phasor - predicted
@@ -162,3 +168,37 @@ class PhasorController:
         if magnitude <= self.config.max_amplitude:
             return value
         return value * (self.config.max_amplitude / magnitude)
+
+
+def tone_measurements(telemetry: dict[str, Any] | None, count: int) -> list[Measurement] | None:
+    """Read the target tone and the extra tones, which share one window.
+
+    Returns None unless the phone reported all `count` tones.
+    """
+    if not isinstance(telemetry, dict):
+        return None
+    extra = telemetry.get("extra_tones") or []
+    if len(extra) != count - 1:
+        return None
+    readings = [measurement_from_telemetry({**telemetry, **tone}) for tone in [{}, *extra]]
+    return None if any(reading is None for reading in readings) else readings
+
+
+class HarmonicController:
+    """One PhasorController per tone, for a hum with overtones.
+
+    Tones a few hertz or more apart do not disturb each other's one-second readings,
+    so each can be solved on its own. All tones share the amplitude limit.
+    """
+
+    def __init__(self, count: int, config: PhasorConfig | None = None) -> None:
+        config = config or PhasorConfig()
+        per_tone = replace(
+            config,
+            max_amplitude=config.max_amplitude / count,
+            probe_amplitude=min(config.probe_amplitude, config.max_amplitude / count),
+        )
+        self.tones = [PhasorController(per_tone) for _ in range(count)]
+
+    def update(self, measurements: list[Measurement]) -> list[AntiToneCommand]:
+        return [tone.update(reading) for tone, reading in zip(self.tones, measurements, strict=True)]

@@ -34,6 +34,59 @@ from src.phone_noise_lab import (
 )
 
 
+class WindowReader:
+    """Return readings recorded entirely after the last command."""
+
+    def __init__(
+        self,
+        read_telemetry: Callable[[], dict | None],
+        *,
+        margin_sec: float,
+        poll_sec: float = 0.25,
+        max_polls: int = 20,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self.read_telemetry = read_telemetry
+        self.margin_sec = margin_sec
+        self.poll_sec = poll_sec
+        self.max_polls = max_polls
+        self.sleep = sleep
+        self.mark: Measurement | None = None
+        self.newest_end = 0.0
+
+    def _read(self) -> tuple[Measurement | None, float, float, dict | None]:
+        telemetry = self.read_telemetry()
+        measurement = measurement_from_telemetry(telemetry)
+        if measurement is None:
+            return None, 0.0, 0.0, telemetry
+        half = float(telemetry["window_sec"]) / 2.0
+        return measurement, measurement.time_sec - half, measurement.time_sec + half, telemetry
+
+    def mark_command(self) -> None:
+        self.mark, _, self.newest_end, _ = self._read()
+
+    def _too_early(self, measurement: Measurement, start: float) -> bool:
+        return (
+            self.mark is not None
+            and measurement.clock_id == self.mark.clock_id
+            and start < self.newest_end + self.margin_sec
+        )
+
+    def next_window(self) -> tuple[str | None, dict | None]:
+        """Return (None, telemetry), or (reason, None) if there is no usable reading."""
+        measurement, start, _, telemetry = self._read()
+        polls = 0
+        while measurement is not None and self._too_early(measurement, start) and polls < self.max_polls:
+            self.sleep(self.poll_sec)
+            polls += 1
+            measurement, start, _, telemetry = self._read()
+        if measurement is None:
+            return "no_shared_clock_telemetry", None
+        if self._too_early(measurement, start):
+            return "stale", None
+        return None, telemetry
+
+
 def control_loop(
     controller: PhasorController,
     read_telemetry: Callable[[], dict | None],
@@ -53,41 +106,21 @@ def control_loop(
     That margin must cover the age of a reading plus the speaker's output delay.
     """
 
-    def read_window() -> tuple[Measurement | None, float, float]:
-        telemetry = read_telemetry()
-        measurement = measurement_from_telemetry(telemetry)
-        if measurement is None:
-            return None, 0.0, 0.0
-        half = float(telemetry["window_sec"]) / 2.0
-        return measurement, measurement.time_sec - half, measurement.time_sec + half
-
     history: list[dict] = []
-    mark, _, newest_end = read_window()
+    reader = WindowReader(read_telemetry, margin_sec=margin_sec, poll_sec=poll_sec, max_polls=max_polls, sleep=sleep)
+    reader.mark_command()
     for step in range(steps):
         sleep(settle_sec)
-        measurement, start, _ = read_window()
-        polls = 0
-        while (
-            measurement is not None
-            and mark is not None
-            and measurement.clock_id == mark.clock_id
-            and start < newest_end + margin_sec
-            and polls < max_polls
-        ):
-            sleep(poll_sec)
-            polls += 1
-            measurement, start, _ = read_window()
-        if measurement is None:
-            history.append({"step": step, "reason": "no_shared_clock_telemetry"})
+        reason, telemetry = reader.next_window()
+        if reason:
+            history.append({"step": step, "reason": reason})
             continue
-        if mark is not None and measurement.clock_id == mark.clock_id and start < newest_end + margin_sec:
-            history.append({"step": step, "reason": "stale"})
-            continue
+        measurement = measurement_from_telemetry(telemetry)
         source_level = controller.source_level
         tracking = controller.state == "track"
         command = controller.update(measurement)
         apply_command(command)
-        mark, _, newest_end = read_window()
+        reader.mark_command()
         level = abs(measurement.phasor)
         history.append(
             {
