@@ -6,10 +6,10 @@
 - Scope: Pixel 10 microphone, "Huset JBL Flip 6" noise, MacBook speaker anti-noise, nothing moved
 
 ## What We Know
-- Single tones from 80 to 500 Hz drop 14 to 45 dB in raw audio.
+- Single tones from 80 to 500 Hz drop 17 to 47 dB in raw audio.
 - Four unknown tones at once: 25 to 26 dB over 50 to 2000 Hz.
 - A hum with four harmonics and hiss: 25 to 28 dB at a moderate level, held for ten minutes; 12 to 14 dB at about twice that level, limited by MacBook bass at 100 Hz.
-- A level and time change in the noise is corrected in 5 to 30 s; some tones occasionally recalibrate, more so with the faster loop. New tones can be added while running.
+- A level and time change in the noise is corrected in about 10 s without recalibrating (two runs with the final settings). New tones can be added while running.
 - Intermittent room noise is left alone.
 
 ## What Seems Non-Viable
@@ -39,7 +39,7 @@ Record 8 s, detect tones, measure each tone's level and phase on the phone's sam
 3. Use both MacBook speaker channels, or a second mic position, for a larger quiet area.
 
 ## What To Change
-- Make the test suite independent of a running phone server.
+- Measure the speakers' actual output limit per frequency and keep tones within it.
 
 ## What Not To Spend Time On
 - Amplitude and phase grid searches.

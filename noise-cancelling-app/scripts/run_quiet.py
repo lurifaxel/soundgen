@@ -244,7 +244,9 @@ def main() -> None:
 
         def new_controller() -> PhasorController:
             return PhasorController(
-                PhasorConfig(probe_amplitude=args.probe_amplitude, max_amplitude=args.max_anti_amplitude))
+                PhasorConfig(probe_amplitude=args.probe_amplitude, max_amplitude=args.max_anti_amplitude,
+                             # Readings come about every 3 s here; give a correction time to show.
+                             recalibrate_after=5))
 
         controllers = [new_controller() for _ in frequencies]
 

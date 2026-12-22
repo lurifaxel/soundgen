@@ -3,7 +3,7 @@
 ## Status
 - `done`
 - Start time: 2026-12-22:18-33-00
-- End time:   2026-12-22:19-39-00
+- End time:   2026-12-22:19-48-00
 
 - four-tone run: 2 min 30 s
 - hum runs, including one spoiled run: about 25 min
@@ -64,6 +64,8 @@ Changing the hum mid-run (1.5 times louder and shifted in time): the first versi
 Ten-minute hold on the half-level hum (`20261222-192619`): no tone restarted calibration, and the 50 to 2000 Hz level was 26.7 dB down at the end. Telemetry median reduction per tone 29 to 46 dB, 5th percentile 21 to 32 dB.
 
 Faster loop (`--settle-sec 0.6 --margin-sec 1.0`, now the default), two runs on the half-level hum (`20261222-193203`, `20261222-193856`): solved in about 20 s instead of 40; 28.5 and 22.9 dB down after holding 40 s and 240 s; no restarts while holding. After the mid-run change the first recovered without restarts in about 10 s; in the second, the 200 and 300 Hz tones restarted once and took about 30 s.
+
+With five failing readings required before a restart (now set in `run_quiet.py`), two further runs (`20261222-194515` louder by 1.5, `20261222-194802` quieter by 0.6) corrected every tone in about 10 s without restarting.
 
 One run is excluded (`20261222-184557`): a test suite sent commands to the live phone server during it, and the phone gave no readings for 54 s.
 

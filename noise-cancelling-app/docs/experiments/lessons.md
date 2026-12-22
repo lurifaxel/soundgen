@@ -8,7 +8,7 @@ Some items below are from older LG_H870 phone-tone or phone-reference experiment
 - 2026-12-22: `run_quiet.py` finds and cancels steady tones without being told them: 25 to 28 dB over 50 to 2000 Hz for a moderate hum, held for ten minutes (Pixel 10 / JBL Flip 6 / MacBook, one mic position).
 - The MacBook speakers run out of bass near 100 Hz; a tone the anti speaker cannot match limits the whole result. Lower the test noise before blaming the controller.
 - Quiet room noise here is not steady enough to cancel. The controller must stay silent then; the first version made it louder.
-- The test suite talks to a live phone server on port 8765. Never run it during a hardware run.
+- Tests are blocked from the live phone server (`tests/conftest.py`) since a test run once spoiled a hardware run.
 - 2026-12-22, Pixel 10 / "Huset JBL Flip 6" / MacBook: the two speakers differ by about 0.001 Hz, and `run_phone_solve.py` cancels a steady 180 Hz tone at the phone by about 35 dB (raw audio). Spatial extent is untested.
 - Confirm a solver's telemetry reduction with raw audio, anti on/off/on while the source keeps playing (`scripts/verify_phone_solve.py`). A source that stopped would also look like a large reduction.
 - **Read first:** every phone rig measurement made before 2026-12-21 used a tone generator that restarted its phase at each audio block. The source played at 172 Hz and the anti-tone at 188 Hz instead of 180 Hz. Treat the reduction figures, preferred phases and geometry conclusions below as invalid.

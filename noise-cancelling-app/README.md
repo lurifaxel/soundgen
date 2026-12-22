@@ -22,7 +22,7 @@ is not told the frequencies. Figures are from raw phone audio, anti-noise on aga
 
 | Noise | Reduction |
 | --- | --- |
-| One tone, 80 to 500 Hz | 14 to 45 dB |
+| One tone, 80 to 500 Hz | 17 to 47 dB |
 | Four tones at once | 25 to 26 dB overall (50 to 2000 Hz) |
 | 100 Hz hum with four harmonics and hiss, moderate level | 25 to 28 dB overall |
 | The same hum, about twice as loud | 12 to 14 dB overall |
@@ -32,7 +32,7 @@ Limits:
 - One microphone position, nothing moving. How far the quiet area extends is unmeasured.
 - Only steady tones. Hiss, speech and sudden sounds are left as they are.
 - Bass is limited by the MacBook speakers, which is why the louder hum does worse.
-- It takes about 20 s to calibrate. A change in the noise is corrected in 5 to 30 s.
+- It takes about 20 s to calibrate. A change in the noise is corrected in about 10 s.
 
 Details are in the [experiment notes](docs/experiments/2026-12-22_18-33_cancel_unknown_tones.md)
 and the decision records [0002](docs/adrs/0002-phasor-controller.md) and
