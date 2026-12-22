@@ -36,8 +36,23 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: noise-cancelling-app/requirements.txt
+          cache-dependency-path: noise-cancelling-app/requirements*.txt
       - run: pip install -r requirements.txt -r requirements-dev.txt
       - run: tools/lint.sh
-        continue-on-error: true  # until the restructure lands
       - run: python -m pytest -q -rs
+
+  phone-app-lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: noise-cancelling-app/mobile/phone-noise-source
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: noise-cancelling-app/mobile/phone-noise-source/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npm run lint
