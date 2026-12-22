@@ -24,10 +24,14 @@ def control_tones(
     spacing_sec: float = 0.2,
     poll_sec: float = 0.03,
     stop: Callable[[], bool] = lambda: False,
+    on_step: Callable[[list[dict]], None] = lambda tones: None,
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
 ) -> list[dict]:
-    """Cancel for `duration_sec` or until `stop()`. Return what was seen at each step."""
+    """Cancel for `duration_sec` or until `stop()`. Return what was seen at each step.
+
+    `on_step` hears about each step as it happens, one entry per tone.
+    """
     follower = _Follower(controllers, read_telemetry, apply_command, margin_sec, spacing_sec)
     history: list[dict] = []
     began = clock()
@@ -38,7 +42,9 @@ def control_tones(
             history.append({"t": clock() - began, "reason": "no_telemetry"})
             sleep(poll_sec * 5)
         elif follower.step(current):
-            history.append({"t": clock() - began, "tones": [dict(tone) for tone in follower.latest]})
+            tones = [dict(tone) for tone in follower.latest]
+            history.append({"t": clock() - began, "tones": tones})
+            on_step(tones)
     return history
 
 

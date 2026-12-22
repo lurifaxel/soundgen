@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
 from noise_cancelling.listen.tones import find_tones
@@ -10,8 +11,17 @@ from noise_cancelling.track.anti_tones import AntiTones
 from noise_cancelling.track.follow import control_tones
 
 
-def watch(phone, anti_tones: AntiTones, args, started: float, expected: list[float]) -> dict:
-    """Run until `--watch-sec` after `started`.
+def watch(
+    phone,
+    anti_tones: AntiTones,
+    args,
+    started: float,
+    expected: list[float],
+    *,
+    stop: Callable[[], bool] = lambda: False,
+    on_step: Callable[[list[dict]], None] = lambda tones: None,
+) -> dict:
+    """Run until `--watch-sec` after `started`, or until `stop()`.
 
     `expected` are test tones switched on at `started`, so their lock time can be reported.
     """
@@ -23,11 +33,12 @@ def watch(phone, anti_tones: AntiTones, args, started: float, expected: list[flo
     result: dict = {"steps": [], "added": [], "locked_after_sec": {}}
     with ThreadPoolExecutor(max_workers=1) as pool:
         job = None
-        while time.monotonic() - started < args.watch_sec:
+        while time.monotonic() - started < args.watch_sec and not stop():
             job = job or pool.submit(listen)
             offset = time.monotonic() - started
             steps = control_tones(anti_tones.controllers, phone.tone_bank, anti_tones.apply,
-                                  margin_sec=args.margin_sec, duration_sec=args.watch_sec - offset, stop=job.done)
+                                  margin_sec=args.margin_sec, duration_sec=args.watch_sec - offset,
+                                  stop=_either(job.done, stop), on_step=on_step)
             if not anti_tones.controllers:
                 time.sleep(0.5)
             for entry in steps:
@@ -41,6 +52,10 @@ def watch(phone, anti_tones: AntiTones, args, started: float, expected: list[flo
                 if added:
                     phone.listen_for(anti_tones.frequencies)
     return result
+
+
+def _either(first: Callable[[], bool], second: Callable[[], bool]) -> Callable[[], bool]:
+    return lambda: first() or second()
 
 
 def new_tones(found: list[dict], frequencies: list[float], limit: int, min_spacing_hz: float = 8.0) -> list[float]:

@@ -29,6 +29,10 @@ def resolve_output_device(spec: int | str, *, role: str) -> tuple[int, str]:
     return matches[0]
 
 
+def output_device_names() -> list[str]:
+    return [str(d.get("name") or "") for d in sd.query_devices() if _can_play(d)]
+
+
 def open_output(device: int, sample_rate: int, callback) -> sd.OutputStream:
     return sd.OutputStream(device=device, channels=2, samplerate=sample_rate, dtype="float32", callback=callback)
 

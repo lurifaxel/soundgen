@@ -74,6 +74,13 @@ while the phone and speakers stay where they are.
 python scripts/run_quiet.py --mode reuse --source-wav hum.wav --source-peak 0.07 --max-tones 8 --hold-sec 60
 ```
 
+There is also a small window over the same thing, to pick speakers and mode and watch each
+tone's level (run the setup above first):
+
+```bash
+python scripts/run_gui.py
+```
+
 Leave out `--source-wav` to work on whatever noise is in the room. It stays silent if no tone is
 steady enough. Use `--watch-sec` to keep running and pick up tones that appear later.
 
@@ -87,7 +94,7 @@ python -m noise_cancelling.simulate       # try the control loop without hardwar
 python -m pytest
 ```
 
-On Linux, install PortAudio first (`apt install libportaudio2`).
+On Linux, install PortAudio and Tk first (`apt install libportaudio2 python3-tk`).
 
 ## The code
 

@@ -36,6 +36,12 @@ python scripts/run_quiet.py --source-wav hum.wav --source-peak 0.07 --max-tones 
 Leave out `--source-wav` to work on the noise already in the room. `--mode reuse` measures
 the speaker path first; nothing may move after that. Each run writes `runs/quiet/<time>/report.json`.
 
+Or use the window, which needs the same setup:
+
+```bash
+python scripts/run_gui.py
+```
+
 ## When something is wrong
 
 | Symptom | Do |
