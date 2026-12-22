@@ -90,3 +90,17 @@ def test_controller_stays_locked_for_half_an_hour() -> None:
 
     result = run_loop(LoopConfig(duration_sec=1800))
     assert np.percentile(result["reductions_db"][-100:], 5) > 15
+
+
+def test_controller_stays_silent_for_an_intermittent_tone() -> None:
+    controller = PhasorController()
+    levels = [0.0004, 0.00002, 0.0005, 0.00001, 0.0003, 0.00005] * 3
+    commands = [controller.update(Measurement(cmath.rect(level, 1.7 * i), 4.0 * i)) for i, level in enumerate(levels)]
+    assert all(command.amplitude == 0.0 for command in commands)
+
+
+def test_probe_is_quieter_for_a_quiet_tone() -> None:
+    controller = PhasorController()
+    for i in range(controller.config.baseline_windows):
+        command = controller.update(Measurement(0.001 + 0j, 4.0 * i))
+    assert command.amplitude == pytest.approx(0.004)

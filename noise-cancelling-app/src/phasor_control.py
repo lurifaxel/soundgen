@@ -42,7 +42,9 @@ class AntiToneCommand:
 @dataclass
 class PhasorConfig:
     baseline_windows: int = 6  # source-only readings used to fit the drift
-    probe_amplitude: float = 0.02
+    probe_amplitude: float = 0.02  # loudest probe
+    probe_per_source: float = 4.0  # quieter probe for a quiet tone: this times its level
+    max_scatter: float = 0.35  # stay silent unless the tone is this steady while listening
     max_amplitude: float = 0.18
     step_size: float = 0.8  # fraction of the remaining error removed per update
     drift_gain: float = 0.3
@@ -121,11 +123,13 @@ class PhasorController:
         if self.state == "baseline":
             self.baseline.append(measurement)
             if len(self.baseline) >= self.config.baseline_windows:
-                self._fit_source()
+                if self._fit_source() > self.config.max_scatter:
+                    self.reset("unsteady")
+                    return self.command()
                 # Tune the anti-tone to the source before probing, so the probe and
                 # everything after it are measured in the frame they will run in.
                 self.offset = self.source_drift
-                self.knob = complex(self.config.probe_amplitude)
+                self.knob = complex(min(self.config.probe_amplitude, self.config.probe_per_source * self.source_level))
                 self.state, self.reason = "probe", "probing"
             return self.command()
         dt = measurement.time_sec - previous.time_sec
@@ -179,11 +183,14 @@ class PhasorController:
         if 0.5 < abs(ratio) < 2.0 and abs(cmath.phase(ratio)) < 1.0:
             self.path *= 1.0 + self.config.path_gain * (ratio - 1.0)
 
-    def _fit_source(self) -> None:
+    def _fit_source(self) -> float:
+        """Fit level, phase and drift. Return how far the readings stray from the fit."""
         times = np.array([m.time_sec for m in self.baseline])
         phases = np.unwrap([cmath.phase(m.phasor) for m in self.baseline])
         self.source_drift, self.source_phase = (float(v) for v in np.polyfit(times, phases, 1))
         self.source_level = float(np.mean([abs(m.phasor) for m in self.baseline]))
+        strays = [abs(m.phasor - self._source_at(m.time_sec)) for m in self.baseline]
+        return float(np.sqrt(np.mean(np.square(strays))) / max(self.source_level, 1e-12))
 
     def _source_at(self, time_sec: float) -> complex:
         return cmath.rect(self.source_level, self.source_phase + self.source_drift * time_sec)
