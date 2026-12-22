@@ -8,6 +8,8 @@ is missing.
 
 from pathlib import Path
 
+import socket
+
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,3 +31,16 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
         ]
         if missing:
             item.add_marker(pytest.mark.skip(reason=f"hardware recording not available: {missing[0]}"))
+
+
+@pytest.fixture(autouse=True)
+def no_live_phone_server(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep tests away from a phone server that may be running an experiment."""
+    connect = socket.socket.connect
+
+    def guarded(self, address):
+        if isinstance(address, tuple) and address[1] == 8765:
+            raise ConnectionRefusedError("tests may not use the live phone server")
+        return connect(self, address)
+
+    monkeypatch.setattr(socket.socket, "connect", guarded)
