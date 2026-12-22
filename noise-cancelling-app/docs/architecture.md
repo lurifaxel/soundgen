@@ -1,0 +1,47 @@
+# How a tone gets cancelled
+
+A speaker next to you makes a steady tone. The MacBook plays the same tone turned upside
+down, so that the two add up to nothing at the microphone. The hard part is that the sound
+takes an unknown time, and changes level, on its way from the MacBook to the microphone.
+
+```mermaid
+flowchart TD
+    L[listen: find the tones] --> S[solve: learn the speaker path,<br>work out each anti-tone]
+    S --> P[play: put them on the speaker]
+    P --> T[track: read the result,<br>correct, take on new tones]
+    T --> P
+    T --> C[check: record with anti-tones on, off, on]
+```
+
+## Where each step is
+
+Start at [`session.py`](../noise_cancelling/session.py): `cancel_noise` is the whole run in order.
+
+| Step | Question it answers | File in `noise_cancelling/` |
+| --- | --- | --- |
+| listen | Which tones are there? | `listen/tones.py` |
+| listen | What are one tone's level and phase right now? | `listen/readings.py` |
+| solve | What should the speaker play against this tone? | `solve/controller.py` |
+| solve | How does the speaker sound at the microphone? (`--mode reuse`) | `solve/calibrate.py`, `solve/path_model.py` |
+| play | Making the sound | `play/players.py`, `play/devices.py` |
+| track | When is each tone due a correction? | `track/follow.py` |
+| track | Has a tone appeared or stopped? | `track/watch.py`, `track/anti_tones.py` |
+| check | How many decibels were gained? | `check/on_off.py`, `check/levels.py` |
+
+## Around the steps
+
+| Part | What it does |
+| --- | --- |
+| `phone/` | The phone app records and measures; `phone/client.py` is how a session asks it. |
+| `phone/server/` | A small web server on the Mac that the app talks to over the USB cable. |
+| `testbed/` | Sets up volume, cable ports, server and app before a run. `testbed/prepare.py`. |
+| `simulate.py` | The control loop against a made-up room, for trying changes without hardware. |
+
+## Two ideas to hold on to
+
+- **The phone's clock is the reference.** Every phase is measured against the phone
+  microphone's sample count, so readings taken at different times can be compared.
+- **The speaker path** is how much quieter and later a command arrives at the microphone.
+  `--mode probe` learns it per tone with a test tone. `--mode reuse` measures it once.
+
+The reasons behind these choices are in [the decision records](adrs/).

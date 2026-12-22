@@ -1,19 +1,9 @@
 from __future__ import annotations
 
-import importlib.util
-import sys
 from pathlib import Path
 from types import SimpleNamespace
 
-
-ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "scripts" / "prepare_phone_testbed.py"
-
-spec = importlib.util.spec_from_file_location("prepare_phone_testbed", SCRIPT)
-assert spec is not None and spec.loader is not None
-prepare = importlib.util.module_from_spec(spec)
-sys.modules[spec.name] = prepare
-spec.loader.exec_module(prepare)
+from noise_cancelling.testbed import prepare
 
 
 def test_restart_phone_server_starts_a_fresh_server(tmp_path: Path, monkeypatch) -> None:
@@ -45,7 +35,7 @@ def test_restart_phone_server_starts_a_fresh_server(tmp_path: Path, monkeypatch)
     monkeypatch.setattr(prepare, "find_adb", lambda: "/usr/bin/adb")
     monkeypatch.setattr(prepare, "route_macos_output", lambda *_args, **_kwargs: {"ok": True})
     monkeypatch.setattr(prepare, "ensure_macos_output_volume", lambda *_args, **_kwargs: {"ok": True})
-    monkeypatch.setattr(prepare, "_adb_reverse", lambda *_args, **_kwargs: {"ok": True})
+    monkeypatch.setattr(prepare, "adb_reverse", lambda *_args, **_kwargs: {"ok": True})
     monkeypatch.setattr(prepare, "wait_for_http_health", lambda *_args, **_kwargs: True)
     monkeypatch.setattr(prepare, "launch_phone_app", lambda *_args, **_kwargs: {"ok": True})
     monkeypatch.setattr(prepare, "wait_for_phone_foreground", lambda *_args, **_kwargs: (True, "ok"))
@@ -55,12 +45,12 @@ def test_restart_phone_server_starts_a_fresh_server(tmp_path: Path, monkeypatch)
     monkeypatch.setattr(prepare, "run_setup_preflight", lambda *_args, **_kwargs: {"ok": True})
     monkeypatch.setattr(
         prepare,
-        "_stop_processes_on_port",
+        "stop_processes_on_port",
         lambda port: calls.append(("stop", port)) or {"ok": True, "detail": "stopped", "port": port},
     )
     monkeypatch.setattr(
         prepare,
-        "_start_phone_server",
+        "start_phone_server",
         lambda *a, **k: calls.append(("start", k.get("port"))) or SimpleNamespace(pid=4321),
     )
     monkeypatch.setattr(prepare, "_write_json", lambda *_args, **_kwargs: None)
@@ -99,14 +89,14 @@ def test_clear_phone_metro_cache_restarts_healthy_metro(tmp_path: Path, monkeypa
 
     monkeypatch.setattr(prepare, "parse_args", lambda: args)
     monkeypatch.setattr(prepare, "find_adb", lambda: "/usr/bin/adb")
-    monkeypatch.setattr(prepare, "_adb_reverse", lambda *_args, **_kwargs: {"ok": True})
+    monkeypatch.setattr(prepare, "adb_reverse", lambda *_args, **_kwargs: {"ok": True})
     monkeypatch.setattr(prepare, "is_phone_metro_healthy", lambda: True)
     monkeypatch.setattr(prepare, "wait_for_http_health", lambda *_args, **_kwargs: True)
     monkeypatch.setattr(prepare, "set_phone_media_volume", lambda *_args, **_kwargs: {"ok": True})
     monkeypatch.setattr(prepare, "run_setup_preflight", lambda *_args, **_kwargs: {"ok": True})
     monkeypatch.setattr(
         prepare,
-        "_stop_processes_on_port",
+        "stop_processes_on_port",
         lambda port: calls.append(("stop", port)) or {"ok": True, "detail": "stopped", "port": port},
     )
     monkeypatch.setattr(
@@ -150,7 +140,7 @@ def test_phone_media_volume_calibration_runs_after_phone_ready(tmp_path: Path, m
 
     monkeypatch.setattr(prepare, "parse_args", lambda: args)
     monkeypatch.setattr(prepare, "find_adb", lambda: "/usr/bin/adb")
-    monkeypatch.setattr(prepare, "_adb_reverse", lambda *_args, **_kwargs: {"ok": True})
+    monkeypatch.setattr(prepare, "adb_reverse", lambda *_args, **_kwargs: {"ok": True})
     monkeypatch.setattr(prepare, "ensure_phone_mic_meter", lambda *_args, **_kwargs: {"ok": True})
     monkeypatch.setattr(prepare, "wait_for_phone_app_ready", lambda *_args, **_kwargs: {"ok": True})
     monkeypatch.setattr(prepare, "run_setup_preflight", lambda *_args, **_kwargs: {"ok": True})

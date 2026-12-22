@@ -16,10 +16,8 @@ from dataclasses import asdict, dataclass
 
 import numpy as np
 
-try:
-    from .phasor_control import AntiToneCommand, Measurement, PhasorConfig, PhasorController
-except ImportError:  # run as a script
-    from phasor_control import AntiToneCommand, Measurement, PhasorConfig, PhasorController
+from noise_cancelling.listen.readings import Measurement
+from noise_cancelling.solve.controller import AntiToneCommand, PhasorConfig, PhasorController
 
 
 @dataclass

@@ -9,7 +9,7 @@ Probing each new tone takes time and plays a tone louder than a quiet noise need
 ## Decision
 
 - `run_quiet.py --mode reuse` measures the anti speaker's path at a spread of frequencies before
-  starting, each in both phases so steady room noise cancels out (`src/path_model.py`).
+  starting, each in both phases so steady room noise cancels out (`noise_cancelling/solve/path_model.py`).
 - A new tone is solved from the interpolated path, then re-solved from what that attempt did.
 - If that fails, the controller probes as before. `--mode probe` remains the default.
 

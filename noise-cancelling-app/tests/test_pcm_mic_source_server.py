@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import importlib.util
 import json
 import threading
 import urllib.request
@@ -10,15 +9,9 @@ import numpy as np
 import pytest
 import scipy.io.wavfile as wavfile
 
-
-ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "scripts" / "phone_noise_lab_server.py"
-
-spec = importlib.util.spec_from_file_location("phone_noise_lab_server", SCRIPT)
-assert spec is not None and spec.loader is not None
-server_mod = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(server_mod)
-
+from noise_cancelling.phone.server.app import PhoneNoiseLabServer
+from noise_cancelling.phone.server.handler import PhoneNoiseLabHandler
+from noise_cancelling.phone.server.state import PhoneNoiseLabState
 
 # The five MediaRecorder.AudioSource values the new expo-pcm-mic-source module
 # actually wires on Android (per docs/adrs/0001-android-mic-source-native-module.md).
@@ -36,8 +29,8 @@ PCM_MIC_SOURCES = [
 def _start_server(tmp_path: Path):
     run_dir = tmp_path / "run"
     run_dir.mkdir()
-    state = server_mod.PhoneNoiseLabState(run_dir, "http://127.0.0.1:0", 48_000)
-    server = server_mod.PhoneNoiseLabServer(("127.0.0.1", 0), server_mod.PhoneNoiseLabHandler, state)
+    state = PhoneNoiseLabState(run_dir, "http://127.0.0.1:0", 48_000)
+    server = PhoneNoiseLabServer(("127.0.0.1", 0), PhoneNoiseLabHandler, state)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     return server, thread

@@ -26,7 +26,7 @@ Use this when reviewing test output, experiment artifacts, hardware measurements
 
 ## Repo checks
 
-- Use `./.venv/bin/python src/noise_canceller.py --list-devices` to confirm audio routing targets exist.
+- Use `SwitchAudioSource -a` to confirm audio routing targets exist.
 - For phone authority work, inspect the per-run `report.json` and `phone_mic_samples.jsonl`.
 - Compare ambient, source, and anti windows directly instead of trusting only the headline delta.
 - If a speaker result is implausibly exact, verify the speaker path is alive before blaming the algorithm.

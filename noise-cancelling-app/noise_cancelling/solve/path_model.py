@@ -40,18 +40,12 @@ class PathModel:
         at_zero = np.asarray(paths)[order] * np.exp(
             -2j * math.pi * self.frequencies * clock_drift * np.asarray(times_sec)[order])
         # Take out the bulk delay; what is left changes slowly enough to interpolate.
-        delays = np.arange(-max_delay_sec, max_delay_sec, 0.00005)
-        unit = at_zero / np.maximum(np.abs(at_zero), 1e-12)
-        fit = np.zeros(delays.size, dtype=complex)
-        for f, value in zip(self.frequencies, unit):
-            fit += value * np.exp(2j * math.pi * f * delays)
-        self.delay_sec = float(delays[np.argmax(np.abs(fit))])
+        self.delay_sec, self.coherence = _bulk_delay(self.frequencies, at_zero, max_delay_sec)
         self.flat = at_zero * np.exp(2j * math.pi * self.frequencies * self.delay_sec)
         # A speaker delays low frequencies more than high ones, so phase is followed
         # from one measured frequency to the next.
         self.log_level = np.log(np.maximum(np.abs(self.flat), 1e-12))
         self.phase = np.unwrap(np.angle(self.flat))
-        self.coherence = float(np.abs(fit).max() / len(self.frequencies))
 
     def path(self, frequency_hz: float, time_sec: float) -> complex | None:
         if not self.frequencies[0] <= frequency_hz <= self.frequencies[-1]:
@@ -74,3 +68,14 @@ class PathModel:
             return path * complex(math.cos(turn), math.sin(turn))
 
         return known
+
+
+def _bulk_delay(frequencies: np.ndarray, paths: np.ndarray, max_delay_sec: float) -> tuple[float, float]:
+    """The single delay that best explains the phases, and how well it does (0 to 1)."""
+    delays = np.arange(-max_delay_sec, max_delay_sec, 0.00005)
+    unit = paths / np.maximum(np.abs(paths), 1e-12)
+    fit = np.zeros(delays.size, dtype=complex)
+    for f, value in zip(frequencies, unit, strict=False):
+        fit += value * np.exp(2j * math.pi * f * delays)
+    best = np.argmax(np.abs(fit))
+    return float(delays[best]), float(np.abs(fit[best]) / len(frequencies))

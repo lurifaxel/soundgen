@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from src.phasor_control import demodulate
+from noise_cancelling.listen.readings import demodulate
 
 MODULE = Path(__file__).resolve().parents[1] / "mobile" / "phone-noise-source" / "src" / "tone_clock.js"
 NODE = shutil.which("node")

@@ -6,9 +6,10 @@ import math
 import numpy as np
 import pytest
 
-from src.multi_tone import ToneSet
-from src.path_model import PathModel, calibration_frequencies
-from src.phasor_control import Measurement, PhasorController
+from noise_cancelling.listen.readings import Measurement
+from noise_cancelling.play.players import ToneSet
+from noise_cancelling.solve.controller import PhasorController
+from noise_cancelling.solve.path_model import PathModel, calibration_frequencies
 
 DELAY, DRIFT = 0.2371, -12e-6
 
@@ -22,7 +23,7 @@ def _path(frequency_hz: float, time_sec: float) -> complex:
 def _model() -> PathModel:
     frequencies = calibration_frequencies()
     times = [5.0 + 0.3 * i for i in range(len(frequencies))]
-    return PathModel(frequencies, [_path(f, t) for f, t in zip(frequencies, times)], times, DRIFT, "a")
+    return PathModel(frequencies, [_path(f, t) for f, t in zip(frequencies, times, strict=False)], times, DRIFT, "a")
 
 
 @pytest.mark.parametrize("frequency_hz", [83.0, 100.0, 217.4, 455.5, 640.0])

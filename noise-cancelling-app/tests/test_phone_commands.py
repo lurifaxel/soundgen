@@ -1,20 +1,19 @@
 from __future__ import annotations
 
-from pathlib import Path
 import time
+from pathlib import Path
 
 import numpy as np
 from scipy.io import wavfile
 
-import src.phone_noise_lab as phone_noise_lab
-from src.phone_noise_lab import (
-    build_mic_meter_command,
+from noise_cancelling.phone import readiness
+from noise_cancelling.phone.commands import (
     build_media_volume_command,
+    build_mic_meter_command,
     build_phone_tone_command,
-    generate_tone_wave,
-    phone_app_is_ready,
 )
-import pytest
+from noise_cancelling.phone.readiness import phone_app_is_ready
+from noise_cancelling.phone.tone_asset import generate_tone_wave
 
 
 def test_generate_tone_wave_is_deterministic_and_bounded() -> None:
@@ -71,7 +70,7 @@ def test_build_mic_meter_command_handles_missing_mic_config() -> None:
 
 def test_phone_mic_meter_is_fresh_uses_phone_freshness_flag() -> None:
     assert (
-        phone_noise_lab.phone_mic_meter_is_fresh(
+        readiness.phone_mic_meter_is_fresh(
             {
                 "mic_meter": {
                     "ok": True,
@@ -87,7 +86,7 @@ def test_phone_mic_meter_is_fresh_falls_back_to_recent_activity_when_flag_is_fal
     now_ms = time.time() * 1000.0
 
     assert (
-        phone_noise_lab.phone_mic_meter_is_fresh(
+        readiness.phone_mic_meter_is_fresh(
             {
                 "mic_meter": {
                     "ok": True,
@@ -108,7 +107,7 @@ def test_phone_mic_meter_is_fresh_rejects_stale_activity() -> None:
     stale_ms = (time.time() - 20.0) * 1000.0
 
     assert (
-        phone_noise_lab.phone_mic_meter_is_fresh(
+        readiness.phone_mic_meter_is_fresh(
             {
                 "mic_meter": {
                     "ok": True,

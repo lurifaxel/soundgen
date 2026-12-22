@@ -1,0 +1,56 @@
+# Runbook
+
+Run commands from `noise-cancelling-app/`. For what the code does, see
+[architecture.md](architecture.md).
+
+## Once
+
+- Python: `python -m venv .venv`, `source .venv/bin/activate`,
+  `pip install -r requirements.txt -r requirements-dev.txt`
+- Mac tools: `brew install switchaudio-osx`, and the Android SDK platform tools (`adb`)
+- Phone: Node `22.13.0` or another supported version, USB debugging on, and the app installed
+  as a development build. See [the app's README](../mobile/phone-noise-source/README.md).
+
+## Before every run
+
+1. Connect the phone by USB and pair the noise speaker (JBL Flip 6) over Bluetooth.
+2. Run the setup. It sets the Mac's output and volume, opens the cable ports, starts the
+   phone server and Metro, opens the app and checks the microphone:
+
+```bash
+python scripts/prepare_phone_testbed.py
+```
+
+Do not start a run unless it ends with `"ok": true`.
+
+## Cancel a noise
+
+```bash
+python scripts/make_hum_wav.py hum.wav
+```
+
+```bash
+python scripts/run_quiet.py --source-wav hum.wav --source-peak 0.07 --max-tones 8 --hold-sec 60
+```
+
+Leave out `--source-wav` to work on the noise already in the room. `--mode reuse` measures
+the speaker path first; nothing may move after that. Each run writes `runs/quiet/<time>/report.json`.
+
+## When something is wrong
+
+| Symptom | Do |
+| --- | --- |
+| The phone stops answering after a server restart | `adb shell am force-stop com.anonymous.phonenoisesource`, then run the setup again |
+| The server is running from another checkout | `python scripts/prepare_phone_testbed.py --restart-phone-server` |
+| The app code changed | `python scripts/reload_phone_testbed.py` |
+| Exact `0.0 dB` readings | The microphone is probably not capturing. Restart the app |
+
+## Checks before committing
+
+```bash
+python -m pytest
+```
+
+```bash
+tools/lint.sh
+```

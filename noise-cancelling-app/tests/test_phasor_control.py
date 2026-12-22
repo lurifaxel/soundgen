@@ -4,8 +4,9 @@ import math
 import numpy as np
 import pytest
 
-from src.phasor_control import Measurement, PhasorController, demodulate, measurement_from_telemetry
-from src.phone_loop_sim import LoopConfig, run_loop
+from noise_cancelling.listen.readings import Measurement, demodulate, measurement_from_telemetry
+from noise_cancelling.simulate import LoopConfig, run_loop
+from noise_cancelling.solve.controller import PhasorController
 
 
 def _median_over_seeds(**changes) -> float:
@@ -68,7 +69,7 @@ def test_telemetry_without_a_shared_clock_is_ignored() -> None:
 
 @pytest.mark.parametrize("offset_hz", [0.02, 0.05, -0.08])
 def test_controller_tunes_to_a_source_off_the_nominal_frequency(offset_hz: float) -> None:
-    from src.phone_loop_sim import LoopConfig, run_loop
+    from noise_cancelling.simulate import LoopConfig, run_loop
 
     result = run_loop(LoopConfig(source_offset_hz=offset_hz))
     assert result["median_reduction_db"] > 25
@@ -76,7 +77,7 @@ def test_controller_tunes_to_a_source_off_the_nominal_frequency(offset_hz: float
 
 @pytest.mark.parametrize("gain,phase_deg", [(1.5, 120.0), (0.5, 200.0), (1.0, 180.0)])
 def test_controller_recovers_quickly_when_the_source_changes(gain: float, phase_deg: float) -> None:
-    from src.phone_loop_sim import LoopConfig, run_loop
+    from noise_cancelling.simulate import LoopConfig, run_loop
 
     result = run_loop(LoopConfig(change_at_sec=100, change_gain=gain, change_phase_deg=phase_deg, duration_sec=300))
     after = result["reductions_db"][100 // 4 + 1:]
@@ -86,7 +87,7 @@ def test_controller_recovers_quickly_when_the_source_changes(gain: float, phase_
 
 
 def test_controller_stays_locked_for_half_an_hour() -> None:
-    from src.phone_loop_sim import LoopConfig, run_loop
+    from noise_cancelling.simulate import LoopConfig, run_loop
 
     result = run_loop(LoopConfig(duration_sec=1800))
     assert np.percentile(result["reductions_db"][-100:], 5) > 15

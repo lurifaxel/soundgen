@@ -16,14 +16,14 @@ Status: accepted. Date: 2026-12-21. First run on hardware 2026-12-22 at 180 Hz, 
 ## Decision
 
 - The phone counts samples continuously and reports phase relative to sample 0.
-- `src/phasor_control.py` fits the source's drift, probes once to get the speaker
+- `noise_cancelling/solve/controller.py` fits the source's drift, probes once to get the speaker
   path, solves for the anti-tone, then corrects it and its frequency.
-- `src/phone_loop_sim.py` models delay, window averaging, noise, stale readings and
+- `noise_cancelling/simulate.py` models delay, window averaging, noise, stale readings and
   two speaker clocks, so changes can be compared before using the rig.
 
 ## Consequences
 
-- The phone app must be updated before `scripts/run_phone_solve.py` can run.
+- The phone app must be updated before `scripts/run_quiet.py` can run.
 - One tone only, in a fixed geometry.
 - A reading can be 1.5 s old, so the runner waits for a window recorded after its last
   command. That makes each step about 4 s.

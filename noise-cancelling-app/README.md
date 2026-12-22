@@ -82,27 +82,28 @@ steady enough. Use `--watch-sec` to keep running and pick up tones that appear l
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
-python src/phone_loop_sim.py              # simulate the phone loop
+pip install -r requirements.txt -r requirements-dev.txt
+python -m noise_cancelling.simulate       # try the control loop without hardware
 python -m pytest
 ```
 
-On Linux, install PortAudio and Tk first (`apt install libportaudio2 python3-tk`).
+On Linux, install PortAudio first (`apt install libportaudio2`).
 
-Some tests replay recordings from the hardware rig. The ones they need are committed under
-`runs/`. Two further tests need a connected phone and are skipped by default.
+## The code
 
-## Running on hardware
-
-The rig uses a MacBook, an external speaker and an Android phone. Setup, the GUI and every
-experiment command are in the [runbook](docs/runbook.md).
-
-## Layout
+New here? Read [how a tone gets cancelled](docs/architecture.md), then
+[`noise_cancelling/session.py`](noise_cancelling/session.py).
 
 | Path | Contents |
 | --- | --- |
-| `src/` | controller, simulator, GUI |
-| `scripts/` | experiment runners and offline replay |
-| `mobile/phone-noise-source/` | React Native phone app (tone source and mic telemetry) |
+| `noise_cancelling/` | the canceller, one folder per step |
+| `scripts/` | the commands you run |
+| `mobile/phone-noise-source/` | React Native phone app (microphone and test tones) |
 | `protocol/` | JSON schemas for commands and run artifacts |
-| `docs/` | runbook, decision records, experiment notes |
+| `docs/` | architecture, runbook, decision records, experiment notes |
+| `archive/` | earlier work, kept as a record and not maintained |
+
+Setup and troubleshooting on hardware are in the [runbook](docs/runbook.md).
+
+Readability is checked in CI: no function above a cognitive complexity of 15, and no source
+file over 500 lines. Run `tools/lint.sh`.

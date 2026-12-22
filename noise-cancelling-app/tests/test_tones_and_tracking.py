@@ -10,9 +10,15 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from scripts.run_quiet import analyse, change_source, control_tones, is_gone, locked_after, new_tones
-from src.multi_tone import LoopSource, ToneSet, find_tones
-from src.phasor_control import AntiToneCommand, PhasorController, demodulate
+from noise_cancelling.check.levels import analyse, locked_after
+from noise_cancelling.listen.readings import demodulate
+from noise_cancelling.listen.tones import find_tones
+from noise_cancelling.play.players import LoopSource, ToneSet
+from noise_cancelling.play.test_noise import change_source
+from noise_cancelling.solve.controller import AntiToneCommand, PhasorController
+from noise_cancelling.track.anti_tones import is_gone
+from noise_cancelling.track.follow import control_tones
+from noise_cancelling.track.watch import new_tones
 
 MODULE = Path(__file__).resolve().parents[1] / "mobile" / "phone-noise-source" / "src" / "tone_clock.js"
 NODE = shutil.which("node")
@@ -31,7 +37,7 @@ def test_find_tones_gets_frequencies_within_the_controller_tolerance() -> None:
     wanted = [(119.93, 0.02), (180.37, 0.01), (311.11, 0.005)]
     found = find_tones(_noise(48000, 8, wanted), 48000)
     assert [round(t["frequency_hz"], 1) for t in found] == [119.9, 180.4, 311.1]
-    assert all(abs(t["frequency_hz"] - f) < 0.03 for t, (f, _) in zip(found, wanted))
+    assert all(abs(t["frequency_hz"] - f) < 0.03 for t, (f, _) in zip(found, wanted, strict=False))
 
 
 def test_find_tones_ignores_plain_noise() -> None:

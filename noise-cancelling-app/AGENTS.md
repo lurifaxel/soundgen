@@ -10,7 +10,10 @@ Use `docs/runbook.md` as the source of truth for milestones, prerequisites, and 
 - Keep experiment setup, inputs, outputs, and calibration explicit.
 - Reduce runtime, supervision, and token cost when possible.
 - Improve noisy manual procedures instead of working around them.
-- Verify code changes with the relevant test suite before completion.
+- Verify code changes with the relevant test suite and `tools/lint.sh` before completion.
+- Write outline first: a file opens with what it does and its main function; details follow.
+- Put code in the folder of the step it serves; see `docs/architecture.md`.
+- Nothing may import from `archive/`.
 - Create an ADR in `docs/adrs/` for larger design changes.
 - Commit and push implementation, experiment, and documentation changes.
 

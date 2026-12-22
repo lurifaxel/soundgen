@@ -10,7 +10,7 @@ frequency was off by 0.02 Hz, and started over whenever the source changed.
 
 ## Decision
 
-- The controller finds the tones in a raw recording from the phone (`src/multi_tone.py`).
+- The controller finds the tones in a raw recording from the phone (`noise_cancelling/listen/tones.py`).
 - The phone reports a phasor for every requested tone from one Hann window.
 - One independent controller runs per tone; the Mac plays their sum.
 - Before probing, the anti-tone is tuned to the source's measured drift.

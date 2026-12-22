@@ -1,27 +1,22 @@
 from __future__ import annotations
 
-import importlib.util
 import json
+import socket
 import threading
 import time
 import urllib.request
 from pathlib import Path
 
-
-ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "scripts" / "phone_noise_lab_server.py"
-
-spec = importlib.util.spec_from_file_location("phone_noise_lab_server", SCRIPT)
-assert spec is not None and spec.loader is not None
-server_mod = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(server_mod)
+from noise_cancelling.phone.server.app import PhoneNoiseLabServer
+from noise_cancelling.phone.server.handler import PhoneNoiseLabHandler
+from noise_cancelling.phone.server.state import PhoneNoiseLabState
 
 
 def _start_server(tmp_path: Path):
     run_dir = tmp_path / "run"
     run_dir.mkdir()
-    state = server_mod.PhoneNoiseLabState(run_dir, "http://127.0.0.1:0", 48_000)
-    server = server_mod.PhoneNoiseLabServer(("127.0.0.1", 0), server_mod.PhoneNoiseLabHandler, state)
+    state = PhoneNoiseLabState(run_dir, "http://127.0.0.1:0", 48_000)
+    server = PhoneNoiseLabServer(("127.0.0.1", 0), PhoneNoiseLabHandler, state)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     return server, thread
@@ -251,8 +246,7 @@ def test_server_preserves_media_volume_command_and_heartbeat(tmp_path: Path) -> 
 # ---------------------------------------------------------------------------
 
 
-def _open_sse_raw(host: str, port: int, path: str, *, timeout_sec: float = 5.0) -> "socket.socket":
-    import socket
+def _open_sse_raw(host: str, port: int, path: str, *, timeout_sec: float = 5.0) -> socket.socket:
     s = socket.create_connection((host, port), timeout=timeout_sec)
     s.sendall(f"GET {path} HTTP/1.1\r\nHost: {host}:{port}\r\nConnection: keep-alive\r\n\r\n".encode("ascii"))
     # Read and discard the headers, one byte at a time so that no body bytes are
@@ -268,11 +262,9 @@ def _open_sse_raw(host: str, port: int, path: str, *, timeout_sec: float = 5.0) 
 
 def _read_sse_events(sock, *, max_events: int = 5, total_timeout_sec: float = 5.0) -> list[str]:
     """Read up to max_events snapshot payloads from an open SSE socket.
-    
+
     Strips HTTP/1.1 chunked transfer encoding before parsing the SSE stream.
     """
-    import socket
-    import time
 
     chunks: list[str] = []
     body_buf = b""
@@ -281,7 +273,7 @@ def _read_sse_events(sock, *, max_events: int = 5, total_timeout_sec: float = 5.
     while len(chunks) < max_events and time.time() < deadline:
         try:
             block = sock.recv(4096)
-        except socket.timeout:
+        except TimeoutError:
             continue
         if not block:
             break
@@ -292,26 +284,22 @@ def _read_sse_events(sock, *, max_events: int = 5, total_timeout_sec: float = 5.
             body_buf = body_buf[consumed:]
         if not decoded_body:
             continue
-        for raw in decoded_body.split(b"\n\n"):
-            if not raw:
-                continue
-            text = raw.decode("utf-8", errors="replace")
-            if text.startswith("event: snapshot"):
-                lines = text.splitlines()
-                payload_parts: list[str] = []
-                in_data = False
-                for line in lines:
-                    if line.startswith("data: "):
-                        payload_parts.append(line[len("data: "):])
-                        in_data = True
-                    elif in_data:
-                        # Continuation of the same JSON payload (server uses indent=2).
-                        payload_parts.append(line)
-                if payload_parts:
-                    chunks.append("\n".join(payload_parts))
-                    if len(chunks) >= max_events:
-                        return chunks
-    return chunks
+        chunks += _snapshot_payloads(decoded_body)
+    return chunks[:max_events]
+
+
+def _snapshot_payloads(body: bytes) -> list[str]:
+    """The JSON text of every snapshot event in an SSE body."""
+    events = (raw.decode("utf-8", errors="replace") for raw in body.split(b"\n\n") if raw)
+    payloads = (_payload_of(text) for text in events if text.startswith("event: snapshot"))
+    return [payload for payload in payloads if payload]
+
+
+def _payload_of(event: str) -> str:
+    """The data lines, with their continuations (the server indents its JSON)."""
+    lines = event.splitlines()
+    first = next((i for i, line in enumerate(lines) if line.startswith("data: ")), len(lines))
+    return "\n".join(line.removeprefix("data: ") for line in lines[first:])
 
 
 def _decode_chunked(buf: bytes) -> tuple[bytes, int]:
@@ -349,7 +337,7 @@ def test_state_stream_emits_initial_snapshot(tmp_path: Path) -> None:
     try:
         # Retry the open+read a few times to absorb server-thread scheduling.
         events: list[str] = []
-        for attempt in range(3):
+        for _attempt in range(3):
             sock = _open_sse_raw(host, port, "/api/state-stream", timeout_sec=3.0)
             events = _read_sse_events(sock, max_events=1, total_timeout_sec=5.0)
             if events:
@@ -371,32 +359,26 @@ def test_state_stream_emits_initial_snapshot(tmp_path: Path) -> None:
     assert "current_command" in payload
 
 
+def _collect_events(host: str, port: int, events: list, stopped: threading.Event, sock_holder: list) -> None:
+    """Read the stream in the background until told to stop or the socket closes."""
+    try:
+        sock = _open_sse_raw(host, port, "/api/state-stream", timeout_sec=8.0)
+        sock_holder.append(sock)
+        while not stopped.is_set():
+            events.extend(json.loads(ev) for ev in _read_sse_events(sock, max_events=10, total_timeout_sec=1.0))
+    except Exception:
+        return
+
+
 def test_state_stream_pushes_on_command_change(tmp_path: Path) -> None:
     server, _thread = _start_server(tmp_path)
     host, port = server.server_address
     base = f"http://{host}:{port}"
     events: list[dict] = []
     stopped = threading.Event()
-    sock_holder: list = [None]
+    sock_holder: list = []
 
-    def consume():
-        try:
-            sock = _open_sse_raw(host, port, "/api/state-stream", timeout_sec=8.0)
-            sock_holder.append(sock)
-            while not stopped.is_set():
-                try:
-                    new_events = _read_sse_events(sock, max_events=10, total_timeout_sec=1.0)
-                except Exception:
-                    break
-                for ev in new_events:
-                    events.append(json.loads(ev))
-                if new_events:
-                    # Got events; continue immediately to fetch more.
-                    continue
-        except Exception:
-            pass
-
-    t = threading.Thread(target=consume, daemon=True)
+    t = threading.Thread(target=_collect_events, args=(host, port, events, stopped, sock_holder), daemon=True)
     t.start()
     # Give the consumer a moment to subscribe.
     threading.Event().wait(0.5)
@@ -438,7 +420,7 @@ def test_state_stream_emits_initial_snapshot_and_pushes_on_command_change(tmp_pa
     try:
         # Retry the open until we see the initial event.
         first: list[str] = []
-        for attempt in range(3):
+        for _attempt in range(3):
             sock = _open_sse_raw(host, port, "/api/state-stream", timeout_sec=3.0)
             first = _read_sse_events(sock, max_events=1, total_timeout_sec=5.0)
             if first:
