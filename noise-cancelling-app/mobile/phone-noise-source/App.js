@@ -22,7 +22,7 @@ import {
   getPcmMicRuntimeInfo,
   usePcmMicStream,
 } from "./src/pcm_mic_source";
-import { decimate, referencePhaseDeg } from "./src/tone_clock";
+import { decimate, referencePhaseDeg, toneBank } from "./src/tone_clock";
 
 const DEFAULT_SERVER_URL = process.env.EXPO_PUBLIC_PHONE_LAB_SERVER_URL || "http://127.0.0.1:8765";
 const APP_RUNTIME_MARKER = "phone-noise-source-pcm-lifecycle-2026-06-17_15-43";
@@ -70,6 +70,14 @@ function micMeterToneFrequencyHz(command) {
     return Number.isFinite(toneFrequency) && toneFrequency > 0 ? toneFrequency : null;
   }
   return null;
+}
+
+function micMeterToneBankHz(command) {
+  const list = command?.target_tone_frequencies_hz;
+  if (!Array.isArray(list)) {
+    return [];
+  }
+  return list.map(Number).filter((value) => Number.isFinite(value) && value > 0).slice(0, 8);
 }
 
 function mediaVolumeStepsFromMin(command) {
@@ -394,6 +402,7 @@ function estimateLowFrequencyTelemetry(samples, sampleRate) {
 function MicRecorderHost({
     audioSource,
     micConfig,
+    toneBankHz,
     targetToneFrequencyHz,
     serverUrl,
     onStatus,
@@ -407,6 +416,7 @@ function MicRecorderHost({
     lowFrequencyHistoryRef,
     lastLowFrequencyUpdateRef,
     lastTargetToneUpdateRef,
+    lastToneBankUpdateRef,
     targetToneHistoryRef,
     rawCaptureRef,
     lastMicUiUpdateRef,
@@ -510,6 +520,24 @@ function MicRecorderHost({
               };
             }
           }
+          let toneBankTelemetry = micStatusRef.current.tone_bank_telemetry || null;
+          if (!toneBankHz.length) {
+            toneBankTelemetry = null;
+          } else if (
+            analysisSamples.length >= maxSamples &&
+            Date.now() - lastToneBankUpdateRef.current > LOW_FREQ_UPDATE_MS
+          ) {
+            lastToneBankUpdateRef.current = Date.now();
+            const windowStartSample = clock.total - analysisSamples.length;
+            toneBankTelemetry = {
+              sample_clock_id: clock.id,
+              window_start_sample: windowStartSample,
+              window_sample_rate_hz: analysisSampleRate,
+              window_sec: analysisSamples.length / analysisSampleRate,
+              tones: toneBank(analysisSamples, analysisSampleRate, toneBankHz, windowStartSample),
+              updated_at_ms: Date.now(),
+            };
+          }
           const targetFrequencyHz = Number(targetToneFrequencyHz);
           if (Number.isFinite(targetFrequencyHz) && targetFrequencyHz > 0) {
             if (Date.now() - lastTargetToneUpdateRef.current > LOW_FREQ_UPDATE_MS) {
@@ -602,6 +630,7 @@ function MicRecorderHost({
               phase_deg: targetToneTelemetry.phase_deg,
             } : null,
             target_tone_telemetry: targetToneTelemetry,
+            tone_bank_telemetry: toneBankTelemetry,
             raw_audio_capture: currentRawCaptureStatus(),
           };
           micStatusRef.current = next;
@@ -709,7 +738,7 @@ function MicRecorderHost({
       }, [micStream, micConfig?.audio_source]);
 }
 
-function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureConfig, rawCaptureConfigKey, micConfig }) {
+function MicMeterPanel({ onStatus, serverUrl, toneBankHz, targetToneFrequencyHz, rawCaptureConfig, rawCaptureConfigKey, micConfig }) {
   const [localStatus, setLocalStatus] = useState({
     ok: false,
     rms_dbfs: -120,
@@ -729,6 +758,7 @@ function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureC
   const lastLowFrequencyUpdateRef = useRef(0);
   const lowFrequencyHistoryRef = useRef([]);
   const lastTargetToneUpdateRef = useRef(0);
+  const lastToneBankUpdateRef = useRef(0);
   const targetToneHistoryRef = useRef([]);
   const micBufferCountRef = useRef(0);
   const rawCaptureRef = useRef({
@@ -990,6 +1020,7 @@ function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureC
         audioSource={micConfig?.audio_source || "default"}
         micConfig={micConfig}
         targetToneFrequencyHz={targetToneFrequencyHz}
+        toneBankHz={toneBankHz}
         serverUrl={serverUrl}
         onStatus={onStatus}
         setLocalStatus={setLocalStatus}
@@ -1002,6 +1033,7 @@ function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureC
         lowFrequencyHistoryRef={lowFrequencyHistoryRef}
         lastLowFrequencyUpdateRef={lastLowFrequencyUpdateRef}
         lastTargetToneUpdateRef={lastTargetToneUpdateRef}
+        lastToneBankUpdateRef={lastToneBankUpdateRef}
         targetToneHistoryRef={targetToneHistoryRef}
         rawCaptureRef={rawCaptureRef}
         lastMicUiUpdateRef={lastMicUiUpdateRef}
@@ -1635,6 +1667,7 @@ export default function App() {
               onStatus={setMicStatus}
               serverUrl={serverUrl}
               targetToneFrequencyHz={targetToneFrequencyHz}
+              toneBankHz={micMeterToneBankHz(currentState?.current_command)}
               rawCaptureConfig={rawCaptureConfig}
               rawCaptureConfigKey={rawCaptureConfigKey}
               micConfig={micConfig}

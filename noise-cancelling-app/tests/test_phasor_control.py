@@ -64,3 +64,11 @@ def test_invisible_probe_is_rejected() -> None:
 
 def test_telemetry_without_a_shared_clock_is_ignored() -> None:
     assert measurement_from_telemetry({"phase_deg": 10.0, "magnitude_dbfs": -40.0}) is None
+
+
+@pytest.mark.parametrize("offset_hz", [0.02, 0.05, -0.08])
+def test_controller_tunes_to_a_source_off_the_nominal_frequency(offset_hz: float) -> None:
+    from src.phone_loop_sim import LoopConfig, run_loop
+
+    result = run_loop(LoopConfig(source_offset_hz=offset_hz))
+    assert result["median_reduction_db"] > 25

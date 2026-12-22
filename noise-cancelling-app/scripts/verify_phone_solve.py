@@ -25,11 +25,11 @@ from src.phasor_control import PhasorConfig, PhasorController
 from src.phone_noise_lab import build_mic_meter_command, fetch_phone_heartbeat, post_phone_command
 
 
-def record(server_url: str, server_root: Path, label: str, seconds: float) -> Path:
+def record(server_url: str, server_root: Path, label: str, seconds: float, frequency_hz: float) -> Path:
     capture_id = f"verify{int(time.time() * 1000)}"
     post_phone_command(server_url, build_mic_meter_command(
         True,
-        target_tone_frequency_hz=180.0,
+        target_tone_frequency_hz=frequency_hz,
         raw_capture={"enabled": True, "capture_id": capture_id, "label": label,
                      "sample_rate": 48000, "target_duration_sec": seconds},
     ))
@@ -64,15 +64,18 @@ def levels(path: Path, frequency_hz: float) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--source-output-device", default="JBL Flip 6")
+    parser.add_argument("--source-output-device", default="Huset JBL Flip 6")
     parser.add_argument("--anti-output-device", default="MacBook Pro Speakers")
     parser.add_argument("--server-url", default="http://127.0.0.1:8765")
     parser.add_argument("--server-root", type=Path, default=ROOT)
     parser.add_argument("--frequency-hz", type=float, default=180.0)
     parser.add_argument("--capture-sec", type=float, default=12.0)
+    parser.add_argument("--source-amplitude", type=float, default=0.04)
+    parser.add_argument("--probe-amplitude", type=float, default=0.02)
+    parser.add_argument("--max-anti-amplitude", type=float, default=0.06)
     args = parser.parse_args()
 
-    controller = PhasorController(PhasorConfig(probe_amplitude=0.02, max_amplitude=0.06))
+    controller = PhasorController(PhasorConfig(probe_amplitude=args.probe_amplitude, max_amplitude=args.max_anti_amplitude))
     source = ToneState(args.frequency_hz, 0.0, 0.0)
     anti = ToneState(args.frequency_hz, 0.0, 0.0)
     source_index, anti_index = resolve_output_devices(args.source_output_device, args.anti_output_device)
@@ -91,7 +94,7 @@ def main() -> None:
     post_phone_command(args.server_url, build_mic_meter_command(True, target_tone_frequency_hz=args.frequency_hz))
     results = {}
     with stream(source_index, source, 44_100), stream(anti_index, anti, 48_000):
-        source.set(args.frequency_hz, 0.04, 0.0)
+        source.set(args.frequency_hz, args.source_amplitude, 0.0)
         control_loop(controller, read_telemetry, apply_command, steps=20, settle_sec=1.8)
         if controller.state != "track":
             raise RuntimeError(f"solver did not reach tracking: {controller.reason}")
@@ -99,7 +102,8 @@ def main() -> None:
         for label, amplitude in (("on_1", held.amplitude), ("off", 0.0), ("on_2", held.amplitude)):
             anti.set(held.frequency_hz, amplitude, held.phase_deg)
             time.sleep(3)
-            results[label] = levels(record(args.server_url, args.server_root, label, args.capture_sec), args.frequency_hz)
+            results[label] = levels(record(args.server_url, args.server_root, label, args.capture_sec, args.frequency_hz),
+                                    args.frequency_hz)
             print(label, {k: round(v, 1) for k, v in results[label].items()
                           if k in ("seconds", "tone_median_dbfs", "tone_worst_dbfs", "rms_dbfs")}, flush=True)
 

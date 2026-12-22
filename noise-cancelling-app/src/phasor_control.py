@@ -117,6 +117,9 @@ class PhasorController:
             self.baseline.append(measurement)
             if len(self.baseline) >= self.config.baseline_windows:
                 self._fit_source()
+                # Tune the anti-tone to the source before probing, so the probe and
+                # everything after it are measured in the frame they will run in.
+                self.offset = self.source_drift
                 self.knob = complex(self.config.probe_amplitude)
                 self.state, self.reason = "probe", "probing"
             return self.command()
