@@ -1,6 +1,6 @@
 # Agent Instructions
 
-Goal: build a Mac and Android noise-cancelling POC that measurably reduces noise for a user at their computer.
+The goal is at the top of [README.md](README.md#goal). Read it first, and change it only there.
 
 Use `docs/runbook.md` as the source of truth for milestones, prerequisites, and run commands.
 

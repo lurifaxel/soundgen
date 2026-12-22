@@ -1,21 +1,29 @@
 # Noise Cancelling App
 
-Goal: Create a Mac + phone setup that can play controlled noise from the phone, cancel it from the Mac, and save repeatable measurement artifacts.
+The goal is at the top of [README.md](README.md#goal).
 
-## POC instructions
+## Current setup
 
-Start with a split system:
+| Role | Device |
+| --- | --- |
+| Noise source (stands in for real noise) | External speaker, JBL Flip 6 |
+| Microphone | Android phone, Pixel 10 |
+| Anti-noise | MacBook speakers |
+| Controller | Python on the MacBook |
 
-- `mobile/phone-noise-source/`: React Native app that acts as the external noise source
-- `src/`, `scripts/`, `tests/`: MacBook Python control, measurement, and cancellation logic
+The phone app can also act as the noise source, which was the first setup.
+
+## Code
+
+- `mobile/phone-noise-source/`: React Native phone app (microphone telemetry, raw capture, tone source)
+- `src/`, `scripts/`, `tests/`: Python control, measurement and cancellation on the MacBook
 - `protocol/`: shared JSON command and artifact schemas
 
-The first milestone is measurement-only. Be able to:
+## Milestones
 
-1. Start a local Mac control server.
-2. Connect the phone app to it over Wi-Fi.
-3. Tell the phone to play a 120 Hz tone.
-4. Record the Mac microphone while the phone tone is playing.
-5. Save config, command log, mic WAV, report JSON, and a summary chart.
+1. Done: measure a tone and save config, command log, WAV, report and chart.
+2. Done: cancel steady tones at the phone microphone on hardware.
+3. Next: show the reduction where a listener's ears are, not only at one microphone position.
+4. Later: the React Native app becomes the phone-side product.
 
-Once that works, move on to cancellation on the Mac against the phone source. The long-term goal is still meaningful noise reduction in a repeatable local setup, with the React Native app becoming the phone-side product direction later.
+Results so far are in the [README](README.md#status).

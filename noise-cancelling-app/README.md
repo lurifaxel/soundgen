@@ -1,5 +1,15 @@
 # Noise Cancelling Experiments
 
+## Goal
+
+**Build a Mac and Android noise-cancelling proof of concept that measurably reduces noise for a
+user at their computer.**
+
+Where we are: steady tones are measurably reduced at the phone microphone, with nothing moving.
+Not yet shown: that a person sitting at the computer hears less noise. See [Status](#status).
+
+## The question being tested
+
 Can a laptop speaker cancel a tone played by another speaker across a desk, measured by a phone
 microphone? This is a proof of concept for that question, built so that every attempt leaves
 artifacts that can be replayed and checked.
