@@ -20,7 +20,7 @@ from noise_cancelling.track.anti_tones import is_gone
 from noise_cancelling.track.follow import control_tones
 from noise_cancelling.track.watch import new_tones
 
-MODULE = Path(__file__).resolve().parents[1] / "mobile" / "phone-noise-source" / "src" / "tone_clock.js"
+MODULE = Path(__file__).resolve().parents[1] / "mobile" / "phone-noise-source" / "src" / "mic" / "tone_clock.js"
 NODE = shutil.which("node")
 
 

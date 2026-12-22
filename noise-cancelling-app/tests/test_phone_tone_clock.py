@@ -12,7 +12,7 @@ import pytest
 
 from noise_cancelling.listen.readings import demodulate
 
-MODULE = Path(__file__).resolve().parents[1] / "mobile" / "phone-noise-source" / "src" / "tone_clock.js"
+MODULE = Path(__file__).resolve().parents[1] / "mobile" / "phone-noise-source" / "src" / "mic" / "tone_clock.js"
 NODE = shutil.which("node")
 
 pytestmark = pytest.mark.skipif(NODE is None, reason="Node is not installed")

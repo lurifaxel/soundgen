@@ -6,6 +6,8 @@ can play a test tone. See [how a tone gets cancelled](../../docs/architecture.md
 To get it running for a session, use the [runbook](../../docs/runbook.md). The rest of this
 page is about building and running the app itself.
 
+[`App.js`](App.js) is the outline: it names each part and where it lives under `src/`.
+
 ```bash
 npm run lint
 ```

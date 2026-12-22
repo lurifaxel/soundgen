@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { NativeEventEmitter, NativeModules } from 'react-native';
 
+import { decodeBufferEvent, decodeStatusEvent } from './pcm_mic_events';
+
 const NATIVE_MODULE_NAME = 'PcmMicSource';
 export const PCM_MIC_JS_MARKER = 'pcm-js-lifecycle-2026-06-17_15-43';
 export const PCM_MIC_EXPECTED_NATIVE_MARKER = 'pcm-native-lifecycle-2026-06-17_15-43';
@@ -219,57 +221,6 @@ export async function getPcmMicRuntimeInfo() {
       error: String(error?.message || error),
     };
   }
-}
-
-function decodeBufferEvent(event) {
-  const data = event && event.data ? event.data : null;
-  let bytes = null;
-  if (data && typeof data.base64 === 'string') {
-    if (typeof globalThis.atob === 'function') {
-      const binary = globalThis.atob(data.base64);
-      const len = binary.length;
-      bytes = new Uint8Array(len);
-      for (let i = 0; i < len; i += 1) {
-        bytes[i] = binary.charCodeAt(i);
-      }
-    } else {
-      bytes = new Uint8Array(0);
-    }
-  } else if (data && typeof data.byteLength === 'number') {
-    bytes = new Uint8Array(data.byteLength);
-  }
-  return {
-    encoding: event && event.encoding ? event.encoding : 'int16',
-    sampleRate: event && typeof event.sampleRate === 'number' ? event.sampleRate : 48000,
-    channels: event && typeof event.channels === 'number' ? event.channels : 1,
-    timestamp: event && typeof event.timestamp === 'number' ? event.timestamp : 0,
-    data: bytes,
-  };
-}
-
-function decodeStatusEvent(event) {
-  if (!event || typeof event !== 'object') {
-    return {
-      isStreaming: false,
-      activeSourceValue: -1,
-      updatedAtMs: null,
-      bufferCount: null,
-      lastBufferAtMs: null,
-      lastBufferAgeMs: null,
-      lastReadBytes: null,
-      detail: 'unknown',
-    };
-  }
-  return {
-    isStreaming: Boolean(event.isStreaming),
-    activeSourceValue: typeof event.activeSourceValue === 'number' ? event.activeSourceValue : -1,
-    updatedAtMs: typeof event.updatedAtMs === 'number' ? event.updatedAtMs : null,
-    bufferCount: typeof event.bufferCount === 'number' ? event.bufferCount : null,
-    lastBufferAtMs: typeof event.lastBufferAtMs === 'number' ? event.lastBufferAtMs : null,
-    lastBufferAgeMs: typeof event.lastBufferAgeMs === 'number' ? event.lastBufferAgeMs : null,
-    lastReadBytes: typeof event.lastReadBytes === 'number' ? event.lastReadBytes : null,
-    detail: typeof event.detail === 'string' ? event.detail : 'status',
-  };
 }
 
 export const NATIVE_MODULE = NATIVE_MODULE_NAME;
