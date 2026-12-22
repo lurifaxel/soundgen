@@ -49,6 +49,9 @@ class PhasorConfig:
     min_probe_change: float = 0.2  # probe must move the phasor by this fraction of the source
     recalibrate_ratio: float = 0.7  # residual above this fraction of the source is failure
     recalibrate_after: int = 3  # consecutive failing readings before starting over
+    drift_trim_limit_rad: float = 0.3  # larger corrections are a changed source, not drift
+    path_gain: float = 0.3  # how fast the path follows the response to each correction
+    path_min_step: float = 0.05  # smallest command change, relative, worth learning from
 
 
 def demodulate(samples: np.ndarray, sample_rate: int, frequency_hz: float, start_sample: int = 0) -> complex:
@@ -99,6 +102,8 @@ class PhasorController:
         self.offset = 0.0  # rad/s added to the anti-tone frequency
         self.source_level = 0.0
         self.bad_updates = 0
+        self.last_level = math.inf
+        self.step = 0j  # the latest change of command
 
     def command(self) -> AntiToneCommand:
         return AntiToneCommand(abs(self.knob), cmath.phase(self.knob), self.offset / (2.0 * math.pi))
@@ -136,20 +141,43 @@ class PhasorController:
             self.knob = self._limit(-predicted / self.path)
             self.state, self.reason = "track", "solved"
         else:
-            self.path *= cmath.exp(1j * self.source_drift * dt)
-            if abs(measurement.phasor) > self.config.recalibrate_ratio * self.source_level:
+            # Once locked, the anti-tone turns at the source's rate, and so does the path.
+            turned = cmath.exp(1j * self.source_drift * dt)
+            self.path *= turned
+            self._learn_path(measurement.phasor - previous.phasor * turned)
+            level = abs(measurement.phasor)
+            # A louder residual that corrections are shrinking means the source changed.
+            # The speaker's path is still good then, so only a lack of progress counts.
+            failing = level > self.config.recalibrate_ratio * self.source_level and level > 0.7 * self.last_level
+            self.last_level = level
+            if failing:
                 self.bad_updates += 1
                 if self.bad_updates >= self.config.recalibrate_after:
                     self.reset("recalibrate")
                     return self.command()
             else:
                 self.bad_updates = 0
+            before = self.knob
             corrected = self._limit(self.knob - self.config.step_size * measurement.phasor / self.path)
             if abs(corrected) > 0 and abs(self.knob) > 0:
-                self.offset += self.config.drift_gain * cmath.phase(corrected / self.knob) / dt
+                turn = cmath.phase(corrected / self.knob)
+                if abs(turn) < self.config.drift_trim_limit_rad:
+                    self.offset += self.config.drift_gain * turn / dt
             self.knob = corrected
+            self.step = corrected - before
             self.reason = "tracking"
         return self.command()
+
+    def _learn_path(self, change: complex) -> None:
+        """Nudge the path towards what the last command change actually did.
+
+        A response far from the prediction means the source changed, not the path.
+        """
+        if abs(self.step) <= self.config.path_min_step * abs(self.knob):
+            return
+        ratio = change / (self.path * self.step)
+        if 0.5 < abs(ratio) < 2.0 and abs(cmath.phase(ratio)) < 1.0:
+            self.path *= 1.0 + self.config.path_gain * (ratio - 1.0)
 
     def _fit_source(self) -> None:
         times = np.array([m.time_sec for m in self.baseline])

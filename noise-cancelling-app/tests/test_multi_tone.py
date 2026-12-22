@@ -10,8 +10,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from scripts.run_quiet import analyse, control_tones
-from src.multi_tone import ToneSet, find_tones
+from scripts.run_quiet import analyse, change_source, control_tones
+from src.multi_tone import LoopSource, ToneSet, find_tones
 from src.phasor_control import AntiToneCommand, PhasorController, demodulate
 
 MODULE = Path(__file__).resolve().parents[1] / "mobile" / "phone-noise-source" / "src" / "tone_clock.js"
@@ -97,3 +97,13 @@ def test_loop_cancels_two_tones_with_slightly_wrong_frequencies() -> None:
     )
     for tone in history[-1]["tones"]:
         assert tone["reduction_db"] > 30
+
+
+def test_change_source_scales_and_shifts_the_test_noise() -> None:
+    player = ToneSet(48000, 1)
+    player.set(0, 100.0, 0.1)
+    change_source(player, 2.0, 0.0025)  # a quarter period at 100 Hz
+    assert player.tones[0] == pytest.approx((100.0, 0.2, math.pi / 2))
+    loop = LoopSource(np.zeros(100), 1000)
+    change_source(loop, 0.5, 0.01)
+    assert (loop.gain, loop.position) == (0.5, 10)

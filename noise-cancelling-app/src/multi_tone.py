@@ -99,14 +99,16 @@ class ToneSet:
 class LoopSource:
     """Output stream callback that repeats a recorded noise."""
 
-    def __init__(self, samples: np.ndarray) -> None:
+    def __init__(self, samples: np.ndarray, sample_rate: int) -> None:
+        self.sample_rate = sample_rate
         self.samples = np.asarray(samples, dtype=np.float32)
         self.position = 0
+        self.gain = 1.0
 
     def __call__(self, outdata: np.ndarray, frames: int, _time: Any, status: Any) -> None:
         index = (self.position + np.arange(frames)) % self.samples.size
         self.position = (self.position + frames) % self.samples.size
-        outdata[:] = self.samples[index][:, None]
+        outdata[:] = np.clip(self.gain * self.samples[index], -1.0, 1.0)[:, None]
 
 
 def bank_measurements(telemetry: dict[str, Any] | None, count: int) -> tuple[list[Measurement], float, float] | None:

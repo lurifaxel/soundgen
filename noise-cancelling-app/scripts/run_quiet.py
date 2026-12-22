@@ -150,6 +150,16 @@ def analyse(audio: np.ndarray, rate: int, frequencies: list[float]) -> dict:
     return {"tone_dbfs": tones, "band_dbfs": float(np.median(band))}
 
 
+def change_source(player, gain: float, shift_sec: float) -> None:
+    """Make the test noise louder or quieter and jump it in time."""
+    if isinstance(player, LoopSource):
+        player.gain *= gain
+        player.position += int(shift_sec * player.sample_rate)
+        return
+    for i, (frequency_hz, amplitude, phase_rad) in enumerate(list(player.tones)):
+        player.set(i, frequency_hz, amplitude * gain, phase_rad + 2.0 * math.pi * frequency_hz * shift_sec)
+
+
 def parse_tones(text: str) -> list[tuple[float, float]]:
     return [(float(f), float(a)) for f, a in (part.split(":") for part in text.split(",") if part)]
 
@@ -169,6 +179,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--max-anti-amplitude", type=float, default=0.12)
     parser.add_argument("--solve-sec", type=float, default=90.0, help="time to solve and settle")
     parser.add_argument("--hold-sec", type=float, default=0.0, help="keep tracking after the check")
+    parser.add_argument("--change-gain", type=float, help="after the hold, change the test noise's level by this factor")
+    parser.add_argument("--change-shift-ms", type=float, default=1.3, help="and jump it in time, as a moved source would")
+    parser.add_argument("--recover-sec", type=float, default=60.0)
+    parser.add_argument("--settle-sec", type=float, default=1.8, help="wait between a command and the next reading")
+    parser.add_argument("--margin-sec", type=float, default=2.0, help="reading age plus output delay")
     parser.add_argument("--capture-sec", type=float, default=10.0)
     parser.add_argument("--run-root", type=Path, default=ROOT / "runs" / "quiet")
     return parser.parse_args(argv)
@@ -188,7 +203,7 @@ def main() -> None:
             rate, noise = wavfile.read(args.source_wav)
             noise = noise.astype(float) if noise.ndim == 1 else noise.astype(float).mean(axis=1)
             noise *= args.source_peak / np.abs(noise).max()
-            player = LoopSource(noise)
+            player = LoopSource(noise, rate)
         else:
             rate = 44_100
             tones = parse_tones(args.source_tones)
@@ -211,6 +226,7 @@ def main() -> None:
         if not found:
             raise SystemExit("no steady tone to cancel")
         frequencies = [tone["frequency_hz"] for tone in found]
+        timing = {"settle_sec": args.settle_sec, "margin_sec": args.margin_sec}
         phone.listen_for(frequencies)
 
         anti = ToneSet(48_000, len(frequencies))
@@ -223,7 +239,7 @@ def main() -> None:
             anti.set(i, frequencies[i] + command.frequency_offset_hz, command.amplitude, command.phase_rad)
 
         with sd.OutputStream(device=anti_index, channels=2, samplerate=48_000, dtype="float32", callback=anti):
-            report["solve"] = control_tones(controllers, phone.tone_bank, apply_command, duration_sec=args.solve_sec)
+            report["solve"] = control_tones(controllers, phone.tone_bank, apply_command, duration_sec=args.solve_sec, **timing)
             held = list(anti.tones)
             checks = {}
             for label, on in (("on_1", True), ("off", False), ("on_2", True)):
@@ -239,11 +255,15 @@ def main() -> None:
                       + f" | 50-2000 Hz {off['band_dbfs'] - checks[label]['band_dbfs']:.1f} dB")
             if args.hold_sec > 0:
                 report["hold"] = control_tones(
-                    controllers, phone.tone_bank, apply_command, duration_sec=args.hold_sec)
+                    controllers, phone.tone_bank, apply_command, duration_sec=args.hold_sec, **timing)
                 report["after_hold"] = analyse(*phone.record("after_hold", args.capture_sec), frequencies)
                 drops = [o - c for o, c in zip(off["tone_dbfs"], report["after_hold"]["tone_dbfs"])]
                 print("after hold: " + ", ".join(f"{f:.0f} Hz {d:.1f} dB" for f, d in zip(frequencies, drops))
                       + f" | 50-2000 Hz {off['band_dbfs'] - report['after_hold']['band_dbfs']:.1f} dB")
+            if args.change_gain is not None and source_stream:
+                change_source(player, args.change_gain, args.change_shift_ms / 1000.0)
+                report["recover"] = control_tones(
+                    controllers, phone.tone_bank, apply_command, duration_sec=args.recover_sec, **timing)
     finally:
         if source_stream:
             source_stream.stop()

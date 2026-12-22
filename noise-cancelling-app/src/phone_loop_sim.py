@@ -37,6 +37,9 @@ class LoopConfig:
     shared_clock: bool = True  # False: each window's phase starts at a random point
     duration_sec: float = 120.0
     seed: int = 1
+    change_at_sec: float = math.inf  # the source changes once, as if moved or turned up
+    change_gain: float = 1.0
+    change_phase_deg: float = 0.0
 
 
 def run_loop(config: LoopConfig, controller_config: PhasorConfig | None = None) -> dict[str, object]:
@@ -59,6 +62,8 @@ def run_loop(config: LoopConfig, controller_config: PhasorConfig | None = None) 
         start = now + config.update_interval_sec - config.window_sec
         times = start + np.linspace(0.0, config.window_sec, 33)
         source_wave = source * np.exp(1j * source_rate * times)
+        source_wave = np.where(times >= config.change_at_sec, source_wave * config.change_gain *
+                               cmath.exp(1j * math.radians(config.change_phase_deg)), source_wave)
         anti_phase = anti_rate * times + applied_offset_phase + offset_rate * (times - now)
         anti_wave = path * cmath.rect(command.amplitude, command.phase_rad) * np.exp(1j * anti_phase)
         residual = source_wave + anti_wave

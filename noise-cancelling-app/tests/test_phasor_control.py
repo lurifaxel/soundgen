@@ -72,3 +72,21 @@ def test_controller_tunes_to_a_source_off_the_nominal_frequency(offset_hz: float
 
     result = run_loop(LoopConfig(source_offset_hz=offset_hz))
     assert result["median_reduction_db"] > 25
+
+
+@pytest.mark.parametrize("gain,phase_deg", [(1.5, 120.0), (0.5, 200.0), (1.0, 180.0)])
+def test_controller_recovers_quickly_when_the_source_changes(gain: float, phase_deg: float) -> None:
+    from src.phone_loop_sim import LoopConfig, run_loop
+
+    result = run_loop(LoopConfig(change_at_sec=100, change_gain=gain, change_phase_deg=phase_deg, duration_sec=300))
+    after = result["reductions_db"][100 // 4 + 1:]
+    recovered = next(i for i in range(len(after) - 3) if min(after[i : i + 3]) > 15)
+    assert recovered * 4 <= 40
+    assert np.median(after[-20:]) > 25
+
+
+def test_controller_stays_locked_for_half_an_hour() -> None:
+    from src.phone_loop_sim import LoopConfig, run_loop
+
+    result = run_loop(LoopConfig(duration_sec=1800))
+    assert np.percentile(result["reductions_db"][-100:], 5) > 15
