@@ -5,6 +5,8 @@ Some items below are from older LG_H870 phone-tone or phone-reference experiment
 
 ## Current Learnings
 
+- 2026-12-22, Pixel 10 / "Huset JBL Flip 6" / MacBook: the two speakers differ by about 0.001 Hz, and `run_phone_solve.py` cancels a steady 180 Hz tone at the phone by about 35 dB (raw audio). Spatial extent is untested.
+- Confirm a solver's telemetry reduction with raw audio, anti on/off/on while the source keeps playing (`scripts/verify_phone_solve.py`). A source that stopped would also look like a large reduction.
 - **Read first:** every phone rig measurement made before 2026-12-21 used a tone generator that restarted its phase at each audio block. The source played at 172 Hz and the anti-tone at 188 Hz instead of 180 Hz. Treat the reduction figures, preferred phases and geometry conclusions below as invalid.
 - Check that a speaker produces the requested frequency before tuning anything against it.
 

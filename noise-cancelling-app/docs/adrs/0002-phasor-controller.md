@@ -1,6 +1,7 @@
 # 0002: Solve for the anti-tone on a shared sample clock
 
-Status: accepted, not yet run on hardware. Date: 2026-12-21.
+Status: accepted. Date: 2026-12-21. First run on hardware 2026-12-22 at 180 Hz, see
+[the experiment note](../experiments/2026-12-22_16-13_first_phasor_solver_runs_180hz.md).
 
 ## Context
 

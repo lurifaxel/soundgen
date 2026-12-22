@@ -16,22 +16,23 @@ flowchart LR
 
 ## Status
 
-Meaningful noise cancellation has **not** been shown on hardware.
+A steady 180 Hz tone has been cancelled at the phone microphone on hardware (2026-12-22, Pixel 10,
+JBL Flip 6 source, MacBook speaker anti-tone):
 
-The hardware results so far are not valid. A bug in the tone generator restarted the phase at
-every audio block, so a 180 Hz source played at 172 Hz and the anti-tone at 188 Hz. Two different
-notes cannot cancel. Reductions seen in those runs (up to about 9 dB in single runs, about 5 dB
-repeatably) say nothing about what the rig can do. The bug is fixed and tested; the rig has not
-been rerun since.
+| Measurement | Tone reduction (median) |
+| --- | --- |
+| Controller telemetry, three runs | 37 to 44 dB |
+| Raw audio, anti-tone on / off / on, one run | 35 to 37 dB |
 
-It went unnoticed because the checks compared one measurement with another and never checked that
-the speaker produced the requested tone.
+This is one tone at one microphone position with nothing moving. It is not yet general noise
+reduction: overall loudness in the recordings did not reliably drop, and how far the quiet spot
+extends is unmeasured. Details are in the
+[experiment note](docs/experiments/2026-12-22_16-13_first_phasor_solver_runs_180hz.md).
 
-A new controller solves for the anti-tone instead of searching for it. In a
-[simulation](src/phone_loop_sim.py) of the phone loop it reduces the tone by about 30 dB, given
-a shared clock, a quiet microphone and speaker clocks within about 0.01 Hz of each other. It
-fails when they are further apart. That is a model, not a measurement.
-See the [decision record](docs/adrs/0002-phasor-controller.md).
+The controller solves for the anti-tone instead of searching for it (see the
+[decision record](docs/adrs/0002-phasor-controller.md)). Hardware results from before 2026-12-21
+are not valid: the tone generator restarted the phase at every audio block, so the speakers did not
+play the requested frequency.
 
 ## Quick start (no hardware needed)
 

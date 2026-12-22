@@ -536,12 +536,12 @@ Artifacts are saved under `runs/<timestamp>/`:
 
 ## Solve-and-track controller
 
-This controller measures the source, plays one small probe tone, solves for the anti-tone and then tracks drift. It needs the current phone app (reload it with `scripts/reload_phone_testbed.py`). It has not been run on hardware yet, so start with low amplitudes.
+This controller measures the source, plays one small probe tone, solves for the anti-tone and then tracks drift. It needs the current phone app (reload it with `scripts/reload_phone_testbed.py`). It has been run at 180 Hz on a Pixel 10 with a JBL Flip 6. To check a result against raw audio, run `python scripts/verify_phone_solve.py`; to check the speakers' clock difference first, run `python scripts/run_speaker_clock_check.py`.
 
 ```bash
 python scripts/prepare_phone_testbed.py
 python scripts/run_phone_solve.py \
-  --source-output-device "JBL Flip 5" \
+  --source-output-device "JBL Flip 6" \
   --anti-output-device "MacBook Pro Speakers"
 ```
 
