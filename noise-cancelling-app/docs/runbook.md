@@ -547,6 +547,8 @@ python scripts/run_phone_solve.py \
 
 The report is written under `runs/phone_solve/`. To compare changes without hardware, run `python src/phone_loop_sim.py`.
 
+For noise at unknown frequencies, or several tones, use `python scripts/run_quiet.py` (see the README). Run the servers from the same checkout as the script, or pass `--server-root`. Reload the phone app after updating, since the tone bank is new. Do not run the test suite while a hardware run is in progress: some tests send commands to a live phone server on port 8765.
+
 Before the first run, record the phone mic with only the source playing, then only the anti-tone, and check that both show a single peak at the requested frequency.
 
 ## Simulation + test loop (train → evaluate → improve)

@@ -16,23 +16,47 @@ flowchart LR
 
 ## Status
 
-A steady 180 Hz tone has been cancelled at the phone microphone on hardware (2026-12-22, Pixel 10,
-JBL Flip 6 source, MacBook speaker anti-tone):
+Steady tonal noise, such as a hum, can be found and cancelled at the phone microphone on hardware
+(2026-12-22, Pixel 10, JBL Flip 6 playing the noise, MacBook speakers cancelling). The controller
+is not told the frequencies. Figures are from raw phone audio, anti-noise on against off.
 
-| Measurement | Tone reduction (median) |
+| Noise | Reduction |
 | --- | --- |
-| Controller telemetry, three runs | 37 to 44 dB |
-| Raw audio, anti-tone on / off / on, one run | 35 to 37 dB |
+| One tone, 80 to 500 Hz | 14 to 45 dB |
+| Four tones at once | 25 to 26 dB overall (50 to 2000 Hz) |
+| 100 Hz hum with four harmonics and hiss, moderate level | 25 to 28 dB overall |
+| The same hum, about twice as loud | 12 to 14 dB overall |
 
-This is one tone at one microphone position with nothing moving. It is not yet general noise
-reduction: overall loudness in the recordings did not reliably drop, and how far the quiet spot
-extends is unmeasured. Details are in the
-[experiment note](docs/experiments/2026-12-22_16-13_first_phasor_solver_runs_180hz.md).
+Limits:
 
-The controller solves for the anti-tone instead of searching for it (see the
-[decision record](docs/adrs/0002-phasor-controller.md)). Hardware results from before 2026-12-21
-are not valid: the tone generator restarted the phase at every audio block, so the speakers did not
-play the requested frequency.
+- One microphone position, nothing moving. How far the quiet area extends is unmeasured.
+- Only steady tones. Hiss, speech and sudden sounds are left as they are.
+- Bass is limited by the MacBook speakers, which is why the louder hum does worse.
+- It takes about 40 s to calibrate. A change in the noise is corrected in about 10 s.
+
+Details are in the [experiment notes](docs/experiments/2026-12-22_18-33_cancel_unknown_tones.md)
+and the decision records [0002](docs/adrs/0002-phasor-controller.md) and
+[0003](docs/adrs/0003-several-unknown-tones.md). Hardware results from before 2026-12-21 are not
+valid: the tone generator restarted the phase at every audio block.
+
+## Try it on the rig
+
+With the phone connected over USB:
+
+```bash
+python scripts/prepare_phone_testbed.py
+```
+
+```bash
+python scripts/make_hum_wav.py hum.wav
+```
+
+```bash
+python scripts/run_quiet.py --source-wav hum.wav --source-peak 0.07 --max-tones 8 --hold-sec 60
+```
+
+Leave out `--source-wav` to work on whatever noise is in the room. It stays silent if no tone is
+steady enough. Use `--watch-sec` to keep running and pick up tones that appear later.
 
 ## Quick start (no hardware needed)
 

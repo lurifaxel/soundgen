@@ -1,0 +1,1485 @@
+{
+  "config": {
+    "anti_output_device": "MacBook Pro Speakers",
+    "source_output_device": "Huset JBL Flip 6",
+    "source_tones": "150:0.02,270:0.015",
+    "source_wav": null,
+    "source_peak": 0.15,
+    "server_url": "http://127.0.0.1:8765",
+    "server_root": ".",
+    "max_tones": 5,
+    "min_prominence_db": 20.0,
+    "probe_amplitude": 0.02,
+    "max_anti_amplitude": 0.12,
+    "solve_sec": 70.0,
+    "hold_sec": 0.0,
+    "change_gain": null,
+    "change_shift_ms": 1.3,
+    "recover_sec": 60.0,
+    "watch_sec": 130.0,
+    "watch_every_sec": 35.0,
+    "add_tones": "330:0.015,440:0.012",
+    "settle_sec": 1.8,
+    "margin_sec": 2.0,
+    "capture_sec": 10.0,
+    "run_root": "runs/quiet"
+  },
+  "found": [
+    {
+      "frequency_hz": 149.9990446770621,
+      "magnitude_dbfs": -39.20975555078546,
+      "prominence_db": 55.34016215257239
+    },
+    {
+      "frequency_hz": 269.9978964072363,
+      "magnitude_dbfs": -46.81478131991179,
+      "prominence_db": 42.61316537261827
+    }
+  ],
+  "solve": [
+    {
+      "t": 1.811207499995362,
+      "tones": [
+        {
+          "reason": "start",
+          "tone_dbfs": -39.49514823670873,
+          "reduction_db": null,
+          "amplitude": 0.0,
+          "frequency_offset_hz": 0.0
+        },
+        {
+          "reason": "start",
+          "tone_dbfs": -48.658185286018416,
+          "reduction_db": null,
+          "amplitude": 0.0,
+          "frequency_offset_hz": 0.0
+        }
+      ]
+    },
+    {
+      "t": 4.679815583047457,
+      "tones": [
+        {
+          "reason": "start",
+          "tone_dbfs": -39.385753183088234,
+          "reduction_db": null,
+          "amplitude": 0.0,
+          "frequency_offset_hz": 0.0
+        },
+        {
+          "reason": "start",
+          "tone_dbfs": -47.736751186789775,
+          "reduction_db": null,
+          "amplitude": 0.0,
+          "frequency_offset_hz": 0.0
+        }
+      ]
+    },
+    {
+      "t": 8.861588166037109,
+      "tones": [
+        {
+          "reason": "start",
+          "tone_dbfs": -39.61396867848731,
+          "reduction_db": null,
+          "amplitude": 0.0,
+          "frequency_offset_hz": 0.0
+        },
+        {
+          "reason": "start",
+          "tone_dbfs": -49.74477576838115,
+          "reduction_db": null,
+          "amplitude": 0.0,
+          "frequency_offset_hz": 0.0
+        }
+      ]
+    },
+    {
+      "t": 12.752015416044742,
+      "tones": [
+        {
+          "reason": "start",
+          "tone_dbfs": -39.54992995772437,
+          "reduction_db": null,
+          "amplitude": 0.0,
+          "frequency_offset_hz": 0.0
+        },
+        {
+          "reason": "start",
+          "tone_dbfs": -48.82861336010499,
+          "reduction_db": null,
+          "amplitude": 0.0,
+          "frequency_offset_hz": 0.0
+        }
+      ]
+    },
+    {
+      "t": 15.890233375015669,
+      "tones": [
+        {
+          "reason": "start",
+          "tone_dbfs": -38.56897073652154,
+          "reduction_db": null,
+          "amplitude": 0.0,
+          "frequency_offset_hz": 0.0
+        },
+        {
+          "reason": "start",
+          "tone_dbfs": -45.245931166022906,
+          "reduction_db": null,
+          "amplitude": 0.0,
+          "frequency_offset_hz": 0.0
+        }
+      ]
+    },
+    {
+      "t": 19.80540466599632,
+      "tones": [
+        {
+          "reason": "probing",
+          "tone_dbfs": -38.95843090354769,
+          "reduction_db": null,
+          "amplitude": 0.02,
+          "frequency_offset_hz": -0.00011046576765852099
+        },
+        {
+          "reason": "probing",
+          "tone_dbfs": -48.26417326443544,
+          "reduction_db": null,
+          "amplitude": 0.02,
+          "frequency_offset_hz": 0.0002611767290737962
+        }
+      ]
+    },
+    {
+      "t": 22.6596781249973,
+      "tones": [
+        {
+          "reason": "solved",
+          "tone_dbfs": -31.46033430014933,
+          "reduction_db": null,
+          "amplitude": 0.00742975707179769,
+          "frequency_offset_hz": -0.00011046576765852099
+        },
+        {
+          "reason": "solved",
+          "tone_dbfs": -24.107864896495173,
+          "reduction_db": null,
+          "amplitude": 0.0013273125878273267,
+          "frequency_offset_hz": 0.0002611767290737962
+        }
+      ]
+    },
+    {
+      "t": 26.848162958049215,
+      "tones": [
+        {
+          "reason": "tracking",
+          "tone_dbfs": -69.70155469379851,
+          "reduction_db": 30.44776714004427,
+          "amplitude": 0.0073995965162750275,
+          "frequency_offset_hz": 0.00018005908374453932
+        },
+        {
+          "reason": "tracking",
+          "tone_dbfs": -57.97502253134646,
+          "reduction_db": 10.015417997181181,
+          "amplitude": 0.0016580757387470643,
+          "frequency_offset_hz": 0.0007093324513767203
+        }
+      ]
+    },
+    {
+      "t": 30.776141041016672,
+      "tones": [
+        {
+          "reason": "tracking",
+          "tone_dbfs": -62.81517311008414,
+          "reduction_db": 23.56138555632989,
+          "amplitude": 0.007490641138717961,
+          "frequency_offset_hz": 0.0007804712966969628
+        },
+        {
+          "reason": "tracking",
+          "tone_dbfs": -59.437176806701316,
+          "reduction_db": 11.47757227253603,
+          "amplitude": 0.0019275345303254136,
+          "frequency_offset_hz": 0.0012783178833418658
+        }
+      ]
+    },
+    {
+      "t": 34.68609066604404,
+      "tones": [
+        {
+          "reason": "tracking",
+          "tone_dbfs": -70.84030416016813,
+          "reduction_db": 31.58651660641388,
+          "amplitude": 0.007414663583078157,
+          "frequency_offset_hz": 0.0010111455008023382
+        },
+        {
+          "reason": "tracking",
+          "tone_dbfs": -63.12774250587747,
+          "reduction_db": 15.168137971712188,
+          "amplitude": 0.0021052372479803965,
+          "frequency_offset_hz": 0.0020443313655862743
+        }
+      ]
+    },
+    {
+      "t": 38.88250325003173,
+      "tones": [
+        {
+          "reason": "tracking",
+          "tone_dbfs": -74.84278560094593,
+          "reduction_db": 35.58899804719168,
+          "amplitude": 0.007391910210702163,
+          "frequency_offset_hz": 0.0011811346130198616
+        },
+        {
+          "reason": "tracking",
+          "tone_dbfs": -66.89920435694957,
+          "reduction_db": 18.93959982278428,
+          "amplitude": 0.0022090155598349886,
+          "frequency_offset_hz": 0.0026120034570139908
+        }
+      ]
+    },
+    {
+      "t": 42.02042887499556,
+      "tones": [
+        {
+          "reason": "tracking",
+          "tone_dbfs": -74.7662055257458,
+          "reduction_db": 35.51241797199155,
+          "amplitude": 0.007360698731163859,
+          "frequency_offset_hz": 0.0013638711776316416
+        },
+        {
+          "reason": "tracking",
+          "tone_dbfs": -69.15983562306717,
+          "reduction_db": 21.20023108890188,
+          "amplitude": 0.0022723444728296395,
+          "frequency_offset_hz": 0.003157615379245436
+        }
+      ]
+    },
+    {
+      "t": 45.96213358303066,
+      "tones": [
+        {
+          "reason": "tracking",
+          "tone_dbfs": -68.19120233815394,
+          "reduction_db": 28.937414784399692,
+          "amplitude": 0.00732222164282937,
+          "frequency_offset_hz": 0.0017266247128799549
+        },
+        {
+          "reason": "tracking",
+          "tone_dbfs": -71.7243347591899,
+          "reduction_db": 23.76473022502462,
+          "amplitude": 0.002325435661383789,
+          "frequency_offset_hz": 0.00348815315686101
+        }
+      ]
+    },
+    {
+      "t": 49.888117958034854,
+      "tones": [
+        {
+          "reason": "tracking",
+          "tone_dbfs": -85.48899543084046,
+          "reduction_db": 46.23520787708621,
+          "amplitude": 0.007330295351628951,
+          "frequency_offset_hz": 0.0016768028728289136
+        },
+        {
+          "reason": "tracking",
+          "tone_dbfs": -79.71371345194355,
+          "reduction_db": 31.75410891777826,
+          "amplitude": 0.0023408031778831494,
+          "frequency_offset_hz": 0.003642708024447505
+        }
+      ]
+    },
+    {
+      "t": 53.79697458300507,
+      "tones": [
+        {
+          "reason": "tracking",
+          "tone_dbfs": -86.2153759667666,
+          "reduction_db": 46.96158841301235,
+          "amplitude": 0.007314307855787852,
+          "frequency_offset_hz": 0.0016389163105840487
+        },
+        {
+          "reason": "tracking",
+          "tone_dbfs": -90.16170951443127,
+          "reduction_db": 42.20210498026597,
+          "amplitude": 0.002343921745700275,
+          "frequency_offset_hz": 0.0036911393505780887
+        }
+      ]
+    },
+    {
+      "t": 57.71624629100552,
+      "tones": [
+        {
+          "reason": "tracking",
+          "tone_dbfs": -82.51238408624857,
+          "reduction_db": 43.25859653249432,
+          "amplitude": 0.007293759245311786,
+          "frequency_offset_hz": 0.0017012248142326265
+        },
+        {
+          "reason": "tracking",
+          "tone_dbfs": -82.30053512232334,
+          "reduction_db": 34.34093058815806,
+          "amplitude": 0.0023206469076938307,
+          "frequency_offset_hz": 0.003656946089676438
+        }
+      ]
+    },
+    {
+      "t": 61.87312595802359,
+      "tones": [
+        {
+          "reason": "tracking",
+          "tone_dbfs": -79.77049209669316,
+          "reduction_db": 40.51670454293891,
+          "amplitude": 0.007305704799375579,
+          "frequency_offset_hz": 0.0017921626986540054
+        },
+        {
+          "reason": "tracking",
+          "tone_dbfs": -76.50176977838142,
+          "reduction_db": 28.542165244216132,
+          "amplitude": 0.0023332190724571784,
+          "frequency_offset_hz": 0.0034296743159433485
+        }
+      ]
+    },
+    {
+      "t": 65.7923107080278,
+      "tones": [
+        {
+          "reason": "tracking",
+          "tone_dbfs": -76.86860380990196,
+          "reduction_db": 37.614816256147705,
+          "amplitude": 0.00734957687417503,
+          "frequency_offset_hz": 0.001680580126965715
+        },
+        {
+          "reason": "tracking",
+          "tone_dbfs": -81.19781432185975,
+          "reduction_db": 33.23820978769447,
+          "amplitude": 0.002306268634711902,
+          "frequency_offset_hz": 0.003403097714764562
+        }
+      ]
+    },
+    {
+      "t": 69.97255887504434,
+      "tones": [
+        {
+          "reason": "tracking",
+          "tone_dbfs": -73.00163820093358,
+          "reduction_db": 33.747850647179334,
+          "amplitude": 0.007347488283060602,
+          "frequency_offset_hz": 0.0014743766708769648
+        },
+        {
+          "reason": "tracking",
+          "tone_dbfs": -78.61022131135236,
+          "reduction_db": 30.65061677718708,
+          "amplitude": 0.0023023118130261807,
+          "frequency_offset_hz": 0.0032127166405009266
+        }
+      ]
+    },
+    {
+      "t": 72.8419040000299,
+      "tones": [
+        {
+          "reason": "tracking",
+          "tone_dbfs": -74.17735345618415,
+          "reduction_db": 34.92356590242991,
+          "amplitude": 0.007240991417853859,
+          "frequency_offset_hz": 0.0014130937478327454
+        },
+        {
+          "reason": "tracking",
+          "tone_dbfs": -83.43998388226788,
+          "reduction_db": 35.4803793481026,
+          "amplitude": 0.0022990953475593326,
+          "frequency_offset_hz": 0.003344481505487036
+        }
+      ]
+    }
+  ],
+  "check": {
+    "on_1": {
+      "tone_dbfs": [
+        -94.18363783954491,
+        -82.16908931278417
+      ],
+      "band_dbfs": -59.6683449765665
+    },
+    "off": {
+      "tone_dbfs": [
+        -39.411005454345506,
+        -45.85685454016605
+      ],
+      "band_dbfs": -41.285508344957044
+    },
+    "on_2": {
+      "tone_dbfs": [
+        -75.21936364922841,
+        -70.793505349208
+      ],
+      "band_dbfs": -51.33965127010812
+    }
+  },
+  "watch": [
+    {
+      "steps": [
+        {
+          "t": 3.1383499579969794,
+          "tones": [
+            {
+              "reason": "tracking",
+              "tone_dbfs": -82.62124931041052,
+              "reduction_db": 43.367461756656276,
+              "amplitude": 0.007213484934304269,
+              "frequency_offset_hz": 0.0014174889505078681
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -63.249266056685094,
+              "reduction_db": 15.289661522519813,
+              "amplitude": 0.0021529621738344633,
+              "frequency_offset_hz": 0.0032723336797836366
+            }
+          ]
+        },
+        {
+          "t": 6.004115957999602,
+          "tones": [
+            {
+              "reason": "tracking",
+              "tone_dbfs": -77.63402998134808,
+              "reduction_db": 38.38024242759383,
+              "amplitude": 0.0072586613163742675,
+              "frequency_offset_hz": 0.0015260271229619615
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -68.98175790011288,
+              "reduction_db": 21.022153365947602,
+              "amplitude": 0.002248020623282999,
+              "frequency_offset_hz": 0.0031506486187929434
+            }
+          ]
+        },
+        {
+          "t": 10.197581624961458,
+          "tones": [
+            {
+              "reason": "tracking",
+              "tone_dbfs": -80.83834168454328,
+              "reduction_db": 41.58455413078903,
+              "amplitude": 0.007256274607270375,
+              "frequency_offset_hz": 0.0016150989001164587
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -80.08487533740875,
+              "reduction_db": 32.12527080324346,
+              "amplitude": 0.002256729429831387,
+              "frequency_offset_hz": 0.0030076942375683387
+            }
+          ]
+        },
+        {
+          "t": 13.057461457967293,
+          "tones": [
+            {
+              "reason": "tracking",
+              "tone_dbfs": -81.29016804321553,
+              "reduction_db": 42.03638048946129,
+              "amplitude": 0.007214461126058654,
+              "frequency_offset_hz": 0.0016708386873070932
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -82.81220315537148,
+              "reduction_db": 34.8525986212062,
+              "amplitude": 0.002270058965198317,
+              "frequency_offset_hz": 0.0029050104874936765
+            }
+          ]
+        },
+        {
+          "t": 16.991627707961015,
+          "tones": [
+            {
+              "reason": "tracking",
+              "tone_dbfs": -87.53954201631902,
+              "reduction_db": 48.28575446256478,
+              "amplitude": 0.007191789551442491,
+              "frequency_offset_hz": 0.001658145242376444
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -79.93675401813144,
+              "reduction_db": 31.97714948396616,
+              "amplitude": 0.002291046538291097,
+              "frequency_offset_hz": 0.0030031781207100253
+            }
+          ]
+        },
+        {
+          "t": 21.18302641698392,
+          "tones": [
+            {
+              "reason": "tracking",
+              "tone_dbfs": -85.2296407919502,
+              "reduction_db": 45.97585323819595,
+              "amplitude": 0.007172982855503345,
+              "frequency_offset_hz": 0.0016160002267045302
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -89.9635960037407,
+              "reduction_db": 42.003991469575425,
+              "amplitude": 0.0022991295732049536,
+              "frequency_offset_hz": 0.0030200394535693544
+            }
+          ]
+        },
+        {
+          "t": 24.046608416945674,
+          "tones": [
+            {
+              "reason": "tracking",
+              "tone_dbfs": -85.11426890382309,
+              "reduction_db": 45.86048135006884,
+              "amplitude": 0.007152075694011167,
+              "frequency_offset_hz": 0.0015637044412042738
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -89.96987896573073,
+              "reduction_db": 42.01027443156544,
+              "amplitude": 0.002290459767859441,
+              "frequency_offset_hz": 0.003021627953500461
+            }
+          ]
+        },
+        {
+          "t": 27.193568957969546,
+          "tones": [
+            {
+              "reason": "tracking",
+              "tone_dbfs": -85.2517984283281,
+              "reduction_db": 45.99801087457385,
+              "amplitude": 0.007130276993669456,
+              "frequency_offset_hz": 0.0015176935738664234
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -91.17868516843143,
+              "reduction_db": 43.219080634266135,
+              "amplitude": 0.002282917166630725,
+              "frequency_offset_hz": 0.0030201362713001044
+            }
+          ]
+        },
+        {
+          "t": 31.11301458295202,
+          "tones": [
+            {
+              "reason": "tracking",
+              "tone_dbfs": -88.35519993941242,
+              "reduction_db": 49.10141238565817,
+              "amplitude": 0.00713011781225685,
+              "frequency_offset_hz": 0.0014814059317738459
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -92.27711461247674,
+              "reduction_db": 44.31751007831146,
+              "amplitude": 0.002281535625807363,
+              "frequency_offset_hz": 0.00305415675472276
+            }
+          ]
+        },
+        {
+          "t": 35.04112399998121,
+          "tones": [
+            {
+              "reason": "tracking",
+              "tone_dbfs": -109.71282148701931,
+              "reduction_db": 70.45903393326506,
+              "amplitude": 0.007129098414373915,
+              "frequency_offset_hz": 0.0014839986352643572
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -90.83343692611027,
+              "reduction_db": 42.87383239194499,
+              "amplitude": 0.0022882611678013702,
+              "frequency_offset_hz": 0.0030753269396194584
+            }
+          ]
+        }
+      ],
+      "added": [
+        329.998154463107,
+        439.9971269757292,
+        65.971439394153
+      ],
+      "residual": {
+        "tone_dbfs": [
+          -94.34590564431055,
+          -94.39746762200511,
+          -43.067557780813345,
+          -51.31556038561464,
+          -66.11283129640364
+        ],
+        "band_dbfs": -45.319047358307515
+      }
+    },
+    {
+      "steps": [
+        {
+          "t": 1.817897916014772,
+          "tones": [
+            {
+              "reason": "tracking",
+              "tone_dbfs": -87.6576745879649,
+              "reduction_db": 48.40388703421066,
+              "amplitude": 0.00710566441942002,
+              "frequency_offset_hz": 0.0014850668592207702
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -101.13172689998072,
+              "reduction_db": 53.17212236581543,
+              "amplitude": 0.0022861898707323782,
+              "frequency_offset_hz": 0.0030728244662622103
+            },
+            {
+              "reason": "start",
+              "tone_dbfs": -43.044614177035044,
+              "reduction_db": null,
+              "amplitude": 0.0,
+              "frequency_offset_hz": 0.0
+            },
+            {
+              "reason": "start",
+              "tone_dbfs": -51.42468910902417,
+              "reduction_db": null,
+              "amplitude": 0.0,
+              "frequency_offset_hz": 0.0
+            },
+            {
+              "reason": "start",
+              "tone_dbfs": -71.5935140532527,
+              "reduction_db": null,
+              "amplitude": 0.0,
+              "frequency_offset_hz": 0.0
+            }
+          ]
+        },
+        {
+          "t": 5.745815499976743,
+          "tones": [
+            {
+              "reason": "tracking",
+              "tone_dbfs": -100.83592241413965,
+              "reduction_db": 61.582134860385395,
+              "amplitude": 0.007104151526078377,
+              "frequency_offset_hz": 0.0014931386429912173
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -104.37229681703066,
+              "reduction_db": 56.41269228286538,
+              "amplitude": 0.00228454043733951,
+              "frequency_offset_hz": 0.003072345109583196
+            },
+            {
+              "reason": "start",
+              "tone_dbfs": -42.1243445984326,
+              "reduction_db": null,
+              "amplitude": 0.0,
+              "frequency_offset_hz": 0.0
+            },
+            {
+              "reason": "start",
+              "tone_dbfs": -51.39989405097684,
+              "reduction_db": null,
+              "amplitude": 0.0,
+              "frequency_offset_hz": 0.0
+            },
+            {
+              "reason": "start",
+              "tone_dbfs": -79.48465804917552,
+              "reduction_db": null,
+              "amplitude": 0.0,
+              "frequency_offset_hz": 0.0
+            }
+          ]
+        },
+        {
+          "t": 9.934056958009023,
+          "tones": [
+            {
+              "reason": "tracking",
+              "tone_dbfs": -100.95183407164029,
+              "reduction_db": 61.69804651788604,
+              "amplitude": 0.007099615795367813,
+              "frequency_offset_hz": 0.001489181768882573
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -85.18724651308497,
+              "reduction_db": 37.22764197891969,
+              "amplitude": 0.002282845857832577,
+              "frequency_offset_hz": 0.002992221856663154
+            },
+            {
+              "reason": "start",
+              "tone_dbfs": -43.04325112466852,
+              "reduction_db": null,
+              "amplitude": 0.0,
+              "frequency_offset_hz": 0.0
+            },
+            {
+              "reason": "start",
+              "tone_dbfs": -51.273846281796416,
+              "reduction_db": null,
+              "amplitude": 0.0,
+              "frequency_offset_hz": 0.0
+            },
+            {
+              "reason": "start",
+              "tone_dbfs": -71.82281907756199,
+              "reduction_db": null,
+              "amplitude": 0.0,
+              "frequency_offset_hz": 0.0
+            }
+          ]
+        },
+        {
+          "t": 12.800330583006144,
+          "tones": [
+            {
+              "reason": "tracking",
+              "tone_dbfs": -91.92651275911096,
+              "reduction_db": 52.67272520535671,
+              "amplitude": 0.007095614346496654,
+              "frequency_offset_hz": 0.0015201277225910309
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -94.37342453549506,
+              "reduction_db": 46.41382000132978,
+              "amplitude": 0.0022810591091693665,
+              "frequency_offset_hz": 0.003026457563231582
+            },
+            {
+              "reason": "start",
+              "tone_dbfs": -43.05752524178523,
+              "reduction_db": null,
+              "amplitude": 0.0,
+              "frequency_offset_hz": 0.0
+            },
+            {
+              "reason": "start",
+              "tone_dbfs": -49.44888525305555,
+              "reduction_db": null,
+              "amplitude": 0.0,
+              "frequency_offset_hz": 0.0
+            },
+            {
+              "reason": "start",
+              "tone_dbfs": -85.53762798697426,
+              "reduction_db": null,
+              "amplitude": 0.0,
+              "frequency_offset_hz": 0.0
+            }
+          ]
+        },
+        {
+          "t": 16.985144082980696,
+          "tones": [
+            {
+              "reason": "tracking",
+              "tone_dbfs": -102.78840448846796,
+              "reduction_db": 63.534616934713725,
+              "amplitude": 0.00709178564660109,
+              "frequency_offset_hz": 0.001517591802133342
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -88.53179938522347,
+              "reduction_db": 40.572194851058185,
+              "amplitude": 0.0022833271301507,
+              "frequency_offset_hz": 0.003078656241535036
+            },
+            {
+              "reason": "start",
+              "tone_dbfs": -43.09690367238217,
+              "reduction_db": null,
+              "amplitude": 0.0,
+              "frequency_offset_hz": 0.0
+            },
+            {
+              "reason": "start",
+              "tone_dbfs": -51.41984662449113,
+              "reduction_db": null,
+              "amplitude": 0.0,
+              "frequency_offset_hz": 0.0
+            },
+            {
+              "reason": "start",
+              "tone_dbfs": -77.90254495753071,
+              "reduction_db": null,
+              "amplitude": 0.0,
+              "frequency_offset_hz": 0.0
+            }
+          ]
+        },
+        {
+          "t": 19.86748183297459,
+          "tones": [
+            {
+              "reason": "tracking",
+              "tone_dbfs": -91.7063250454706,
+              "reduction_db": 52.45253749171637,
+              "amplitude": 0.0070805311257917634,
+              "frequency_offset_hz": 0.0015389630462796715
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -69.44792453502954,
+              "reduction_db": 21.488320000864256,
+              "amplitude": 0.002290520362730945,
+              "frequency_offset_hz": 0.0037176962744424414
+            },
+            {
+              "reason": "probing",
+              "tone_dbfs": -42.974361087511106,
+              "reduction_db": null,
+              "amplitude": 0.02,
+              "frequency_offset_hz": -0.00046484993201173594
+            },
+            {
+              "reason": "probing",
+              "tone_dbfs": -50.04493288539332,
+              "reduction_db": null,
+              "amplitude": 0.02,
+              "frequency_offset_hz": -0.00024498850749615347
+            },
+            {
+              "reason": "probing",
+              "tone_dbfs": -83.32810639256456,
+              "reduction_db": null,
+              "amplitude": 0.02,
+              "frequency_offset_hz": 0.05246805651504992
+            }
+          ]
+        },
+        {
+          "t": 23.78230729099596,
+          "tones": [
+            {
+              "reason": "tracking",
+              "tone_dbfs": -40.50430317659555,
+              "reduction_db": 1.2505156228413015,
+              "amplitude": 0.0037105347685147546,
+              "frequency_offset_hz": 0.0015389630462796715
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -61.06875177150719,
+              "reduction_db": 13.109147237341903,
+              "amplitude": 0.0025028871287792027,
+              "frequency_offset_hz": 0.0031426342914394447
+            },
+            {
+              "reason": "solved",
+              "tone_dbfs": -21.55509023574919,
+              "reduction_db": null,
+              "amplitude": 0.001859621119602656,
+              "frequency_offset_hz": -0.00046484993201173594
+            },
+            {
+              "reason": "solved",
+              "tone_dbfs": -27.61823738571596,
+              "reduction_db": null,
+              "amplitude": 0.0013698779350603558,
+              "frequency_offset_hz": -0.00024498850749615347
+            },
+            {
+              "reason": "solved",
+              "tone_dbfs": -50.775179900152345,
+              "reduction_db": null,
+              "amplitude": 0.0010419922537354001,
+              "frequency_offset_hz": 0.05246805651504992
+            }
+          ]
+        },
+        {
+          "t": 27.97538070799783,
+          "tones": [
+            {
+              "reason": "tracking",
+              "tone_dbfs": -42.44555650191196,
+              "reduction_db": 3.1917689481577134,
+              "amplitude": 0.00570292833863287,
+              "frequency_offset_hz": 0.0015389630462796715
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -69.91538663854757,
+              "reduction_db": 21.955782104382287,
+              "amplitude": 0.002429827403725362,
+              "frequency_offset_hz": 0.003146666954033476
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -64.38427608538497,
+              "reduction_db": 21.501095129250007,
+              "amplitude": 0.001925033198194354,
+              "frequency_offset_hz": 0.00020842214201143583
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -57.001322563565,
+              "reduction_db": 6.202809830810442,
+              "amplitude": 0.0018929771303329162,
+              "frequency_offset_hz": 0.0006410442968538781
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -70.08841819908275,
+              "reduction_db": -6.643948087516246,
+              "amplitude": 0.0011157499674310165,
+              "frequency_offset_hz": 0.05246805651504992
+            }
+          ]
+        },
+        {
+          "t": 30.84771391598042,
+          "tones": [
+            {
+              "reason": "tracking",
+              "tone_dbfs": -60.38256098869176,
+              "reduction_db": 21.128773434937507,
+              "amplitude": 0.006014556521333614,
+              "frequency_offset_hz": 0.002614624580832032
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -74.8864446057439,
+              "reduction_db": 26.926840071578617,
+              "amplitude": 0.002388636139028727,
+              "frequency_offset_hz": 0.003157568850580143
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -65.49033977606618,
+              "reduction_db": 22.607158819931215,
+              "amplitude": 0.001971921266463204,
+              "frequency_offset_hz": 0.001023102806038438
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -60.34899829953987,
+              "reduction_db": 9.550485566785323,
+              "amplitude": 0.002230251213131487,
+              "frequency_offset_hz": 0.0017213338413668362
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -66.1901282981778,
+              "reduction_db": -10.542237988421201,
+              "amplitude": 0.0017343445603412275,
+              "frequency_offset_hz": 0.05246805651504992
+            }
+          ]
+        },
+        {
+          "t": 35.02403654099908,
+          "tones": [
+            {
+              "reason": "tracking",
+              "tone_dbfs": -83.53740320041817,
+              "reduction_db": 44.283615646663925,
+              "amplitude": 0.005982753052765156,
+              "frequency_offset_hz": 0.0026071562070869095
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -75.27693577692379,
+              "reduction_db": 27.317331242758513,
+              "amplitude": 0.0023528182487500423,
+              "frequency_offset_hz": 0.0030747735090104777
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -63.781643043280226,
+              "reduction_db": 20.898462087145262,
+              "amplitude": 0.0020193902348028883,
+              "frequency_offset_hz": 0.0017737596697441711
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -62.19799944945223,
+              "reduction_db": 11.399486716697682,
+              "amplitude": 0.0024588189200855644,
+              "frequency_offset_hz": 0.002672093607828378
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -75.878880281724,
+              "reduction_db": -0.8534860048750047,
+              "amplitude": 0.0009778313701591683,
+              "frequency_offset_hz": 0.05366704145207634
+            }
+          ]
+        }
+      ],
+      "added": [],
+      "residual": {
+        "tone_dbfs": [
+          -66.63365458657394,
+          -81.8488371662063,
+          -66.69998376570473,
+          -63.58513334592244,
+          -76.71801053917038
+        ],
+        "band_dbfs": -55.23408246347714
+      }
+    },
+    {
+      "steps": [
+        {
+          "t": 3.6649344580364414,
+          "tones": [
+            {
+              "reason": "tracking",
+              "tone_dbfs": -60.329847040666735,
+              "reduction_db": 21.07605948691248,
+              "amplitude": 0.006164696592128866,
+              "frequency_offset_hz": 0.0023279499422864526
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -80.83383338173513,
+              "reduction_db": 32.87422884756985,
+              "amplitude": 0.0023330799617004177,
+              "frequency_offset_hz": 0.0030858426132776037
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -63.030462005334435,
+              "reduction_db": 20.14728104919947,
+              "amplitude": 0.002052138285504239,
+              "frequency_offset_hz": 0.002052447946399065
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -61.07235901765727,
+              "reduction_db": 10.273846284902717,
+              "amplitude": 0.002696072560725551,
+              "frequency_offset_hz": 0.0030394613230317617
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -77.65473724878521,
+              "reduction_db": 0.922370962186214,
+              "amplitude": 0.0007689064651209952,
+              "frequency_offset_hz": 0.05366704145207634
+            }
+          ]
+        },
+        {
+          "t": 7.578745791048277,
+          "tones": [
+            {
+              "reason": "tracking",
+              "tone_dbfs": -61.28271147836351,
+              "reduction_db": 22.028923924609263,
+              "amplitude": 0.006453849897801601,
+              "frequency_offset_hz": 0.0017778948194048288
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -82.5683918301811,
+              "reduction_db": 34.60878729601582,
+              "amplitude": 0.002319073637119494,
+              "frequency_offset_hz": 0.0031342874893712526
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -71.76592876792239,
+              "reduction_db": 28.882747811787432,
+              "amplitude": 0.0020758215802980807,
+              "frequency_offset_hz": 0.002344756605486115
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -62.77174665446851,
+              "reduction_db": 11.973233921713957,
+              "amplitude": 0.002839779904250973,
+              "frequency_offset_hz": 0.004032115241266752
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -79.28261158521565,
+              "reduction_db": 2.5502452986166526,
+              "amplitude": 0.0009626074965676605,
+              "frequency_offset_hz": 0.05366704145207634
+            }
+          ]
+        },
+        {
+          "t": 11.494480166002177,
+          "tones": [
+            {
+              "reason": "tracking",
+              "tone_dbfs": -74.80954918989381,
+              "reduction_db": 35.555761636139565,
+              "amplitude": 0.0064044378859039255,
+              "frequency_offset_hz": 0.0016555479991617846
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -92.07648290930402,
+              "reduction_db": 44.11687837513874,
+              "amplitude": 0.002313520000373714,
+              "frequency_offset_hz": 0.003127741122649294
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -65.93915831426416,
+              "reduction_db": 23.055977358129205,
+              "amplitude": 0.0020998068495748927,
+              "frequency_offset_hz": 0.0029668604446595886
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -65.35439893231641,
+              "reduction_db": 14.555886199561863,
+              "amplitude": 0.0029211791423239273,
+              "frequency_offset_hz": 0.004812483030040582
+            },
+            {
+              "reason": "recalibrate",
+              "tone_dbfs": -76.72723234165409,
+              "reduction_db": -0.005133944944911459,
+              "amplitude": 0.0,
+              "frequency_offset_hz": 0.0
+            }
+          ]
+        },
+        {
+          "t": 15.687731250014622,
+          "tones": [
+            {
+              "reason": "tracking",
+              "tone_dbfs": -65.51159284218336,
+              "reduction_db": 26.257805288429115,
+              "amplitude": 0.006608387961124463,
+              "frequency_offset_hz": 0.0013893320133319582
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -100.57725969398278,
+              "reduction_db": 52.6176551598175,
+              "amplitude": 0.002311953088719375,
+              "frequency_offset_hz": 0.0031191352969941696
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -67.73432779765285,
+              "reduction_db": 24.851146841517888,
+              "amplitude": 0.002105450810115574,
+              "frequency_offset_hz": 0.0035536256053132916
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -67.89199209121585,
+              "reduction_db": 17.093479358461302,
+              "amplitude": 0.002939774371072995,
+              "frequency_offset_hz": 0.00552019809982888
+            },
+            {
+              "reason": "recalibrate",
+              "tone_dbfs": -84.37228043985976,
+              "reduction_db": null,
+              "amplitude": 0.0,
+              "frequency_offset_hz": 0.0
+            }
+          ]
+        },
+        {
+          "t": 18.546387666021474,
+          "tones": [
+            {
+              "reason": "tracking",
+              "tone_dbfs": -68.08103790718845,
+              "reduction_db": 28.827250353434195,
+              "amplitude": 0.006759433168897581,
+              "frequency_offset_hz": 0.0011943547696877917
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -88.16343736129129,
+              "reduction_db": 40.20383282712601,
+              "amplitude": 0.0023032116378535537,
+              "frequency_offset_hz": 0.003108078243577187
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -72.04422316215184,
+              "reduction_db": 29.16104220601688,
+              "amplitude": 0.002093871971448651,
+              "frequency_offset_hz": 0.003904073412659154
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -71.76523679838395,
+              "reduction_db": 20.966724065629396,
+              "amplitude": 0.002917181577273954,
+              "frequency_offset_hz": 0.006048975564266827
+            },
+            {
+              "reason": "recalibrate",
+              "tone_dbfs": -88.67686318812781,
+              "reduction_db": null,
+              "amplitude": 0.0,
+              "frequency_offset_hz": 0.0
+            }
+          ]
+        },
+        {
+          "t": 22.737820208014455,
+          "tones": [
+            {
+              "reason": "tracking",
+              "tone_dbfs": -73.27732797936852,
+              "reduction_db": 34.02354042561427,
+              "amplitude": 0.006841664345406141,
+              "frequency_offset_hz": 0.0010999635315494891
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -94.0120095039733,
+              "reduction_db": 46.052404969808016,
+              "amplitude": 0.0022988869668617577,
+              "frequency_offset_hz": 0.0031005927545090417
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -76.26621112855301,
+              "reduction_db": 33.38303017241805,
+              "amplitude": 0.0020630506162358725,
+              "frequency_offset_hz": 0.003985540364070797
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -76.7517248484365,
+              "reduction_db": 25.953212115681943,
+              "amplitude": 0.0028613322334998872,
+              "frequency_offset_hz": 0.006187828827394573
+            },
+            {
+              "reason": "recalibrate",
+              "tone_dbfs": -82.83141756621032,
+              "reduction_db": null,
+              "amplitude": 0.0,
+              "frequency_offset_hz": 0.0
+            }
+          ]
+        },
+        {
+          "t": 25.61845745804021,
+          "tones": [
+            {
+              "reason": "tracking",
+              "tone_dbfs": -74.9032838541908,
+              "reduction_db": 35.64949630043656,
+              "amplitude": 0.00690973262208522,
+              "frequency_offset_hz": 0.000999640279185725
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -105.50492638575088,
+              "reduction_db": 57.5453218515856,
+              "amplitude": 0.002298043357593002,
+              "frequency_offset_hz": 0.0031064429957550943
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -73.69794827628363,
+              "reduction_db": 30.81476732014867,
+              "amplitude": 0.0020188787179198273,
+              "frequency_offset_hz": 0.00407104948093763
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -76.56670491297243,
+              "reduction_db": 25.768192180217877,
+              "amplitude": 0.002796448211146693,
+              "frequency_offset_hz": 0.006106409419771544
+            },
+            {
+              "reason": "recalibrate",
+              "tone_dbfs": -75.41934054454964,
+              "reduction_db": null,
+              "amplitude": 0.0,
+              "frequency_offset_hz": 0.0
+            }
+          ]
+        },
+        {
+          "t": 29.801899791054893,
+          "tones": [
+            {
+              "reason": "tracking",
+              "tone_dbfs": -79.661070748742,
+              "reduction_db": 40.407283194987755,
+              "amplitude": 0.00695074034885682,
+              "frequency_offset_hz": 0.0010428390250726708
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -99.46416956984193,
+              "reduction_db": 51.50456503567664,
+              "amplitude": 0.0022970827355340362,
+              "frequency_offset_hz": 0.0031190021887379732
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -87.18655890771407,
+              "reduction_db": 44.30337795157911,
+              "amplitude": 0.0020152680753107587,
+              "frequency_offset_hz": 0.004013792920105096
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -71.30367193739951,
+              "reduction_db": 20.505159204644965,
+              "amplitude": 0.0027283748398020348,
+              "frequency_offset_hz": 0.005633134800064254
+            },
+            {
+              "reason": "recalibrate",
+              "tone_dbfs": -92.5458750487713,
+              "reduction_db": null,
+              "amplitude": 0.0,
+              "frequency_offset_hz": 0.0
+            }
+          ]
+        },
+        {
+          "t": 32.684658125042915,
+          "tones": [
+            {
+              "reason": "tracking",
+              "tone_dbfs": -82.09526098952638,
+              "reduction_db": 42.84147343577214,
+              "amplitude": 0.0069747283382310486,
+              "frequency_offset_hz": 0.0010943774650039927
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -86.2794229219239,
+              "reduction_db": 38.319818387758616,
+              "amplitude": 0.0022876781787403723,
+              "frequency_offset_hz": 0.0030838625741635107
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -74.81380728074986,
+              "reduction_db": 31.9306263246149,
+              "amplitude": 0.0020030939161271707,
+              "frequency_offset_hz": 0.003754339342095993
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -76.39239763573647,
+              "reduction_db": 25.593884902981916,
+              "amplitude": 0.002719939939982025,
+              "frequency_offset_hz": 0.0052955603665844
+            },
+            {
+              "reason": "probing",
+              "tone_dbfs": -86.98567155259285,
+              "reduction_db": null,
+              "amplitude": 0.02,
+              "frequency_offset_hz": -0.051020918755836794
+            }
+          ]
+        },
+        {
+          "t": 36.60624062502757,
+          "tones": [
+            {
+              "reason": "tracking",
+              "tone_dbfs": -40.130522835038036,
+              "reduction_db": 0.8767352812837892,
+              "amplitude": 0.003438806218486895,
+              "frequency_offset_hz": 0.0010943774650039927
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -69.82057028559902,
+              "reduction_db": 21.86096575143374,
+              "amplitude": 0.00236147918800426,
+              "frequency_offset_hz": 0.003066606675401299
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -69.618684632007,
+              "reduction_db": 26.73550367587204,
+              "amplitude": 0.002011320036749101,
+              "frequency_offset_hz": 0.003288390565158542
+            },
+            {
+              "reason": "tracking",
+              "tone_dbfs": -71.49041779957183,
+              "reduction_db": 20.691905066817277,
+              "amplitude": 0.0027384494721216608,
+              "frequency_offset_hz": 0.004737535722766655
+            },
+            {
+              "reason": "solved",
+              "tone_dbfs": -50.28882122699311,
+              "reduction_db": null,
+              "amplitude": 0.0004476336419974313,
+              "frequency_offset_hz": -0.051020918755836794
+            }
+          ]
+        }
+      ],
+      "added": [],
+      "residual": {
+        "tone_dbfs": [
+          -43.84408903748319,
+          -77.90007633288496,
+          -80.21437622554559,
+          -79.58894704669119,
+          -84.21999080089434
+        ],
+        "band_dbfs": -46.29483806751212
+      }
+    }
+  ]
+}
