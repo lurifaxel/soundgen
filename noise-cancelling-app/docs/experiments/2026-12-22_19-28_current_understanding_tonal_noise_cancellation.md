@@ -9,7 +9,7 @@
 - Single tones from 80 to 500 Hz drop 14 to 45 dB in raw audio.
 - Four unknown tones at once: 25 to 26 dB over 50 to 2000 Hz.
 - A hum with four harmonics and hiss: 25 to 28 dB at a moderate level, held for ten minutes; 12 to 14 dB at about twice that level, limited by MacBook bass at 100 Hz.
-- A level and time change in the noise is corrected in about 8 s without recalibrating. New tones can be added while running.
+- A level and time change in the noise is corrected in 5 to 30 s; some tones occasionally recalibrate, more so with the faster loop. New tones can be added while running.
 - Intermittent room noise is left alone.
 
 ## What Seems Non-Viable

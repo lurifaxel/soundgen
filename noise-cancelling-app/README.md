@@ -32,7 +32,7 @@ Limits:
 - One microphone position, nothing moving. How far the quiet area extends is unmeasured.
 - Only steady tones. Hiss, speech and sudden sounds are left as they are.
 - Bass is limited by the MacBook speakers, which is why the louder hum does worse.
-- It takes about 40 s to calibrate. A change in the noise is corrected in about 10 s.
+- It takes about 20 s to calibrate. A change in the noise is corrected in 5 to 30 s.
 
 Details are in the [experiment notes](docs/experiments/2026-12-22_18-33_cancel_unknown_tones.md)
 and the decision records [0002](docs/adrs/0002-phasor-controller.md) and

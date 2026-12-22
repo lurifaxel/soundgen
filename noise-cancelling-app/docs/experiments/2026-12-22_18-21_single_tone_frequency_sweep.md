@@ -61,7 +61,7 @@ Probe invisible, or no reduction in raw audio.
 - `promote`
 
 ## Conclusion
-Every frequency tried exceeds 10 dB. The second recording is usually a little worse, as expected for a held anti-tone that is no longer corrected. A test run that sent commands to the live server overlapped the 120 Hz run, so that row is less trustworthy.
+Every frequency tried exceeds 10 dB. The second recording is usually a little worse, as expected for a held anti-tone that is no longer corrected. A test run that sent commands to the live server overlapped the 120 Hz run. A clean rerun (`20261222-192839`) gave 46.6 / 36.9 dB, which replaces that row.
 
 ## Next Step
 Several tones at once.
