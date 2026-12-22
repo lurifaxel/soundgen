@@ -23,9 +23,9 @@ import numpy as np
 from scipy.io import wavfile
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
+sys.path.insert(0, str(ROOT))
 
-from run_phone_quiet_spot_search import sd
+import sounddevice as sd
 from src.multi_tone import LoopSource, ToneSet, bank_measurements, find_tones
 from src.path_model import PathModel, calibration_frequencies
 from src.phasor_control import PhasorConfig, PhasorController
@@ -50,7 +50,7 @@ def control_tones(
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
 ) -> list[dict]:
-    """Like run_phone_solve.control_loop, for several tones measured from one window.
+    """Like control_loop, for several tones measured from one window.
 
     Each tone keeps its own timing: after its command changes it waits until that is
     audible in a whole window, while a tone still being listened to takes every new one.

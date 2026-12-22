@@ -2,4 +2,3 @@ numpy
 scipy
 sounddevice
 pytest
-padasip
