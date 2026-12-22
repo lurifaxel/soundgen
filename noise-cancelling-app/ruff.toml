@@ -1,0 +1,8 @@
+line-length = 120
+extend-exclude = ["archive", "mobile", "runs"]
+
+[lint]
+select = ["E", "F", "W", "I", "B", "UP", "C90"]
+
+[lint.mccabe]
+max-complexity = 15

@@ -1,0 +1,3 @@
+# Cognitive complexity, the same measure SonarQube reports.
+paths = ["noise_cancelling", "scripts", "tests"]
+max-complexity-allowed = 15
