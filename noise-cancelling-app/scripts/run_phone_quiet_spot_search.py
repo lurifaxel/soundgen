@@ -451,6 +451,7 @@ class SineCallback:
         self.state = state
         self.sample_rate = sample_rate
         self.sample_index = 0
+        self.drift_sum_hz = 0.0
         self.source_variance = source_variance or SourceVarianceConfig()
 
     def __call__(self, outdata: np.ndarray, frames: int, _time: Any, status: sd.CallbackFlags) -> None:
@@ -481,9 +482,16 @@ class SineCallback:
             )
         else:
             phase_offset = 0.0
-        phase = phase_rad + (2.0 * math.pi / float(self.sample_rate)) * np.cumsum(
-            np.concatenate(([0.0], frequency_hz[:-1]))
-        ) + phase_offset
+        # The carrier follows the stream's absolute sample index so it stays continuous
+        # across audio blocks; only the frequency drift needs integrating between calls.
+        drift_hz = frequency_hz - candidate.frequency_hz
+        drift_cycles_hz = self.drift_sum_hz + np.cumsum(np.concatenate(([0.0], drift_hz[:-1])))
+        self.drift_sum_hz += float(np.sum(drift_hz))
+        phase = (
+            phase_rad
+            + (2.0 * math.pi / float(self.sample_rate)) * (candidate.frequency_hz * indices + drift_cycles_hz)
+            + phase_offset
+        )
         signal = amplitude * np.sin(phase)
         outdata[:] = np.column_stack([signal, signal]).astype(np.float32)
 
