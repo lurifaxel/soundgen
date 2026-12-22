@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from scripts.run_quiet import analyse, change_source, control_tones, new_tones
+from scripts.run_quiet import analyse, change_source, control_tones, is_gone, locked_after, new_tones
 from src.multi_tone import LoopSource, ToneSet, find_tones
 from src.phasor_control import AntiToneCommand, PhasorController, demodulate
 
@@ -113,3 +113,19 @@ def test_change_source_scales_and_shifts_the_test_noise() -> None:
     loop = LoopSource(np.zeros(100), 1000)
     change_source(loop, 0.5, 0.01)
     assert (loop.gain, loop.position) == (0.5, 10)
+
+
+def test_locked_after_needs_every_tone() -> None:
+    history = [{"t": 1.0, "reason": "stale"},
+               {"t": 2.0, "tones": [{"reduction_db": 20.0}, {"reduction_db": None}]},
+               {"t": 3.0, "tones": [{"reduction_db": 20.0}, {"reduction_db": 16.0}]}]
+    assert locked_after(history, 2) == 3.0
+    assert locked_after(history[:2], 2) is None
+
+
+def test_a_vanished_tone_is_recognised_as_gone() -> None:
+    controller = PhasorController()
+    controller.state, controller.solved_amplitude, controller.knob = "track", 0.1, 0.09 + 0j
+    assert not is_gone(controller)
+    controller.knob = 0.01 + 0j
+    assert is_gone(controller)

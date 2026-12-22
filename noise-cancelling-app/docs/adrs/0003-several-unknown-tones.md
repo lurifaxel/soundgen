@@ -17,10 +17,13 @@ frequency was off by 0.02 Hz, and started over whenever the source changed.
 - A source change no longer restarts calibration while corrections are still making progress,
   and the speaker path is refined from the response to each correction.
 
+- Readings are 0.4 s long and sent ten times a second on their own endpoint (`/api/tone-bank`).
+  Each tone waits only after its own command changes.
+
 ## Consequences
 
 - Tones must be at least about 8 Hz apart and within 0.1 Hz of the detected frequency.
-- Only steady tones are cancelled. Hiss and sudden sounds are left as they are: the loop takes
-  seconds to react.
+- Only steady tones are cancelled. Hiss and sudden sounds are left as they are: locking takes
+  several seconds.
 - Controllers are independent, so tones that interact in a speaker (bass limiting, distortion)
   are not modelled.

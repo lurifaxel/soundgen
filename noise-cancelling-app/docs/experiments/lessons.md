@@ -5,6 +5,7 @@ Some items below are from older LG_H870 phone-tone or phone-reference experiment
 
 ## Current Learnings
 
+- 2026-12-22: lock time was mostly waiting for readings. Short readings on their own endpoint cut a new noise from about 50 s to 7 to 10 s. Time the reading path before tuning the controller.
 - 2026-12-22: `run_quiet.py` finds and cancels steady tones without being told them: 25 to 28 dB over 50 to 2000 Hz for a moderate hum, held for ten minutes (Pixel 10 / JBL Flip 6 / MacBook, one mic position).
 - The MacBook speakers run out of bass near 100 Hz; a tone the anti speaker cannot match limits the whole result. Lower the test noise before blaming the controller.
 - Quiet room noise here is not steady enough to cancel. The controller must stay silent then; the first version made it louder.

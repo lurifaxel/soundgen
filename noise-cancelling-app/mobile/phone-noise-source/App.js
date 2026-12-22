@@ -31,6 +31,9 @@ const LOW_FREQ_MAX_HZ = 260;
 const LOW_FREQ_STEP_HZ = 5;
 const LOW_FREQ_WINDOW_SEC = 1.0;
 const LOW_FREQ_UPDATE_MS = 500;
+// Cancellation readings: short and sent as soon as computed, so the Mac reacts quickly.
+const TONE_BANK_WINDOW_SEC = 0.4;
+const TONE_BANK_UPDATE_MS = 80;
 const LOW_FREQ_DECIMATION = 6;
 const LOW_FREQ_BANDS = [
   { name: "40-80", low_hz: 40, high_hz: 80 },
@@ -521,22 +524,28 @@ function MicRecorderHost({
             }
           }
           let toneBankTelemetry = micStatusRef.current.tone_bank_telemetry || null;
+          const bankSize = Math.floor(analysisSampleRate * TONE_BANK_WINDOW_SEC);
           if (!toneBankHz.length) {
             toneBankTelemetry = null;
           } else if (
-            analysisSamples.length >= maxSamples &&
-            Date.now() - lastToneBankUpdateRef.current > LOW_FREQ_UPDATE_MS
+            analysisSamples.length >= bankSize &&
+            Date.now() - lastToneBankUpdateRef.current > TONE_BANK_UPDATE_MS
           ) {
             lastToneBankUpdateRef.current = Date.now();
-            const windowStartSample = clock.total - analysisSamples.length;
+            const windowStartSample = clock.total - bankSize;
             toneBankTelemetry = {
               sample_clock_id: clock.id,
               window_start_sample: windowStartSample,
               window_sample_rate_hz: analysisSampleRate,
-              window_sec: analysisSamples.length / analysisSampleRate,
-              tones: toneBank(analysisSamples, analysisSampleRate, toneBankHz, windowStartSample),
+              window_sec: bankSize / analysisSampleRate,
+              tones: toneBank(analysisSamples.slice(-bankSize), analysisSampleRate, toneBankHz, windowStartSample),
               updated_at_ms: Date.now(),
             };
+            void fetch(`${String(serverUrl).trim().replace(/\/+$/, "")}/api/tone-bank`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(toneBankTelemetry),
+            }).catch(() => {});
           }
           const targetFrequencyHz = Number(targetToneFrequencyHz);
           if (Number.isFinite(targetFrequencyHz) && targetFrequencyHz > 0) {

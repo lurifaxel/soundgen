@@ -265,6 +265,8 @@ class PhoneNoiseLabState:
 
 
 class PhoneNoiseLabServer(ThreadingHTTPServer):
+    tone_bank: dict[str, object] | None = None  # the phone's latest cancellation reading
+
     def __init__(self, address: tuple[str, int], handler, state: PhoneNoiseLabState) -> None:
         super().__init__(address, handler)
         self.state = state
@@ -301,6 +303,9 @@ class PhoneNoiseLabHandler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/api/state-stream":
             self._stream_state()
+            return
+        if parsed.path == "/api/tone-bank":
+            self._send_json(HTTPStatus.OK, {"ok": True, "telemetry": self.server.tone_bank})
             return
         if parsed.path == "/api/phone-heartbeat":
             self._send_json(HTTPStatus.OK, {"ok": True, "status": self.server.state.read_phone_client_status()})
@@ -373,10 +378,15 @@ class PhoneNoiseLabHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
         if parsed.path != "/api/command":
-            if parsed.path != "/api/phone-heartbeat":
+            if parsed.path not in {"/api/phone-heartbeat", "/api/tone-bank"}:
                 if parsed.path != "/api/phone-raw-audio":
                     self.send_error(HTTPStatus.NOT_FOUND, "unknown endpoint")
                     return
+        if parsed.path == "/api/tone-bank":
+            # Kept in memory only: it arrives ten times a second.
+            self.server.tone_bank = self._read_json()
+            self._send_json(HTTPStatus.OK, {"ok": True})
+            return
         if parsed.path == "/api/phone-heartbeat":
             payload = self._read_json()
             try:

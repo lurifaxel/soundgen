@@ -48,6 +48,7 @@ class PhasorConfig:
     max_amplitude: float = 0.18
     step_size: float = 0.8  # fraction of the remaining error removed per update
     drift_gain: float = 0.3
+    drift_min_interval_sec: float = 3.0  # quick readings are too noisy to trim frequency faster
     min_probe_change: float = 0.2  # probe must move the phasor by this fraction of the source
     recalibrate_ratio: float = 0.7  # residual above this fraction of the source is failure
     recalibrate_after: int = 3  # consecutive failing readings before starting over
@@ -104,6 +105,7 @@ class PhasorController:
         self.offset = 0.0  # rad/s added to the anti-tone frequency
         self.source_level = 0.0
         self.bad_updates = 0
+        self.solved_amplitude = 0.0
         self.last_level = math.inf
         self.step = 0j  # the latest change of command
 
@@ -124,7 +126,9 @@ class PhasorController:
             self.baseline.append(measurement)
             if len(self.baseline) >= self.config.baseline_windows:
                 if self._fit_source() > self.config.max_scatter:
-                    self.reset("unsteady")
+                    # Keep listening, judging the most recent readings only.
+                    self.baseline.pop(0)
+                    self.reason = "unsteady"
                     return self.command()
                 # Tune the anti-tone to the source before probing, so the probe and
                 # everything after it are measured in the frame they will run in.
@@ -143,6 +147,7 @@ class PhasorController:
             self.path = change / self.knob
             # Cancel the source as it is now; the next step corrects for drift.
             self.knob = self._limit(-predicted / self.path)
+            self.solved_amplitude = abs(self.knob)
             self.state, self.reason = "track", "solved"
         else:
             # Once locked, the anti-tone turns at the source's rate, and so does the path.
@@ -166,7 +171,7 @@ class PhasorController:
             if abs(corrected) > 0 and abs(self.knob) > 0:
                 turn = cmath.phase(corrected / self.knob)
                 if abs(turn) < self.config.drift_trim_limit_rad:
-                    self.offset += self.config.drift_gain * turn / dt
+                    self.offset += self.config.drift_gain * turn / max(dt, self.config.drift_min_interval_sec)
             self.knob = corrected
             self.step = corrected - before
             self.reason = "tracking"
