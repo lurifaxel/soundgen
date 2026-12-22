@@ -102,6 +102,30 @@ def test_edit_local_sfx_uses_source_duration(tmp_path, mocker):
     assert float(captured["args"][seconds_index]) == pytest.approx(0.5)
 
 
+def test_local_audio_retries_non_finite_fp16_output_in_fp32(mocker):
+    from audio_variation_baker.variation_engine.remote_gen import _run_local_stable_audio_with_fallback
+
+    calls = []
+
+    def fake_run(args, output_format="wav"):
+        calls.append(args)
+        if len(calls) == 1:
+            raise RuntimeError("Local Stable Audio failed: non-finite samples (NaN/Inf)")
+        return RemoteSfxResult(audio_bytes=b"stable", output_format=output_format)
+
+    mocker.patch(
+        "audio_variation_baker.variation_engine.remote_gen._run_local_stable_audio",
+        side_effect=fake_run,
+    )
+
+    result = _run_local_stable_audio_with_fallback(
+        ["sa3", "--dit-dtype", "fp16", "--out", "edited.wav"]
+    )
+
+    assert result.audio_bytes == b"stable"
+    assert calls[1][calls[1].index("--dit-dtype") + 1] == "fp32"
+
+
 def test_local_editing_weights_ready_checks_encoder(tmp_path, mocker):
     from audio_variation_baker.variation_engine.remote_gen import local_editing_weights_ready
 

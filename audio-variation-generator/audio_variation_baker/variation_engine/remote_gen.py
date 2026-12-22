@@ -304,6 +304,25 @@ def _run_local_stable_audio(
     )
 
 
+def _run_local_stable_audio_with_fallback(
+    args: list[str],
+    output_format: str = "wav",
+) -> RemoteSfxResult:
+    """Retry FP16 failures in FP32 when MLX produces non-finite audio."""
+    try:
+        return _run_local_stable_audio(args, output_format=output_format)
+    except RuntimeError as exc:
+        message = str(exc)
+        if "non-finite samples" not in message or "--dit-dtype" not in args:
+            raise
+        dtype_index = args.index("--dit-dtype") + 1
+        if args[dtype_index] == "fp32":
+            raise
+        retry_args = list(args)
+        retry_args[dtype_index] = "fp32"
+        return _run_local_stable_audio(retry_args, output_format=output_format)
+
+
 def generate_local_sfx(
     prompt: str,
     model_id: str = LOCAL_STABLE_AUDIO_MODEL,
@@ -347,7 +366,7 @@ def generate_local_sfx(
             args.extend(["--seed", str(int(seed))])
         if negative_prompt and negative_prompt.strip():
             args.extend(["--negative-prompt", negative_prompt.strip()])
-        return _run_local_stable_audio(args)
+        return _run_local_stable_audio_with_fallback(args)
 
 
 def _local_audio_input(source_path: str, temp_dir: str) -> tuple[str, float]:
@@ -423,4 +442,4 @@ def edit_local_sfx(
             args.extend(["--seed", str(int(seed))])
         if negative_prompt and negative_prompt.strip():
             args.extend(["--negative-prompt", negative_prompt.strip()])
-        return _run_local_stable_audio(args)
+        return _run_local_stable_audio_with_fallback(args)

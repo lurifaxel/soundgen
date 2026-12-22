@@ -1,346 +1,161 @@
-using UnityEditor;
-using UnityEngine;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
+using AudioVariation.Runtime;
+using UnityEditor;
+using UnityEngine;
 
 namespace AudioVariation.Editor
 {
-    public class VariationGeneratorWindow : EditorWindow
+    /// <summary>Guided no-code workflow for creating a new sound or varying existing AudioClip assets.</summary>
+    public sealed class VariationGeneratorWindow : EditorWindow
     {
-        private enum Mode { LocalFiles, RemoteText }
-        private Mode currentMode = Mode.LocalFiles;
+        private enum SourceMode { ExistingSound, NewSound }
 
-        private List<Object> sourceFiles = new List<Object>();
-        private string packName = "VariationPack";
+        private SourceMode sourceMode;
+        private readonly List<AudioClip> sourceClips = new List<AudioClip>();
+        private string prompt = "a short sci-fi landing impact";
+        private string packName = "new_sound_variations";
         private string category = "auto";
-        private int numOutputs = 20;
-        private float amount = 0.35f;
+        private int outputCount = 20;
+        private float variationAmount = 0.35f;
         private int seed = 42;
-        private string outputSubDir = "GeneratedVariations";
+        private string outputFolder = "Assets/GeneratedVariations";
+        private float duration;
+        private float promptInfluence = 0.3f;
+        private bool loop;
+        private string modelId = "eleven_text_to_sound_v2";
+        private string outputFormat = "mp3_44100_128";
+        private string apiKey;
+        private string status = "Choose a source, then generate a pack.";
+        private bool isGenerating;
+        private Vector2 scroll;
 
-        // Remote Settings
-        private string remotePrompt = "";
-        private float remoteDuration = 0f;
-        private float remoteInfluence = 0.3f;
-        private bool showAdvancedRemote = false;
-
-        // Evaluation State
-        private bool showEvaluation = false;
-        private string evaluationPath = "";
-        private List<string> variationPaths = new List<string>();
-        private int currentIndex = -1;
-        private bool autoPlay = false;
-        private float playInterval = 1.0f;
-        private double lastPlayTime = 0;
+        [MenuItem("Window/Audio Variation/Generate Sounds")]
+        public static void ShowWindow() => GetWindow<VariationGeneratorWindow>("Generate Sounds");
 
         [MenuItem("Window/Audio/Variation Generator")]
-        public static void ShowWindow()
-        {
-            GetWindow<VariationGeneratorWindow>("Variation Generator");
-        }
-
-        private void OnEnable()
-        {
-            EditorApplication.update += OnUpdate;
-        }
-
-        private void OnDisable()
-        {
-            EditorApplication.update -= OnUpdate;
-        }
-
-        private void OnUpdate()
-        {
-            if (autoPlay && currentIndex != -1)
-            {
-                if (EditorApplication.timeSinceStartup - lastPlayTime > playInterval)
-                {
-                    if (!EditorAudioUtil.IsClipPlaying())
-                    {
-                        NextVariation();
-                    }
-                }
-            }
-        }
+        public static void ShowLegacyWindow() => ShowWindow();
 
         private void OnGUI()
         {
-            GUILayout.Label("Python Configuration", EditorStyles.boldLabel);
-            EditorGUILayout.BeginHorizontal();
-            AudioVariationBridge.PythonScriptPath = EditorGUILayout.TextField("CLI Script Path", AudioVariationBridge.PythonScriptPath);
-            if (GUILayout.Button("...", GUILayout.Width(30)))
-            {
-                string path = EditorUtility.OpenFilePanel("Select cli.py", "", "py");
-                if (!string.IsNullOrEmpty(path)) AudioVariationBridge.PythonScriptPath = path;
-            }
-            EditorGUILayout.EndHorizontal();
+            scroll = EditorGUILayout.BeginScrollView(scroll);
+            EditorGUILayout.HelpBox("Create a new sound from a text prompt, or turn an existing AudioClip into many variations. The imported VariationPack is ready to use without writing code.", MessageType.Info);
 
-            EditorGUILayout.Space();
-            currentMode = (Mode)GUILayout.Toolbar((int)currentMode, new string[] { "Local Files", "Generate from Text" });
+            sourceMode = (SourceMode)GUILayout.Toolbar((int)sourceMode, new[] { "Use Existing Sound", "Create New Sound" });
+            EditorGUILayout.Space(6);
+            if (sourceMode == SourceMode.ExistingSound) DrawExistingSource();
+            else DrawNewSource();
 
-            EditorGUILayout.Space();
-            if (currentMode == Mode.LocalFiles)
-            {
-                DrawLocalFilesUI();
-            }
-            else
-            {
-                DrawRemoteTextUI();
-            }
-
-            EditorGUILayout.Space();
-            GUILayout.Label("General Settings", EditorStyles.boldLabel);
-            packName = EditorGUILayout.TextField("Pack Name", packName);
+            GUILayout.Label("Pack Settings", EditorStyles.boldLabel);
+            packName = EditorGUILayout.DelayedTextField("Pack Name", packName);
             category = EditorGUILayout.TextField("Category", category);
-            numOutputs = EditorGUILayout.IntSlider("Number of Variations", numOutputs, 1, 100);
-            amount = EditorGUILayout.Slider("Variation Amount", amount, 0f, 1f);
+            outputCount = EditorGUILayout.IntSlider("Variations", outputCount, 1, 100);
+            variationAmount = EditorGUILayout.Slider("Variation Amount", variationAmount, 0f, 1f);
             seed = EditorGUILayout.IntField("Seed", seed);
-            outputSubDir = EditorGUILayout.TextField("Output Folder (relative to Assets)", outputSubDir);
+            outputFolder = EditorGUILayout.TextField("Output Folder", outputFolder);
 
-            EditorGUILayout.Space();
-            string btnLabel = currentMode == Mode.LocalFiles ? "Generate Variation Pack" : "Generate Remote & variations";
-            if (GUILayout.Button(btnLabel, GUILayout.Height(40)))
-            {
-                Generate();
-            }
-
-            EditorGUILayout.Space();
-            DrawEvaluationUI();
+            GUILayout.Space(6);
+            DrawSettings();
+            GUILayout.Space(8);
+            GUI.enabled = !isGenerating && CanGenerate();
+            if (GUILayout.Button(sourceMode == SourceMode.NewSound ? "Create Sound and Generate Variations" : "Generate Variations", GUILayout.Height(36))) Generate();
+            GUI.enabled = true;
+            EditorGUILayout.HelpBox(status, isGenerating ? MessageType.Info : MessageType.None);
+            EditorGUILayout.EndScrollView();
         }
 
-        private void DrawLocalFilesUI()
+        private void DrawExistingSource()
         {
-            GUILayout.Label("Source Audio Files (WAV, MP3, OGG, FLAC)", EditorStyles.boldLabel);
-            for (int i = 0; i < sourceFiles.Count; i++)
-            {
-                GUILayout.BeginHorizontal();
-                sourceFiles[i] = EditorGUILayout.ObjectField(sourceFiles[i], typeof(Object), false);
-                if (GUILayout.Button("X", GUILayout.Width(20)))
-                {
-                    sourceFiles.RemoveAt(i);
-                }
-                GUILayout.EndHorizontal();
-            }
-            if (GUILayout.Button("Add Source File"))
-            {
-                sourceFiles.Add(null);
-            }
-        }
-
-        private void DrawRemoteTextUI()
-        {
-            GUILayout.Label("Text Prompt", EditorStyles.boldLabel);
-            remotePrompt = EditorGUILayout.TextField("Prompt", remotePrompt);
-
-            showAdvancedRemote = EditorGUILayout.Foldout(showAdvancedRemote, "Advanced Settings", true);
-            if (showAdvancedRemote)
-            {
-                remoteDuration = EditorGUILayout.Slider("Duration (0=auto)", remoteDuration, 0f, 30f);
-                remoteInfluence = EditorGUILayout.Slider("Prompt Influence", remoteInfluence, 0f, 1f);
-            }
-        }
-
-        private void DrawEvaluationUI()
-        {
-            showEvaluation = EditorGUILayout.Foldout(showEvaluation, "Review & Evaluation", true);
-            if (showEvaluation)
+            EditorGUILayout.LabelField("Drag one or more AudioClip assets here.", EditorStyles.wordWrappedLabel);
+            for (int i = 0; i < sourceClips.Count; i++)
             {
                 EditorGUILayout.BeginHorizontal();
-                evaluationPath = EditorGUILayout.TextField("Review Folder", evaluationPath);
-                if (GUILayout.Button("...", GUILayout.Width(30)))
-                {
-                    string path = EditorUtility.OpenFolderPanel("Select Variation Folder", "Assets", "");
-                    if (!string.IsNullOrEmpty(path))
-                    {
-                        if (path.StartsWith(Application.dataPath))
-                        {
-                            evaluationPath = "Assets" + path.Substring(Application.dataPath.Length);
-                            LoadVariations();
-                        }
-                        else
-                        {
-                            EditorUtility.DisplayDialog("Error", "Folder must be inside the project Assets.", "OK");
-                        }
-                    }
-                }
-                if (GUILayout.Button("Load", GUILayout.Width(50))) LoadVariations();
+                sourceClips[i] = (AudioClip)EditorGUILayout.ObjectField(sourceClips[i], typeof(AudioClip), false);
+                if (GUILayout.Button("Remove", GUILayout.Width(64))) { sourceClips.RemoveAt(i); i--; }
                 EditorGUILayout.EndHorizontal();
+            }
 
-                if (variationPaths.Count > 0)
+            if (GUILayout.Button("Add AudioClip")) sourceClips.Add(null);
+        }
+
+        private void DrawNewSource()
+        {
+            EditorGUILayout.LabelField("Describe the sound you want. A source sound is created before variations are baked.", EditorStyles.wordWrappedLabel);
+            prompt = EditorGUILayout.TextArea(prompt, GUILayout.MinHeight(52));
+            duration = EditorGUILayout.Slider("Duration (0 = automatic)", duration, 0f, 30f);
+            promptInfluence = EditorGUILayout.Slider("Prompt Influence", promptInfluence, 0f, 1f);
+            loop = EditorGUILayout.Toggle("Loop", loop);
+            modelId = EditorGUILayout.TextField("Model ID", modelId);
+            outputFormat = EditorGUILayout.TextField("Output Format", outputFormat);
+            apiKey = EditorGUILayout.PasswordField("ElevenLabs API Key", apiKey ?? string.Empty);
+        }
+
+        private void DrawSettings()
+        {
+            using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+            {
+                GUILayout.Label("Generator Settings", EditorStyles.boldLabel);
+                string pythonPath = EditorGUILayout.TextField("Python", AudioVariationBridge.PythonExecutable);
+                if (pythonPath != AudioVariationBridge.PythonExecutable) AudioVariationBridge.PythonExecutable = pythonPath;
+                if (GUILayout.Button("Choose Python Executable"))
                 {
-                    EditorGUILayout.Space();
-                    GUILayout.BeginVertical(EditorStyles.helpBox);
-                    string currentName = currentIndex != -1 ? Path.GetFileName(variationPaths[currentIndex]) : "None";
-                    GUILayout.Label($"Playing [{currentIndex + 1}/{variationPaths.Count}]: {currentName}", EditorStyles.miniBoldLabel);
-
-                    GUILayout.BeginHorizontal();
-                    if (GUILayout.Button("Prev")) PrevVariation();
-                    if (GUILayout.Button("Play")) PlayCurrent();
-                    if (GUILayout.Button("Stop")) StopPlayback();
-                    if (GUILayout.Button("Next")) NextVariation();
-                    GUILayout.EndHorizontal();
-
-                    GUILayout.BeginHorizontal();
-                    autoPlay = EditorGUILayout.Toggle("Auto-play Loop", autoPlay);
-                    playInterval = EditorGUILayout.Slider("Interval (sec)", playInterval, 0.1f, 5.0f);
-                    GUILayout.EndHorizontal();
-
-                    if (GUILayout.Button("DELETE CURRENT VARIATION", GUILayout.Height(25)))
-                    {
-                        DeleteCurrent();
-                    }
-                    GUILayout.EndVertical();
-
-                    EditorGUILayout.Space();
-                    GUILayout.Label("Variation List", EditorStyles.boldLabel);
-                    for (int i = 0; i < variationPaths.Count; i++)
-                    {
-                        GUILayout.BeginHorizontal();
-                        if (currentIndex == i) GUILayout.Label("▶", GUILayout.Width(15));
-                        else GUILayout.Label(" ", GUILayout.Width(15));
-
-                        if (GUILayout.Button(Path.GetFileName(variationPaths[i]), EditorStyles.label))
-                        {
-                            currentIndex = i;
-                            PlayCurrent();
-                        }
-                        if (GUILayout.Button("X", GUILayout.Width(20)))
-                        {
-                            DeleteVariationAt(i);
-                        }
-                        GUILayout.EndHorizontal();
-                    }
+                    string chosen = EditorUtility.OpenFilePanel("Select Python executable", "/usr/local/bin", "");
+                    if (!string.IsNullOrEmpty(chosen)) AudioVariationBridge.PythonExecutable = chosen;
+                }
+                AudioVariationBridge.PythonScriptPath = EditorGUILayout.TextField("CLI Script", AudioVariationBridge.PythonScriptPath);
+                if (GUILayout.Button("Choose CLI Script"))
+                {
+                    string chosen = EditorUtility.OpenFilePanel("Select audio_variation_baker/cli.py", "", "py");
+                    if (!string.IsNullOrEmpty(chosen)) AudioVariationBridge.PythonScriptPath = chosen;
                 }
             }
         }
 
-        private void LoadVariations()
+        private bool CanGenerate()
         {
-            if (string.IsNullOrEmpty(evaluationPath)) return;
-            string fullPath = Path.GetFullPath(evaluationPath);
-            if (!Directory.Exists(fullPath)) return;
-
-            string[] extensions = { "*.wav", "*.mp3", "*.ogg", "*.flac" };
-            variationPaths = extensions.SelectMany(ext => Directory.GetFiles(fullPath, ext))
-                .OrderBy(f => f)
-                .Select(f => "Assets" + f.Substring(Application.dataPath.Length).Replace("\\", "/"))
-                .ToList();
-
-            if (variationPaths.Count > 0) currentIndex = 0;
-            else currentIndex = -1;
-        }
-
-        private void PlayCurrent()
-        {
-            if (currentIndex < 0 || currentIndex >= variationPaths.Count) return;
-
-            StopPlayback();
-            AudioClip clip = AssetDatabase.LoadAssetAtPath<AudioClip>(variationPaths[currentIndex]);
-            if (clip != null)
-            {
-                EditorAudioUtil.PlayClip(clip);
-                lastPlayTime = EditorApplication.timeSinceStartup;
-            }
-        }
-
-        private void StopPlayback()
-        {
-            EditorAudioUtil.StopAllClips();
-        }
-
-        private void NextVariation()
-        {
-            if (variationPaths.Count == 0) return;
-            currentIndex = (currentIndex + 1) % variationPaths.Count;
-            PlayCurrent();
-        }
-
-        private void PrevVariation()
-        {
-            if (variationPaths.Count == 0) return;
-            currentIndex = (currentIndex - 1 + variationPaths.Count) % variationPaths.Count;
-            PlayCurrent();
-        }
-
-        private void DeleteCurrent()
-        {
-            if (currentIndex < 0 || currentIndex >= variationPaths.Count) return;
-            DeleteVariationAt(currentIndex);
-        }
-
-        private void DeleteVariationAt(int index)
-        {
-            if (index < 0 || index >= variationPaths.Count) return;
-
-            string path = variationPaths[index];
-            if (EditorUtility.DisplayDialog("Delete Variation", $"Are you sure you want to delete {Path.GetFileName(path)}?", "Delete", "Cancel"))
-            {
-                AssetDatabase.DeleteAsset(path);
-                variationPaths.RemoveAt(index);
-                if (currentIndex >= variationPaths.Count) currentIndex = variationPaths.Count - 1;
-                if (currentIndex >= 0) PlayCurrent();
-            }
+            return (sourceMode == SourceMode.ExistingSound && sourceClips.Exists(clip => clip != null)) ||
+                   (sourceMode == SourceMode.NewSound && !string.IsNullOrWhiteSpace(prompt));
         }
 
         private void Generate()
         {
+            if (!AudioVariationBridge.IsConfigured)
+            {
+                status = "Choose the CLI script first. Install the Python engine from the project repository, then select audio_variation_baker/cli.py.";
+                return;
+            }
+
+            string safePackName = VariationPackPathUtility.SanitizeFileName(packName);
+            string assetFolder = outputFolder.Replace('\\', '/').TrimEnd('/');
+            string outputDir = Path.Combine(VariationPackPathUtility.ToAbsolutePath(assetFolder), safePackName);
             List<string> paths = new List<string>();
-            if (currentMode == Mode.LocalFiles)
+            foreach (AudioClip clip in sourceClips)
             {
-                foreach (var asset in sourceFiles)
-                {
-                    if (asset != null)
-                    {
-                        string path = AssetDatabase.GetAssetPath(asset);
-                        paths.Add(Path.GetFullPath(path));
-                    }
-                }
-
-                if (paths.Count == 0)
-                {
-                    EditorUtility.DisplayDialog("Error", "Please add at least one source audio file.", "OK");
-                    return;
-                }
-            }
-            else
-            {
-                if (string.IsNullOrEmpty(remotePrompt))
-                {
-                    EditorUtility.DisplayDialog("Error", "Please enter a prompt for remote generation.", "OK");
-                    return;
-                }
+                if (clip == null) continue;
+                string assetPath = AssetDatabase.GetAssetPath(clip);
+                if (!string.IsNullOrEmpty(assetPath)) paths.Add(Path.GetFullPath(assetPath));
             }
 
-            string exportDir = Path.Combine(Application.dataPath, outputSubDir, packName);
-
-            AudioVariationBridge.GeneratePack(
-                paths.ToArray(),
-                packName,
-                category,
-                numOutputs,
-                amount,
-                seed,
-                exportDir,
-                currentMode == Mode.RemoteText ? remotePrompt : null,
-                remoteDuration,
-                remoteInfluence,
-                (success, msg) =>
+            isGenerating = true;
+            status = "Generating audio. This may take a moment...";
+            AudioVariationBridge.GeneratePack(paths, safePackName, category, outputCount, variationAmount, seed, outputDir,
+                sourceMode == SourceMode.NewSound ? prompt : null, duration, promptInfluence, loop, modelId, outputFormat, apiKey,
+                (success, message) =>
                 {
+                    isGenerating = false;
+                    status = success ? $"Generated {safePackName}. Refreshing Unity assets..." : $"Generation failed: {message}";
                     if (success)
                     {
                         AssetDatabase.Refresh();
-                        evaluationPath = "Assets/" + outputSubDir + "/" + packName;
-                        LoadVariations();
-                        showEvaluation = true;
-                        EditorUtility.DisplayDialog("Success", $"Generated variation pack in {outputSubDir}/{packName}", "OK");
+                        EditorApplication.delayCall += () =>
+                        {
+                            VariationPackImportResult result = VariationPackImporter.ImportFromFolder(assetFolder);
+                            status = result.success ? $"Ready: {result.importedClipCount} clips imported. Open Window > Audio Variation > Preview." : result.message;
+                            Repaint();
+                        };
                     }
-                    else
-                    {
-                        EditorUtility.DisplayDialog("Error", $"Generation failed: {msg}", "OK");
-                    }
-                }
-            );
+                    Repaint();
+                });
         }
     }
 }

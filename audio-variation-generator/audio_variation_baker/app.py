@@ -102,6 +102,7 @@ def _local_model_updates(model):
 
 
 GENERATION_PREFERENCE_DEFAULTS = {
+    "source_name": "source_sound",
     "provider": "Local Stable Audio",
     "prompt": "SNES-game spaceship thruster",
     "duration": 0.0,
@@ -116,6 +117,15 @@ GENERATION_PREFERENCE_DEFAULTS = {
     "local_negative_prompt": "",
     "local_dtype": "fp16",
     "local_model_path": os.getenv("STABLE_AUDIO_LOCAL_PATH", ""),
+    "edit_provider": "Local Stable Audio",
+    "edit_prompt": "",
+    "edit_model": LOCAL_STABLE_AUDIO_MODEL,
+    "edit_noise": 0.65,
+    "pack_name": "variation_pack",
+    "category": "auto",
+    "num_outputs": 20,
+    "amount": 0.35,
+    "variation_seed": 42,
 }
 
 
@@ -164,6 +174,106 @@ def _restore_generation_preferences(preferences):
         gr.update(value=values["local_negative_prompt"], **local_update),
         gr.update(value=values["local_dtype"], **local_update),
         gr.update(value=values["local_model_path"], **local_update),
+    )
+
+
+def _capture_all_preferences(
+    source_name,
+    provider,
+    prompt,
+    duration,
+    influence,
+    loop,
+    model_id,
+    output_format,
+    api_key,
+    local_steps,
+    local_cfg,
+    local_apg,
+    local_seed,
+    local_negative_prompt,
+    local_dtype,
+    local_model_path,
+    edit_provider,
+    edit_prompt,
+    edit_model,
+    edit_noise,
+    pack_name,
+    category,
+    num_outputs,
+    amount,
+    variation_seed,
+):
+    """Capture all user-editable settings, excluding secrets."""
+    return {
+        "source_name": source_name,
+        "provider": provider,
+        "prompt": prompt,
+        "duration": duration,
+        "influence": influence,
+        "loop": loop,
+        "model_id": model_id,
+        "output_format": output_format,
+        "local_steps": local_steps,
+        "local_cfg": local_cfg,
+        "local_apg": local_apg,
+        "local_seed": local_seed,
+        "local_negative_prompt": local_negative_prompt,
+        "local_dtype": local_dtype,
+        "local_model_path": local_model_path,
+        "edit_provider": edit_provider,
+        "edit_prompt": edit_prompt,
+        "edit_model": edit_model,
+        "edit_noise": edit_noise,
+        "pack_name": pack_name,
+        "category": category,
+        "num_outputs": num_outputs,
+        "amount": amount,
+        "variation_seed": variation_seed,
+    }
+
+
+def _restore_all_preferences(preferences):
+    """Restore persisted source, generation, editing, and variation settings."""
+    values = {**GENERATION_PREFERENCE_DEFAULTS, **(preferences or {})}
+    provider = values["provider"] if values["provider"] in PROVIDERS else GENERATION_PREFERENCE_DEFAULTS["provider"]
+    provider_choices = PROVIDER_MODELS[provider]
+    model_id = values["model_id"] if values["model_id"] in provider_choices else provider_choices[0]
+    edit_provider = values["edit_provider"] if values["edit_provider"] in EDIT_PROVIDERS else GENERATION_PREFERENCE_DEFAULTS["edit_provider"]
+    edit_choices = EDIT_PROVIDER_MODELS[edit_provider]
+    edit_model = values["edit_model"] if values["edit_model"] in edit_choices else edit_choices[0]
+    category_choices = ["footstep", "impact", "cloth", "ui", "auto"]
+    category = values["category"] if values["category"] in category_choices else "auto"
+    is_eleven = provider == "ElevenLabs"
+    is_local = provider == "Local Stable Audio"
+    local_update = gr.update(visible=is_local)
+    return (
+        gr.update(value=values["source_name"]),
+        gr.update(value=provider),
+        gr.update(value=values["prompt"]),
+        gr.update(value=values["duration"]),
+        gr.update(value=values["influence"], visible=is_eleven),
+        gr.update(value=values["loop"], visible=is_eleven),
+        gr.update(choices=provider_choices, value=model_id),
+        gr.update(value=values["output_format"], visible=is_eleven),
+        gr.update(value="", visible=is_eleven),
+        gr.update(value=values["local_steps"], **local_update),
+        gr.update(value=values["local_cfg"], **local_update),
+        gr.update(value=values["local_apg"], **local_update),
+        gr.update(value=values["local_seed"], **local_update),
+        gr.update(value=values["local_negative_prompt"], **local_update),
+        gr.update(value=values["local_dtype"], **local_update),
+        gr.update(value=values["local_model_path"], **local_update),
+        gr.update(value=edit_provider),
+        gr.update(value=values["edit_prompt"]),
+        gr.update(choices=edit_choices, value=edit_model),
+        gr.update(value=values["edit_noise"]),
+        gr.update(value=values["pack_name"]),
+        gr.update(choices=category_choices, value=category),
+        gr.update(value=values["num_outputs"]),
+        gr.update(value=values["amount"]),
+        gr.update(value=values["variation_seed"]),
+        gr.update(visible=edit_provider == "Local Stable Audio"),
     )
 
 
@@ -667,7 +777,8 @@ with gr.Blocks(title="Audio Variation Generator") as demo:
         outputs=[variation_audio],
     )
 
-    generation_controls = [
+    persistent_controls = [
+        source_name,
         provider,
         remote_prompt,
         remote_duration,
@@ -683,25 +794,35 @@ with gr.Blocks(title="Audio Variation Generator") as demo:
         local_negative_prompt,
         local_dtype,
         local_model_path,
+        edit_provider,
+        edit_prompt,
+        edit_model,
+        edit_noise,
+        pack_name,
+        category,
+        num_outputs,
+        amount,
+        seed,
     ]
-    for control in generation_controls:
+    for control in persistent_controls:
         control.change(
-            fn=_capture_generation_preferences,
-            inputs=generation_controls,
+            fn=_capture_all_preferences,
+            inputs=persistent_controls,
             outputs=[generation_preferences],
             queue=False,
         )
-    remote_prompt.input(
-        fn=_capture_generation_preferences,
-        inputs=generation_controls,
-        outputs=[generation_preferences],
-        queue=False,
-    )
+    for control in (source_name, remote_prompt, edit_prompt):
+        control.input(
+            fn=_capture_all_preferences,
+            inputs=persistent_controls,
+            outputs=[generation_preferences],
+            queue=False,
+        )
 
     demo.load(
-        fn=_restore_generation_preferences,
+        fn=_restore_all_preferences,
         inputs=[generation_preferences],
-        outputs=generation_controls,
+        outputs=[*persistent_controls, edit_local_settings],
         queue=False,
     )
 

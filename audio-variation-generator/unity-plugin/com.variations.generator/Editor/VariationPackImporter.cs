@@ -1,74 +1,295 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using AudioVariation.Runtime;
 using UnityEditor;
 using UnityEngine;
-using System.IO;
-using System.Collections.Generic;
-using AudioVariation.Runtime;
 
 namespace AudioVariation.Editor
 {
-    public static class VariationPackImporter
+    public sealed class VariationPackImportResult
     {
-        [MenuItem("Assets/Create/Audio/Sync Variation Pack from Folder", true)]
-        private static bool ValidateSync()
+        public bool success;
+        public string message;
+        public string metadataAssetPath;
+        public string packAssetPath;
+        public VariationPack pack;
+        public int importedClipCount;
+    }
+
+    public static class VariationPackPathUtility
+    {
+        public const string MetadataFileName = "variation_pack.json";
+
+        public static string NormalizeAssetPath(string path)
         {
-            if (Selection.activeObject == null) return false;
-            string path = AssetDatabase.GetAssetPath(Selection.activeObject);
-            return Directory.Exists(path);
+            return string.IsNullOrEmpty(path) ? string.Empty : path.Replace('\\', '/');
         }
 
-        [MenuItem("Assets/Create/Audio/Sync Variation Pack from Folder")]
-        public static void SyncPack()
+        public static string GetPackAssetPath(string metadataAssetPath, string packName)
         {
-            string folderPath = AssetDatabase.GetAssetPath(Selection.activeObject);
-            string jsonPath = Path.Combine(folderPath, "variation_pack.json");
+            string folderPath = NormalizeAssetPath(Path.GetDirectoryName(metadataAssetPath));
+            return NormalizeAssetPath(Path.Combine(folderPath, SanitizeFileName(packName) + ".asset"));
+        }
 
-            if (!File.Exists(jsonPath))
+        public static string SanitizeFileName(string value)
+        {
+            if (string.IsNullOrEmpty(value))
             {
-                Debug.LogError($"No variation_pack.json found in {folderPath}");
-                return;
+                return "VariationPack";
             }
 
-            string json = File.ReadAllText(jsonPath);
-            PackMetadata meta = JsonUtility.FromJson<PackMetadata>(json);
+            char[] invalidChars = Path.GetInvalidFileNameChars();
+            return new string(value.Select(ch => invalidChars.Contains(ch) ? '_' : ch).ToArray()).Trim();
+        }
 
-            VariationPack pack = ScriptableObject.CreateInstance<VariationPack>();
-            pack.packName = meta.pack_name;
-            pack.category = meta.category;
-
-            foreach (var fileMeta in meta.files)
+        public static string ToAssetPath(string absolutePath)
+        {
+            if (string.IsNullOrEmpty(absolutePath))
             {
-                string clipPath = Path.Combine(folderPath, fileMeta.path);
-                AudioClip clip = AssetDatabase.LoadAssetAtPath<AudioClip>(clipPath);
-                if (clip != null)
+                return string.Empty;
+            }
+
+            string normalized = Path.GetFullPath(absolutePath).Replace('\\', '/');
+            string projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, "..")).Replace('\\', '/');
+            string assetsRoot = Application.dataPath.Replace('\\', '/');
+
+            if (!normalized.StartsWith(projectRoot, StringComparison.OrdinalIgnoreCase))
+            {
+                return string.Empty;
+            }
+
+            if (normalized.StartsWith(assetsRoot, StringComparison.OrdinalIgnoreCase))
+            {
+                return "Assets" + normalized.Substring(assetsRoot.Length);
+            }
+
+            return string.Empty;
+        }
+
+        public static string ToAbsolutePath(string assetPath)
+        {
+            if (string.IsNullOrEmpty(assetPath))
+            {
+                return string.Empty;
+            }
+
+            string normalized = NormalizeAssetPath(assetPath);
+            string projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
+            return Path.GetFullPath(Path.Combine(projectRoot, normalized));
+        }
+    }
+
+    public static class VariationPackImporter
+    {
+        private static bool isImporting;
+
+        [MenuItem("Assets/Audio Variation/Import Variation Pack From Folder", true)]
+        private static bool ValidateImportFromSelection()
+        {
+            return Selection.activeObject != null && AssetDatabase.IsValidFolder(AssetDatabase.GetAssetPath(Selection.activeObject));
+        }
+
+        [MenuItem("Assets/Audio Variation/Import Variation Pack From Folder")]
+        private static void ImportFromSelection()
+        {
+            string folderPath = AssetDatabase.GetAssetPath(Selection.activeObject);
+            ImportFromFolder(folderPath);
+        }
+
+        public static VariationPackImportResult ImportFromFolder(string folderAssetPath)
+        {
+            string normalizedFolderPath = VariationPackPathUtility.NormalizeAssetPath(folderAssetPath);
+            if (string.IsNullOrEmpty(normalizedFolderPath))
+            {
+                return Failure("No folder was provided.", normalizedFolderPath);
+            }
+
+            string absoluteFolderPath = VariationPackPathUtility.ToAbsolutePath(normalizedFolderPath);
+            if (!Directory.Exists(absoluteFolderPath))
+            {
+                return Failure($"Folder not found: {normalizedFolderPath}", normalizedFolderPath);
+            }
+
+            string metadataAbsolutePath = Directory.GetFiles(absoluteFolderPath, VariationPackPathUtility.MetadataFileName, SearchOption.AllDirectories)
+                .FirstOrDefault();
+
+            if (string.IsNullOrEmpty(metadataAbsolutePath))
+            {
+                return Failure($"No {VariationPackPathUtility.MetadataFileName} file was found in {normalizedFolderPath}.", normalizedFolderPath);
+            }
+
+            string metadataAssetPath = VariationPackPathUtility.ToAssetPath(metadataAbsolutePath);
+            if (string.IsNullOrEmpty(metadataAssetPath))
+            {
+                return Failure("The selected folder must be inside the Unity project Assets folder.", normalizedFolderPath);
+            }
+
+            return ImportFromMetadataAssetPath(metadataAssetPath, true);
+        }
+
+        public static VariationPackImportResult ImportFromMetadataAssetPath(string metadataAssetPath, bool saveAssets)
+        {
+            if (isImporting)
+            {
+                return Failure("An import is already running.", metadataAssetPath);
+            }
+
+            isImporting = true;
+            try
+            {
+                string normalizedMetadataPath = VariationPackPathUtility.NormalizeAssetPath(metadataAssetPath);
+                if (string.IsNullOrEmpty(normalizedMetadataPath) || !File.Exists(VariationPackPathUtility.ToAbsolutePath(normalizedMetadataPath)))
                 {
-                    pack.variations.Add(new VariationPack.VariationEntry
-                    {
-                        clip = clip,
-                        recommendedWeight = fileMeta.recommended_weight
-                    });
+                    return Failure($"Metadata file not found: {normalizedMetadataPath}", normalizedMetadataPath);
+                }
+
+                string json = File.ReadAllText(VariationPackPathUtility.ToAbsolutePath(normalizedMetadataPath));
+                VariationPackMetadata metadata = JsonUtility.FromJson<VariationPackMetadata>(json);
+                if (metadata == null)
+                {
+                    return Failure($"Unable to parse variation pack metadata at {normalizedMetadataPath}.", normalizedMetadataPath);
+                }
+
+                string packAssetPath = VariationPackPathUtility.GetPackAssetPath(normalizedMetadataPath, metadata.pack_name);
+
+                List<VariationPackFileEntry> entries = BuildEntries(metadata, normalizedMetadataPath);
+                VariationPack pack = AssetDatabase.LoadAssetAtPath<VariationPack>(packAssetPath);
+                bool created = false;
+
+                if (pack == null)
+                {
+                    pack = ScriptableObject.CreateInstance<VariationPack>();
+                    AssetDatabase.CreateAsset(pack, packAssetPath);
+                    created = true;
+                }
+
+                pack.ApplyMetadata(metadata);
+                pack.SetEntries(entries);
+                EditorUtility.SetDirty(pack);
+
+                if (saveAssets)
+                {
+                    AssetDatabase.SaveAssets();
+                }
+
+                string action = created ? "Created" : "Updated";
+                return new VariationPackImportResult
+                {
+                    success = true,
+                    message = $"{action} variation pack at {packAssetPath}",
+                    metadataAssetPath = normalizedMetadataPath,
+                    packAssetPath = packAssetPath,
+                    pack = pack,
+                    importedClipCount = entries.Count
+                };
+            }
+            catch (Exception ex)
+            {
+                return Failure(ex.Message, metadataAssetPath);
+            }
+            finally
+            {
+                isImporting = false;
+            }
+        }
+
+        public static List<VariationPackImportResult> ImportAllFromAssets(IEnumerable<string> assetPaths)
+        {
+            List<VariationPackImportResult> results = new List<VariationPackImportResult>();
+            if (assetPaths == null)
+            {
+                return results;
+            }
+
+            foreach (string assetPath in assetPaths)
+            {
+                if (!string.IsNullOrEmpty(assetPath) && assetPath.EndsWith(VariationPackPathUtility.MetadataFileName, StringComparison.OrdinalIgnoreCase))
+                {
+                    results.Add(ImportFromMetadataAssetPath(assetPath, false));
                 }
             }
 
-            string assetPath = Path.Combine(folderPath, meta.pack_name + ".asset");
-            AssetDatabase.CreateAsset(pack, assetPath);
             AssetDatabase.SaveAssets();
-
-            Debug.Log($"Successfully synced variation pack: {assetPath}");
+            return results;
         }
 
-        [System.Serializable]
-        private class PackMetadata
+        private static List<VariationPackFileEntry> BuildEntries(VariationPackMetadata metadata, string metadataAssetPath)
         {
-            public string pack_name;
-            public string category;
-            public List<FileMetadata> files;
+            List<VariationPackFileEntry> entries = new List<VariationPackFileEntry>();
+            if (metadata.files == null)
+            {
+                return entries;
+            }
+
+            string folderPath = VariationPackPathUtility.NormalizeAssetPath(Path.GetDirectoryName(metadataAssetPath));
+            foreach (VariationPackFileEntry fileEntry in metadata.files)
+            {
+                if (fileEntry == null || string.IsNullOrEmpty(fileEntry.path))
+                {
+                    continue;
+                }
+
+                string clipAssetPath = VariationPackPathUtility.NormalizeAssetPath(Path.Combine(folderPath, fileEntry.path));
+                AudioClip clip = AssetDatabase.LoadAssetAtPath<AudioClip>(clipAssetPath);
+                if (clip == null)
+                {
+                    continue;
+                }
+
+                entries.Add(new VariationPackFileEntry
+                {
+                    clip = clip,
+                    path = fileEntry.path,
+                    duration_ms = fileEntry.duration_ms,
+                    recommended_weight = fileEntry.recommended_weight
+                });
+            }
+
+            return entries;
         }
 
-        [System.Serializable]
-        private class FileMetadata
+        private static VariationPackImportResult Failure(string message, string metadataAssetPath)
         {
-            public string path;
-            public float recommended_weight;
+            return new VariationPackImportResult
+            {
+                success = false,
+                message = message,
+                metadataAssetPath = metadataAssetPath
+            };
+        }
+
+    }
+
+    internal sealed class VariationPackAutoImporter : AssetPostprocessor
+    {
+        private static void OnPostprocessAllAssets(
+            string[] importedAssets,
+            string[] deletedAssets,
+            string[] movedAssets,
+            string[] movedFromAssetPaths)
+        {
+            if (importedAssets == null || importedAssets.Length == 0)
+            {
+                return;
+            }
+
+            List<string> packAssets = new List<string>();
+            foreach (string importedAsset in importedAssets)
+            {
+                if (!string.IsNullOrEmpty(importedAsset) && importedAsset.EndsWith(VariationPackPathUtility.MetadataFileName, StringComparison.OrdinalIgnoreCase))
+                {
+                    packAssets.Add(importedAsset);
+                }
+            }
+
+            if (packAssets.Count == 0)
+            {
+                return;
+            }
+
+            VariationPackImporter.ImportAllFromAssets(packAssets);
         }
     }
 }

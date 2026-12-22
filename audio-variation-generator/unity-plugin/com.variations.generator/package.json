@@ -1,11 +1,18 @@
 {
   "name": "com.variations.generator",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "displayName": "Audio Variation Generator",
-  "description": "Generate high-quality audio variations for game assets using Python-based DSP algorithms.",
+  "description": "No-code Unity workflow for generating new sounds, baking variations, importing packs, and playing them.",
   "unity": "2021.3",
   "author": {
     "name": "SoundGen Team"
   },
+  "samples": [
+    {
+      "displayName": "Quick Start",
+      "description": "A minimal guide for importing a generated pack and wiring the runtime player.",
+      "path": "Samples~/Quick Start"
+    }
+  ],
   "dependencies": {}
 }

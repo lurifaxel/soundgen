@@ -53,6 +53,68 @@ def test_generation_preferences_restore_provider_specific_defaults() -> None:
     assert restored[8]["visible"] is False
 
 
+def test_all_preferences_capture_excludes_api_key() -> None:
+    captured = app._capture_all_preferences(
+        "thruster",
+        "Local Stable Audio",
+        "new prompt",
+        4.0,
+        0.5,
+        True,
+        "sm-sfx",
+        "wav",
+        "secret",
+        12,
+        2.0,
+        1.5,
+        7,
+        "speech",
+        "fp32",
+        "/models/stable-audio",
+        "fal.ai",
+        "make it heavier",
+        "audio-to-audio",
+        0.8,
+        "lander",
+        "impact",
+        8,
+        0.6,
+        99,
+    )
+
+    assert captured["source_name"] == "thruster"
+    assert captured["prompt"] == "new prompt"
+    assert captured["edit_prompt"] == "make it heavier"
+    assert captured["variation_seed"] == 99
+    assert "api_key" not in captured
+
+
+def test_all_preferences_restore_edit_and_variation_settings() -> None:
+    restored = app._restore_all_preferences(
+        {
+            "source_name": "loony thruster",
+            "prompt": "metallic thruster",
+            "edit_prompt": "make it deeper",
+            "edit_noise": 0.8,
+            "pack_name": "lander_pack",
+            "category": "impact",
+            "num_outputs": 6,
+            "amount": 0.7,
+            "variation_seed": 123,
+        }
+    )
+
+    assert restored[0]["value"] == "loony thruster"
+    assert restored[2]["value"] == "metallic thruster"
+    assert restored[17]["value"] == "make it deeper"
+    assert restored[19]["value"] == 0.8
+    assert restored[20]["value"] == "lander_pack"
+    assert restored[21]["value"] == "impact"
+    assert restored[22]["value"] == 6
+    assert restored[23]["value"] == 0.7
+    assert restored[24]["value"] == 123
+
+
 def test_regenerating_source_returns_a_cache_busted_url(monkeypatch, tmp_path) -> None:
     output_path = tmp_path / "source.wav"
 

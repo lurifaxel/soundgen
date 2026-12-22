@@ -1,54 +1,78 @@
 # Audio Variation Generator Unity Plugin
 
-A Unity Editor extension that bridges the SoundGen Python engine into your game development workflow.
+A native Unity package for creating new sounds, generating variations, importing packs, and previewing them.
 
 ## Features
-- **Editor Window**: Generate variation packs without leaving Unity.
-- **Python Bridge**: Automatically calls the backend CLI logic.
-- **Smart Importer**: Syncs generated folders into `VariationPack` ScriptableObjects.
-- **Lightweight Runtime**: The generated assets are standard `AudioClip`s, requiring no Python dependencies at game runtime.
+- **Native Install**: Add the package from disk or as an embedded package.
+- **No-Code Generation**: Create a new sound from a text prompt or vary AudioClip assets from an editor window.
+- **Guided Setup**: A setup window walks you through generation, import, and preview.
+- **Auto Import**: `variation_pack.json` folders are imported into `VariationPack` assets.
+- **Playback**: Use the runtime `VariationPackPlayer` component to play clips in game or in-editor.
+- **Tests**: Includes Unity editor tests for playback rules and import flow.
 
 ## Installation
 
 ### Prerequisites
-1. **Python 3.11+** must be installed on your system.
-2. Install the engine dependencies:
-   ```bash
-   pip install -r audio-variation-generator/requirements.txt
-   ```
+1. Generate a pack with the Python engine in `audio-variation-generator/`.
+2. Make sure the generated folder contains `variation_pack.json` and the WAV files.
 
 ### Via Unity Package Manager
 1. Open Unity's **Package Manager**.
 2. Click the **+** button and select **Add package from disk...**.
 3. Select the `package.json` file in `audio-variation-generator/unity-plugin/com.variations.generator/`.
+4. Open **Window > Audio Variation > Setup**.
 
 ## Getting Started
 
-### 1. Generating Variations
-1. Open the generator via **Window > Audio > Variation Generator**.
-2. Drag and drop your source WAV files into the list.
-3. Set your **Pack Name** and **Variation Amount**.
-4. Click **Generate Variation Pack**.
-5. The files will be generated in `Assets/GeneratedVariations/[PackName]`.
+### 1. Generate from Unity without coding
+1. Install Python 3.11+ and the engine dependencies from the repository's `requirements.txt`.
+2. Open **Window > Audio Variation > Generate Sounds**.
+3. Select **Create New Sound**, enter a prompt, and provide an ElevenLabs API key.
+4. Set the pack name and variation count, then click **Create Sound and Generate Variations**.
+5. Select `audio_variation_baker/cli.py` when prompted. Unity imports the finished pack automatically.
 
-### 2. Creating a VariationPack Asset
-1. In the Project window, navigate to your generated folder.
-2. Right-click the folder and select **Create > Audio > Sync Variation Pack from Folder**.
-3. A `.asset` file will be created. This ScriptableObject contains references to all generated clips.
+To vary an existing sound, choose **Use Existing Sound** and drag one or more `AudioClip` assets into the source list.
 
-### 3. Using in Code
+### 2. Import an existing pack
+1. Open **Window > Audio Variation > Setup**.
+2. Point the folder picker at a generated pack folder.
+3. Click **Import Folder**.
+4. Unity creates or updates a `VariationPack` asset beside the metadata file.
+
+### 3. Preview Playback
+1. Open **Window > Audio Variation > Preview**.
+2. Select the imported pack.
+3. Assign a scene `AudioSource`.
+4. Click **Play**, **Next**, or **Previous** to audition variations.
+
+### 4. Optional code integration
 ```csharp
-public AudioVariation.Runtime.VariationPack footstepPack;
-public AudioSource source;
+using AudioVariation.Runtime;
+using UnityEngine;
 
-void PlayFootstep() {
-    source.PlayOneShot(footstepPack.GetRandomVariation());
+public class FootstepExample : MonoBehaviour
+{
+    public VariationPack pack;
+    public AudioSource source;
+
+    public void PlayFootstep()
+    {
+        VariationSelection selection = pack.SelectVariation(new VariationPlaybackState(), new System.Random());
+        VariationPack.PlayOn(source, selection);
+    }
 }
 ```
 
-## Publishing to the Unity Asset Store
+## Runtime Workflow
 
-If you intend to publish this plugin or a project using it to the Unity Marketplace, please refer to the detailed [Publishing & Marketing Guide](../../PUBLISHING.md) for account setup, package preparation, and professional listing templates.
+1. Generate WAV variations in Python.
+2. Drop the exported folder into Unity.
+3. Import the pack automatically or with the setup window.
+4. Play clips with `VariationPackPlayer` or `VariationPack`.
+
+## Sample
+
+Import the **Quick Start** sample from Package Manager for a minimal usage example.
 
 ## License
 MIT

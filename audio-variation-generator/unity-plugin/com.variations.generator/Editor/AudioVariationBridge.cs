@@ -1,52 +1,37 @@
 using System;
-using System.Diagnostics;
-using System.IO;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
 using UnityEditor;
 using UnityEngine;
 using Debug = UnityEngine.Debug;
 
 namespace AudioVariation.Editor
 {
+    /// <summary>Runs the optional local Python baker without blocking the Unity editor.</summary>
     public static class AudioVariationBridge
     {
-        private const string PrefsKey = "AudioVariation_PythonScriptPath";
+        private const string PythonPathKey = "AudioVariation.PythonPath";
+        private const string CliPathKey = "AudioVariation.CliPath";
+
+        public static string PythonExecutable
+        {
+            get => EditorPrefs.GetString(PythonPathKey, string.Empty);
+            set => EditorPrefs.SetString(PythonPathKey, value ?? string.Empty);
+        }
 
         public static string PythonScriptPath
         {
-            get => EditorPrefs.GetString(PrefsKey, Path.GetFullPath("audio-variation-generator/audio_variation_baker/cli.py"));
-            set => EditorPrefs.SetString(PrefsKey, value);
+            get => EditorPrefs.GetString(CliPathKey, FindBundledCliPath());
+            set => EditorPrefs.SetString(CliPathKey, value ?? string.Empty);
         }
 
-        public static string GetPythonExecutable()
-        {
-            // Simple heuristic to find python
-            string[] possibleNames = { "python3", "python" };
-            foreach (var name in possibleNames)
-            {
-                try
-                {
-                    ProcessStartInfo psi = new ProcessStartInfo
-                    {
-                        FileName = name,
-                        Arguments = "--version",
-                        RedirectStandardOutput = true,
-                        UseShellExecute = false,
-                        CreateNoWindow = true
-                    };
-                    using (Process p = Process.Start(psi))
-                    {
-                        p.WaitForExit();
-                        if (p.ExitCode == 0) return name;
-                    }
-                }
-                catch { }
-            }
-            return "python3"; // Default fallback
-        }
+        public static bool IsConfigured => File.Exists(PythonScriptPath);
 
+        /// <summary>Starts a generation job and invokes the callback on Unity's main thread.</summary>
         public static void GeneratePack(
-            string[] inputPaths,
+            IReadOnlyList<string> inputPaths,
             string packName,
             string category,
             int numOutputs,
@@ -56,90 +41,141 @@ namespace AudioVariation.Editor
             string remotePrompt,
             float remoteDuration,
             float remoteInfluence,
+            bool remoteLoop,
+            string remoteModelId,
+            string remoteOutputFormat,
+            string apiKey,
             Action<bool, string> onComplete)
         {
-            string pythonExe = GetPythonExecutable();
             string scriptPath = PythonScriptPath;
-
             if (!File.Exists(scriptPath))
             {
-                Debug.LogError($"Python script not found at {scriptPath}. Please set the correct path in the Variation Generator window.");
-                onComplete?.Invoke(false, $"CLI script missing at {scriptPath}");
+                onComplete?.Invoke(false, "Choose the audio_variation_baker/cli.py file in Generator Settings first.");
                 return;
             }
 
-            List<string> args = new List<string>();
-            args.Add(scriptPath);
-
-            if (inputPaths != null && inputPaths.Length > 0)
+            string python = string.IsNullOrWhiteSpace(PythonExecutable) ? FindPythonExecutable() : PythonExecutable;
+            List<string> arguments = new List<string> { scriptPath };
+            if (inputPaths != null)
             {
-                foreach (var path in inputPaths) args.Add($"\"{path}\"");
-            }
-
-            args.Add("--pack-name"); args.Add($"\"{packName}\"");
-            args.Add("--category"); args.Add(category);
-            args.Add("--num"); args.Add(numOutputs.ToString());
-            args.Add("--amount"); args.Add(amount.ToString("F2"));
-            args.Add("--seed"); args.Add(seed.ToString());
-            args.Add("--out"); args.Add($"\"{outputDir}\"");
-
-            if (!string.IsNullOrEmpty(remotePrompt))
-            {
-                args.Add("--remote-prompt"); args.Add($"\"{remotePrompt}\"");
-                if (remoteDuration > 0)
+                foreach (string inputPath in inputPaths)
                 {
-                    args.Add("--remote-duration"); args.Add(remoteDuration.ToString("F1"));
+                    if (!string.IsNullOrWhiteSpace(inputPath)) arguments.Add(inputPath);
                 }
-                args.Add("--remote-influence"); args.Add(remoteInfluence.ToString("F2"));
             }
 
-            string fullArgs = string.Join(" ", args);
+            arguments.Add("--pack-name"); arguments.Add(packName);
+            arguments.Add("--category"); arguments.Add(category);
+            arguments.Add("--num"); arguments.Add(numOutputs.ToString(CultureInfo.InvariantCulture));
+            arguments.Add("--amount"); arguments.Add(amount.ToString("0.###", CultureInfo.InvariantCulture));
+            arguments.Add("--seed"); arguments.Add(seed.ToString(CultureInfo.InvariantCulture));
+            arguments.Add("--out"); arguments.Add(outputDir);
 
-            // Assume engine is in the same directory as the script
-            string engineDir = Path.GetDirectoryName(Path.GetDirectoryName(scriptPath));
-
-            ProcessStartInfo psi = new ProcessStartInfo
+            if (!string.IsNullOrWhiteSpace(remotePrompt))
             {
-                FileName = pythonExe,
-                Arguments = fullArgs,
+                arguments.Add("--remote-prompt"); arguments.Add(remotePrompt);
+                if (remoteDuration > 0f) { arguments.Add("--remote-duration"); arguments.Add(remoteDuration.ToString("0.###", CultureInfo.InvariantCulture)); }
+                arguments.Add("--remote-influence"); arguments.Add(remoteInfluence.ToString("0.###", CultureInfo.InvariantCulture));
+                if (remoteLoop) arguments.Add("--remote-loop");
+                if (!string.IsNullOrWhiteSpace(remoteModelId)) { arguments.Add("--remote-model-id"); arguments.Add(remoteModelId); }
+                if (!string.IsNullOrWhiteSpace(remoteOutputFormat)) { arguments.Add("--remote-output-format"); arguments.Add(remoteOutputFormat); }
+            }
+
+            ProcessStartInfo startInfo = new ProcessStartInfo
+            {
+                FileName = python,
+                Arguments = JoinArguments(arguments),
+                WorkingDirectory = Path.GetDirectoryName(scriptPath),
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,
-                CreateNoWindow = true,
-                EnvironmentVariables = { ["PYTHONPATH"] = engineDir }
+                CreateNoWindow = true
             };
 
-            Process process = new Process { StartInfo = psi };
-            process.EnableRaisingEvents = true;
-
-            string output = "";
-            string error = "";
-
-            process.OutputDataReceived += (s, e) => { if (e.Data != null) output += e.Data + "\n"; };
-            process.ErrorDataReceived += (s, e) => { if (e.Data != null) error += e.Data + "\n"; };
-
-            process.Exited += (s, e) =>
+            if (!string.IsNullOrWhiteSpace(apiKey))
             {
+                startInfo.EnvironmentVariables["ELEVENLABS_API_KEY"] = apiKey;
+            }
+
+            Process process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
+            process.Exited += (_, __) =>
+            {
+                string output = process.StandardOutput.ReadToEnd();
+                string error = process.StandardError.ReadToEnd();
                 bool success = process.ExitCode == 0;
-                UnityEditor.EditorApplication.delayCall += () =>
+                string message = string.IsNullOrWhiteSpace(error) ? output : error;
+                EditorApplication.delayCall += () =>
                 {
-                    if (success)
-                    {
-                        Debug.Log($"Variation generation successful!\n{output}");
-                        onComplete?.Invoke(true, output);
-                    }
-                    else
-                    {
-                        Debug.LogError($"Variation generation failed!\n{error}");
-                        onComplete?.Invoke(false, error);
-                    }
+                    process.Dispose();
+                    onComplete?.Invoke(success, string.IsNullOrWhiteSpace(message) ? "The generator returned no details." : message.Trim());
                 };
-                process.Dispose();
             };
 
-            process.Start();
-            process.BeginOutputReadLine();
-            process.BeginErrorReadLine();
+            try
+            {
+                process.Start();
+            }
+            catch (Exception exception)
+            {
+                process.Dispose();
+                onComplete?.Invoke(false, $"Could not start Python: {exception.Message}");
+            }
+        }
+
+        public static string FindPythonExecutable()
+        {
+            foreach (string candidate in new[] { "python3", "python" })
+            {
+                try
+                {
+                    using (Process process = Process.Start(new ProcessStartInfo
+                    {
+                        FileName = candidate,
+                        Arguments = "--version",
+                        RedirectStandardOutput = true,
+                        RedirectStandardError = true,
+                        UseShellExecute = false,
+                        CreateNoWindow = true
+                    }))
+                    {
+                        process.WaitForExit();
+                        if (process.ExitCode == 0) return candidate;
+                    }
+                }
+                catch (Exception) { }
+            }
+
+            return "python3";
+        }
+
+        private static string FindBundledCliPath()
+        {
+            string projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
+            string[] candidates =
+            {
+                Path.Combine(projectRoot, "audio_variation_baker", "cli.py"),
+                Path.Combine(projectRoot, "audio-variation-generator", "audio_variation_baker", "cli.py")
+            };
+
+            foreach (string candidate in candidates)
+            {
+                if (File.Exists(candidate)) return candidate;
+            }
+
+            return string.Empty;
+        }
+
+        private static string JoinArguments(IReadOnlyList<string> arguments)
+        {
+            List<string> quoted = new List<string>(arguments.Count);
+            foreach (string argument in arguments) quoted.Add(QuoteArgument(argument));
+            return string.Join(" ", quoted);
+        }
+
+        private static string QuoteArgument(string argument)
+        {
+            string value = argument ?? string.Empty;
+            return "\"" + value.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
         }
     }
 }
