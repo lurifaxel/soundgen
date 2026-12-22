@@ -55,6 +55,15 @@ python scripts/make_hum_wav.py hum.wav
 python scripts/run_quiet.py --source-wav hum.wav --source-peak 0.07 --max-tones 8 --hold-sec 60
 ```
 
+There are two modes. The default, `--mode probe`, plays a test tone for each new noise tone.
+`--mode reuse` measures the speaker path once at the start (about 35 s of quiet tones) and then
+cancels new tones from that. It locks about a second sooner and needs no loud test tone, but only
+while the phone and speakers stay where they are.
+
+```bash
+python scripts/run_quiet.py --mode reuse --source-wav hum.wav --source-peak 0.07 --max-tones 8 --hold-sec 60
+```
+
 Leave out `--source-wav` to work on whatever noise is in the room. It stays silent if no tone is
 steady enough. Use `--watch-sec` to keep running and pick up tones that appear later.
 

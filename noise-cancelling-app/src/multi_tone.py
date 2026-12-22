@@ -69,18 +69,36 @@ class ToneSet:
 
     def __init__(self, sample_rate: int, count: int) -> None:
         self.sample_rate = sample_rate
+        self.count = count
         self.tones = [(0.0, 0.0, 0.0)] * count  # frequency Hz, amplitude, phase rad
         self.carried = [0.0] * count
         self.sample_index = 0
+        self.origin_sec = 0.0  # added to the played time, to line it up with the phone clock
         self._lock = threading.Lock()
 
     def set(self, index: int, frequency_hz: float, amplitude: float, phase_rad: float = 0.0) -> None:
         with self._lock:
             self.tones[index] = (float(frequency_hz), float(amplitude), float(phase_rad))
 
+    def clock_sec(self) -> float:
+        return self.sample_index / self.sample_rate + self.origin_sec
+
+    def align(self, index: int, frequency_hz: float) -> None:
+        """Restart a slot's oscillator as if it had run at this frequency since time zero.
+
+        That makes its phase predictable from a path measured earlier.
+        """
+        with self._lock:
+            self.carried[index] = (2.0 * math.pi * frequency_hz * self.clock_sec()) % (2.0 * math.pi)
+            _, amplitude, phase_rad = self.tones[index]
+            self.tones[index] = (float(frequency_hz), amplitude, phase_rad)
+
     def render(self, frames: int) -> np.ndarray:
         with self._lock:
-            tones = list(self.tones)
+            return self._render(frames)
+
+    def _render(self, frames: int) -> np.ndarray:
+        tones = list(self.tones)
         signal = np.zeros(frames)
         steps = np.arange(frames)
         for i, (frequency_hz, amplitude, phase_rad) in enumerate(tones):

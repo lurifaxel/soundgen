@@ -8,6 +8,7 @@ tones and cancels those. For testing, a noise can be played on a second speaker 
 from __future__ import annotations
 
 import argparse
+import cmath
 import json
 import math
 import sys
@@ -26,6 +27,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 
 from run_phone_quiet_spot_search import sd
 from src.multi_tone import LoopSource, ToneSet, bank_measurements, find_tones
+from src.path_model import PathModel, calibration_frequencies
 from src.phasor_control import PhasorConfig, PhasorController
 from src.phone_noise_lab import (
     build_mic_meter_command,
@@ -236,14 +238,82 @@ def watch(phone, controllers, frequencies, new_controller, apply_command, args, 
                 print(f"new tone at {f:.2f} Hz, {time.monotonic() - started:.1f} s in", flush=True)
                 if gone and len(frequencies) >= args.max_tones:
                     i = gone.pop(0)
-                    frequencies[i], controllers[i] = f, new_controller()
+                    frequencies[i], controllers[i] = f, new_controller(f)
                 else:
                     frequencies.append(f)
-                    controllers.append(new_controller())
+                    controllers.append(new_controller(f))
                 result["added"].append(f)
             if fresh:
                 phone.listen_for(frequencies)
     return result
+
+
+def calibrate(phone, anti: ToneSet, *, amplitude: float = 0.01, settle_sec: float = 0.8,
+              readings_per_side: int = 3) -> PathModel:
+    """Measure the anti speaker's path at many frequencies, eight at a time.
+
+    Each is played in both phases, so a steady noise already in the room cancels out.
+    """
+    grid = calibration_frequencies()
+    batches = [grid[i::len(grid) // 8 + 1] for i in range(len(grid) // 8 + 1)]
+
+    def reading(frequencies, after_sec=None):
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            bank = phone.tone_bank()
+            if bank and [t["target_frequency_hz"] for t in bank["tones"]] == frequencies:
+                start = bank["window_start_sample"] / bank["window_sample_rate_hz"]
+                if after_sec is None or start >= after_sec:
+                    return bank, start
+            time.sleep(0.03)
+        raise RuntimeError("no calibration reading from the phone")
+
+    def measure(frequencies):
+        phone.listen_for(frequencies)
+        for i in range(anti.count):
+            anti.set(i, 0.0, 0.0)
+        sides = []
+        for i, f in enumerate(frequencies):
+            anti.align(i, f)
+        for sign_phase in (0.0, math.pi):
+            for i, f in enumerate(frequencies):
+                anti.set(i, f, amplitude, sign_phase)
+            bank, start = reading(frequencies)
+            start = reading(frequencies, start + bank["window_sec"] + settle_sec)[1]
+            seen = []
+            for _ in range(readings_per_side):
+                bank, start = reading(frequencies, start + 0.1 if seen else start)
+                seen.append([10 ** (t["magnitude_dbfs"] / 20) * cmath.exp(1j * math.radians(t["reference_phase_deg"]))
+                             for t in bank["tones"]])
+            sides.append((np.mean(seen, axis=0), start + bank["window_sec"] / 2, bank["sample_clock_id"]))
+        (plus, t1, clock), (minus, t2, clock2) = sides
+        if clock != clock2:
+            raise RuntimeError("the phone microphone restarted during calibration")
+        return (plus - minus) / (2 * amplitude), (t1 + t2) / 2, clock
+
+    # Line the player's clock up with the phone's, to within the audio delay.
+    phone.listen_for(batches[0])
+    bank, start = reading(batches[0])
+    anti.origin_sec += start + bank["window_sec"] - anti.clock_sec()
+    frequencies, paths, times, clocks = [], [], [], set()
+    for batch in batches:
+        values, at, clock = measure(batch)
+        frequencies += batch
+        paths += list(values)
+        times += [at] * len(batch)
+        clocks.add(clock)
+    again, later, clock = measure(batches[0])
+    clocks.add(clock)
+    if len(clocks) != 1:
+        raise RuntimeError("the phone microphone restarted during calibration")
+    # How far the first batch has turned since tells how fast the two clocks drift apart.
+    f = np.array(batches[0])
+    turned = np.angle(again * np.conj(paths[: len(f)]))
+    weight = np.abs(again) * f
+    drift = float(np.sum(weight * turned / f) / np.sum(weight) / (2 * math.pi * (later - times[0])))
+    for i in range(anti.count):
+        anti.set(i, 0.0, 0.0)
+    return PathModel(frequencies, paths, times, drift, clocks.pop())
 
 
 def parse_tones(text: str) -> list[tuple[float, float]]:
@@ -259,6 +329,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--source-peak", type=float, default=0.15, help="peak amplitude for --source-wav")
     parser.add_argument("--server-url", default="http://127.0.0.1:8765")
     parser.add_argument("--server-root", type=Path, default=ROOT, help="checkout running the phone server")
+    parser.add_argument("--mode", choices=("probe", "reuse"), default="probe",
+                        help="probe: test each tone as it is found. reuse: measure the speaker path once "
+                             "at the start, then cancel new tones without probing (nothing may move)")
     parser.add_argument("--max-tones", type=int, default=5)
     parser.add_argument("--min-prominence-db", type=float, default=20.0)
     parser.add_argument("--probe-amplitude", type=float, default=0.02)
@@ -304,7 +377,21 @@ def main() -> None:
         source_stream = sd.OutputStream(device=index, channels=2, samplerate=rate, dtype="float32", callback=player)
 
     report: dict = {"config": {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()}}
+    anti = ToneSet(48_000, max(args.max_tones, 8))
+    model = None
+    anti_stream = sd.OutputStream(device=anti_index, channels=2, samplerate=48_000, dtype="float32", callback=anti)
     try:
+        anti_stream.start()
+        if args.mode == "reuse":
+            print("measuring the speaker path...", flush=True)
+            started = time.monotonic()
+            model = calibrate(phone, anti)
+            report["calibration"] = {"sec": time.monotonic() - started, "coherence": model.coherence,
+                                     "clock_drift": model.drift, "delay_sec": model.delay_sec,
+                                     "frequencies": model.frequencies.tolist(),
+                                     "paths": [[z.real, z.imag] for z in model.flat]}
+            print("measured in {sec:.0f} s: fit {coherence:.2f}, clock drift {0:.1f} ppm".format(
+                model.drift * 1e6, **report["calibration"]), flush=True)
         if source_stream:
             source_stream.start()
         phone.listen_for([])
@@ -321,68 +408,70 @@ def main() -> None:
         timing = {"margin_sec": args.margin_sec}
         phone.listen_for(frequencies)
 
-        anti = ToneSet(48_000, args.max_tones)
+        def new_controller(frequency_hz: float) -> PhasorController:
+            config = PhasorConfig(probe_amplitude=args.probe_amplitude, max_amplitude=args.max_anti_amplitude,
+                                  baseline_windows=3 if model else 6, recalibrate_after=6)
+            return PhasorController(config, model.for_tone(frequency_hz) if model else None)
 
-        def new_controller() -> PhasorController:
-            return PhasorController(
-                PhasorConfig(probe_amplitude=args.probe_amplitude, max_amplitude=args.max_anti_amplitude,
-                             baseline_windows=6, recalibrate_after=6))
-
-        controllers = [new_controller() for _ in frequencies]
+        controllers = [new_controller(f) for f in frequencies]
 
         def apply_command(i: int, command) -> None:
-            anti.set(i, frequencies[i] + command.frequency_offset_hz, command.amplitude, command.phase_rad)
+            frequency = frequencies[i] + command.frequency_offset_hz
+            if model and command.amplitude > 0 and anti.tones[i][1] == 0:
+                anti.align(i, frequency)
+            anti.set(i, frequency, command.amplitude, command.phase_rad)
 
-        with sd.OutputStream(device=anti_index, channels=2, samplerate=48_000, dtype="float32", callback=anti):
-            listened = time.monotonic() - began
-            report["solve"] = control_tones(controllers, phone.tone_bank, apply_command, duration_sec=args.solve_sec, **timing)
-            report["listen_sec"] = listened
-            report["quiet_after_sec"] = locked_after(report["solve"], len(frequencies))
-            if report["quiet_after_sec"] is None:
-                print("not every tone reached 15 dB")
-            else:
-                report["quiet_after_sec"] += listened
-                print(f"listened {listened:.1f} s, every tone 15 dB down after {report['quiet_after_sec']:.1f} s")
-            held = list(anti.tones)[: len(frequencies)]
-            checks = {}
-            off = None
-            if not args.no_check and frequencies:
-                for label, on in (("on_1", True), ("off", False), ("on_2", True)):
-                    for i, (f, a, p) in enumerate(held):
-                        anti.set(i, f, a if on else 0.0, p)
-                    time.sleep(3)
-                    checks[label] = analyse(*phone.record(label, args.capture_sec), frequencies)
-                report["check"] = checks
-                off = checks["off"]
-                for label in ("on_1", "on_2"):
-                    drops = [o - c for o, c in zip(off["tone_dbfs"], checks[label]["tone_dbfs"])]
-                    print(f"{label}: " + ", ".join(f"{f:.0f} Hz {d:.1f} dB" for f, d in zip(frequencies, drops))
-                          + f" | 50-2000 Hz {off['band_dbfs'] - checks[label]['band_dbfs']:.1f} dB")
-            if args.hold_sec > 0:
-                report["hold"] = control_tones(
-                    controllers, phone.tone_bank, apply_command, duration_sec=args.hold_sec, **timing)
-                report["after_hold"] = analyse(*phone.record("after_hold", args.capture_sec), frequencies)
-                if off:
-                    drops = [o - c for o, c in zip(off["tone_dbfs"], report["after_hold"]["tone_dbfs"])]
-                    print("after hold: " + ", ".join(f"{f:.0f} Hz {d:.1f} dB" for f, d in zip(frequencies, drops))
-                          + f" | 50-2000 Hz {off['band_dbfs'] - report['after_hold']['band_dbfs']:.1f} dB")
-            if args.change_gain is not None and source_stream:
-                change_source(player, args.change_gain, args.change_shift_ms / 1000.0)
-                report["recover"] = control_tones(
-                    controllers, phone.tone_bank, apply_command, duration_sec=args.recover_sec, **timing)
-            if args.watch_sec > 0:
-                added = parse_tones(args.add_tones)
-                started = time.monotonic()
-                if added and isinstance(player, ToneSet):
-                    offset = len(parse_tones(args.source_tones))
-                    if args.replace:
-                        for i, (f, _) in enumerate(parse_tones(args.source_tones)):
-                            player.set(i, f, 0.0, 0.0)
-                    for i, (f, a) in enumerate(added):
-                        player.set(offset + i, f, a, i * 2.0)
-                report["watch"] = watch(phone, controllers, frequencies, new_controller, apply_command,
-                                        args, started, [f for f, _ in added])
+        listened = time.monotonic() - began
+        report["solve"] = control_tones(controllers, phone.tone_bank, apply_command, duration_sec=args.solve_sec, **timing)
+        report["listen_sec"] = listened
+        report["quiet_after_sec"] = locked_after(report["solve"], len(frequencies))
+        if report["quiet_after_sec"] is None:
+            print("not every tone reached 15 dB")
+        else:
+            report["quiet_after_sec"] += listened
+            print(f"listened {listened:.1f} s, every tone 15 dB down after {report['quiet_after_sec']:.1f} s")
+        held = list(anti.tones)[: len(frequencies)]
+        checks = {}
+        off = None
+        if not args.no_check and frequencies:
+            for label, on in (("on_1", True), ("off", False), ("on_2", True)):
+                for i, (f, a, p) in enumerate(held):
+                    anti.set(i, f, a if on else 0.0, p)
+                time.sleep(3)
+                checks[label] = analyse(*phone.record(label, args.capture_sec), frequencies)
+            report["check"] = checks
+            off = checks["off"]
+            for label in ("on_1", "on_2"):
+                drops = [o - c for o, c in zip(off["tone_dbfs"], checks[label]["tone_dbfs"])]
+                print(f"{label}: " + ", ".join(f"{f:.0f} Hz {d:.1f} dB" for f, d in zip(frequencies, drops))
+                      + f" | 50-2000 Hz {off['band_dbfs'] - checks[label]['band_dbfs']:.1f} dB")
+        if args.hold_sec > 0:
+            report["hold"] = control_tones(
+                controllers, phone.tone_bank, apply_command, duration_sec=args.hold_sec, **timing)
+            report["after_hold"] = analyse(*phone.record("after_hold", args.capture_sec), frequencies)
+            if off:
+                drops = [o - c for o, c in zip(off["tone_dbfs"], report["after_hold"]["tone_dbfs"])]
+                print("after hold: " + ", ".join(f"{f:.0f} Hz {d:.1f} dB" for f, d in zip(frequencies, drops))
+                      + f" | 50-2000 Hz {off['band_dbfs'] - report['after_hold']['band_dbfs']:.1f} dB")
+        if args.change_gain is not None and source_stream:
+            change_source(player, args.change_gain, args.change_shift_ms / 1000.0)
+            report["recover"] = control_tones(
+                controllers, phone.tone_bank, apply_command, duration_sec=args.recover_sec, **timing)
+        if args.watch_sec > 0:
+            added = parse_tones(args.add_tones)
+            started = time.monotonic()
+            if added and isinstance(player, ToneSet):
+                offset = len(parse_tones(args.source_tones))
+                if args.replace:
+                    for i, (f, _) in enumerate(parse_tones(args.source_tones)):
+                        player.set(i, f, 0.0, 0.0)
+                for i, (f, a) in enumerate(added):
+                    player.set(offset + i, f, a, i * 2.0)
+            report["watch"] = watch(phone, controllers, frequencies, new_controller, apply_command,
+                                    args, started, [f for f, _ in added])
     finally:
+        anti_stream.stop()
+        anti_stream.close()
         if source_stream:
             source_stream.stop()
             source_stream.close()

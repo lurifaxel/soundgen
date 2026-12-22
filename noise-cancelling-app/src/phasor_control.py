@@ -20,7 +20,7 @@ from __future__ import annotations
 import cmath
 import math
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Callable
 
 import numpy as np
 
@@ -90,11 +90,20 @@ class PhasorController:
     took effect. The caller is responsible for that wait.
     """
 
-    def __init__(self, config: PhasorConfig | None = None) -> None:
+    def __init__(
+        self,
+        config: PhasorConfig | None = None,
+        known_path: Callable[[float, float, str], complex | None] | None = None,
+    ) -> None:
+        """`known_path(time_sec, offset_rad_s, clock_id)` is the speaker path measured
+        earlier. With it the first solve needs no probe."""
         self.config = config or PhasorConfig()
+        self.known_path = known_path
         self.reset()
 
     def reset(self, reason: str = "start") -> None:
+        if reason == "recalibrate":
+            self.known_path = None  # it did not work here, so probe this time
         self.state = "baseline"
         self.reason = reason
         self.previous: Measurement | None = None
@@ -108,6 +117,7 @@ class PhasorController:
         self.solved_amplitude = 0.0
         self.last_level = math.inf
         self.step = 0j  # the latest change of command
+        self.unchecked_path = False  # solved from a reused path that has not been heard yet
 
     def command(self) -> AntiToneCommand:
         return AntiToneCommand(abs(self.knob), cmath.phase(self.knob), self.offset / (2.0 * math.pi))
@@ -133,6 +143,16 @@ class PhasorController:
                 # Tune the anti-tone to the source before probing, so the probe and
                 # everything after it are measured in the frame they will run in.
                 self.offset = self.source_drift
+                known = None
+                if self.known_path is not None:
+                    known = self.known_path(measurement.time_sec, self.offset, measurement.clock_id)
+                if known:
+                    self.path = known
+                    self.knob = self._limit(-self._source_at(measurement.time_sec) / known)
+                    self.solved_amplitude = abs(self.knob)
+                    self.state, self.reason = "track", "reused"
+                    self.unchecked_path = True
+                    return self.command()
                 self.knob = complex(min(self.config.probe_amplitude, self.config.probe_per_source * self.source_level))
                 self.state, self.reason = "probe", "probing"
             return self.command()
@@ -153,6 +173,10 @@ class PhasorController:
             # Once locked, the anti-tone turns at the source's rate, and so does the path.
             turned = cmath.exp(1j * self.source_drift * dt)
             self.path *= turned
+            if self.unchecked_path:
+                self.unchecked_path = False
+                if self._resolve_from_first_response(measurement):
+                    return self.command()
             self._learn_path(measurement.phasor - previous.phasor * turned)
             level = abs(measurement.phasor)
             # A louder residual that corrections are shrinking means the source changed.
@@ -176,6 +200,23 @@ class PhasorController:
             self.step = corrected - before
             self.reason = "tracking"
         return self.command()
+
+    def _resolve_from_first_response(self, measurement: Measurement) -> bool:
+        """Use the first attempt with a reused path as a probe, and solve again.
+
+        A reused path is only approximate. What this attempt did shows the true one.
+        """
+        source = self._source_at(measurement.time_sec)
+        change = measurement.phasor - source
+        if not 0.3 < abs(change / (self.path * self.knob)) < 3.0:
+            return False  # too far off to trust the reading: correct step by step
+        self.path = change / self.knob
+        solved = self._limit(-source / self.path)
+        self.step, self.knob = solved - self.knob, solved
+        self.solved_amplitude = abs(solved)
+        self.last_level = abs(measurement.phasor)
+        self.reason = "refined"
+        return True
 
     def _learn_path(self, change: complex) -> None:
         """Nudge the path towards what the last command change actually did.
