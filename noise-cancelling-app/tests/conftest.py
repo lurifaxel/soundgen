@@ -9,8 +9,28 @@ is missing.
 from pathlib import Path
 
 import socket
+import sys
+from types import ModuleType
 
 import pytest
+
+# No test plays or records. On a machine without working audio, such as CI,
+# importing sounddevice fails, so stand in for it.
+try:
+    import sounddevice  # noqa: F401
+except Exception:
+    stand_in = ModuleType("sounddevice")
+
+    def unavailable(*args, **kwargs):
+        raise RuntimeError("no audio in this environment")
+
+    for name in ("InputStream", "OutputStream", "Stream", "playrec", "rec", "play", "wait", "stop",
+                 "sleep", "query_devices", "query_hostapis", "check_output_settings", "check_input_settings"):
+        setattr(stand_in, name, unavailable)
+    for name in ("CallbackFlags", "CallbackStop", "PortAudioError"):
+        setattr(stand_in, name, type(name, (Exception,), {}))
+    stand_in.default = type("Default", (), {"device": (None, None), "samplerate": None})()
+    sys.modules["sounddevice"] = stand_in
 
 ROOT = Path(__file__).resolve().parents[1]
 
