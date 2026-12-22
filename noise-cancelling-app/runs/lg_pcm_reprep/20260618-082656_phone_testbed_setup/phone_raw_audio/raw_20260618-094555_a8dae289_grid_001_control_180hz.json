@@ -1,0 +1,9 @@
+{
+  "capture_id": "raw_20260618-094555_a8dae289",
+  "label": "grid_001_control_180hz",
+  "sample_rate": 48000,
+  "sample_count": 24000,
+  "duration_sec": 0.5,
+  "artifact": "raw_20260618-094555_a8dae289_grid_001_control_180hz.wav",
+  "created_utc": "2026-06-18T09:45:56Z"
+}

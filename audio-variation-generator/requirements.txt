@@ -2,9 +2,9 @@ numpy
 scipy
 soundfile
 gradio
-librosa
+librosa>=0.10,<0.12
 pedalboard
-audiomentations
+audiomentations>=0.43
 elevenlabs
 python-dotenv
 fal-client

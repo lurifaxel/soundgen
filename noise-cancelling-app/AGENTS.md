@@ -2,7 +2,7 @@
 
 Goal: build a Mac and Android noise-cancelling POC that measurably reduces noise for a user at their computer.
 
-Use `README.md` as the source of truth for milestones, prerequisites, and run commands.
+Use `docs/runbook.md` as the source of truth for milestones, prerequisites, and run commands.
 
 ## Operating Rules
 
@@ -16,7 +16,7 @@ Use `README.md` as the source of truth for milestones, prerequisites, and run co
 
 ## Before Runs
 
-Before starting the GUI, phone app, or experiments, verify prerequisites from `README.md`.
+Before starting the GUI, phone app, or experiments, verify prerequisites from `docs/runbook.md`.
 
 For phone/Mac runs, use:
 

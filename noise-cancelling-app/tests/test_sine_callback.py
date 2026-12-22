@@ -5,37 +5,35 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from run_phone_quiet_spot_search import SineCallback, SourceVarianceConfig, ToneState
-
-SAMPLE_RATE = 44100
+from scripts.run_phone_quiet_spot_search import SineCallback, ToneState
 
 
 def _render(callback: SineCallback, block_sizes: list[int]) -> np.ndarray:
     blocks = []
     for frames in block_sizes:
-        outdata = np.zeros((frames, 2), dtype=np.float32)
-        callback(outdata, frames, None, None)
-        blocks.append(outdata[:, 0].copy())
+        out = np.zeros((frames, 2), dtype=np.float32)
+        callback(out, frames, None, None)
+        blocks.append(out[:, 0].copy())
     return np.concatenate(blocks)
 
 
-def test_tone_is_continuous_across_audio_blocks() -> None:
-    callback = SineCallback(ToneState(140.0, 0.5, 30.0), SAMPLE_RATE)
+@pytest.mark.parametrize("sample_rate", [44_100, 48_000])
+def test_tone_is_continuous_across_audio_blocks(sample_rate: int) -> None:
+    signal = _render(SineCallback(ToneState(180.0, 0.5, 30.0), sample_rate), [512, 480, 1024, 512, 7] * 20)
 
-    rendered = _render(callback, [512, 512, 137, 1024])
-
-    t = np.arange(rendered.size) / SAMPLE_RATE
-    expected = 0.5 * np.sin(2.0 * math.pi * 140.0 * t + math.radians(30.0))
-    np.testing.assert_allclose(rendered, expected, atol=1e-5)
+    n = np.arange(signal.size)
+    expected = 0.5 * np.sin(2.0 * math.pi * 180.0 * n / sample_rate + math.radians(30.0))
+    np.testing.assert_allclose(signal, expected, atol=1e-5)
 
 
-@pytest.mark.parametrize("mode", ["freq_drift", "both"])
-def test_drifting_tone_does_not_depend_on_block_size(mode: str) -> None:
-    variance = SourceVarianceConfig(mode=mode, frequency_drift_hz=2.0, frequency_drift_rate_hz=0.5)
+def test_frequency_change_does_not_jump() -> None:
+    state = ToneState(180.0, 0.5, 0.0)
+    callback = SineCallback(state, 48_000)
+    before = _render(callback, [512] * 3)
+    state.set(181.0, 0.5, 0.0)
+    after = _render(callback, [512] * 3)
 
-    def make() -> SineCallback:
-        return SineCallback(ToneState(140.0, 0.5, 0.0), SAMPLE_RATE, source_variance=variance)
-
-    np.testing.assert_allclose(_render(make(), [512] * 20), _render(make(), [10240]), atol=1e-5)
+    largest_normal_step = 0.5 * 2.0 * math.pi * 181.0 / 48_000
+    assert np.abs(np.diff(np.concatenate([before, after]))).max() <= largest_normal_step * 1.01

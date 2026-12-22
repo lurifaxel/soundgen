@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 
 from src.phone_secondary_path import collect_secondary_path_estimator_report, normalize_phase_deg, signed_phase_delta_deg
+import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,6 +23,9 @@ def _load_source_control_wav_path() -> Path:
     return Path(artifacts["wav_path"])
 
 
+@pytest.mark.recordings(
+    "runs/phone_predictive_180hz/20260604-170914_phone_quiet_spot_search/report.json",
+)
 def test_secondary_path_report_ranks_saved_artifacts_and_prefers_the_best_estimator() -> None:
     report = collect_secondary_path_estimator_report(
         PROBE_REPORT,
@@ -44,6 +48,9 @@ def test_secondary_path_report_ranks_saved_artifacts_and_prefers_the_best_estima
     assert best["phase_consistency_deg"] < 20.0
 
 
+@pytest.mark.recordings(
+    "runs/phone_predictive_180hz/20260604-170914_phone_quiet_spot_search/report.json",
+)
 def test_secondary_path_report_produces_bounded_direct_anti_tone_candidate() -> None:
     report = collect_secondary_path_estimator_report(
         PROBE_REPORT,

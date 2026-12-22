@@ -22,6 +22,7 @@ import {
   getPcmMicRuntimeInfo,
   usePcmMicStream,
 } from "./src/pcm_mic_source";
+import { decimate, referencePhaseDeg } from "./src/tone_clock";
 
 const DEFAULT_SERVER_URL = process.env.EXPO_PUBLIC_PHONE_LAB_SERVER_URL || "http://127.0.0.1:8765";
 const APP_RUNTIME_MARKER = "phone-noise-source-pcm-lifecycle-2026-06-17_15-43";
@@ -402,6 +403,7 @@ function MicRecorderHost({
     micStatusRef,
     micBufferCountRef,
     micAnalysisSamplesRef,
+    sampleClockRef,
     lowFrequencyHistoryRef,
     lastLowFrequencyUpdateRef,
     lastTargetToneUpdateRef,
@@ -432,6 +434,9 @@ function MicRecorderHost({
             },
           };
           micStatusRef.current = next;
+          if (!status?.isStreaming) {
+            sampleClockRef.current.id = null;
+          }
           setLocalStatus(next);
           onStatus(next);
         },
@@ -462,8 +467,19 @@ function MicRecorderHost({
             );
           }
           const analysisSamples = micAnalysisSamplesRef.current;
-          for (let index = 0; index < frames.length; index += LOW_FREQ_DECIMATION) {
-            analysisSamples.push(Number(frames[index]));
+          const clock = sampleClockRef.current;
+          if (clock.id === null || clock.source !== audioSource) {
+            clock.id = `${Date.now()}`;
+            clock.source = audioSource;
+            clock.total = 0;
+            clock.offset = 0;
+            analysisSamples.length = 0;
+          }
+          const decimated = decimate(frames, LOW_FREQ_DECIMATION, clock.offset);
+          clock.offset = decimated.nextOffset;
+          clock.total += decimated.samples.length;
+          for (const sample of decimated.samples) {
+            analysisSamples.push(sample);
           }
           const maxSamples = Math.floor(analysisSampleRate * LOW_FREQ_WINDOW_SEC);
           if (analysisSamples.length > maxSamples) {
@@ -509,8 +525,18 @@ function MicRecorderHost({
                 while (history.length > TONE_HISTORY_MAX) {
                   history.shift();
                 }
+                const windowStartSample = clock.total - analysisSamples.length;
                 targetToneTelemetry = {
                   ...targetToneEstimate,
+                  sample_clock_id: clock.id,
+                  window_start_sample: windowStartSample,
+                  window_sample_rate_hz: analysisSampleRate,
+                  reference_phase_deg: referencePhaseDeg(
+                    targetToneEstimate.phase_deg,
+                    targetFrequencyHz,
+                    windowStartSample,
+                    analysisSampleRate,
+                  ),
                   stability: computeStability(history),
                   updated_at_ms: Date.now(),
                 };
@@ -698,6 +724,8 @@ function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureC
   const lastMicUiUpdateRef = useRef(0);
   const micStatusRef = useRef(localStatus);
   const micAnalysisSamplesRef = useRef([]);
+  // Running count of analysed samples. A new id means phases are not comparable.
+  const sampleClockRef = useRef({ id: null, source: null, total: 0, offset: 0 });
   const lastLowFrequencyUpdateRef = useRef(0);
   const lowFrequencyHistoryRef = useRef([]);
   const lastTargetToneUpdateRef = useRef(0);
@@ -970,6 +998,7 @@ function MicMeterPanel({ onStatus, serverUrl, targetToneFrequencyHz, rawCaptureC
         micStatusRef={micStatusRef}
         micBufferCountRef={micBufferCountRef}
         micAnalysisSamplesRef={micAnalysisSamplesRef}
+        sampleClockRef={sampleClockRef}
         lowFrequencyHistoryRef={lowFrequencyHistoryRef}
         lastLowFrequencyUpdateRef={lastLowFrequencyUpdateRef}
         lastTargetToneUpdateRef={lastTargetToneUpdateRef}

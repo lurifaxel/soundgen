@@ -81,6 +81,7 @@ def test_run_candidate_accepts_raw_success_even_when_visibility_is_suspicious(mo
     monkeypatch.setattr(source_recovery, "capture_raw_score", lambda **_kwargs: raw_scores.pop(0))
     monkeypatch.setattr(source_recovery, "wait_for_phone_mic_meter_ready", lambda *_args, **_kwargs: _fresh_status())
     monkeypatch.setattr(source_recovery, "ensure_macos_output_volume", lambda volume: {"ok": True, "volume": volume})
+    monkeypatch.setattr(source_recovery, "phone_server_run_dir_from_state", lambda *_args, **_kwargs: tmp_path / "phone_server")
     monkeypatch.setattr(source_recovery.sd, "OutputStream", _FakeStream)
 
     candidate = source_recovery._run_candidate(
@@ -151,6 +152,7 @@ def test_run_candidate_rejects_flat_zero_visibility(monkeypatch, tmp_path: Path)
     monkeypatch.setattr(source_recovery, "capture_raw_score", lambda **_kwargs: raw_scores.pop(0))
     monkeypatch.setattr(source_recovery, "wait_for_phone_mic_meter_ready", lambda *_args, **_kwargs: _fresh_status())
     monkeypatch.setattr(source_recovery, "ensure_macos_output_volume", lambda volume: {"ok": True, "volume": volume})
+    monkeypatch.setattr(source_recovery, "phone_server_run_dir_from_state", lambda *_args, **_kwargs: tmp_path / "phone_server")
     monkeypatch.setattr(source_recovery.sd, "OutputStream", _FakeStream)
 
     candidate = source_recovery._run_candidate(
