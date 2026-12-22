@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from scripts.run_quiet import analyse, change_source, control_tones
+from scripts.run_quiet import analyse, change_source, control_tones, new_tones
 from src.multi_tone import LoopSource, ToneSet, find_tones
 from src.phasor_control import AntiToneCommand, PhasorController, demodulate
 
@@ -62,6 +62,12 @@ def test_phone_tone_bank_matches_python() -> None:
         expected = demodulate(samples, 8000, tone["target_frequency_hz"], 4321)
         got = cmath.rect(10 ** (tone["magnitude_dbfs"] / 20), math.radians(tone["reference_phase_deg"]))
         assert abs(got - expected) < 0.01 * abs(expected)
+
+
+def test_new_tones_skips_covered_frequencies_and_respects_the_limit() -> None:
+    found = [{"frequency_hz": f} for f in (181.0, 240.0, 330.0, 420.0)]
+    assert new_tones(found, [180.0, 250.0], limit=8) == [240.0, 330.0, 420.0]
+    assert new_tones(found, [180.0, 250.0], limit=3) == [240.0]
 
 
 def test_loop_cancels_two_tones_with_slightly_wrong_frequencies() -> None:

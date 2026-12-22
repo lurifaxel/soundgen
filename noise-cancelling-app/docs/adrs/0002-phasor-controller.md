@@ -27,9 +27,9 @@ Status: accepted. Date: 2026-12-21. First run on hardware 2026-12-22 at 180 Hz, 
 - One tone only, in a fixed geometry.
 - A reading can be 1.5 s old, so the runner waits for a window recorded after its last
   command. That makes each step about 4 s.
-- At that pace, simulation shows the controller failing once the two speaker clocks
-  differ by about 0.015 Hz at 180 Hz (about 80 ppm). Real speakers may be near this.
-  Faster, timestamped readings from the phone would raise the limit.
+- At that pace, simulation showed the original controller failing once the two speaker clocks
+  differ by about 0.015 Hz at 180 Hz. Since [0003](0003-several-unknown-tones.md) the limit is 0.1 Hz.
+  Faster, timestamped readings from the phone would raise it further.
 - It cannot cancel without the shared clock.
 - A dropped audio buffer on the phone would shift the sample count unnoticed. The
   controller would see a jump and recalibrate.

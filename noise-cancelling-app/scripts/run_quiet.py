@@ -160,6 +160,13 @@ def change_source(player, gain: float, shift_sec: float) -> None:
         player.set(i, frequency_hz, amplitude * gain, phase_rad + 2.0 * math.pi * frequency_hz * shift_sec)
 
 
+def new_tones(found: list[dict], frequencies: list[float], limit: int, min_spacing_hz: float = 8.0) -> list[float]:
+    """Frequencies in `found` that no controller covers yet, as many as there is room for."""
+    fresh = [t["frequency_hz"] for t in found
+             if all(abs(t["frequency_hz"] - f) >= min_spacing_hz for f in frequencies)]
+    return fresh[: max(0, limit - len(frequencies))]
+
+
 def parse_tones(text: str) -> list[tuple[float, float]]:
     return [(float(f), float(a)) for f, a in (part.split(":") for part in text.split(",") if part)]
 
@@ -182,6 +189,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--change-gain", type=float, help="after the hold, change the test noise's level by this factor")
     parser.add_argument("--change-shift-ms", type=float, default=1.3, help="and jump it in time, as a moved source would")
     parser.add_argument("--recover-sec", type=float, default=60.0)
+    parser.add_argument("--watch-sec", type=float, default=0.0,
+                        help="after the check, keep cancelling this long and add tones that appear")
+    parser.add_argument("--watch-every-sec", type=float, default=30.0)
+    parser.add_argument("--add-tones", default="", help="test tones that start during --watch-sec, as freq:amplitude")
     parser.add_argument("--settle-sec", type=float, default=1.8, help="wait between a command and the next reading")
     parser.add_argument("--margin-sec", type=float, default=2.0, help="reading age plus output delay")
     parser.add_argument("--capture-sec", type=float, default=10.0)
@@ -207,7 +218,7 @@ def main() -> None:
         else:
             rate = 44_100
             tones = parse_tones(args.source_tones)
-            player = ToneSet(rate, len(tones))
+            player = ToneSet(rate, len(tones) + len(parse_tones(args.add_tones)))
             for i, (f, a) in enumerate(tones):
                 player.set(i, f, a, i * 2.0)  # spread phases so the peaks do not add up
         source_stream = sd.OutputStream(device=index, channels=2, samplerate=rate, dtype="float32", callback=player)
@@ -229,18 +240,20 @@ def main() -> None:
         timing = {"settle_sec": args.settle_sec, "margin_sec": args.margin_sec}
         phone.listen_for(frequencies)
 
-        anti = ToneSet(48_000, len(frequencies))
-        controllers = [
-            PhasorController(PhasorConfig(probe_amplitude=args.probe_amplitude, max_amplitude=args.max_anti_amplitude))
-            for _ in frequencies
-        ]
+        anti = ToneSet(48_000, args.max_tones)
+
+        def new_controller() -> PhasorController:
+            return PhasorController(
+                PhasorConfig(probe_amplitude=args.probe_amplitude, max_amplitude=args.max_anti_amplitude))
+
+        controllers = [new_controller() for _ in frequencies]
 
         def apply_command(i: int, command) -> None:
             anti.set(i, frequencies[i] + command.frequency_offset_hz, command.amplitude, command.phase_rad)
 
         with sd.OutputStream(device=anti_index, channels=2, samplerate=48_000, dtype="float32", callback=anti):
             report["solve"] = control_tones(controllers, phone.tone_bank, apply_command, duration_sec=args.solve_sec, **timing)
-            held = list(anti.tones)
+            held = list(anti.tones)[: len(frequencies)]
             checks = {}
             for label, on in (("on_1", True), ("off", False), ("on_2", True)):
                 for i, (f, a, p) in enumerate(held):
@@ -264,6 +277,31 @@ def main() -> None:
                 change_source(player, args.change_gain, args.change_shift_ms / 1000.0)
                 report["recover"] = control_tones(
                     controllers, phone.tone_bank, apply_command, duration_sec=args.recover_sec, **timing)
+            if args.watch_sec > 0:
+                added = parse_tones(args.add_tones)
+                if added and isinstance(player, ToneSet):
+                    offset = len(parse_tones(args.source_tones))
+                    for i, (f, a) in enumerate(added):
+                        player.set(offset + i, f, a, i * 2.0)
+                report["watch"] = []
+                ends = time.monotonic() + args.watch_sec
+                while time.monotonic() < ends:
+                    steps = control_tones(controllers, phone.tone_bank, apply_command,
+                                          duration_sec=args.watch_every_sec, **timing)
+                    residual = phone.record("watch", 6.0)
+                    fresh = new_tones(find_tones(*residual, max_tones=args.max_tones,
+                                                 min_prominence_db=args.min_prominence_db),
+                                      frequencies, args.max_tones)
+                    for f in fresh:
+                        print(f"new tone at {f:.2f} Hz", flush=True)
+                        frequencies.append(f)
+                        controllers.append(new_controller())
+                    if fresh:
+                        phone.listen_for(frequencies)
+                    report["watch"].append({"steps": steps, "added": fresh,
+                                            "residual": analyse(*residual, frequencies)})
+                    print(f"watching: 50-2000 Hz {report['watch'][-1]['residual']['band_dbfs']:.1f} dBFS "
+                          f"(noise alone was {off['band_dbfs']:.1f})", flush=True)
     finally:
         if source_stream:
             source_stream.stop()
