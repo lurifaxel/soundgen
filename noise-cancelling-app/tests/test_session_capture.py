@@ -120,6 +120,15 @@ def _first_complex(value):
     return None
 
 
+@pytest.mark.parametrize("cap, told", [("0.01", True), ("0.5", False)])
+def test_a_run_says_when_the_speaker_cap_held_it_back(tmp_path, capsys, cap, told):
+    folder = main([*SETTINGS, "--sessions", str(tmp_path), "--max-anti-amplitude", cap], ask=carry_on)
+
+    report = json.loads((folder / "report.json").read_text())
+    assert (report["command_share_of_limit"] >= 0.99) == told
+    assert ("reached the speaker cap" in capsys.readouterr().out) == told
+
+
 def test_replay_notices_when_what_was_played_differs(tmp_path):
     folder, _, _ = rehearse(tmp_path)
     path = folder / "events.jsonl"
