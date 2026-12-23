@@ -1,0 +1,230 @@
+"""A recorded session holds enough to be run again without hardware."""
+
+from __future__ import annotations
+
+import json
+import threading
+import urllib.request
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from noise_cancelling.first_run.camera import HeadPosition
+from noise_cancelling.first_run.guide import Session
+from noise_cancelling.first_run.recording import RecordingMacAudio, RecordingPhone, RecordingRig, read_audio
+from noise_cancelling.first_run.replay import ReplayRig, replay
+from noise_cancelling.first_run.run import main
+from noise_cancelling.first_run.session_log import SessionLog, decode, encode, read_events
+from noise_cancelling.phone.server.app import PhoneNoiseLabServer
+from noise_cancelling.phone.server.handler import PhoneNoiseLabHandler
+from noise_cancelling.phone.server.state import PhoneNoiseLabState
+from noise_cancelling.play.mac_audio import SAMPLE_RATE
+from noise_cancelling.play.players import ToneSet
+
+SETTINGS = ["--rehearse", "--hold-sec", "10"]
+
+
+def rehearse(tmp_path, *faults: str, answers: tuple[str, ...] = ()) -> tuple[Path, dict, list[str]]:
+    """Run the whole guided session in the made-up room. `answers` are given to reported problems."""
+    typed, asked = list(answers), []
+    options = [*SETTINGS, "--sessions", str(tmp_path)]
+    for fault in faults:
+        options += ["--fault", fault]
+
+    def ask(prompt: str) -> str:
+        asked.append(prompt)
+        if not prompt.startswith("Problem"):
+            return ""
+        return typed.pop(0) if typed else "q"
+
+    folder = main(options, ask=ask)
+    return folder, json.loads((folder / "report.json").read_text()), asked
+
+
+def test_complex_numbers_and_arrays_survive_the_log():
+    values = {"a": np.array([[1 + 2j, 3j]]), "b": 1.5 - 1j, "c": [np.float64(2.0)]}
+
+    back = decode(encode(values))
+
+    assert back["a"] == pytest.approx(values["a"])
+    assert back["b"] == pytest.approx(values["b"])
+    assert back["c"] == [2.0]
+
+
+def test_a_rehearsed_session_replays_to_the_same_commands_and_results(tmp_path):
+    folder, report, _ = rehearse(tmp_path)
+
+    again = replay(folder)
+
+    assert again["different_plays"] == 0
+    assert again["calls_left"] == 0 and again["stopped"] == ""
+    assert again["plays"] > 10
+    assert [ear["reduction_db"] for ear in again["ears"]] == pytest.approx(
+        [ear["reduction_db"] for ear in report["ears"]])
+    assert min(ear["reduction_db"] for ear in report["ears"]) > 10.0
+
+
+def test_the_folder_holds_the_setup_and_the_comparison_with_the_simulator(tmp_path):
+    folder, report, _ = rehearse(tmp_path)
+
+    setup = json.loads((folder / "session.json").read_text())
+
+    assert setup["code"]["commit"] and setup["ear_settings"]["hold_sec"] == 10
+    assert len(setup["notes"]) == 3
+    rows = {row["what"]: row for row in report["against_simulator"]}
+    assert rows["noise between two MacBook readings (share)"]["agrees"] is True
+    assert "left ear reduction, simulated median (dB)" in rows
+
+
+@pytest.mark.parametrize(("fault", "told"), [
+    ("no noise", "no steady tone"),
+    ("left speaker dead", "the left speaker was not heard"),
+    ("right speaker dead", "the right speaker was not heard"),
+    ("phone not moved", "Did the phone move"),
+])
+def test_a_fault_is_explained_and_stopping_keeps_what_was_measured(tmp_path, fault, told):
+    folder, report, asked = rehearse(tmp_path, fault)
+
+    assert any(told in prompt for prompt in asked)
+    assert "stopped" in report
+    assert (folder / "events.jsonl").stat().st_size > 0
+    assert replay(folder)["different_plays"] == 0
+
+
+def test_a_hold_that_fails_once_is_repeated_and_the_session_completes(tmp_path):
+    folder, report, asked = rehearse(tmp_path, "phone silent once", answers=("",))
+
+    assert sum("did not report" in prompt for prompt in asked) == 1
+    assert [ear["side"] for ear in report["ears"]] == ["left", "right"]
+    again = replay(folder)
+    assert again["different_plays"] == 0 and again["stopped"] == ""
+
+
+def test_replay_notices_when_what_was_played_differs(tmp_path):
+    folder, _, _ = rehearse(tmp_path)
+    path = folder / "events.jsonl"
+    lines = path.read_text().splitlines()
+    heard = [i for i, line in enumerate(lines) if '"mac_tones"' in line][-6]
+    lines[heard] = lines[heard].replace('{"complex": [[', '{"complex": [[9', 1)
+    path.write_text("\n".join(lines))
+
+    assert replay(folder)["different_plays"] > 0
+
+
+def test_the_raw_sound_is_kept_and_gives_the_same_readings(tmp_path):
+    log = SessionLog.new(tmp_path)
+    log.event("settings", ear_args=[])
+    mac = RecordingMacAudio(ToneSet(SAMPLE_RATE, 1), log)
+    mac.player.set(0, 200.0, 0.1)
+    time = np.arange(SAMPLE_RATE) / SAMPLE_RATE
+    wave = (0.1 * np.cos(2 * np.pi * 200.0 * time + 0.7)).astype(np.float32)[:, None]
+    for start in range(0, SAMPLE_RATE, 4800):
+        mac(wave[start : start + 4800], np.zeros((4800, 2), dtype=np.float32), 4800, None, None)
+    mac.tone(200.0, 0.5)
+    mac.close()
+    log.close()
+
+    audio = read_audio(log.folder)
+    again = replay(log.folder)
+
+    assert audio.shape == (SAMPLE_RATE, 3)
+    assert audio[:, 0] == pytest.approx(wave[:, 0])
+    assert np.abs(audio[:, 1]).max() == pytest.approx(0.1, abs=1e-3)  # what the left speaker was given
+    assert again["audio_windows"] == 1 and again["audio_worst_difference"] < 1e-6
+    assert [e["kind"] for e in read_events(log.folder)] == ["settings", "mac_window"]
+
+
+def test_the_phones_raw_recording_is_copied_into_the_session(tmp_path):
+    (tmp_path / "server_run").mkdir()
+    state = PhoneNoiseLabState(tmp_path / "server_run", "http://127.0.0.1:0", 48_000)
+    server = PhoneNoiseLabServer(("127.0.0.1", 0), PhoneNoiseLabHandler, state)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = "http://{}:{}".format(*server.server_address)
+    log = SessionLog.new(tmp_path / "sessions")
+    try:
+        phone = RecordingPhone(url, tmp_path, log)
+        phone.listen_for([150.0])
+        upload = {"capture_id": phone.wanted, "label": "reading", "sample_rate": 48_000, "samples": [0.25, -0.5]}
+        urllib.request.urlopen(urllib.request.Request(  # what the phone app sends
+            f"{url}/api/phone-raw-audio", data=json.dumps(upload).encode(), method="POST"), timeout=5).close()
+        phone.collect()
+    finally:
+        server.shutdown()
+        server.server_close()
+        log.close()
+
+    saved = next(e for e in read_events(log.folder) if e["kind"] == "phone_audio")
+    assert (log.folder / saved["file"]).stat().st_size > 0
+    assert (log.folder / saved["file"]).with_suffix(".json").exists()
+
+
+def test_a_turned_head_counts_as_moved_and_a_lost_face_is_not_a_still_head():
+    ears = np.array([[-0.08, 0.0, 0.0], [0.08, 0.0, 0.0]])
+    turned = np.array([[0.0, -0.08, 0.0], [0.0, 0.08, 0.0]])  # a quarter turn about the middle
+    head = HeadPosition()
+    for frame in range(20):
+        head.add(frame / 30, ears)
+    for frame in range(20, 60):
+        head.add(frame / 30, turned)
+
+    assert head.moved(2.0) == pytest.approx(0.08 * np.sqrt(2.0))
+    assert head.moved(10.0) is None
+
+
+def test_replay_counts_a_different_drift_as_a_different_play():
+    commands = np.array([[1j, 0.0]])
+    rig = ReplayRig([{"kind": "play", "commands": commands, "drifts": None}] * 2)
+
+    rig.play(commands, np.zeros(1))
+    rig.play(commands, np.array([0.1]))
+
+    assert rig.different_plays == 1
+
+
+def test_the_phone_recording_is_not_waited_for_between_a_reading_and_its_mac_partner(tmp_path):
+    done = []
+
+    class Phone(RecordingPhone):
+        def collect(self) -> None:
+            done.append("saved")
+
+    quiet = np.zeros(1)
+    rig = SimpleNamespace(phone=Phone("", tmp_path, None), play=lambda *a: done.append("play"),
+                          mac_tones=lambda seconds: done.append("mac") or (quiet, 0.0),
+                          phone_tones=lambda: done.append("phone") or (quiet, 0.0, 1.0))
+    log = SessionLog.new(tmp_path)
+    recorded = RecordingRig(rig, log)
+
+    recorded.phone_tones()
+    recorded.mac_tones(1.0)
+    recorded.play(quiet)
+    log.close()
+
+    assert done == ["saved", "phone", "mac", "saved", "play"]
+
+
+def test_head_movement_is_measured_from_where_the_user_sat_for_the_speaker_test():
+    restarts = []
+
+    def head() -> None:
+        return None
+
+    head.restart = lambda: restarts.append(1)
+
+    Session(None, None, None, None, head).sit_here()
+    Session(None, None, None, None, lambda: None).sit_here()
+
+    assert restarts == [1]
+
+
+def test_replay_counts_a_different_retuning_as_a_difference():
+    events = [{"kind": "find_tones", "found": [200.0]}, {"kind": "retune", "frequencies": [200.0]}]
+    same, other = ReplayRig(events), ReplayRig(events)
+
+    for rig, drift in ((same, 0.0), (other, 2.0 * np.pi)):
+        rig.find_tones(1.0, 1)
+        rig.retune([drift])
+
+    assert (same.different_plays, other.different_plays) == (0, 1)

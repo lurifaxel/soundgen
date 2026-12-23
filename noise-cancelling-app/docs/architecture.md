@@ -43,7 +43,8 @@ Start at [`session.py`](../noise_cancelling/session.py): `cancel_noise` is the w
 | `solve/ear_aim.py`, `solve/ear_follow.py` | Aim at the ears after a calibration. |
 | `ear_session.py`, `ear_rig.py`, `play/mac_audio.py` | The session that does that on hardware; `scripts/run_ears.py` starts it. |
 | `simulate_calibration.py` | That calibration and what follows, in the made-up room. |
-| `see/` | Where the listener's ears are, from the camera. `see/track.py` runs it on a video. Not yet used by a session. |
+| `first_run/` | The session above, guided and recorded, and its replay. See [first-test.md](first-test.md). |
+| `see/` | Where the listener's ears are, from the camera. `see/track.py` runs it on a video. The guided run records it; nothing aims with it yet. |
 | `simulate_tracking.py` | How far off those ear positions are, for people unlike the model face. |
 | `simulate_following.py` | What following the ears gains when the head moves. |
 | `simulate_reaim.py` | The same when the ears were only measured where a phone was held. |

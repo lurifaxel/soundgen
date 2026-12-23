@@ -1,0 +1,113 @@
+"""Watch the head through the whole session and log what is seen.
+
+Every frame's face points go into the log, so ear positions can be worked out again later with
+other settings. Video is written only when asked for: it shows the user's face.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from pathlib import Path
+
+import numpy as np
+
+from noise_cancelling.first_run.session_log import SessionLog
+from noise_cancelling.see.camera import Camera, Mount
+from noise_cancelling.see.detect import FaceFinder
+from noise_cancelling.see.pose import Viewer, find_ears
+from noise_cancelling.see.track import MAX_MISFIT_PX, START_FRAMES
+
+LOST_SEC = 1.0  # without a usable face for this long, where the head is is not known
+
+
+class HeadPosition:
+    """Where the ears are now against where they were first seen."""
+
+    def __init__(self) -> None:
+        self._recent: list[np.ndarray] = []
+        self._start: np.ndarray | None = None
+        self._seen = 0.0
+
+    def add(self, now: float, ears: np.ndarray) -> None:
+        """Note one sighting: a row for each ear, in metres."""
+        if now - self._seen > LOST_SEC:
+            self._recent = []
+        self._seen = now
+        self._recent = [*self._recent[-(START_FRAMES - 1) :], ears]
+        if self._start is None and len(self._recent) == START_FRAMES:
+            self._start = np.median(self._recent, axis=0)
+
+    def moved(self, now: float) -> float | None:
+        """How far each ear has moved, averaged, in metres. None when the face is not in view."""
+        if self._start is None or now - self._seen > LOST_SEC:
+            return None
+        # Each ear's distance first: a turning head moves the ears in opposite directions.
+        shift = np.median(self._recent, axis=0) - self._start
+        return float(np.linalg.norm(shift, axis=1).mean())
+
+
+class HeadWatch:
+    def __init__(self, log: SessionLog, *, index: int = 0, lid_deg: float = 110.0, hfov_deg: float = 65.0,
+                 video: Path | None = None) -> None:
+        import cv2
+
+        self._cv2 = cv2
+        self._capture = cv2.VideoCapture(index)
+        if not self._capture.isOpened():
+            raise RuntimeError(f"cannot open camera {index}")
+        size = (int(self._capture.get(cv2.CAP_PROP_FRAME_WIDTH)), int(self._capture.get(cv2.CAP_PROP_FRAME_HEIGHT)))
+        self.setup = {"camera": index, "frame": size, "hfov_deg": hfov_deg, "lid_deg": lid_deg,
+                      "video": video is not None}
+        self._viewer = Viewer(Camera.from_field_of_view(*size, hfov_deg), Mount(lid_deg))
+        self._video = None
+        if video is not None:
+            self._video = cv2.VideoWriter(str(video), cv2.VideoWriter_fourcc(*"mp4v"), 15.0, size)
+        self._log = log
+        self._finder = FaceFinder()
+        self._position = HeadPosition()
+        self._lock = threading.Lock()
+        self._running = True
+        self._thread = threading.Thread(target=self._watch, daemon=True)
+        self._thread.start()
+
+    def restart(self) -> None:
+        """Take where the head is from now on as the place to measure movement from."""
+        with self._lock:
+            self._position = HeadPosition()
+
+    def moved(self) -> float | None:
+        """How far the ears are from where they were first seen, in metres."""
+        with self._lock:
+            return self._position.moved(time.monotonic())
+
+    def close(self) -> None:
+        self._running = False
+        self._thread.join(timeout=5)
+        self._capture.release()
+        self._finder.close()
+        if self._video is not None:
+            self._video.release()
+
+    def _watch(self) -> None:
+        began = time.monotonic()
+        while self._running:
+            ok, frame = self._capture.read()
+            if not ok:
+                self._log.event("camera_stopped")
+                return
+            elapsed = time.monotonic() - began
+            if self._video is not None:
+                self._video.write(frame)
+            pixels = self._finder.find(self._cv2.cvtColor(frame, self._cv2.COLOR_BGR2RGB), int(elapsed * 1000))
+            self._note(elapsed, pixels)
+
+    def _note(self, elapsed: float, pixels: np.ndarray | None) -> None:
+        ears = None if pixels is None else find_ears(pixels, self._viewer)
+        if ears is None or ears.misfit_px > MAX_MISFIT_PX:
+            self._log.event("face", camera_sec=elapsed, points=pixels)
+            return
+        both = np.array([ears.left, ears.right])
+        self._log.event("face", camera_sec=elapsed, points=pixels, ears=both)
+        with self._lock:
+            self._position.add(time.monotonic(), both)
