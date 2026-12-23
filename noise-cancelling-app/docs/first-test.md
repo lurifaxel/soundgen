@@ -90,4 +90,8 @@ python -m noise_cancelling.first_run.replay runs/sessions/<folder>
 This runs the session's steps again on the saved readings. `different_plays: 0` means the same
 code would play the same commands. A small `audio_worst_difference` means the raw sound gives the
 same readings as were used live. A replay cannot show what different commands would have sounded
-like. For that, the measured paths in `report.json` can be put into the simulator.
+like. For that, the measured room can be run again with other settings:
+
+```bash
+python -m noise_cancelling.first_run.what_if runs/sessions/<folder> --max-anti-amplitude 0.3
+```

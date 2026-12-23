@@ -17,6 +17,7 @@ from noise_cancelling.first_run.recording import RecordingMacAudio, RecordingPho
 from noise_cancelling.first_run.replay import ReplayRig, replay
 from noise_cancelling.first_run.run import main
 from noise_cancelling.first_run.session_log import SessionLog, decode, encode, read_events
+from noise_cancelling.first_run.what_if import what_if
 from noise_cancelling.phone.server.app import PhoneNoiseLabServer
 from noise_cancelling.phone.server.handler import PhoneNoiseLabHandler
 from noise_cancelling.phone.server.state import PhoneNoiseLabState
@@ -248,3 +249,13 @@ def test_without_a_camera_only_the_seat_is_measured(tmp_path):
 
     assert len(report["positions_m"]) == 1 and "ears_moved" not in report
     assert replay(folder)["different_plays"] == 0
+
+
+def test_a_saved_room_predicts_what_was_measured_and_what_a_weaker_speaker_would_do(tmp_path):
+    folder, _, _ = rehearse(tmp_path)
+
+    lines = what_if(folder, ["--max-anti-amplitude", "0.002"])
+
+    for line in lines:
+        assert line["predicted_db"] == pytest.approx(line["measured_db"], abs=15.0)  # a ceiling to compare settings by, not a forecast
+        assert line["changed_db"] < line["predicted_db"] - 10.0
