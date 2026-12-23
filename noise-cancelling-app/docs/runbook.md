@@ -73,3 +73,6 @@ python scripts/run_ears.py
 It asks you to hold the phone at each ear once, then cancels with the phone put down, and asks
 for each ear again to measure the result. If it says a reading is unsteady, hold still and
 measure that ear again. The report is written to `runs/ears/`.
+
+For the first test on real hardware use the [guided, recorded run](first-test.md) instead: the same
+steps, checked one by one, with everything saved.

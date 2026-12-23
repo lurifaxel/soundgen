@@ -41,7 +41,6 @@ REFERENCE_SETTLE_SEC = 0.3
 FOLLOW_SETTLE_SEC = 0.1
 FOLLOW_WINDOW_SEC = 0.3
 MAX_MISFIT = 0.3  # clean simulated readings stay under this nine times in ten
-MAX_RETRIES = 2
 MAX_PHONE_TONES = 8  # as many as the phone app reports
 
 
@@ -82,7 +81,7 @@ def learn_speakers(args, rig, tones: int) -> list[Reference]:
 def hold_at(args, rig, references: list[Reference], side: str, ask: Callable[[str], object]) -> list[EarResponse]:
     """Measure one ear, and offer to do it again if the readings do not agree with each other."""
     ask(f"Hold the phone at your {side} ear, microphone by the ear, and press Enter.")
-    for _ in range(MAX_RETRIES):
+    while True:
         responses = learn_ear(args, rig, references)
         worst = max(response.misfit for response in responses)
         if worst <= MAX_MISFIT:
@@ -90,7 +89,6 @@ def hold_at(args, rig, references: list[Reference], side: str, ask: Callable[[st
         print(f"the {side} ear readings are unsteady ({worst:.0%} unexplained)", flush=True)
         if ask("Hold still in a quiet moment and press Enter to measure again, or type k to keep them.") == "k":
             return responses
-    return learn_ear(args, rig, references)
 
 
 def tune_in(rig, references: list[Reference]) -> list[Reference]:

@@ -1,0 +1,68 @@
+# The first test on the Mac
+
+One guided run that tries cancelling at both ears and saves what is needed to work on it
+afterwards without the hardware. About ten minutes. Not yet tried on hardware.
+
+## Before
+
+1. Set up as in the [runbook](runbook.md#before-every-run). It must end with `"ok": true`.
+2. `pip install -r requirements-camera.txt`, and allow the terminal to use the camera and microphone.
+3. Put the noise speaker where it will stay, and sit where you will stay.
+
+## Run
+
+```bash
+python scripts/first_run.py --source-wav hum.wav
+```
+
+Leave out `--source-wav` to work on a hum already in the room. It asks three questions about the
+desk, then walks through these steps. Each says what to do and waits for Enter.
+
+| Step | You do | It checks |
+| --- | --- | --- |
+| Listen | sit still | there is a steady tone |
+| Speaker test | sit still | both MacBook speakers are heard |
+| Left ear, right ear | hold the phone at each ear | the phone hears the speakers, and the two ears differ |
+| Cancel | put the phone down | |
+| Check | hold the phone at each ear again | how much quieter, with the anti-tones on and off |
+
+When a step fails it says why. Press Enter to try again, `c` to go on anyway, or `q` to stop.
+What was measured up to then is kept. At the end it prints what it saw next to what the
+simulator assumed, and `yes` where they agree.
+
+Options: `--no-camera`, `--lid-deg 110` (how far the lid is open), `--save-video`, and any
+option of `scripts/run_ears.py`. To check the camera by itself first, see
+[the ruler check](experiments/2026-12-23_07-35_ruler_check.md).
+
+To practise without hardware, with something going wrong if you like:
+
+```bash
+python scripts/first_run.py --rehearse --fault "phone not moved"
+```
+
+## What is saved
+
+One folder per run, `runs/sessions/<UTC time>/`. It stays on the Mac and is not in git.
+
+| File | Holds |
+| --- | --- |
+| `session.json` | code version, options and settings, your answers, sample rate, camera setup |
+| `events.jsonl` | every test tone, command and reading in order, with times; problems; head and ear positions |
+| `mac_audio.f32` | all sound from the MacBook microphone and what each speaker was given: float32, three columns, 48 kHz |
+| `phone/` | the phone's raw sound, 3 s for each reading it took, not the whole run |
+| `report.json` | results for each ear and the comparison with the simulator |
+| `video.mp4` | only with `--save-video` |
+
+The recordings can pick up speech, and the video shows your face. Look before sharing a folder.
+A run is some tens of megabytes a minute.
+
+## Afterwards
+
+```bash
+python -m noise_cancelling.first_run.replay runs/sessions/<folder>
+```
+
+This runs the session's steps again on the saved readings. `different_plays: 0` means the same
+code would play the same commands. A small `audio_worst_difference` means the raw sound gives the
+same readings as were used live. A replay cannot show what different commands would have sounded
+like. For that, the measured paths in `report.json` can be put into the simulator.
