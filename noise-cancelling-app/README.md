@@ -55,8 +55,8 @@ valid: the tone generator restarted the phase at every audio block.
 ### At the ears: simulation only
 
 Holding the phone at each ear once, then cancelling with the MacBook's own microphone and both
-speakers, is written as a guided, recorded run. None of it has been tried on hardware, and it
-should not yet be played through real speakers ([why](docs/first-test.md)).
+speakers, is written as a guided, recorded run. None of it has been tried on hardware; read the
+[notice](docs/first-test.md) before playing it through real speakers.
 
 | In the made-up room | Reduction at the ears |
 | --- | --- |
