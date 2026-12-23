@@ -51,6 +51,19 @@ def main() -> None:
     print(json.dumps(results, indent=2) if args.json else as_table(results))
 
 
+def errors_at(poses: list[tuple[np.ndarray, np.ndarray]], calibration: str, lid_known: bool,
+              rng: np.random.Generator) -> np.ndarray:
+    """One person's ear errors at each head pose, in metres (pose, ear, xyz), from one calibration.
+
+    A pose is the head's turn, applied in Mac axes to a head facing the screen, and where its
+    ears' midpoint is.
+    """
+    spread = Spread(lid_deg=LID_ANGLE_READ_DEG) if lid_known else Spread()
+    person, camera, mount, straight = _random_setup(spread, rng)
+    viewer = _calibrated(straight, calibration, person, spread, rng)
+    return np.array([_error(_view(person, camera, mount, *pose, spread, rng), viewer) for pose in poses])
+
+
 def error_budget(cases: int = 500, spread: Spread | None = None, seed: int = 1) -> list[dict[str, object]]:
     """Ear position errors in cm for each kind of calibration, over the same random cases."""
     spread = spread or Spread()
@@ -81,24 +94,34 @@ def _summaries(cases: int, spread: Spread, seed: int, lid_known: bool) -> list[d
 
 
 def _one_case(spread: Spread, rng: np.random.Generator) -> np.ndarray:
+    person, camera, mount, straight = _random_setup(spread, rng)
+    seen = _view(person, camera, mount, *_random_pose(rng), spread, rng)
+    return np.array([_error(seen, _calibrated(straight, mode, person, spread, rng)) for mode in CALIBRATIONS])
+
+
+def _random_setup(spread: Spread, rng: np.random.Generator):
+    """A person, the camera and lid as they really are, and the frontal view used to calibrate."""
     person = _random_person(spread, rng)
     camera = Camera(focal_px=Camera().focal_px * (1.0 + spread.focal * rng.standard_normal()))
     mount = Mount(Mount().lid_deg + spread.lid_deg * rng.standard_normal())
-    seen = _view(person, camera, mount, *_random_pose(rng), spread, rng)
     straight = _view(person, camera, mount, np.eye(3), np.asarray(NOMINAL_HEAD), spread, rng)
-    return np.array([_errors(seen, straight, mode, person, spread, rng) for mode in CALIBRATIONS])
+    return person, camera, mount, straight
 
 
-def _errors(seen, straight, mode: str, person: Person, spread: Spread, rng: np.random.Generator) -> np.ndarray:
-    """Left and right ear error when the tracker was calibrated as `mode` says, on a frontal view."""
-    pixels, truth = seen
-    calibration_pixels, calibration_ears = straight
+def _calibrated(straight, mode: str, person: Person, spread: Spread, rng: np.random.Generator) -> Viewer:
+    """The viewer the tracker ends up with when calibrated as `mode` says."""
+    pixels, ears = straight
     pupils = face.eye_distance(person.points) if mode in ("pupil distance", "both") else None
     distance = None
     if mode in ("distance once", "both"):
-        distance = _camera_distance(person, calibration_ears) + spread.tape_m * rng.standard_normal()
-    viewer = calibrate(calibration_pixels, Viewer(), pupils, distance)
-    ears = find_ears(pixels, replace(viewer, mount=Mount()))
+        distance = _camera_distance(person, ears) + spread.tape_m * rng.standard_normal()
+    return replace(calibrate(pixels, Viewer(), pupils, distance), mount=Mount())
+
+
+def _error(seen, viewer: Viewer) -> np.ndarray:
+    """Left and right ear error in one view."""
+    pixels, truth = seen
+    ears = find_ears(pixels, viewer)
     return np.array([ears.left, ears.right]) - truth
 
 

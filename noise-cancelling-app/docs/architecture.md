@@ -44,6 +44,7 @@ Start at [`session.py`](../noise_cancelling/session.py): `cancel_noise` is the w
 | `simulate_calibration.py` | That calibration and what follows, in the made-up room. |
 | `see/` | Where the listener's ears are, from the camera. `see/track.py` runs it on a video. Not yet used by a session. |
 | `simulate_tracking.py` | How far off those ear positions are, for people unlike the model face. |
+| `simulate_following.py` | What following the ears gains when the head moves. |
 
 ## Two ideas to hold on to
 

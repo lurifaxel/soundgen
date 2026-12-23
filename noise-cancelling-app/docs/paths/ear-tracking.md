@@ -1,6 +1,7 @@
 # Path: follow the ears by video
 
-Status: ear positions can be read from a video (step 1). They are not used to aim anything, and have
+Status: ear positions can be read from a video (step 1), and in simulation following them pays off
+(step 2). They are not used to aim anything, and have
 not been tried on a real face or a Mac. Aiming waits for step 3 of
 [cancelling at both ears](both-ears.md). With the noise measured at the ears once, the head can move
 5 cm and still gain [about 12 dB or more up to 300 Hz](../experiments/2026-12-23_05-13_simulated_ear_estimates.md), so tracking matters most
@@ -44,11 +45,18 @@ Error of the reported ear positions. Both figures come from made-up data.
 
 | What was tried | Nothing measured | Distance to the eyes measured once |
 | --- | --- | --- |
-| [People, cameras and lid angles unlike the assumed](../experiments/2026-12-23_05-20_simulated_ear_tracking.md), no images; median (9 in 10) | 6.8 cm (13) | 4.6 cm (11); 2.1 cm (3.6) with the lid angle too |
+| [People, cameras and lid angles unlike the assumed](../experiments/2026-12-23_05-20_simulated_ear_tracking.md), no images; median (9 in 10) | 6.7 cm (12) | 4.9 cm (11); 2.2 cm (3.9) with the lid angle too |
 | [Drawn video of the model face itself](../experiments/2026-12-23_05-30_ear_tracking_drawn_video.md); median (9 in 10) | 5.7 cm (8.6) | 2.2 cm (4.9) |
 
 So the 3 cm aim looks reachable in the median case, if the person measures one distance and the
 lid angle is known. It is not shown on a real face.
+
+## Follow the movement, not the place
+
+[In simulation](../experiments/2026-12-23_05-45_following_a_moving_head.md), aim at where the
+anti-noise was set up, moved by as much as the camera saw the ears move. The camera's lasting
+errors then cancel, and no calibration is needed. At 300 Hz, with the head 10 cm from where it
+started, that gave 21 dB (19 dB uncalibrated) against 6 dB for not following. These are upper limits.
 
 ```bash
 pip install -r requirements-camera.txt
@@ -69,7 +77,7 @@ python -m noise_cancelling.see.track 0 --lid-deg 110 --distance-cm 65    # live 
 | Step | Needs hardware | Done when |
 | --- | --- | --- |
 | 1. Ear positions from recorded or public head-pose video | no | error against the known positions is reported, per direction |
-| 2. Feed that error, and head movement over time, to the simulator | no | tracked beats untracked by at least 3 dB at 300 Hz, or the path is dropped |
+| 2. Feed that error, and head movement, to the simulator | no | done: passes from 5 cm of movement. Delay while moving is not simulated |
 | 3. Live camera, showing position only | yes | position holds within 3 cm against a ruler |
 | 4. Aim the anti-noise by it | yes | reduction at the ears holds while the head moves 10 cm |
 
