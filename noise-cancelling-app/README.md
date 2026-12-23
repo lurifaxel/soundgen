@@ -40,6 +40,9 @@ is not told the frequencies. Figures are from raw phone audio, anti-noise on aga
 Limits:
 
 - One microphone position, nothing moving. How far the quiet area extends is unmeasured.
+- A quiet phone probably does not mean quiet ears. In
+  [simulation](docs/experiments/2026-12-23_05-05_simulated_ears.md) the ears gain 0 to 3 dB up to
+  150 Hz, and above that they more often get louder.
 - Only steady tones. Hiss, speech and sudden sounds are left as they are.
 - Bass is limited by the MacBook speakers, which is why the louder hum does worse.
 - A new noise is cancelled about 7 to 10 s after it starts, and a change in level within about 7 s.
@@ -91,10 +94,17 @@ python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt -r requirements-dev.txt
 python -m noise_cancelling.simulate       # try the control loop without hardware
+python -m noise_cancelling.simulate_ears  # what the ears would hear, about 40 s
 python -m pytest
 ```
 
 On Linux, install PortAudio and Tk first (`apt install libportaudio2 python3-tk`).
+
+## Where it goes next
+
+- [Cancel at both ears](docs/paths/both-ears.md): what one speaker can do, what two can do, and
+  how to aim at the ears instead of the phone.
+- [Follow the ears by video](docs/paths/ear-tracking.md): how exact it must be, and why it waits.
 
 ## The code
 
@@ -107,7 +117,7 @@ New here? Read [how a tone gets cancelled](docs/architecture.md), then
 | `scripts/` | the commands you run |
 | `mobile/phone-noise-source/` | React Native phone app (microphone and test tones) |
 | `protocol/` | JSON schemas for commands and run artifacts |
-| `docs/` | architecture, runbook, decision records, experiment notes |
+| `docs/` | architecture, runbook, paths ahead, decision records, experiment notes |
 | `archive/` | earlier work, kept as a record and not maintained |
 
 Setup and troubleshooting on hardware are in the [runbook](docs/runbook.md).
