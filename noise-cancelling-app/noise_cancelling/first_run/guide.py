@@ -27,7 +27,7 @@ from noise_cancelling.first_run.checks import PATH_CHANGE, Runaway, RunawayGuard
 from noise_cancelling.first_run.session_log import SessionLog
 from noise_cancelling.solve.ear_positions import MeasuredPosition, reaim
 
-AT_CAP = 0.99  # a command at this share of the speaker cap counts as held back by it
+AT_CAP = 0.94  # the follower stops at 0.95 of the cap, to leave room for its ripple: there it is held back
 SIDES = ("left", "right")
 QUIET_READINGS = 4
 # The head positions measured after the first, as asked and as (right, towards the screen, up) in metres.

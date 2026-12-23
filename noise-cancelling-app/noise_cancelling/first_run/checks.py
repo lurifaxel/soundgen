@@ -37,6 +37,11 @@ class RunawayGuard:
 
     def __call__(self, followers: list) -> None:
         self.again(followers)
+        lost = next((f.lost for f in followers if f.lost), "")
+        if lost:
+            self.rig.play(np.zeros((len(followers), 2), dtype=complex))
+            raise Runaway("the anti-tones are off: something changed since the speaker test, so everything was "
+                          f"silenced. In short, {lost}")
         louder = any(f.previous and f.level and abs(f.previous[1]) > RUNAWAY_RATIO * f.level for f in followers)
         self.loud = self.loud + 1 if louder else 0
         if self.loud >= RUNAWAY_UPDATES:

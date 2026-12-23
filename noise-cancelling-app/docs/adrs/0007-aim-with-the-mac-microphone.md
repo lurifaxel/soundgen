@@ -18,9 +18,49 @@ separate clocks, so a phase the phone hears drifts away from what the speakers p
   MacBook microphone. `solve/ear_follow.py` follows the noise from there.
 - The follower limits its own commands, so that it subtracts what was really played. Clipping
   them elsewhere made it run away.
+- The follower does not trust the speaker paths it was given. See [below](#when-the-speakers-come-to-sound-different).
 - When the noise falls to under 0.3 of its level at the start, the follower stops adjusting the
   pitch, and it never moves the pitch more than 1 Hz from the calibrated one. Without this, a
   noise that paused and came back was left twice as loud as with nothing playing, for good.
+
+## When the speakers come to sound different
+
+The anti-tone is often 2 to 10 times louder than the noise at the MacBook microphone. A change in how
+it hears the speakers (3 dB of volume, 8 lost audio samples, a few percent from the lid) then looks
+like noise, and the first version answered it with more anti-tone, up to the speakers' limit. With
+steady commands one microphone cannot tell a changed path from a changed noise. Changing the commands
+on purpose can, so the follower does that:
+
+- **Ripple.** The level goes up and down by up to 5%. The follower corrects its paths from the answer.
+- **Dip.** When the noise seems more than about 15% louder or 30% quieter than when last heard without the
+  speakers' help, it plays at half strength for one reading to see whether that is true. So a wrong
+  path cannot make the anti-tone climb.
+- **Silence.** When the noise seems to jump, or a dip does not add up, it falls silent for about 1.2 s,
+  listens, and tries at half strength before going on.
+- **Lost.** If in two tries in a row the microphone hears the speakers more than about 25% different
+  from the calibration, it stays silent for good and says to calibrate again. The session then
+  silences every tone.
+
+Silence is never louder than nothing playing, so every doubt ends there. The session is also silent
+while it waits for the user, because anti-tones that nobody corrects drift away from the noise.
+
+What remains:
+
+- For one or two readings (0.6 s each) after a sudden change the ears can be louder: up to 6 dB if the speakers'
+  phase flips, up to 10 dB if they become 12 dB louder.
+- Paths that keep changing fast (half a turn, or 50%, within a minute) can leave the ears up to about 6 dB louder for
+  up to about 13 s before it notices. Over ten minutes instead of one, it lasted three readings at most.
+- A steady tone whose pitch jumps at once to more than about 0.8 Hz from the calibrated one looks, to
+  corrections 0.6 s apart, like a shift the other way. The follower then settles on the wrong pitch and the
+  ears stay about 6 dB louder, without saying so (in simulation, 0.9 and 1.2 Hz jumps). A slow change
+  up to 1 Hz is followed. Fixing this needs a pitch estimate that does not depend on the gap between
+  corrections.
+- It only knows what the MacBook microphone hears. If the head or the noise source moves, or the ears were measured
+  badly, the ears can get louder and nothing here notices.
+- It corrects how the microphone hears the speakers, not the aim. After a change it goes on with (under
+  25%), the ears gain less than before.
+- Speakers that compress when loud, or sound that takes longer than 0.3 s to come back, make it check over and over
+  and mostly stay silent.
 
 ## Consequences
 

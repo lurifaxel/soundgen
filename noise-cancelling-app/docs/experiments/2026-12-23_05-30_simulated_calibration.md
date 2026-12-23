@@ -108,6 +108,34 @@ first step, so that the tone stands still against the Mac. Hum, median:
 `--lag-sec` sets the delay and `--no-retune` keeps the first frequency. The figures above use a
 0.3 s delay with retuning.
 
+## When the speakers change while cancelling
+The follower took any change in how the MacBook microphone hears the speakers for noise, and ran away. It now
+checks for that ([ADR 0007](../adrs/0007-aim-with-the-mac-microphone.md#when-the-speakers-come-to-sound-different)).
+Median and worst tenth in dB over 100 rooms, changed 15 s into the following. The speakers may only go 15 dB
+above the noise here, which hides how far it would have climbed:
+
+| Change | 200 Hz before | 200 Hz now | 500 Hz before | 500 Hz now |
+| --- | --- | --- | --- | --- |
+| None | 14.5, 6.2 | 13.2, 5.9 | 10.7, 4.8 | 10.4, 4.7 |
+| 3 dB louder (`--speakers-db 3`) | -4.0, -7.5 | 0.0, 0.0 (71% stopped) | -4.6, -9.3 | 0.0, 0.0 (87% stopped) |
+| 6 dB louder | -7.1, -12.6 | 0.0, 0.0 (all stopped) | -8.7, -13.3 | 0.0, 0.0 (all stopped) |
+| 3 dB quieter | 0.4, -3.5 | 7.9, 4.4 | -1.6, -4.3 | 7.3, 3.4 |
+| 8 samples lost (`--lost-samples 8`) | 4.0, -4.6 | 10.9, 5.6 | -3.1, -6.6 | 0.0, 0.0 (94% stopped) |
+
+The checks cost 0.3 to 1.6 dB in the median room, and more with noisy readings: at 5% noise per reading
+200 Hz falls from 8.9 to 5.4 dB. All with the follower as it is now:
+
+| Around | Median | Worst tenth | Straying 10 mHz per second, median |
+| --- | --- | --- | --- |
+| 100 Hz | 12.6 dB | 3.5 dB | 11.0 dB |
+| 150 Hz | 15.6 dB | 8.0 dB | 12.1 dB |
+| 200 Hz | 13.2 dB | 5.9 dB | 11.9 dB |
+| 300 Hz | 11.7 dB | 4.5 dB | 10.8 dB |
+| 500 Hz | 10.4 dB | 4.7 dB | 8.9 dB |
+| Hum | 10.7 dB | 5.5 dB | 6.7 dB |
+
+The other tables in this note are from before.
+
 ## Which noises it cannot handle
 The calibration learns how one source, where it stands, sounds at the ears. Median dB:
 

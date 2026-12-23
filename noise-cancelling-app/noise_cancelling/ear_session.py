@@ -39,10 +39,11 @@ from noise_cancelling.solve.ear_follow import EarFollower
 # The MacBook hears its own speakers at once, so it switches and corrects quickly. A short wait
 # lets a changed test tone's echoes settle; a correction changes the sound only a little.
 REFERENCE_SETTLE_SEC = 0.3
-FOLLOW_SETTLE_SEC = 0.1
+FOLLOW_SETTLE_SEC = 0.3  # covers a sound round trip of up to about a quarter second
 FOLLOW_WINDOW_SEC = 0.3
 MAX_MISFIT = 0.3  # clean simulated readings stay under this nine times in ten
 MAX_LEVEL_SPREAD = 0.1  # simulated: one source stays under it, and most second sources a tenth as strong do not
+MAX_CHECK_READINGS = 10  # more readings than planned, so as not to end halfway through a check
 MAX_PHONE_TONES = 8  # as many as the phone app reports
 
 
@@ -61,8 +62,12 @@ def cancel_at_ears(args, rig, report: dict, ask: Callable[[str], object] = input
     followers = start_following(args, rig, references, list(zip(*ears, strict=True)))
     follow(rig, followers, args.hold_sec)
     if not args.no_check:
-        report["ears"] = [check_ear(rig, followers, side, ask) for side in ("left", "right")]
+        report["ears"] = []
+        for side in ("left", "right"):
+            if not followers[0].lost:
+                report["ears"].append(check_ear(rig, followers, side, ask))
         follow(rig, followers, args.hold_sec)
+    report["lost"] = followers[0].lost
 
 
 def learn_speakers(args, rig, tones: int) -> list[Reference]:
@@ -146,28 +151,54 @@ def follow(rig, followers: list[EarFollower], seconds: float,
            reaim: Callable[[list[EarFollower]], object] = lambda followers: None) -> None:
     """Correct the anti-tones from what the MacBook hears.
 
+    It starts in silence, as nobody knows what the noise did since the last correction. If a tone
+    can no longer be followed safely, it silences them all for good and says so: the tones share
+    the speakers and the microphone. The anti-tones play on when it returns, without corrections,
+    so measure at once, then `hush`.
+
     `reaim` is called after each correction, and may change the followers' aims if the head has moved
     (see `solve/ear_positions.py`).
     """
-    _resume(rig, followers)
-    for _ in range(max(1, int(seconds / (FOLLOW_SETTLE_SEC + FOLLOW_WINDOW_SEC)))):
+    hush(rig, followers)
+    planned = max(1, int(seconds / (FOLLOW_SETTLE_SEC + FOLLOW_WINDOW_SEC)))
+    for reading in range(planned + MAX_CHECK_READINGS):
+        if followers[0].lost or (reading >= planned and not any(f.checking for f in followers)):
+            return
         rig.sleep(FOLLOW_SETTLE_SEC + FOLLOW_WINDOW_SEC)
         heard, at = rig.mac_tones(FOLLOW_WINDOW_SEC)
         for follower, phasor in zip(followers, heard, strict=True):
             follower.update(at, phasor)
+        _stop_all_if_lost(followers)
         reaim(followers)
         _resume(rig, followers)
 
 
+def hush(rig, followers: list[EarFollower]) -> None:
+    """Silence, until the next `follow`. Anti-tones left playing drift away from the noise."""
+    for follower in followers:
+        follower.pause()
+    _resume(rig, followers)
+
+
+def _stop_all_if_lost(followers: list[EarFollower]) -> None:
+    lost = next((f.lost for f in followers if f.lost), "")
+    if lost:
+        print("The anti-tones are off:", lost, flush=True)
+        for follower in followers:
+            follower.stop(lost)
+
+
 def check_ear(rig, followers: list[EarFollower], side: str, ask: Callable[[str], object]) -> dict:
     """Compare the level of all the tones at one ear with the anti-tones on and off."""
+    hush(rig, followers)
     ask(f"Hold the phone at your {side.upper()} ear again and press Enter.")
     follow(rig, followers, 3.0)
+    if followers[0].lost:
+        return {"side": side, "lost": followers[0].lost}
     on = np.linalg.norm(rig.phone_tones()[0])
-    rig.play(np.zeros((len(followers), 2), dtype=complex))
+    hush(rig, followers)
     rig.sleep(SETTLE_SEC)
     off = np.linalg.norm(rig.phone_tones()[0])
-    _resume(rig, followers)
     reduction = 20.0 * math.log10(max(float(off), 1e-9) / max(float(on), 1e-9))
     print(f"{side} ear: {reduction:.1f} dB quieter with the anti-tones on", flush=True)
     return {"side": side, "reduction_db": reduction}
@@ -187,7 +218,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--max-tones", type=int, default=5, choices=range(1, MAX_PHONE_TONES + 1))
     parser.add_argument("--probe-amplitude", type=float, default=0.02, help="level of each test tone")
-    parser.add_argument("--max-anti-amplitude", type=float, default=0.12)
+    parser.add_argument("--max-anti-amplitude", type=float, default=0.06,
+                        help="per tone; the MacBook speakers seem to compress above this")
     parser.add_argument("--window-sec", type=float, default=0.4, help="length of each MacBook test reading")
     parser.add_argument("--listen-sec", type=float, default=3.0, help="used to find the tone")
     parser.add_argument("--hold-sec", type=float, default=30.0, help="how long to cancel, before and after the check")
