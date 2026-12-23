@@ -76,5 +76,14 @@ for each ear again to measure the result. If it says a reading is unsteady, hold
 measure that ear again. If it says the noise rose and fell, look for a second source of the same
 tone. The report is written to `runs/ears/`.
 
+Leave the volume, the lid and the desk alone after the first test tones. While cancelling, the
+anti-tone may stop for a second or two and come back: it is checking the speakers. If it says the
+anti-tones are off, the speakers no longer sound as they did when calibrating, and they stay off:
+run it again from the start.
+
+Start with a low volume. The checks have only been tried in simulation, and they do not notice
+that your head or the noise has moved. If it gets louder at your ears, press Ctrl-C. What can still go wrong is
+in [ADR 0007](adrs/0007-aim-with-the-mac-microphone.md#when-the-speakers-come-to-sound-different).
+
 For the first test on real hardware use the [guided, recorded run](first-test.md) instead: the same
 steps, checked one by one, with everything saved.

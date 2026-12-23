@@ -41,6 +41,7 @@ Start at [`session.py`](../noise_cancelling/session.py): `cancel_noise` is the w
 | `simulate_estimates.py` | How well the ears' sound can be worked out from other microphones. |
 | `room/` | The made-up room for both: a head, echoes and how loud the MacBook can play. |
 | `solve/ear_aim.py`, `solve/ear_follow.py` | Aim at the ears after a calibration. |
+| `solve/speaker_paths.py` | Notice when the MacBook microphone comes to hear the speakers differently. |
 | `ear_session.py`, `ear_rig.py`, `play/mac_audio.py` | The session that does that on hardware; `scripts/run_ears.py` starts it. |
 | `simulate_calibration.py` | That calibration and what follows, in the made-up room. |
 | `first_run/` | The session above, guided and recorded, and its replay. See [first-test.md](first-test.md). |

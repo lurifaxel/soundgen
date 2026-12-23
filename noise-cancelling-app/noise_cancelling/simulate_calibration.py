@@ -52,6 +52,8 @@ class Trial:
     second_level: float = 0.0  # a second source of the tone, as a share of the first
     second_offset_hz: float = 0.02  # how far its frequency is from the first's
     interval_sec: float = 0.6  # between corrections while following
+    speakers_db: float = 0.0  # change in how loud the speakers play, a quarter into the following
+    lost_samples: float = 0.0  # audio lost at that moment at 48 kHz, so that the speakers sound later
 
 
 class _Room:
@@ -99,6 +101,13 @@ class _Room:
         self.sources[0] += self.trial.noise_moved_m * direction / np.linalg.norm(direction)
         self.mac[:3] = self._hear(np.array([MAC_MICROPHONE]), self.scene.head)[0]
         self.ears[:, :3] = self._hear(self.head_now.ears(), self.head_now)
+
+    def change_speakers(self) -> None:
+        """The volume changes or audio gets lost: everywhere, the speakers sound different from now on."""
+        turn = -2j * math.pi * self.frequency_hz * self.trial.lost_samples / 48_000
+        change = 10.0 ** (self.trial.speakers_db / 20.0) * np.exp(turn)
+        self.mac[1:3] *= change
+        self.ears[:, 1:3] *= change
 
     def noise(self, place: np.ndarray, time_sec: float):
         """The noise at one place or several, without the speakers."""
@@ -159,6 +168,8 @@ def _follow(room: _Room, follower: EarFollower, start: float) -> float:
     noise_energy, left_energy = 0.0, 0.0
     steps = int(trial.follow_sec / trial.interval_sec)
     for step in range(steps):
+        if step == steps // 4:
+            room.change_speakers()
         time_sec = start + step * trial.interval_sec
         heard_at = time_sec - trial.interval_sec * 0.4  # the middle of the window just recorded
         follower.update(heard_at, room.reading(room.mac, heard_at, follower.commands(heard_at), noisier=2.0))
@@ -238,6 +249,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--noise-moved-cm", type=float, default=0.0, help="the source moves after calibrating")
     parser.add_argument("--second-level", type=float, default=0.0, help="a second source, as a share of the first")
     parser.add_argument("--second-offset-hz", type=float, default=0.02, help="its frequency against the first")
+    parser.add_argument("--speakers-db", type=float, default=0.0, help="the volume changes while cancelling")
+    parser.add_argument("--lost-samples", type=float, default=0.0, help="audio lost while cancelling, at 48 kHz")
     parser.add_argument("--probe", type=float, default=1.0, help="test tone, as a share of the noise")
     parser.add_argument("--headroom-db", type=float, default=15.0)
     parser.add_argument("--seed", type=int, default=1)
@@ -251,7 +264,8 @@ def main() -> None:
                     moved_m=args.moved_cm / 100.0, mic_noise=args.mic_noise, wander_hz=args.wander_hz,
                     probe=args.probe, lag_sec=args.lag_sec, retune=not args.no_retune, repeats=args.repeats,
                     noise_moved_m=args.noise_moved_cm / 100.0, second_level=args.second_level,
-                    second_offset_hz=args.second_offset_hz)
+                    second_offset_hz=args.second_offset_hz, speakers_db=args.speakers_db,
+                    lost_samples=args.lost_samples)
     results = ([compare_hum(trial, args.rooms, args.seed)] if args.hum
                else compare(trial, args.frequencies, args.rooms, args.seed))
     print(json.dumps(results, indent=2) if args.json else as_table(results))
