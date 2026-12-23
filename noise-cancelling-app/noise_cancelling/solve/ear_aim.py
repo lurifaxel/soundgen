@@ -12,7 +12,7 @@ are on the Mac's clock. The phone's clock turns slowly against it.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -51,6 +51,7 @@ class EarResponse:
     noise: complex  # noise at the ear, per unit of noise at the MacBook microphone
     paths: np.ndarray  # left and right speaker to the ear
     misfit: float = 0.0  # what the readings leave unexplained, as a share of what the test tones added
+    at_mac: np.ndarray = field(default_factory=lambda: np.ones(1))  # the noise's level there, speakers silent
 
 
 def measure_reference(readings: Readings) -> Reference:
@@ -74,7 +75,18 @@ def measure_ear(phone: Readings, mac: np.ndarray, reference: Reference) -> EarRe
     clocks = _drift(phone, noise)
     columns = np.column_stack([noise, phone.commands]) * np.exp(1j * clocks * phone.times)[:, None]
     solved = np.linalg.lstsq(columns, phone.heard, rcond=None)[0]
-    return EarResponse(solved[0], solved[1:], _misfit(phone, columns, solved))
+    silent = ~np.any(phone.commands != 0, axis=1)
+    return EarResponse(solved[0], solved[1:], _misfit(phone, columns, solved), np.abs(noise[silent]))
+
+
+def level_spread(ears: list[EarResponse]) -> float:
+    """How much the noise at the MacBook microphone rose and fell while one tone was calibrated.
+
+    One steady source keeps its level. A second source of the same tone, at its own pitch,
+    adds to it and takes from it in turn.
+    """
+    levels = np.concatenate([ear.at_mac for ear in ears])
+    return float((levels.max() - levels.min()) / max(levels.mean(), 1e-12))
 
 
 def _misfit(readings: Readings, columns: np.ndarray, solved: np.ndarray) -> float:

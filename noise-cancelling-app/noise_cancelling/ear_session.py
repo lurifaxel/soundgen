@@ -30,6 +30,7 @@ from noise_cancelling.solve.ear_aim import (
     Readings,
     Reference,
     aim,
+    level_spread,
     measure_ear,
     measure_reference,
 )
@@ -41,6 +42,7 @@ REFERENCE_SETTLE_SEC = 0.3
 FOLLOW_SETTLE_SEC = 0.1
 FOLLOW_WINDOW_SEC = 0.3
 MAX_MISFIT = 0.3  # clean simulated readings stay under this nine times in ten
+MAX_LEVEL_SPREAD = 0.1  # simulated: one source stays under it, and most second sources a tenth as strong do not
 MAX_PHONE_TONES = 8  # as many as the phone app reports
 
 
@@ -53,6 +55,7 @@ def cancel_at_ears(args, rig, report: dict, ask: Callable[[str], object] = input
     references = tune_in(rig, references)
 
     ears = [hold_at(args, rig, references, side, ask) for side in ("LEFT", "RIGHT")]
+    warn_if_unsteady(frequencies, ears, report)
 
     ask("Put the phone down, sit as before and press Enter to start cancelling.")
     followers = start_following(args, rig, references, list(zip(*ears, strict=True)))
@@ -89,6 +92,16 @@ def hold_at(args, rig, references: list[Reference], side: str, ask: Callable[[st
         print(f"the {side} ear readings are unsteady ({worst:.0%} unexplained)", flush=True)
         if ask("Hold still in a quiet moment and press Enter to measure again, or type k to keep them.") == "k":
             return responses
+
+
+def warn_if_unsteady(frequencies: list[float], ears: list[list[EarResponse]], report: dict) -> None:
+    """Say which tones did not hold their level, which one steady source would."""
+    spreads = [level_spread(list(tone)) for tone in zip(*ears, strict=True)]
+    report["level_spread"] = spreads
+    for frequency, spread in zip(frequencies, spreads, strict=False):
+        if spread > MAX_LEVEL_SPREAD:
+            print(f"the noise at {frequency:.0f} Hz rose and fell by {spread:.0%} while calibrating: it changed, "
+                  "or a second source has the same tone. Expect less at the ears.", flush=True)
 
 
 def tune_in(rig, references: list[Reference]) -> list[Reference]:
