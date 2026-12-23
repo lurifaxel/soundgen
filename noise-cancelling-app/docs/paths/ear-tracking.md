@@ -1,6 +1,7 @@
 # Path: follow the ears by video
 
-Status: not started. Nothing is built, and it waits for step 3 of
+Status: ear positions can be read from a video (step 1). They are not used to aim anything, and have
+not been tried on a real face or a Mac. Aiming waits for step 3 of
 [cancelling at both ears](both-ears.md). With the noise measured at the ears once, the head can move
 5 cm and still gain [about 12 dB or more up to 300 Hz](../experiments/2026-12-23_05-13_simulated_ear_estimates.md), so tracking matters most
 for larger movements and higher tones. Figures are from
@@ -37,12 +38,29 @@ measured a dummy head at 20 positions 5 cm apart beforehand, used four fixed mic
 picked the stored measurement nearest to the tracked position. Their loudspeakers were beside the
 head, which is easier than a MacBook in front.
 
+## How exact it is so far
+
+Error of the reported ear positions. Both figures come from made-up data.
+
+| What was tried | Nothing measured | Distance to the eyes measured once |
+| --- | --- | --- |
+| [People, cameras and lid angles unlike the assumed](../experiments/2026-12-23_05-20_simulated_ear_tracking.md), no images; median (9 in 10) | 6.8 cm (13) | 4.6 cm (11); 2.1 cm (3.6) with the lid angle too |
+| [Drawn video of the model face itself](../experiments/2026-12-23_05-30_ear_tracking_drawn_video.md); median (9 in 10) | 5.7 cm (8.6) | 2.2 cm (4.9) |
+
+So the 3 cm aim looks reachable in the median case, if the person measures one distance and the
+lid angle is known. It is not shown on a real face.
+
+```bash
+pip install -r requirements-camera.txt
+python -m noise_cancelling.see.track 0 --lid-deg 110 --distance-cm 65    # live camera, positions only
+```
+
 ## Open questions
 
-1. How far off is a webcam's estimate of ear position, above all in distance to the screen?
-   [MediaPipe's face model](https://developers.googleblog.com/en/mediapipe-3d-face-transform/)
-   gives positions in centimetres, but from an average face and an assumed camera. No accuracy
-   figure is given there, so it must be measured. Ears are also often hidden by hair or the head.
+1. How far off is it on a real face? The camera cannot see the ears reliably, so they are placed
+   behind the face from typical head measures, which nobody has checked against this user. Glasses,
+   hair, beards and poor light are untried. So are the MacBook camera's field of view, its place
+   above the speakers, and reading the lid angle.
 2. How quickly must the aim follow? The canceller now needs about a second per correction.
 3. How is the speakers' sound at a new ear position predicted in a room with echoes?
 

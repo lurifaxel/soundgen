@@ -37,7 +37,8 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: noise-cancelling-app/requirements*.txt
-      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - run: sudo apt-get update && sudo apt-get install -y libegl1 libgles2  # MediaPipe loads these
+      - run: pip install -r requirements.txt -r requirements-dev.txt -r requirements-camera.txt
       - run: tools/lint.sh
       - run: python -m pytest -q -rs
 
