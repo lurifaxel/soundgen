@@ -83,5 +83,6 @@ much noise one reading really carries, and how steady the path to the MacBook mi
 ## Notes
 - Speakers are exact and linear, there is no self-noise in them, and the windows of the phone and
   the Mac are assigned to the right test tone without error.
-- One tone, one noise source. A user's hand and the phone near the head are not modelled.
+- One noise source. Each tone of the hum is simulated on its own, so test tones do not disturb
+  each other. A user's hand and the phone near the head are not modelled.
 - Other simplifications are in [ADR 0006](../adrs/0006-simulate-the-ears.md).
