@@ -76,3 +76,23 @@ def test_the_watch_reports_which_way_the_head_moved(tmp_path, monkeypatch):
     assert np.linalg.norm(again) < 0.01  # measured from the new place
     assert (log.folder / "video.mp4").stat().st_size > 0
     assert any(event["kind"] == "face" and "ears" in event for event in read_events(log.folder))
+
+
+def test_a_measured_distance_sizes_the_face(tmp_path, monkeypatch):
+    mesh = render.load_mesh(fetch_model(MODEL_PATH))
+    picture = cv2.cvtColor(render.draw(mesh, np.eye(3), SEAT, Camera(), Mount())[0], cv2.COLOR_RGB2BGR)
+    monkeypatch.setattr(cv2, "VideoCapture", lambda index: DrawnCamera({"seat": picture}))
+    log = SessionLog.new(tmp_path)
+    watch = HeadWatch(log)
+    try:
+        wait_for(watch.offset)
+        watch.use_distance(0.75)  # farther than the drawn face is, so it must be a larger one
+        watch.restart()
+        offset = wait_for(watch.offset)
+    finally:
+        watch.close()
+        log.close()
+
+    sized = next(event for event in read_events(log.folder) if event["kind"] == "face_sized")
+    assert sized["face_scale"] > 1.05
+    assert np.linalg.norm(offset) < 0.01  # measured with the new size from the start

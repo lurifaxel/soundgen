@@ -18,18 +18,20 @@ import numpy as np
 from noise_cancelling.ear_rig import Rig
 from noise_cancelling.ear_session import parse_args as ear_args
 from noise_cancelling.first_run.camera import HeadWatch
+from noise_cancelling.first_run.checks import mac_volume, note_stream
 from noise_cancelling.first_run.compare import as_table, compare_with_simulator
 from noise_cancelling.first_run.guide import Session, Stopped, run_session
 from noise_cancelling.first_run.recording import RecordingMacAudio, RecordingPhone, RecordingRig
 from noise_cancelling.first_run.rehearsal import FAULTS, SimulatedRig
-from noise_cancelling.first_run.session_log import SESSIONS, SessionLog, code_version
+from noise_cancelling.first_run.session_log import SESSIONS, SessionLog, code_version, read_events
 from noise_cancelling.play.devices import resolve_input_device, resolve_output_device
 from noise_cancelling.play.mac_audio import SAMPLE_RATE
 from noise_cancelling.play.players import ToneSet
 from noise_cancelling.play.test_noise import TestNoise
 
+DISTANCE_QUESTION = "Camera to the bridge of your nose, in cm (Enter to skip)?"
 QUESTIONS = ("Where is the noise speaker (direction and distance in cm)?",
-             "Camera to the bridge of your nose, in cm (Enter to skip)?",
+             DISTANCE_QUESTION,
              "Anything else worth noting about the desk or room (Enter to skip)?")
 
 
@@ -57,17 +59,46 @@ def main(argv: list[str] | None = None, ask: Callable[[str], str] | None = None)
 def _run(args, rest, settings, log, rig, head, ask, report) -> None:
     session = Session(settings, rig, log, ask, head, positions=args.positions)
     notes = {question: session.prompt(question) for question in QUESTIONS}
+    _use_distance(head, notes[DISTANCE_QUESTION])
     log.event("settings", ear_args=rest, positions=args.positions)
     log.write("session.json", {"code": code_version(), "options": vars(args), "ear_settings": vars(settings),
                                "notes": notes, "sample_rate": SAMPLE_RATE, "camera": getattr(head, "setup", None)})
+    log.event("volume", when="start", percent=(volume := mac_volume()))
     try:
         run_session(session, report)
     except (Stopped, KeyboardInterrupt) as stop:
         report["stopped"] = str(stop) or "interrupted"
         print("stopped; what was measured is saved", flush=True)
         return
+    finally:
+        _note_trouble(log, volume, report)
     report["against_simulator"] = compare_with_simulator(report)
     print(as_table(report["against_simulator"]))
+
+
+def _note_trouble(log: SessionLog, volume: int | None, report: dict) -> None:
+    """Say whether the volume was changed or audio was lost during the run."""
+    after = mac_volume()
+    log.event("volume", when="end", percent=after)
+    report["audio_problems"] = sum(event["kind"] == "audio_status" for event in read_events(log.folder))
+    if report["audio_problems"]:
+        print(f"warning: the sound system reported {report['audio_problems']} problems, such as lost audio", flush=True)
+    if after != volume:
+        print(f"warning: the volume changed from {volume} to {after} during the run", flush=True)
+
+
+def _use_distance(head, answer: str) -> None:
+    """Give the camera the measured distance, which settles how large the face is."""
+    if not answer or not hasattr(head, "use_distance"):
+        return
+    try:
+        cm = float(answer.replace(",", ".").removesuffix("cm"))
+    except ValueError:
+        cm = 0.0
+    if not 30.0 <= cm <= 120.0:
+        print(f"'{answer}' is not a distance from 30 to 120 cm, so the camera goes without it", flush=True)
+        return
+    head.use_distance(cm / 100.0)
 
 
 def _rehearsal(args, answer: Callable[[str], str]):
@@ -96,6 +127,8 @@ def _hardware(args, settings, log: SessionLog, closing: contextlib.ExitStack):
     closing.callback(stream.close)
     closing.callback(stream.stop)
     stream.start()
+    note_stream(log, stream)
+    phone.prepare()
     if args.source_wav:
         noise = TestNoise(args, anti)
         closing.callback(noise.stream.close)
@@ -121,6 +154,7 @@ def _camera(args, log: SessionLog, closing: contextlib.ExitStack):
         return watch.moved()
 
     head.setup, head.restart, head.offset = watch.setup, watch.restart, watch.offset
+    head.use_distance = watch.use_distance
     return head
 
 

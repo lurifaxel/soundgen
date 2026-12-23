@@ -22,6 +22,8 @@ from noise_cancelling.phone.requests import post_phone_command
 from noise_cancelling.play.mac_audio import SAMPLE_RATE, MacAudio
 
 PHONE_RECORDING_SEC = 3.0  # covers one reading: settling and one window
+# Android must not adjust gain or suppress noise on this source, as it may on the default one.
+MIC_CONFIG = {"audio_source": "voice_recognition"}
 AUDIO_FILE = "mac_audio.f32"  # float32, interleaved: microphone, left speaker, right speaker
 
 
@@ -129,13 +131,17 @@ class RecordingPhone(Phone):
         self.wanted = ""
         self.pending = False
 
+    def prepare(self) -> None:
+        """Switch the phone to the microphone source used here, before anything is measured."""
+        post_phone_command(self.server_url, build_mic_meter_command(True, mic_config=MIC_CONFIG))
+
     def listen_for(self, frequencies: list[float]) -> None:
         self.frequencies = frequencies
         self.count += 1
         self.wanted = f"{self.log.folder.name}-{self.count:03d}"
         self.pending = True
         post_phone_command(self.server_url, build_mic_meter_command(
-            True, target_tone_frequencies_hz=frequencies,
+            True, target_tone_frequencies_hz=frequencies, mic_config=MIC_CONFIG,
             raw_capture={"enabled": True, "capture_id": self.wanted, "label": "reading", "sample_rate": 48000,
                          "target_duration_sec": PHONE_RECORDING_SEC}))
 

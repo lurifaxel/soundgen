@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 import threading
 import urllib.request
 from pathlib import Path
@@ -16,7 +15,7 @@ from noise_cancelling.first_run.camera import HeadPosition
 from noise_cancelling.first_run.guide import Session, _bad_hold
 from noise_cancelling.first_run.recording import RecordingMacAudio, RecordingPhone, RecordingRig, read_audio
 from noise_cancelling.first_run.replay import ReplayRig, replay
-from noise_cancelling.first_run.run import main
+from noise_cancelling.first_run.run import _use_distance, main
 from noise_cancelling.first_run.session_log import SessionLog, decode, encode, read_events
 from noise_cancelling.first_run.what_if import what_if
 from noise_cancelling.phone.server.app import PhoneNoiseLabServer
@@ -110,12 +109,35 @@ def test_a_hold_that_fails_once_is_repeated_and_the_session_completes(tmp_path):
     assert again["different_plays"] == 0 and again["stopped"] == ""
 
 
+def _first_complex(value):
+    """The first list of complex numbers, as [real, imaginary] pairs, in a logged event."""
+    if isinstance(value, dict) and "complex" in value:
+        return value["complex"]
+    for item in value.values() if isinstance(value, dict) else value if isinstance(value, list) else []:
+        found = _first_complex(item)
+        if found:
+            return found
+    return None
+
+
+@pytest.mark.parametrize("cap, told", [("0.01", True), ("0.5", False)])
+def test_a_run_says_when_the_speaker_cap_held_it_back(tmp_path, capsys, cap, told):
+    folder = main([*SETTINGS, "--sessions", str(tmp_path), "--max-anti-amplitude", cap], ask=carry_on)
+
+    report = json.loads((folder / "report.json").read_text())
+    assert (report["command_share_of_limit"] >= 0.94) == told
+    assert ("reached the speaker cap" in capsys.readouterr().out) == told
+
+
 def test_replay_notices_when_what_was_played_differs(tmp_path):
     folder, _, _ = rehearse(tmp_path)
     path = folder / "events.jsonl"
     lines = path.read_text().splitlines()
-    heard = [i for i, line in enumerate(lines) if '"mac_tones"' in line][-6]
-    lines[heard] = re.sub(r'(\{"complex": \[\[)-?', r"\g<1>9", lines[heard], count=1)
+    heard = [i for i, line in enumerate(lines) if '"mac_tones"' in line]
+    heard = heard[len(heard) // 2]  # one that the following steers by
+    event = json.loads(lines[heard])
+    _first_complex(event)[0][0] += 9.0
+    lines[heard] = json.dumps(event)
     path.write_text("\n".join(lines))
 
     assert replay(folder)["different_plays"] > 0
@@ -274,3 +296,34 @@ def test_a_hold_whose_readings_disagree_is_reported():
 
     assert _bad_hold([steady], [], 0.02, np.array([0.01])) == ""
     assert "unsteady (60% unexplained)" in _bad_hold([unsteady], [], 0.02, np.array([0.01]))
+
+
+def test_the_camera_gets_the_measured_distance_only_when_it_is_a_sensible_one():
+    given = []
+
+    def head() -> None:
+        return None
+
+    head.use_distance = given.append
+    for answer in ("62", "58,5 cm", "", "about arm's length", "6"):
+        _use_distance(head, answer)
+
+    assert given == pytest.approx([0.62, 0.585])
+
+
+def test_something_moving_on_the_desk_silences_the_speakers_instead_of_running_away(tmp_path, capsys):
+    folder, report, _ = rehearse(tmp_path, "something moved")
+
+    assert "something changed since the speaker test" in report["stopped"]
+    events = list(read_events(folder))
+    last_play = [e for e in events if e["kind"] == "play"][-1]
+    assert not np.any(last_play["commands"])
+    assert any(e["kind"] == "runaway" for e in events)
+    assert replay(folder)["different_plays"] == 0
+
+
+def test_a_steady_desk_raises_no_warnings(tmp_path):
+    _, report, _ = rehearse(tmp_path)
+
+    assert report["speaker_level_change"] < 0.1 and report["speaker_change"] < 0.1
+    assert report["audio_problems"] == 0

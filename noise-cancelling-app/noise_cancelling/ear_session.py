@@ -168,8 +168,8 @@ def follow(rig, followers: list[EarFollower], seconds: float,
         heard, at = rig.mac_tones(FOLLOW_WINDOW_SEC)
         for follower, phasor in zip(followers, heard, strict=True):
             follower.update(at, phasor)
-        reaim(followers)
         _stop_all_if_lost(followers)
+        reaim(followers)
         _resume(rig, followers)
 
 
