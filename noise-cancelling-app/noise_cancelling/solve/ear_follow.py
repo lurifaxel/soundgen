@@ -144,7 +144,7 @@ class EarFollower:
             return
         first = self.paths.noise(heard, self.commands(time_sec))
         second = self.paths.noise(late[1], self.commands(late[0]))
-        if min(abs(first), abs(second)) >= QUIET_SHARE * self.level:
+        if min(abs(first), abs(second)) > 0.0 and min(abs(first), abs(second)) >= QUIET_SHARE * self.level:
             self._turning.append(cmath.phase(second / first) / (late[0] - time_sec))
 
     def _heard_in_silence(self) -> None:
@@ -274,7 +274,7 @@ class EarFollower:
         if self.previous is None or time_sec <= self.previous[0]:
             return
         then, before = self.previous
-        if min(abs(before), abs(turned_back)) < QUIET_SHARE * self.level:
+        if min(abs(before), abs(turned_back)) == 0.0 or min(abs(before), abs(turned_back)) < QUIET_SHARE * self.level:
             return
         gain = 1.0 if self.state == SILENT else self.drift_gain
         apart = time_sec - then
