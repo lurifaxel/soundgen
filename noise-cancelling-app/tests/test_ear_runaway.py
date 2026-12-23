@@ -217,3 +217,13 @@ def test_a_sudden_pitch_jump_is_followed_and_not_taken_for_one_the_other_way(jum
 
     assert not follower.lost
     assert average_db(np.array(left[-50:])) < -15.0
+
+
+def test_a_microphone_that_hears_nothing_leaves_the_follower_silent() -> None:
+    follower = EarFollower(Reference(np.array([1.0 + 0.5j, -0.4 + 0.8j]), 0.0), AIM, limit=4.0)
+
+    for reading in range(5):
+        time = reading * STEP_SEC
+        follower.update(time, 0j, (time + 0.1, 0j))
+
+    assert not follower.commands(time).any()
