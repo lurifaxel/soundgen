@@ -81,8 +81,10 @@ def _summary(sightings: list[Sighting], truth: np.ndarray) -> dict[str, object]:
     off = 100.0 * np.abs(np.array([(sightings[i].ears.left, sightings[i].ears.right) for i in seen]) - truth[seen])
     distance = np.linalg.norm(off, axis=2)
     moved = {i: m for i, (_, m) in enumerate(since_start(sightings)) if m is not None}
-    moved_truth = truth[list(moved)] - truth[0]  # it starts still
-    moved_off = np.linalg.norm(100.0 * (np.array(list(moved.values())) - moved_truth), axis=2)
+    moved_off = None  # a short run ends before the start has been found
+    if moved:
+        moved_truth = truth[list(moved)] - truth[0]  # it starts still
+        moved_off = np.linalg.norm(100.0 * (np.array(list(moved.values())) - moved_truth), axis=2)
     across, depth, up = (round(float(np.median(off[..., axis])), 1) for axis in range(3))
     return {
         "frames": len(measured),  # those after calibration
@@ -92,8 +94,8 @@ def _summary(sightings: list[Sighting], truth: np.ndarray) -> dict[str, object]:
         "median_across_cm": across,
         "median_depth_cm": depth,
         "median_up_cm": up,
-        "movement_median_cm": round(float(np.median(moved_off)), 1),
-        "movement_nine_in_ten_cm": round(float(np.percentile(moved_off, 90)), 1),
+        "movement_median_cm": None if moved_off is None else round(float(np.median(moved_off)), 1),
+        "movement_nine_in_ten_cm": None if moved_off is None else round(float(np.percentile(moved_off, 90)), 1),
     }
 
 
