@@ -74,6 +74,20 @@ camera movement alone gains nothing, also with a head model. Measuring at 5 posi
 for one measurement at 300 Hz after a 10 cm move, with measurement errors. `solve/ear_positions.py`
 does the blending; no session calls it yet.
 
+## Trying it on a real face
+
+On the Mac, with a ruler, about five minutes:
+
+```bash
+pip install -r requirements-camera.txt
+python -m noise_cancelling.see.ruler_check --lid-deg 110
+```
+
+It asks you to move your head 10 cm in turn and reports how far off the camera was. Public
+footage with known head positions, such as the
+[UPNA database](https://www.unavarra.es/gi4e/databases/hpdb), is for non-commercial research only and
+sits behind a download form, so none has been used.
+
 ## Open questions
 
 1. How far off is it on a real face? The camera cannot see the ears reliably, so they are placed
