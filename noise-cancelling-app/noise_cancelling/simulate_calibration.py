@@ -64,7 +64,7 @@ class _Room:
         self.phone = self._hear(held, scene.head)
         now = moved(scene.head, trial.moved_m, rng)
         self.ears = self._hear(now.ears(), now)
-        steps = np.arange(0.0, 200.0, 0.1)
+        steps = np.arange(0.0, max(200.0, _length_sec(trial)), 0.1)
         frequency = trial.offset_hz + np.cumsum(rng.normal(size=steps.size)) * trial.wander_hz * math.sqrt(0.1)
         self.turns = steps, np.cumsum(frequency) * 0.1 * 2.0 * math.pi
         self.tuned = 0.0  # rad/s the session has moved its own frequency by
@@ -84,6 +84,12 @@ class _Room:
         heard = place[0] * self.noise_turn(time_sec) + place[1:] @ commands
         error = complex(*self.rng.normal(size=2)) / math.sqrt(2.0)
         return complex(heard + self.trial.mic_noise * noisier * abs(place[0]) * error)
+
+
+def _length_sec(trial: Trial) -> float:
+    """Longer than the calibration and the following together."""
+    measurement = len(TURNS) * trial.repeats * WINDOW_SEC + MOVE_SEC
+    return 3.0 * measurement + trial.follow_sec + trial.lag_sec + 10.0
 
 
 def run(trial: Trial, frequency_hz: float, rng: np.random.Generator) -> float:
