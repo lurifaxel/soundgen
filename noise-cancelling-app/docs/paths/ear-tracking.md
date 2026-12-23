@@ -70,8 +70,9 @@ python -m noise_cancelling.see.track 0 --lid-deg 110 --distance-cm 65    # live 
 The figures above assume the noise and speakers are known wherever the aim is.
 [When they are known only where the phone was held](../experiments/2026-12-23_06-05_reaiming_after_one_measurement.md),
 camera movement alone gains nothing, also with a head model. Measuring at 5 positions 8 cm apart and
-picking the nearest gives 12 dB against 6 dB at 300 Hz after a 10 cm move. Within 5 cm, one
-measurement is as good.
+[blending them](../experiments/2026-12-23_07-20_blending_measured_positions.md) gives 11 dB against 7 dB
+for one measurement at 300 Hz after a 10 cm move, with measurement errors. `solve/ear_positions.py`
+does the blending; no session calls it yet.
 
 ## Open questions
 

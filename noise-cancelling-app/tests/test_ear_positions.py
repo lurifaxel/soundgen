@@ -1,0 +1,57 @@
+"""Blending the ear measurements of several head positions."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from noise_cancelling.solve.ear_aim import EarResponse
+from noise_cancelling.solve.ear_positions import MeasuredPosition, aim_for, blend_weights, ears_at
+
+CROSS = np.array([(0, 0, 0), (-0.08, 0, 0), (0.08, 0, 0), (0, -0.08, 0), (0, 0.08, 0)])
+
+
+def position(offset, noise: complex) -> MeasuredPosition:
+    ear = EarResponse(noise, np.array([1.0 + 0j, 0.5j]))
+    other = EarResponse(noise * 1j, np.array([0.5j, 1.0 + 0j]))
+    return MeasuredPosition(np.array(offset, dtype=float), [[ear, other]])
+
+
+def test_one_measured_position_is_used_wherever_the_head_goes():
+    assert blend_weights(CROSS[:1], np.array([0.1, 0.1, 0.1])) == pytest.approx([1.0])
+
+
+def test_between_two_positions_the_measurements_are_blended():
+    positions = [position((0, 0, 0), 1.0), position((0.08, 0, 0), 3.0)]
+
+    ((left, _),) = ears_at(positions, np.array([0.02, 0.05, -0.01]))  # only the sideways part was measured
+
+    assert left.noise == pytest.approx(1.5)
+
+
+def test_it_does_not_reach_past_what_was_measured():
+    positions = [position((0, 0, 0), 1.0), position((0.08, 0, 0), 3.0)]
+
+    ((left, _),) = ears_at(positions, np.array([0.3, 0.0, 0.0]))
+
+    assert left.noise == pytest.approx(3.0)
+
+
+@pytest.mark.parametrize("moved", [(0, 0, 0), (0.03, -0.05, 0.02), (-0.2, 0.2, 0)])
+def test_the_weights_add_up_to_one(moved):
+    assert blend_weights(CROSS, np.array(moved, dtype=float)).sum() == pytest.approx(1.0)
+
+
+def test_something_that_changes_evenly_across_the_desk_is_read_off_exactly():
+    positions = [position(p, 1.0 + 2.0 * p[0] - 3.0 * p[1]) for p in CROSS]
+
+    ((left, _),) = ears_at(positions, np.array([0.04, -0.03, 0.0]))
+
+    assert left.noise == pytest.approx(1.0 + 0.08 + 0.09)
+
+
+def test_each_tone_gets_an_aim_that_can_be_given_to_its_follower():
+    (command,) = aim_for([position((0, 0, 0), 0.02)], np.zeros(3), [1.0], limit=1.0)
+
+    ears = np.array([[1.0, 0.5j], [0.5j, 1.0]])
+    assert ears @ command == pytest.approx(-np.array([0.02, 0.02j]))
