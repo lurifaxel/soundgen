@@ -51,6 +51,10 @@ To practise without hardware, with something going wrong if you like:
 python scripts/first_run.py --rehearse --fault "phone not moved"
 ```
 
+`python -m pytest tests/test_dry_run.py` goes further: it runs the real command in real time with a
+fake desk in place of the sound devices and the phone app. Run it after changing the session, the
+audio or the phone server, and before a day on the hardware.
+
 ## What is saved
 
 One folder per run, `runs/sessions/<UTC time>/`. It stays on the Mac and is not in git.
