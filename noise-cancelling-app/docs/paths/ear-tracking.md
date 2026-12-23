@@ -65,6 +65,14 @@ pip install -r requirements-camera.txt
 python -m noise_cancelling.see.track 0 --lid-deg 110 --distance-cm 65    # live camera, positions only
 ```
 
+## With only a phone measurement, one position is not enough
+
+The figures above assume the noise and speakers are known wherever the aim is.
+[When they are known only where the phone was held](../experiments/2026-12-23_06-05_reaiming_after_one_measurement.md),
+camera movement alone gains nothing, also with a head model. Measuring at 5 positions 8 cm apart and
+picking the nearest gives 12 dB against 6 dB at 300 Hz after a 10 cm move. Within 5 cm, one
+measurement is as good.
+
 ## Open questions
 
 1. How far off is it on a real face? The camera cannot see the ears reliably, so they are placed
@@ -81,6 +89,6 @@ python -m noise_cancelling.see.track 0 --lid-deg 110 --distance-cm 65    # live 
 | 1. Ear positions from recorded or public head-pose video | no | error against the known positions is reported, per direction |
 | 2. Feed that error, and head movement, to the simulator | no | done: passes from 5 cm of movement. Delay while moving is not simulated |
 | 3. Live camera, showing position only | yes | position holds within 3 cm against a ruler |
-| 4. Aim the anti-noise by it | yes | reduction at the ears holds while the head moves 10 cm |
+| 4. Aim the anti-noise by it, from several measured positions | yes | reduction at the ears holds while the head moves 10 cm |
 
 Video stays on the Mac: only the ear positions are used, and no frames are saved.
