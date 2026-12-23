@@ -130,6 +130,28 @@ def test_unsteady_readings_are_only_kept_when_the_user_says_so(capsys) -> None:
     assert len(asked) == 6
 
 
+def test_a_phone_that_adjusts_its_gain_never_gets_to_cancel(capsys) -> None:
+    rig, asked = FakeRig(), []
+    hear = rig.phone_tones
+
+    def levelled():
+        phasors, time, seconds = hear()
+        usual = np.abs(rig.gain * NOISE[rig.phone_at])
+        return phasors * (np.abs(phasors) / usual) ** -0.7, time, seconds
+
+    def ask(prompt: str) -> str:
+        rig.ask(prompt)
+        asked.append(prompt)
+        return "k"  # keeping is not offered for this
+
+    rig.phone_tones = levelled
+
+    with pytest.raises(SystemExit, match="gain"):
+        cancel_at_ears(parse_args(["--probe-amplitude", "0.02"]), rig, {}, ask=ask)
+
+    assert not any("start cancelling" in prompt for prompt in asked)
+
+
 def test_a_noise_that_does_not_hold_its_level_is_pointed_out(capsys) -> None:
     rig, report = FakeRig(), {}
     hear = rig.mac_tones

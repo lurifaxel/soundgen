@@ -19,8 +19,10 @@ import numpy as np
 from noise_cancelling.room.speaker import best_commands
 
 # Which speakers play in each window of a measurement. Two silent windows side by side show
-# how fast the tone turns; the last one, later on, pins it down.
-TURNS = ((0, 0), (0, 0), (1, 0), (0, 1), (1, 0), (0, 1), (0, 0))  # each speaker twice, so a bad window shows
+# how fast the tone turns; the last one, later on, pins it down. Each speaker plays twice, the
+# second time a quarter turn on (1j): a bad window shows, and so does a microphone or speaker
+# whose gain depends on the level, which would answer the two differently.
+TURNS = ((0, 0), (0, 0), (1, 0), (0, 1), (1j, 0), (0, 1j), (0, 0))
 # The MacBook alone can switch quickly, so each of its test windows sits between two silent ones.
 REFERENCE_TURNS = ((0, 0), (1, 0), (0, 0), (0, 1)) * 3 + ((0, 0),)
 
@@ -52,6 +54,7 @@ class EarResponse:
     paths: np.ndarray  # left and right speaker to the ear
     misfit: float = 0.0  # what the readings leave unexplained, as a share of what the test tones added
     at_mac: np.ndarray = field(default_factory=lambda: np.ones(1))  # the noise's level there, speakers silent
+    levelling: float = 0.0  # share of a level change the phone's gain seems to undo
 
 
 def measure_reference(readings: Readings) -> Reference:
@@ -76,7 +79,8 @@ def measure_ear(phone: Readings, mac: np.ndarray, reference: Reference) -> EarRe
     columns = np.column_stack([noise, phone.commands]) * np.exp(1j * clocks * phone.times)[:, None]
     solved = np.linalg.lstsq(columns, phone.heard, rcond=None)[0]
     silent = ~np.any(phone.commands != 0, axis=1)
-    return EarResponse(solved[0], solved[1:], _misfit(phone, columns, solved), np.abs(noise[silent]))
+    return EarResponse(solved[0], solved[1:], _misfit(phone, columns, solved), np.abs(noise[silent]),
+                       _levelling(phone, columns, solved))
 
 
 def level_spread(ears: list[EarResponse]) -> float:
@@ -96,6 +100,26 @@ def _misfit(readings: Readings, columns: np.ndarray, solved: np.ndarray) -> floa
     played = np.any(readings.commands != 0, axis=1)
     added = np.linalg.norm(readings.commands[played] @ solved[1:]) / np.sqrt(max(int(played.sum()), 1))
     return float(left / max(added, 1e-12))
+
+
+def _levelling(readings: Readings, columns: np.ndarray, solved: np.ndarray) -> float:
+    """The share of each level change that the microphone's gain seems to undo, 0 for a fixed gain.
+
+    A gain that falls as the level rises shrinks whatever a test tone adds along the noise, and not
+    what it adds across it. To first order that puts a mirror image of each speaker's sound, turned
+    by twice the noise's phase, next to it: `bend` times, with `bend` = -share / (2 - share).
+    A quarter turn of the command turns the image the other way, which sets it apart from the path.
+    """
+    paths, bend = solved[1:], 0.0
+    noise = columns[:, 0] * solved[0]
+    twice = (noise / np.maximum(np.abs(noise), 1e-12)) ** 2
+    for _ in range(3):  # the image depends on the paths it helps to find
+        image = twice * np.conj(columns[:, 1:] @ paths)
+        real = np.block([[columns.real, -columns.imag], [columns.imag, columns.real]])
+        real = np.column_stack([real, np.concatenate([image.real, image.imag])])
+        found = np.linalg.lstsq(real, np.concatenate([readings.heard.real, readings.heard.imag]), rcond=None)[0]
+        paths, bend = found[1:3] + 1j * found[4:6], float(found[-1])
+    return -2.0 * bend / (1.0 - bend) if bend < 0.5 else -2.0
 
 
 def aim(ears: list[EarResponse], noise: complex, limit: float) -> np.ndarray:

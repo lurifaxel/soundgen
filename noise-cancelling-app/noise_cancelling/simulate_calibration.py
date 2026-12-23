@@ -54,6 +54,7 @@ class Trial:
     interval_sec: float = 0.6  # between corrections while following
     speakers_db: float = 0.0  # change in how loud the speakers play, a quarter into the following
     lost_samples: float = 0.0  # audio lost at that moment at 48 kHz, so that the speakers sound later
+    phone_agc: float = 0.0  # share of a level change that the phone's microphone gain undoes
 
 
 class _Room:
@@ -152,6 +153,7 @@ def run(trial: Trial, frequency_hz: float, rng: np.random.Generator) -> float:
         mac = np.array([room.reading(room.mac, t + trial.lag_sec, c) for t, c in zip(times, probe, strict=True)])
         phone = np.array([room.reading(room.phone[side], t, c) * np.exp(1j * clock_rate * t)
                           for t, c in zip(times, probe, strict=True)])
+        phone *= (np.abs(phone) / abs(room.phone[side][0])) ** -trial.phone_agc
         ears.append(measure_ear(Readings(times, phone, probe), mac, reference))
 
     start = times[-1] + MOVE_SEC
@@ -251,6 +253,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--second-offset-hz", type=float, default=0.02, help="its frequency against the first")
     parser.add_argument("--speakers-db", type=float, default=0.0, help="the volume changes while cancelling")
     parser.add_argument("--lost-samples", type=float, default=0.0, help="audio lost while cancelling, at 48 kHz")
+    parser.add_argument("--phone-agc", type=float, default=0.0, help="share of a level change the phone undoes")
     parser.add_argument("--probe", type=float, default=1.0, help="test tone, as a share of the noise")
     parser.add_argument("--headroom-db", type=float, default=15.0)
     parser.add_argument("--seed", type=int, default=1)
@@ -265,7 +268,7 @@ def main() -> None:
                     probe=args.probe, lag_sec=args.lag_sec, retune=not args.no_retune, repeats=args.repeats,
                     noise_moved_m=args.noise_moved_cm / 100.0, second_level=args.second_level,
                     second_offset_hz=args.second_offset_hz, speakers_db=args.speakers_db,
-                    lost_samples=args.lost_samples)
+                    lost_samples=args.lost_samples, phone_agc=args.phone_agc)
     results = ([compare_hum(trial, args.rooms, args.seed)] if args.hum
                else compare(trial, args.frequencies, args.rooms, args.seed))
     print(json.dumps(results, indent=2) if args.json else as_table(results))

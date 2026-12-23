@@ -23,6 +23,19 @@ separate clocks, so a phase the phone hears drifts away from what the speakers p
   pitch, and it never moves the pitch more than 1 Hz from the calibrated one. Without this, a
   noise that paused and came back was left twice as loud as with nothing playing, for good.
 
+## When the phone or the speakers change gain with the level
+
+A phone that levels its microphone while it is held at an ear answers each test tone differently,
+and the aim that comes out made the ears 8 to 11 dB louder in an
+[independent check](../experiments/2026-12-23_11-15_runaway_fix_check.md). `run_ears.py` now asks for
+Android's `voice_recognition` source, on which gain control is meant to be off. Each speaker's second
+test tone is also a quarter turn on: a fixed gain answers both alike, a level-dependent one does not,
+and from the difference `measure_ear` estimates what share of a level change the gain undoes. Over
+0.4, the hold is measured again, and after three such readings the run stops. In simulation with
+quiet readings this catches 95% of holds with 70% undone and 79% with 50%, and flags 1% of holds with
+a fixed gain. The check found 30% harmless; 4% of those are flagged. With noisier readings or weaker
+test tones it catches less, and the existing unsteady-reading check then asks for a new hold.
+
 ## When the speakers come to sound different
 
 The anti-tone is often 2 to 10 times louder than the noise at the MacBook microphone. A change in how

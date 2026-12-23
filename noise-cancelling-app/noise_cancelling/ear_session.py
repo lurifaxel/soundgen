@@ -19,7 +19,7 @@ import numpy as np
 
 from noise_cancelling.ear_rig import SETTLE_SEC, Rig
 from noise_cancelling.paths import APP_ROOT
-from noise_cancelling.phone.client import Phone
+from noise_cancelling.phone.client import STEADY_MIC, Phone
 from noise_cancelling.play.devices import resolve_input_device, resolve_output_device
 from noise_cancelling.play.mac_audio import SAMPLE_RATE, MacAudio
 from noise_cancelling.play.players import ToneSet
@@ -42,6 +42,9 @@ REFERENCE_SETTLE_SEC = 0.3
 FOLLOW_SETTLE_SEC = 0.3  # covers a sound round trip of up to about a quarter second
 FOLLOW_WINDOW_SEC = 0.3
 MAX_MISFIT = 0.3  # clean simulated readings stay under this nine times in ten
+MAX_LEVELLING = 0.4  # share of a level change undone by the phone's gain
+LEVELLED = "the phone's microphone seems to change its gain with the level"
+LEVELLED_TRIES = 3
 MAX_LEVEL_SPREAD = 0.1  # simulated: one source stays under it, and most second sources a tenth as strong do not
 MAX_CHECK_READINGS = 10  # more readings than planned, so as not to end halfway through a check
 MAX_PHONE_TONES = 8  # as many as the phone app reports
@@ -87,16 +90,28 @@ def learn_speakers(args, rig, tones: int) -> list[Reference]:
 
 
 def hold_at(args, rig, references: list[Reference], side: str, ask: Callable[[str], object]) -> list[EarResponse]:
-    """Measure one ear, and offer to do it again if the readings do not agree with each other."""
+    """Measure one ear, and offer to do it again if the readings do not agree with each other.
+
+    Unsteady readings can be kept. Readings that show a changing gain cannot: cancelling with
+    them can make the ears louder.
+    """
     ask(f"Hold the phone at your {side} ear, microphone by the ear, and press Enter.")
+    levelled = 0
     while True:
         responses = learn_ear(args, rig, references)
         worst = max(response.misfit for response in responses)
-        if worst <= MAX_MISFIT:
+        if max(response.levelling for response in responses) > MAX_LEVELLING:
+            levelled += 1
+            print(f"at the {side} ear, {LEVELLED}", flush=True)
+            if levelled >= LEVELLED_TRIES:
+                raise SystemExit(f"stopping: {LEVELLED}. Nothing was cancelled.")
+            ask("Hold still in a quiet moment and press Enter to measure again.")
+        elif worst <= MAX_MISFIT:
             return responses
-        print(f"the {side} ear readings are unsteady ({worst:.0%} unexplained)", flush=True)
-        if ask("Hold still in a quiet moment and press Enter to measure again, or type k to keep them.") == "k":
-            return responses
+        else:
+            print(f"the {side} ear readings are unsteady ({worst:.0%} unexplained)", flush=True)
+            if ask("Hold still in a quiet moment and press Enter to measure again, or type k to keep them.") == "k":
+                return responses
 
 
 def warn_if_unsteady(frequencies: list[float], ears: list[list[EarResponse]], report: dict) -> None:
@@ -240,7 +255,9 @@ def main(argv: list[str] | None = None) -> None:
     report: dict = {"config": {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()}}
     try:
         stream.start()
-        cancel_at_ears(args, Rig(mac, Phone(args.server_url, args.server_root)), report)
+        phone = Phone(args.server_url, args.server_root, STEADY_MIC)
+        phone.prepare()
+        cancel_at_ears(args, Rig(mac, phone), report)
     finally:
         stream.stop()
         stream.close()
