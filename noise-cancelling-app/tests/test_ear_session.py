@@ -130,6 +130,30 @@ def test_unsteady_readings_are_only_kept_when_the_user_says_so(capsys) -> None:
     assert len(asked) == 6
 
 
+def test_a_noise_that_does_not_hold_its_level_is_pointed_out(capsys) -> None:
+    rig, report = FakeRig(), {}
+    hear = rig.mac_tones
+
+    def beating(seconds: float):
+        phasors, time = hear(seconds)
+        return phasors * (1.0 + 0.3 * np.sin(0.2 * time)), time  # as with a second source
+
+    rig.mac_tones = beating
+
+    cancel_at_ears(parse_args(["--no-check"]), rig, report, ask=lambda prompt: rig.ask(prompt) or "k")
+
+    assert "rose and fell" in capsys.readouterr().out
+
+
+def test_one_steady_source_is_not_pointed_out(capsys) -> None:
+    rig, report = FakeRig(), {}
+
+    cancel_at_ears(parse_args(["--no-check"]), rig, report, ask=rig.ask)
+
+    assert "rose and fell" not in capsys.readouterr().out
+    assert max(report["level_spread"]) < 0.01
+
+
 def test_more_tones_than_the_phone_reports_are_refused_up_front() -> None:
     with pytest.raises(SystemExit):
         parse_args(["--max-tones", "9"])

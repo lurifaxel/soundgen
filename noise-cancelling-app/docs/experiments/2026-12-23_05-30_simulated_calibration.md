@@ -129,7 +129,19 @@ A second source of the same tone, there during the calibration too (`--second-le
 
 Two sources locked to one frequency, such as two hums from the mains, act as one. Two that each
 run at their own pitch, such as two fans, do not: one MacBook microphone cannot tell them apart.
-Nothing in the session detects a moved source. Calibrate again after moving it.
+A second source can be noticed during the calibration, because one source keeps its level at the
+MacBook microphone. Over the silent windows of both ear holds, at 200 Hz in 80 rooms:
+
+| Condition | Level rose and fell by (median) | Rooms over 10% |
+| --- | --- | --- |
+| One source | 2% | 0% |
+| One source, 3% noise per reading | 5% | 1% |
+| One source straying 10 mHz per second | 2% | 0% |
+| Second source a tenth as strong | 19% | 85% |
+| Second source 0.3 as strong | 54% | 99% |
+
+The session warns above 10%. It does not notice a source that moved afterwards. Calibrate again
+after moving it.
 
 ## Decision
 - `promote`
