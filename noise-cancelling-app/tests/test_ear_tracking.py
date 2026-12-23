@@ -9,6 +9,7 @@ from noise_cancelling.see import face
 from noise_cancelling.see.calibrate import calibrate, distance_to_eyes
 from noise_cancelling.see.camera import Camera, Mount
 from noise_cancelling.see.pose import FACING_THE_CAMERA, Viewer, find_ears
+from noise_cancelling.see.track import track
 from noise_cancelling.simulate_tracking import Spread, error_budget
 
 
@@ -82,3 +83,28 @@ def test_with_nothing_unknown_the_simulated_error_is_nil():
     results = error_budget(3, nothing_unknown)
 
     assert max(r["nine_in_ten_cm"] for r in results if not r["lid_angle_known"]) < 0.2
+
+
+def test_tracking_learns_the_face_from_the_first_frames_and_reports_every_frame():
+    person = Viewer(face_scale=1.08)
+    pixels, truth = seen(person, (0.0, -0.55, 0.3))
+    frames = [(i / 30, None if i == 3 else pixels) for i in range(20)]
+
+    sightings = list(track(frames, Viewer(), distance_m=distance_to_eyes(pixels, person)))
+
+    assert [s.time_sec for s in sightings] == [t for t, _ in frames]
+    assert sightings[3].ears is None
+    assert sightings[0].ears.center() == pytest.approx(truth.mean(axis=0), abs=0.002)
+
+
+def test_points_that_are_not_a_face_are_reported_as_no_face():
+    scrambled = seen(Viewer(), (0.0, -0.55, 0.3))[0][::-1]
+
+    (sighting,) = track([(0.0, scrambled)], Viewer())
+
+    assert sighting.ears is None
+
+
+def test_calibration_without_a_face_says_so():
+    with pytest.raises(ValueError, match="calibration needs"):
+        list(track([(0.0, None)], Viewer(), distance_m=0.7))

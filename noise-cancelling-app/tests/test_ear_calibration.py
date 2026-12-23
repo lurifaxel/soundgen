@@ -1,7 +1,10 @@
 import numpy as np
 import pytest
 
+from noise_cancelling import simulate_calibration
+from noise_cancelling.room.speaker import loudest_command
 from noise_cancelling.simulate_calibration import Trial, compare
+from noise_cancelling.simulate_ears import Scene
 from noise_cancelling.solve.ear_aim import Readings, Reference, aim, measure_ear, measure_reference
 from noise_cancelling.solve.ear_follow import EarFollower
 
@@ -82,3 +85,18 @@ def test_calibrating_quiets_both_ears_in_simulated_rooms() -> None:
     result = compare(Trial(follow_sec=20.0), [200.0], rooms=10)[0]
 
     assert result["median_db"] > 10.0
+
+
+def test_simulated_test_tones_stay_within_what_the_speakers_can_play(monkeypatch) -> None:
+    played = []
+    reading = simulate_calibration._Room.reading
+
+    def noted(room, place, time_sec, commands):
+        played.append(np.abs(commands).max())
+        return reading(room, place, time_sec, commands)
+
+    monkeypatch.setattr(simulate_calibration._Room, "reading", noted)
+
+    compare(Trial(scene=Scene(headroom_db=-10.0), follow_sec=4.0), [200.0], rooms=1)
+
+    assert max(played) <= loudest_command(200.0, -10.0) + 1e-9  # the same at any tone above 130 Hz

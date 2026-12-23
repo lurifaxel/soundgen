@@ -84,7 +84,8 @@ class _Room:
 def run(trial: Trial, frequency_hz: float, rng: np.random.Generator) -> float:
     """Decibels gained at the true ears once the phone is gone, for one room and noise."""
     room = _Room(trial, frequency_hz, rng)
-    probe = trial.probe * np.array(TURNS, dtype=complex)
+    limit = loudest_command(frequency_hz, trial.scene.headroom_db)
+    probe = min(trial.probe, limit) * np.array(TURNS, dtype=complex)  # test tones have the same ceiling
     turns = len(TURNS)
     times = WINDOW_SEC * (np.arange(turns) + 0.5)
     reference = measure_reference(Readings(
@@ -102,7 +103,6 @@ def run(trial: Trial, frequency_hz: float, rng: np.random.Generator) -> float:
     start = times[-1] + MOVE_SEC
     quiet = np.zeros(2, dtype=complex)
     noise_now = room.reading(room.mac, start, quiet)
-    limit = loudest_command(frequency_hz, trial.scene.headroom_db)
     follower = EarFollower(reference, aim(ears, noise_now, limit), limit)
     return _follow(room, follower, start)
 

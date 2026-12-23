@@ -53,7 +53,7 @@ Median dB with one condition changed:
 | 5% noise per reading | 8.7 | 7.8 | 6.4 |
 | Noise strays 10 mHz per second | 10.0 | 13.0 | 8.7 |
 | Test tones 0.3 times the noise | 10.0 | 9.9 | 7.7 |
-| Noise 10 dB louder (`--headroom-db 5`) | 3.1 | 8.5 | 4.3 |
+| Noise 10 dB louder (`--headroom-db 5`), test tones limited to match | 3.1 | 8.5 | 4.3 |
 | Another seed | 12.4 | 15.1 | 9.3 |
 
 ## Decision

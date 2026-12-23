@@ -42,6 +42,8 @@ Start at [`session.py`](../noise_cancelling/session.py): `cancel_noise` is the w
 | `room/` | The made-up room for both: a head, echoes and how loud the MacBook can play. |
 | `solve/ear_aim.py`, `solve/ear_follow.py` | Aim at the ears after a calibration. Not yet part of a session. |
 | `simulate_calibration.py` | That calibration and what follows, in the made-up room. |
+| `see/` | Where the listener's ears are, from the camera. `see/track.py` runs it on a video. Not yet used by a session. |
+| `simulate_tracking.py` | How far off those ear positions are, for people unlike the model face. |
 
 ## Two ideas to hold on to
 
