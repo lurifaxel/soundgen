@@ -64,11 +64,11 @@ What remains:
   phase flips, up to 10 dB if they become 12 dB louder.
 - Paths that keep changing fast (half a turn, or 50%, within a minute) can leave the ears up to about 6 dB louder for
   up to about 13 s before it notices. Over ten minutes instead of one, it lasted three readings at most.
-- A steady tone whose pitch jumps at once to more than about 0.8 Hz from the calibrated one looks, to
-  corrections 0.6 s apart, like a shift the other way. The follower then settles on the wrong pitch and the
-  ears stay about 6 dB louder, without saying so (in simulation, 0.9 and 1.2 Hz jumps). A slow change
-  up to 1 Hz is followed. Fixing this needs a pitch estimate that does not depend on the gap between
-  corrections.
+- Corrections 0.6 s apart cannot by themselves tell pitches 1.7 Hz apart. The follower therefore also
+  reads the last 0.1 s of each window, and takes the pitch from how fast the noise turned within it to
+  decide how many whole turns passed between corrections
+  ([figures](../experiments/2026-12-23_12-45_sudden_pitch_jump.md)). A pitch more than 1 Hz from the
+  calibrated one is still not followed: the ears gain about nothing there.
 - It only knows what the MacBook microphone hears. If the head or the noise source moves, or the ears were measured
   badly, the ears can get louder and nothing here notices.
 - It corrects how the microphone hears the speakers, not the aim. After a change it goes on with (under

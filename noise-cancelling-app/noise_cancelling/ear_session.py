@@ -41,6 +41,7 @@ from noise_cancelling.solve.ear_follow import EarFollower
 REFERENCE_SETTLE_SEC = 0.3
 FOLLOW_SETTLE_SEC = 0.3  # covers a sound round trip of up to about a quarter second
 FOLLOW_WINDOW_SEC = 0.3
+FOLLOW_LATE_SEC = 0.1  # the end of that window, to see how fast the noise turns within it
 MAX_MISFIT = 0.3  # clean simulated readings stay under this nine times in ten
 MAX_LEVELLING = 0.4  # share of a level change undone by the phone's gain
 LEVELLED = "the phone's microphone seems to change its gain with the level"
@@ -181,8 +182,9 @@ def follow(rig, followers: list[EarFollower], seconds: float,
             return
         rig.sleep(FOLLOW_SETTLE_SEC + FOLLOW_WINDOW_SEC)
         heard, at = rig.mac_tones(FOLLOW_WINDOW_SEC)
-        for follower, phasor in zip(followers, heard, strict=True):
-            follower.update(at, phasor)
+        late, late_at = rig.mac_tones(FOLLOW_LATE_SEC)
+        for follower, phasor, end in zip(followers, heard, late, strict=True):
+            follower.update(at, phasor, (late_at, end))
         _stop_all_if_lost(followers)
         reaim(followers)
         _resume(rig, followers)
