@@ -3,6 +3,12 @@
 One guided run that tries cancelling at both ears and saves what is needed to work on it
 afterwards without the hardware. About ten minutes. Not yet tried on hardware.
 
+> **Wait before running this on real speakers.** In simulation the anti-tones can still grow
+> instead of settling. This applies to `scripts/first_run.py` and `scripts/run_ears.py`, until a fix
+> is merged and both have been checked again in simulation, and this notice is removed.
+> `--rehearse` and the [ruler check](experiments/2026-12-23_07-35_ruler_check.md) play nothing
+> and are fine.
+
 ## Before
 
 1. Set up as in the [runbook](runbook.md#before-every-run). It must end with `"ok": true`.
@@ -71,6 +77,22 @@ python scripts/first_run.py --rehearse --fault "phone not moved"
 `python -m pytest tests/test_dry_run.py` goes further: it runs the real command in real time with a
 fake desk in place of the sound devices and the phone app. Run it after changing the session, the
 audio or the phone server, and before a day on the hardware.
+
+## What the first session should find out
+
+In this order, because each depends on the ones before. Stop and fix at the first one that fails.
+
+| # | Question | Where to look |
+| --- | --- | --- |
+| 1 | How far off is the camera on a real face? | the [ruler check](experiments/2026-12-23_07-35_ruler_check.md), no sound needed |
+| 2 | Is audio lost, and how long is the delay? | `audio_problems` in `report.json`, the `audio_latency` event |
+| 3 | Do the speakers stay the same when played louder, and over the run? | `speaker_level_change`, `speaker_change` |
+| 4 | How steady are the noise and the readings? | `mac_scatter`, `noise_change`, each ear's `misfit` |
+| 5 | How much quieter is each ear, head still? | `ears`, and `command_share_of_limit` (1 means the speaker cap held it back) |
+| 6 | Does re-aiming help when the head moves? | a second run with `--positions 5`: `ears_moved` |
+
+Keep every session folder, also from runs that stopped. They are what the next round of work
+without hardware starts from.
 
 ## What is saved
 
