@@ -51,7 +51,7 @@ class Trial:
     noise_moved_m: float = 0.0  # how far the noise source moved after the calibration
     second_level: float = 0.0  # a second source of the tone, as a share of the first
     second_offset_hz: float = 0.02  # how far its frequency is from the first's
-    interval_sec: float = 0.4  # between corrections while following
+    interval_sec: float = 0.6  # between corrections while following
 
 
 class _Room:

@@ -39,7 +39,7 @@ from noise_cancelling.solve.ear_follow import EarFollower
 # The MacBook hears its own speakers at once, so it switches and corrects quickly. A short wait
 # lets a changed test tone's echoes settle; a correction changes the sound only a little.
 REFERENCE_SETTLE_SEC = 0.3
-FOLLOW_SETTLE_SEC = 0.1
+FOLLOW_SETTLE_SEC = 0.3  # covers a sound round trip of up to about a quarter second
 FOLLOW_WINDOW_SEC = 0.3
 MAX_MISFIT = 0.3  # clean simulated readings stay under this nine times in ten
 MAX_LEVEL_SPREAD = 0.1  # simulated: one source stays under it, and most second sources a tenth as strong do not
@@ -187,7 +187,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--max-tones", type=int, default=5, choices=range(1, MAX_PHONE_TONES + 1))
     parser.add_argument("--probe-amplitude", type=float, default=0.02, help="level of each test tone")
-    parser.add_argument("--max-anti-amplitude", type=float, default=0.12)
+    parser.add_argument("--max-anti-amplitude", type=float, default=0.06,
+                        help="per tone; the MacBook speakers seem to compress above this")
     parser.add_argument("--window-sec", type=float, default=0.4, help="length of each MacBook test reading")
     parser.add_argument("--listen-sec", type=float, default=3.0, help="used to find the tone")
     parser.add_argument("--hold-sec", type=float, default=30.0, help="how long to cancel, before and after the check")
