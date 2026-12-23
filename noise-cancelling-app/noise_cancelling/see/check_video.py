@@ -76,14 +76,16 @@ def _distance_to_eyes_m(ears_middle: np.ndarray, mount: Mount) -> float:
 
 
 def _summary(sightings: list[Sighting], truth: np.ndarray) -> dict[str, object]:
+    measured = [s for s in sightings if not s.calibrating]
     seen = [i for i, s in enumerate(sightings) if s.ears is not None]
     off = 100.0 * np.abs(np.array([(sightings[i].ears.left, sightings[i].ears.right) for i in seen]) - truth[seen])
     distance = np.linalg.norm(off, axis=2)
-    moved = np.array([m for _, m in since_start(sightings) if m is not None])
-    moved_off = np.linalg.norm(100.0 * (moved - (truth[seen] - truth[0])), axis=2)  # it starts still
+    moved = {i: m for i, (_, m) in enumerate(since_start(sightings)) if m is not None}
+    moved_truth = truth[list(moved)] - truth[0]  # it starts still
+    moved_off = np.linalg.norm(100.0 * (np.array(list(moved.values())) - moved_truth), axis=2)
     across, depth, up = (round(float(np.median(off[..., axis])), 1) for axis in range(3))
     return {
-        "frames": len(sightings),
+        "frames": len(measured),  # those after calibration
         "face_found": len(seen),
         "median_cm": round(float(np.median(distance)), 1),
         "nine_in_ten_cm": round(float(np.percentile(distance, 90)), 1),

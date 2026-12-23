@@ -8,8 +8,8 @@ no frame is saved. The start is where the ears were over the first frames with a
 movement: it is far more exact than the place, because what the camera gets wrong about a person
 stays much the same and cancels.
 
-With `--distance-cm` (camera to the bridge of the nose), the face size is learned from the first
-frames. Sit still and face the screen for the first moment in any case. The video must not be mirrored.
+Sit still and face the screen for the first moment: the start is found then, and with
+`--distance-cm` (camera to the bridge of the nose) the face size before it. The video must not be mirrored.
 """
 
 from __future__ import annotations
@@ -34,6 +34,7 @@ MAX_MISFIT_PX = 8.0  # worse than this, the face points do not look like a face
 class Sighting:
     time_sec: float
     ears: Ears | None
+    calibrating: bool = False  # a face was seen, but its size is still being learned
 
 
 def main() -> None:
@@ -53,20 +54,22 @@ def main() -> None:
 
 def track(points: Iterable[tuple[float, np.ndarray | None]], viewer: Viewer, pupil_distance_m: float | None = None,
           distance_m: float | None = None) -> Iterator[Sighting]:
-    """Ears for each frame's face points. Frames used for calibration are reported after it."""
-    held: list[tuple[float, np.ndarray | None]] = []
+    """Ears for each frame's face points, one sighting per frame as it comes.
+
+    While the face is being calibrated, sightings have no ears.
+    """
+    usable: list[np.ndarray] = []
     calibrated = pupil_distance_m is None and distance_m is None
     for time_sec, pixels in points:
         if calibrated:
             yield _sight(time_sec, pixels, viewer)
             continue
-        held.append((time_sec, pixels))
-        usable = [p for _, p in held if p is not None]
-        if len(usable) < START_FRAMES:
-            continue
-        viewer = calibrate(np.median(usable, axis=0), viewer, pupil_distance_m, distance_m)
-        calibrated = True
-        yield from (_sight(t, p, viewer) for t, p in held)
+        yield Sighting(time_sec, None, calibrating=pixels is not None)
+        if pixels is not None:
+            usable.append(pixels)
+        if len(usable) == START_FRAMES:
+            viewer = calibrate(np.median(usable, axis=0), viewer, pupil_distance_m, distance_m)
+            calibrated = True
     if not calibrated:
         raise ValueError(f"calibration needs {START_FRAMES} frames with a face")
 
@@ -74,21 +77,16 @@ def track(points: Iterable[tuple[float, np.ndarray | None]], viewer: Viewer, pup
 def since_start(sightings: Iterable[Sighting]) -> Iterator[tuple[Sighting, np.ndarray | None]]:
     """Each sighting with how far the left and right ear are from where they started (2x3, metres).
 
-    Frames used to find the start are reported after it.
+    There is no movement until the start has been found, from the first sightings with ears.
     """
-    held: list[Sighting] = []
+    seen: list[tuple[np.ndarray, np.ndarray]] = []
     start = None
     for sighting in sightings:
-        if start is not None:
-            yield sighting, _moved(sighting, start)
-            continue
-        held.append(sighting)
-        seen = [(s.ears.left, s.ears.right) for s in held if s.ears is not None]
-        if len(seen) == START_FRAMES:
-            start = np.median(seen, axis=0)
-            yield from ((s, _moved(s, start)) for s in held)
-    if start is None:  # too short to have a start
-        yield from ((s, None) for s in held)
+        if start is None and sighting.ears is not None:
+            seen.append((sighting.ears.left, sighting.ears.right))
+            if len(seen) == START_FRAMES:
+                start = np.median(seen, axis=0)
+        yield sighting, None if start is None else _moved(sighting, start)
 
 
 def _moved(sighting: Sighting, start: np.ndarray) -> np.ndarray | None:
@@ -99,6 +97,8 @@ def _moved(sighting: Sighting, start: np.ndarray) -> np.ndarray | None:
 
 def as_record(sighting: Sighting, moved: np.ndarray | None = None) -> dict[str, object]:
     ears = sighting.ears
+    if sighting.calibrating:
+        return {"time_sec": round(sighting.time_sec, 3), "face": True, "calibrating": True}
     if ears is None:
         return {"time_sec": round(sighting.time_sec, 3), "face": False}
     record = {

@@ -60,7 +60,7 @@ def errors_at(poses: list[tuple[np.ndarray, np.ndarray]], calibration: str, lid_
     """
     spread = Spread(lid_deg=LID_ANGLE_READ_DEG) if lid_known else Spread()
     person, camera, mount, straight = _random_setup(spread, rng)
-    viewer = _calibrated(straight, calibration, person, spread, rng)
+    viewer = _calibrated(straight, mount, calibration, person, spread, rng)
     return np.array([_error(_view(person, camera, mount, *pose, spread, rng), viewer) for pose in poses])
 
 
@@ -96,7 +96,8 @@ def _summaries(cases: int, spread: Spread, seed: int, lid_known: bool) -> list[d
 def _one_case(spread: Spread, rng: np.random.Generator) -> np.ndarray:
     person, camera, mount, straight = _random_setup(spread, rng)
     seen = _view(person, camera, mount, *_random_pose(rng), spread, rng)
-    return np.array([_error(seen, _calibrated(straight, mode, person, spread, rng)) for mode in CALIBRATIONS])
+    return np.array([_error(seen, _calibrated(straight, mount, mode, person, spread, rng))
+                     for mode in CALIBRATIONS])
 
 
 def _random_setup(spread: Spread, rng: np.random.Generator):
@@ -108,13 +109,13 @@ def _random_setup(spread: Spread, rng: np.random.Generator):
     return person, camera, mount, straight
 
 
-def _calibrated(straight, mode: str, person: Person, spread: Spread, rng: np.random.Generator) -> Viewer:
+def _calibrated(straight, mount: Mount, mode: str, person: Person, spread: Spread, rng: np.random.Generator) -> Viewer:
     """The viewer the tracker ends up with when calibrated as `mode` says."""
     pixels, ears = straight
     pupils = face.eye_distance(person.points) if mode in ("pupil distance", "both") else None
     distance = None
     if mode in ("distance once", "both"):
-        distance = _camera_distance(person, ears) + spread.tape_m * rng.standard_normal()
+        distance = _camera_distance(person, ears, mount) + spread.tape_m * rng.standard_normal()
     return replace(calibrate(pixels, Viewer(), pupils, distance), mount=Mount())
 
 
@@ -125,12 +126,12 @@ def _error(seen, viewer: Viewer) -> np.ndarray:
     return np.array([ears.left, ears.right]) - truth
 
 
-def _camera_distance(person: Person, ears_in_mac: np.ndarray) -> float:
-    """From the camera to between the eyes, for a head facing the screen."""
+def _camera_distance(person: Person, ears_in_mac: np.ndarray, mount: Mount) -> float:
+    """From the camera, wherever it really is, to between the eyes of a head facing the screen."""
     right, left = face.eye_midpoints(person.points)
     from_ears = (right + left) / 2.0 - person.ears.mean(axis=0)
     eyes = ears_in_mac.mean(axis=0) + np.array([-from_ears[0], from_ears[2], from_ears[1]])
-    return float(np.linalg.norm(eyes - Mount().position()))
+    return float(np.linalg.norm(eyes - mount.position()))
 
 
 def _random_person(spread: Spread, rng: np.random.Generator) -> Person:

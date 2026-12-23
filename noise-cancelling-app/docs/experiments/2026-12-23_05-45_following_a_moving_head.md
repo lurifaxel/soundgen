@@ -37,10 +37,10 @@ At 300 Hz.
 
 | Moved | Not following | Camera's place | Camera's movement | Camera's movement, uncalibrated | Exactly |
 | --- | --- | --- | --- | --- | --- |
-| 0 cm | 32.4 | 15.9 | 20.4 | 21.0 | 32.4 |
-| 5 cm | 9.6 | 16.0 | 20.4 | 19.4 | 28.1 |
-| 10 cm | 6.0 | 16.3 | 21.4 | 18.8 | 26.9 |
-| 20 cm | 2.2 | 15.8 | 20.3 | 16.2 | 23.5 |
+| 0 cm | 32.4 | 15.3 | 20.4 | 21.0 | 32.4 |
+| 5 cm | 9.6 | 16.7 | 20.4 | 19.4 | 28.1 |
+| 10 cm | 6.0 | 16.3 | 21.5 | 18.8 | 26.9 |
+| 20 cm | 2.2 | 15.7 | 20.5 | 16.2 | 23.5 |
 
 Camera's place, uncalibrated: 8 to 9 dB at every distance.
 
@@ -49,10 +49,10 @@ Gain from following the movement over not following, calibrated:
 | Moved | 150 Hz | 200 Hz | 300 Hz | 500 Hz |
 | --- | --- | --- | --- | --- |
 | 5 cm | 5.2 | 11.5 | 10.8 | 13.9 |
-| 10 cm | 8.1 | 12.6 | 15.4 | 16.2 |
-| 20 cm | 11.7 | 17.5 | 18.1 | 17.1 |
+| 10 cm | 8.1 | 12.5 | 15.5 | 15.3 |
+| 20 cm | 11.7 | 17.6 | 18.3 | 17.5 |
 
-Another seed (`--seed 2`) gave 10.7, 15.5 and 15.9 dB at 300 Hz for 5, 10 and 20 cm.
+Another seed (`--seed 2`) gave 10.7, 15.4 and 15.7 dB at 300 Hz for 5, 10 and 20 cm.
 
 ## Decision
 - `promote`
@@ -68,9 +68,9 @@ while the camera sees less than the dead zone. Median in dB at 200 Hz (300 Hz):
 
 | Moved | Follow always | Dead zone 2 cm | 3 cm | 4 cm | 6 cm |
 | --- | --- | --- | --- | --- | --- |
-| 0 cm | 25.7 (20.7) | 29.1 (21.2) | 29.1 (21.2) | 29.1 (21.2) | 29.1 (21.2) |
-| 2 cm | 25.3 (18.0) | 24.3 (17.5) | 20.2 (16.4) | 17.6 (14.1) | 16.7 (13.2) |
-| 4 cm | 24.3 (19.8) | 24.3 (19.8) | 24.3 (19.8) | 21.9 (19.3) | 16.0 (12.3) |
+| 0 cm | 25.6 (20.7) | 29.1 (21.2) | 29.1 (21.2) | 29.1 (21.2) | 29.1 (21.2) |
+| 2 cm | 25.3 (18.0) | 24.3 (17.5) | 20.2 (16.3) | 17.6 (14.1) | 16.7 (13.2) |
+| 4 cm | 24.3 (19.7) | 24.3 (19.7) | 24.3 (19.7) | 21.9 (19.3) | 16.0 (12.3) |
 
 A dead zone helps only a head that has not moved at all, and costs more than it gives from 2 cm on.
 So follow always. (These 60 cases are not those of the table above, so the 0 cm figures differ.)
