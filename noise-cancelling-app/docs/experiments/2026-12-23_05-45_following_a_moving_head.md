@@ -60,11 +60,23 @@ Another seed (`--seed 2`) gave 10.7, 15.5 and 15.9 dB at 300 Hz for 5, 10 and 20
 ## Conclusion
 Following passes the 3 dB bar from 5 cm of movement. Follow the camera's **movement** from where
 the anti-noise was set up, not its absolute place: what the camera gets wrong about this person
-stays much the same and cancels. That works without any calibration. Before the head has moved,
-following costs some reduction, so small movements are best ignored.
+stays much the same and cancels. That works without any calibration.
+
+## A dead zone does not pay
+Would it help to ignore small movements? Same setup, 60 cases, calibrated; the aim stays at the start
+while the camera sees less than the dead zone. Median in dB at 200 Hz (300 Hz):
+
+| Moved | Follow always | Dead zone 2 cm | 3 cm | 4 cm | 6 cm |
+| --- | --- | --- | --- | --- | --- |
+| 0 cm | 25.7 (20.7) | 29.1 (21.2) | 29.1 (21.2) | 29.1 (21.2) | 29.1 (21.2) |
+| 2 cm | 25.3 (18.0) | 24.3 (17.5) | 20.2 (16.4) | 17.6 (14.1) | 16.7 (13.2) |
+| 4 cm | 24.3 (19.8) | 24.3 (19.8) | 24.3 (19.8) | 21.9 (19.3) | 16.0 (12.3) |
+
+A dead zone helps only a head that has not moved at all, and costs more than it gives from 2 cm on.
+So follow always. (These 60 cases are not those of the table above, so the 0 cm figures differ.)
 
 ## Next Step
-Try a threshold for how far the head must move before the aim does. With hardware: compare the
+With hardware: compare the
 camera's reported movement with a ruler.
 
 ## Notes

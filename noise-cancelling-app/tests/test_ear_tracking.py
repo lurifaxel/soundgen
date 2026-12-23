@@ -9,7 +9,7 @@ from noise_cancelling.see import face
 from noise_cancelling.see.calibrate import calibrate, distance_to_eyes
 from noise_cancelling.see.camera import Camera, Mount
 from noise_cancelling.see.pose import FACING_THE_CAMERA, Viewer, find_ears
-from noise_cancelling.see.track import track
+from noise_cancelling.see.track import as_record, since_start, track
 from noise_cancelling.simulate_tracking import Spread, error_budget
 
 
@@ -108,3 +108,27 @@ def test_points_that_are_not_a_face_are_reported_as_no_face():
 def test_calibration_without_a_face_says_so():
     with pytest.raises(ValueError, match="calibration needs"):
         list(track([(0.0, None)], Viewer(), distance_m=0.7))
+
+
+def test_movement_is_counted_from_where_the_ears_started_even_for_an_unknown_face():
+    person = Viewer(face_scale=1.08)
+    still, start_truth = seen(person, (0.0, -0.55, 0.3))
+    shifted, truth = seen(person, (0.08, -0.55, 0.3))
+    frames = [(i / 30, still if i < 15 else shifted) for i in range(20)]
+
+    moved = [as_record(s, m) for s, m in since_start(track(frames, Viewer()))]
+
+    assert len(moved) == 20
+    assert moved[0]["moved_left"] == pytest.approx((0.0, 0.0, 0.0), abs=1e-4)
+    place_error = np.linalg.norm(moved[-1]["left"] - truth[0])
+    movement_error = np.linalg.norm(moved[-1]["moved_left"] - (truth[0] - start_truth[0]))
+    assert movement_error < 0.015 < 0.03 < place_error
+
+
+def test_a_video_too_short_for_a_start_still_reports_its_frames():
+    pixels, _ = seen(Viewer(), (0.0, -0.55, 0.3))
+
+    reported = list(since_start(track([(0.0, pixels)], Viewer())))
+
+    assert len(reported) == 1
+    assert reported[0][1] is None

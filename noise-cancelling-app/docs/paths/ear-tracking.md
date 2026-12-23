@@ -57,6 +57,8 @@ lid angle is known. It is not shown on a real face.
 anti-noise was set up, moved by as much as the camera saw the ears move. The camera's lasting
 errors then cancel, and no calibration is needed. At 300 Hz, with the head 10 cm from where it
 started, that gave 21 dB (19 dB uncalibrated) against 6 dB for not following. These are upper limits.
+`see/track.py` reports this movement as `moved_left` and `moved_right`. On drawn video it was off
+by about 2 cm in the median frame, with or without calibration.
 
 ```bash
 pip install -r requirements-camera.txt
