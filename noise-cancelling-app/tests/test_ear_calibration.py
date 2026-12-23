@@ -130,3 +130,21 @@ def test_a_whole_hum_gets_quieter_at_both_ears() -> None:
     result = compare_hum(Trial(follow_sec=10.0), rooms=4)
 
     assert result["median_db"] > 6.0
+
+
+def test_a_noise_that_stops_and_returns_is_cancelled_again() -> None:
+    reference, ears = _calibrate()
+    follower = EarFollower(reference, aim(ears, NOISE_AT_MAC, 10.0), 10.0)
+    rng = np.random.default_rng(2)
+    for step in range(600):
+        time = 100.0 + 0.4 * step
+        noise = NOISE_AT_MAC * np.exp(1j * DRIFT * time) * (0.0 if 100 <= step < 300 else 1.0)
+        hiss = 0.005 * complex(*rng.normal(size=2))
+        follower.update(time, noise + follower.commands(time) @ SPEAKERS_AT_MAC + hiss)
+        if step == 299:
+            assert np.abs(follower.commands(time)).max() < 0.05 * np.abs(aim(ears, NOISE_AT_MAC, 10.0)).max()
+
+    between = time + 0.2  # a wrong pitch can look right at the readings and wrong between them
+    at_ears = NOISE_AT_EARS * np.exp(1j * DRIFT * between) + SPEAKERS_AT_EARS @ follower.commands(between)
+
+    assert np.linalg.norm(at_ears) < 0.1 * np.linalg.norm(NOISE_AT_EARS)

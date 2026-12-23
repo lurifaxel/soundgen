@@ -18,6 +18,9 @@ separate clocks, so a phase the phone hears drifts away from what the speakers p
   MacBook microphone. `solve/ear_follow.py` follows the noise from there.
 - The follower limits its own commands, so that it subtracts what was really played. Clipping
   them elsewhere made it run away.
+- When the noise falls to under 0.3 of its level at the start, the follower stops adjusting the
+  pitch, and it never moves the pitch more than 1 Hz from the calibrated one. Without this, a
+  noise that paused and came back was left twice as loud as with nothing playing, for good.
 
 ## Consequences
 
