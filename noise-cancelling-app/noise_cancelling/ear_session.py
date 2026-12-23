@@ -22,11 +22,11 @@ from noise_cancelling.phone.client import Phone
 from noise_cancelling.play.devices import resolve_input_device, resolve_output_device
 from noise_cancelling.play.mac_audio import SAMPLE_RATE, MacAudio
 from noise_cancelling.play.players import ToneSet
-from noise_cancelling.solve.ear_aim import EarResponse, Readings, Reference, aim, measure_ear, measure_reference
+from noise_cancelling.solve.ear_aim import TURNS, EarResponse, Readings, Reference, aim, measure_ear, measure_reference
 from noise_cancelling.solve.ear_follow import EarFollower
 
-TURNS = ((0, 0), (1, 0), (0, 1), (0, 0))  # which speakers play in each window of a measurement
 FOLLOW_WINDOW_SEC = 0.5
+MAX_PHONE_TONES = 8  # as many as the phone app reports
 
 
 def cancel_at_ears(args, rig, report: dict, ask: Callable[[str], object] = input) -> None:
@@ -130,7 +130,7 @@ def _resume(rig, followers: list[EarFollower]) -> None:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--max-tones", type=int, default=5)
+    parser.add_argument("--max-tones", type=int, default=5, choices=range(1, MAX_PHONE_TONES + 1))
     parser.add_argument("--probe-amplitude", type=float, default=0.02, help="level of each test tone")
     parser.add_argument("--max-anti-amplitude", type=float, default=0.12)
     parser.add_argument("--window-sec", type=float, default=1.0, help="length of each MacBook test reading")

@@ -76,6 +76,11 @@ def test_a_noise_that_grows_never_pushes_the_speakers_past_their_limit() -> None
     assert max(played) == pytest.approx(0.05)
 
 
+def test_more_tones_than_the_phone_reports_are_refused_up_front() -> None:
+    with pytest.raises(SystemExit):
+        parse_args(["--max-tones", "9"])
+
+
 def test_the_mac_microphone_reads_a_tone_on_the_stream_clock() -> None:
     mac = MacAudio(ToneSet(SAMPLE_RATE, 1))
     time = np.arange(SAMPLE_RATE) / SAMPLE_RATE

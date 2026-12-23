@@ -24,11 +24,10 @@ from noise_cancelling.room.echoes import sound_at
 from noise_cancelling.room.head import HEAD_RADIUS, Head
 from noise_cancelling.room.speaker import loudest_command
 from noise_cancelling.simulate_ears import Scene, moved, noise_position, random_room, summarize
-from noise_cancelling.solve.ear_aim import Readings, aim, measure_ear, measure_reference
+from noise_cancelling.solve.ear_aim import TURNS, Readings, aim, measure_ear, measure_reference
 from noise_cancelling.solve.ear_follow import EarFollower
 
 MAC_MICROPHONE = (1.95, 1.75, 0.92)  # beside the left speaker
-TURNS = ((0, 0), (1, 0), (0, 1), (0, 0))  # which speakers play in each window of a measurement
 WINDOW_SEC = 2.0  # one turn, the change-over included
 MOVE_SEC = 8.0  # to move the phone to the other ear
 HUM = ((100.0, 1.0), (200.0, 0.7), (300.0, 0.5), (400.0, 0.35), (500.0, 0.25))  # as in make_hum_wav.py
@@ -154,11 +153,16 @@ def compare_hum(trial: Trial, rooms: int = 100, seed: int = 1) -> dict[str, obje
     levels = np.array([level for _, level in HUM]) ** 2
     values = []
     for room in range(rooms):
-        left = [10.0 ** (-run(replace(trial, offset_hz=trial.offset_hz * k, wander_hz=trial.wander_hz * k),
-                              frequency_hz, np.random.default_rng([seed, room])) / 10.0)
-                for k, (frequency_hz, _) in enumerate(HUM, start=1)]
+        left = [10.0 ** (-run(_harmonic(trial, k, level), frequency_hz, np.random.default_rng([seed, room])) / 10.0)
+                for k, (frequency_hz, level) in enumerate(HUM, start=1)]
         values.append(-10.0 * math.log10(float(np.dot(levels, left) / levels.sum())))
     return summarize(HUM[0][0], "hum", np.array(values))
+
+
+def _harmonic(trial: Trial, number: int, level: float) -> Trial:
+    """One tone of the hum. A weaker tone leaves the speakers more room, as the ceiling is the same."""
+    scene = replace(trial.scene, headroom_db=trial.scene.headroom_db - 20.0 * math.log10(level))
+    return replace(trial, scene=scene, offset_hz=trial.offset_hz * number, wander_hz=trial.wander_hz * number)
 
 
 def as_table(results: list[dict[str, object]]) -> str:
