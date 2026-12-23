@@ -21,6 +21,7 @@ from noise_cancelling.ear_session import (
     learn_speakers,
     start_following,
     tune_in,
+    warn_if_unsteady,
 )
 from noise_cancelling.first_run.checks import PATH_CHANGE, Runaway, RunawayGuard, louder_test, path_change
 from noise_cancelling.first_run.session_log import SessionLog
@@ -138,6 +139,7 @@ def _steps(session: Session, report: dict) -> None:
                      "different from expected. Lower the Mac's volume or --max-anti-amplitude.")
 
     ears = _hold_both(session, references, noise)
+    warn_if_unsteady(frequencies, ears, report)
     report["ear_responses"] = {side: [{"noise": e.noise, "paths": e.paths, "misfit": e.misfit} for e in ear]
                                for side, ear in zip(SIDES, ears, strict=True)}
     positions = _measure_places(session, references, noise, ears)
