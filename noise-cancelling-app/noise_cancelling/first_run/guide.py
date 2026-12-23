@@ -27,6 +27,7 @@ from noise_cancelling.first_run.checks import PATH_CHANGE, Runaway, RunawayGuard
 from noise_cancelling.first_run.session_log import SessionLog
 from noise_cancelling.solve.ear_positions import MeasuredPosition, reaim
 
+AT_CAP = 0.99  # a command at this share of the speaker cap counts as held back by it
 SIDES = ("left", "right")
 QUIET_READINGS = 4
 # The head positions measured after the first, as asked and as (right, towards the screen, up) in metres.
@@ -156,6 +157,9 @@ def _steps(session: Session, report: dict) -> None:
     if len(positions) > 1:
         report["ears_moved"] = _check_moved(session, followers, again, aimed)
     report["command_share_of_limit"] = max(float(np.abs(f.commands(0.0)).max()) / f.limit for f in followers)
+    if report["command_share_of_limit"] >= AT_CAP:
+        session.tell("warning: the anti-tones reached the speaker cap (--max-anti-amplitude), so the reductions "
+                     "may be smaller than they could be. Turn the noise down and run again.")
     report["followers"] = [{"aim": f.aim, "held": f.held, "drift": f.drift} for f in followers]
     rig.play(np.zeros((len(followers), 2), dtype=complex))
     report["speaker_change"] = path_change(references, learn_speakers(args, rig, len(frequencies)))

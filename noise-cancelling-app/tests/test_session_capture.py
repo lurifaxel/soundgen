@@ -109,13 +109,35 @@ def test_a_hold_that_fails_once_is_repeated_and_the_session_completes(tmp_path):
     assert again["different_plays"] == 0 and again["stopped"] == ""
 
 
+def _first_complex(value):
+    """The first list of complex numbers, as [real, imaginary] pairs, in a logged event."""
+    if isinstance(value, dict) and "complex" in value:
+        return value["complex"]
+    for item in value.values() if isinstance(value, dict) else value if isinstance(value, list) else []:
+        found = _first_complex(item)
+        if found:
+            return found
+    return None
+
+
+@pytest.mark.parametrize("cap, told", [("0.01", True), ("0.5", False)])
+def test_a_run_says_when_the_speaker_cap_held_it_back(tmp_path, capsys, cap, told):
+    folder = main([*SETTINGS, "--sessions", str(tmp_path), "--max-anti-amplitude", cap], ask=carry_on)
+
+    report = json.loads((folder / "report.json").read_text())
+    assert (report["command_share_of_limit"] >= 0.99) == told
+    assert ("reached the speaker cap" in capsys.readouterr().out) == told
+
+
 def test_replay_notices_when_what_was_played_differs(tmp_path):
     folder, _, _ = rehearse(tmp_path)
     path = folder / "events.jsonl"
     lines = path.read_text().splitlines()
     heard = [i for i, line in enumerate(lines) if '"mac_tones"' in line]
     heard = heard[len(heard) // 2]  # one that the following steers by
-    lines[heard] = lines[heard].replace('{"complex": [[', '{"complex": [[9', 1)
+    event = json.loads(lines[heard])
+    _first_complex(event)[0][0] += 9.0
+    lines[heard] = json.dumps(event)
     path.write_text("\n".join(lines))
 
     assert replay(folder)["different_plays"] > 0
