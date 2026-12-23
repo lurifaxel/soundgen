@@ -57,9 +57,12 @@ class ReplayRig:
         self.frequencies = self._next("retune")["frequencies"]
 
     def play(self, commands: np.ndarray, drifts: np.ndarray | None = None) -> None:
-        then = self._next("play")["commands"]
+        then = self._next("play")
         self.plays += 1
-        self.different_plays += not np.allclose(then, commands, rtol=1e-6, atol=1e-9)
+        same = np.allclose(then["commands"], commands, rtol=1e-6, atol=1e-9)
+        same = same and np.allclose(_turning(then["drifts"], len(commands)), _turning(drifts, len(commands)),
+                                    rtol=1e-6, atol=1e-9)
+        self.different_plays += not same
 
     def mac_tones(self, seconds: float) -> tuple[np.ndarray, float]:
         event = self._next("mac_tones")
@@ -71,6 +74,11 @@ class ReplayRig:
 
     def sleep(self, seconds: float) -> None:
         pass
+
+
+def _turning(drifts, tones: int) -> np.ndarray:
+    """Each tone's drift as the hardware plays it: none given means no drift."""
+    return np.zeros(tones) if drifts is None else np.asarray(drifts, dtype=float)
 
 
 def replay(folder: Path) -> dict[str, object]:

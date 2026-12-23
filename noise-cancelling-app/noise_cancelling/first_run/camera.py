@@ -18,6 +18,34 @@ from noise_cancelling.see.detect import FaceFinder
 from noise_cancelling.see.pose import Viewer, find_ears
 from noise_cancelling.see.track import MAX_MISFIT_PX, START_FRAMES
 
+LOST_SEC = 1.0  # without a usable face for this long, where the head is is not known
+
+
+class HeadPosition:
+    """Where the ears are now against where they were first seen."""
+
+    def __init__(self) -> None:
+        self._recent: list[np.ndarray] = []
+        self._start: np.ndarray | None = None
+        self._seen = 0.0
+
+    def add(self, now: float, ears: np.ndarray) -> None:
+        """Note one sighting: a row for each ear, in metres."""
+        if now - self._seen > LOST_SEC:
+            self._recent = []
+        self._seen = now
+        self._recent = [*self._recent[-(START_FRAMES - 1) :], ears]
+        if self._start is None and len(self._recent) == START_FRAMES:
+            self._start = np.median(self._recent, axis=0)
+
+    def moved(self, now: float) -> float | None:
+        """How far each ear has moved, averaged, in metres. None when the face is not in view."""
+        if self._start is None or now - self._seen > LOST_SEC:
+            return None
+        # Each ear's distance first: a turning head moves the ears in opposite directions.
+        shift = np.median(self._recent, axis=0) - self._start
+        return float(np.linalg.norm(shift, axis=1).mean())
+
 
 class HeadWatch:
     def __init__(self, log: SessionLog, *, index: int = 0, lid_deg: float = 110.0, hfov_deg: float = 65.0,
@@ -37,8 +65,7 @@ class HeadWatch:
             self._video = cv2.VideoWriter(str(video), cv2.VideoWriter_fourcc(*"mp4v"), 15.0, size)
         self._log = log
         self._finder = FaceFinder()
-        self._recent: list[np.ndarray] = []
-        self._start: np.ndarray | None = None
+        self._position = HeadPosition()
         self._lock = threading.Lock()
         self._running = True
         self._thread = threading.Thread(target=self._watch, daemon=True)
@@ -47,10 +74,7 @@ class HeadWatch:
     def moved(self) -> float | None:
         """How far the ears are from where they were first seen, in metres."""
         with self._lock:
-            if self._start is None or not self._recent:
-                return None
-            now = np.median(self._recent, axis=0)
-            return float(np.linalg.norm((now - self._start).mean(axis=0)))
+            return self._position.moved(time.monotonic())
 
     def close(self) -> None:
         self._running = False
@@ -81,6 +105,4 @@ class HeadWatch:
         both = np.array([ears.left, ears.right])
         self._log.event("face", camera_sec=elapsed, points=pixels, ears=both)
         with self._lock:
-            self._recent = [*self._recent[-(START_FRAMES - 1) :], both]
-            if self._start is None and len(self._recent) == START_FRAMES:
-                self._start = np.median(self._recent, axis=0)
+            self._position.add(time.monotonic(), both)

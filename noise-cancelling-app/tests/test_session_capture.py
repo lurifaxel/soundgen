@@ -10,8 +10,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from noise_cancelling.first_run.camera import HeadPosition
 from noise_cancelling.first_run.recording import RecordingMacAudio, RecordingPhone, read_audio
-from noise_cancelling.first_run.replay import replay
+from noise_cancelling.first_run.replay import ReplayRig, replay
 from noise_cancelling.first_run.run import main
 from noise_cancelling.first_run.session_log import SessionLog, decode, encode, read_events
 from noise_cancelling.phone.server.app import PhoneNoiseLabServer
@@ -155,3 +156,26 @@ def test_the_phones_raw_recording_is_copied_into_the_session(tmp_path):
     saved = next(e for e in read_events(log.folder) if e["kind"] == "phone_audio")
     assert (log.folder / saved["file"]).stat().st_size > 0
     assert (log.folder / saved["file"]).with_suffix(".json").exists()
+
+
+def test_a_turned_head_counts_as_moved_and_a_lost_face_is_not_a_still_head():
+    ears = np.array([[-0.08, 0.0, 0.0], [0.08, 0.0, 0.0]])
+    turned = np.array([[0.0, -0.08, 0.0], [0.0, 0.08, 0.0]])  # a quarter turn about the middle
+    head = HeadPosition()
+    for frame in range(20):
+        head.add(frame / 30, ears)
+    for frame in range(20, 60):
+        head.add(frame / 30, turned)
+
+    assert head.moved(2.0) == pytest.approx(0.08 * np.sqrt(2.0))
+    assert head.moved(10.0) is None
+
+
+def test_replay_counts_a_different_drift_as_a_different_play():
+    commands = np.array([[1j, 0.0]])
+    rig = ReplayRig([{"kind": "play", "commands": commands, "drifts": None}] * 2)
+
+    rig.play(commands, np.zeros(1))
+    rig.play(commands, np.array([0.1]))
+
+    assert rig.different_plays == 1
