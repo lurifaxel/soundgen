@@ -17,7 +17,7 @@ In simulated rooms, one signal aimed at both ears gives about 10 dB from 100 to 
 ## Two signals
 
 The MacBook has a left and a right speaker. Driven separately they can satisfy both ears: about
-20 dB at 150 to 200 Hz and 13 dB at 500 Hz, with the head position known to 2 cm.
+20 dB at 150 to 200 Hz and 14 dB at 500 Hz, with the head position known to 2 cm.
 
 They cost output, because close together they partly work against each other. At 100 Hz and
 below the speakers run out first, and two signals then do little better than one.
