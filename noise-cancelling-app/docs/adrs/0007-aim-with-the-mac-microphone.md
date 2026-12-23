@@ -34,7 +34,8 @@ and from the difference `measure_ear` estimates what share of a level change the
 0.4, the hold is measured again, and after three such readings the run stops. In simulation with
 quiet readings this catches 95% of holds with 70% undone and 79% with 50%, and flags 1% of holds with
 a fixed gain. The check found 30% harmless; 4% of those are flagged. With noisier readings or weaker
-test tones it catches less, and the existing unsteady-reading check then asks for a new hold.
+test tones it catches less, and the existing unsteady-reading check then asks for a new hold
+([figures](../experiments/2026-12-23_12-05_phone_gain_control_detection.md)).
 
 ## When the speakers come to sound different
 
