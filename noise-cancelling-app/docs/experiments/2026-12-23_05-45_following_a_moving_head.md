@@ -1,0 +1,74 @@
+# Experiment: does following the ears help when the head moves?
+
+## Status
+- `done`
+- Date: 2026-12-23. Simulation only.
+
+## Purpose
+Step 2 of [ear tracking](../paths/ear-tracking.md): with the camera's errors and a head that
+moves, does following beat not following by at least 3 dB at 300 Hz?
+
+## Hypothesis
+It does once the head has moved more than the camera is off.
+
+## Control
+The room, desk and MacBook of [the ear simulation](2026-12-23_05-05_simulated_ears.md), two
+signals, 100 rooms and noise positions. The head moves a set distance in a random direction and
+turns up to 20 degrees. The camera's errors are those of
+[the tracking simulation](2026-12-23_05-20_simulated_ear_tracking.md).
+
+## Variable
+Aim at the start, at where the camera says the ears are, at the start plus the movement the camera
+saw, or at the true place. Calibrated (distance to the eyes and lid angle) or not.
+
+## Primary Metric
+Reduction over both ears in dB, median.
+
+## Run Command
+```bash
+python -m noise_cancelling.simulate_following
+python -m noise_cancelling.simulate_following --uncalibrated
+```
+
+About 4 minutes each.
+
+## Results
+At 300 Hz.
+
+| Moved | Not following | Camera's place | Camera's movement | Camera's movement, uncalibrated | Exactly |
+| --- | --- | --- | --- | --- | --- |
+| 0 cm | 32.4 | 15.9 | 20.4 | 21.0 | 32.4 |
+| 5 cm | 9.6 | 16.0 | 20.4 | 19.4 | 28.1 |
+| 10 cm | 6.0 | 16.3 | 21.4 | 18.8 | 26.9 |
+| 20 cm | 2.2 | 15.8 | 20.3 | 16.2 | 23.5 |
+
+Camera's place, uncalibrated: 8 to 9 dB at every distance.
+
+Gain from following the movement over not following, calibrated:
+
+| Moved | 150 Hz | 200 Hz | 300 Hz | 500 Hz |
+| --- | --- | --- | --- | --- |
+| 5 cm | 5.2 | 11.5 | 10.8 | 13.9 |
+| 10 cm | 8.1 | 12.6 | 15.4 | 16.2 |
+| 20 cm | 11.7 | 17.5 | 18.1 | 17.1 |
+
+Another seed (`--seed 2`) gave 10.7, 15.5 and 15.9 dB at 300 Hz for 5, 10 and 20 cm.
+
+## Decision
+- `promote`
+
+## Conclusion
+Following passes the 3 dB bar from 5 cm of movement. Follow the camera's **movement** from where
+the anti-noise was set up, not its absolute place: what the camera gets wrong about this person
+stays much the same and cancels. That works without any calibration. Before the head has moved,
+following costs some reduction, so small movements are best ignored.
+
+## Next Step
+Try a threshold for how far the head must move before the aim does. With hardware: compare the
+camera's reported movement with a ruler.
+
+## Notes
+These are upper limits. The noise and speakers are taken to be known exactly wherever the aim is,
+which the app cannot do. The large figures at 0 cm with no error (32 dB and more) come from that.
+Delay between the head moving and the sound following is not simulated. The camera errors assume
+the face is found in every frame.

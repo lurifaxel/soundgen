@@ -45,14 +45,14 @@ In cm.
 
 | Measured once | Lid angle | Median | 9 in 10 within | Across | Depth | Up |
 | --- | --- | --- | --- | --- | --- | --- |
-| nothing | assumed | 6.8 | 13.0 | 0.6 | 3.8 | 3.9 |
-| pupil distance | assumed | 6.4 | 12.4 | 0.5 | 3.6 | 4.0 |
-| distance to the eyes | assumed | 4.6 | 10.8 | 0.6 | 1.2 | 4.1 |
-| both | assumed | 5.0 | 11.4 | 0.6 | 1.3 | 4.5 |
-| nothing | known | 3.8 | 8.8 | 0.6 | 3.1 | 1.3 |
-| pupil distance | known | 3.7 | 8.4 | 0.5 | 3.1 | 1.3 |
-| distance to the eyes | known | 2.1 | 3.6 | 0.6 | 1.1 | 1.1 |
-| both | known | 2.2 | 3.7 | 0.6 | 1.2 | 1.1 |
+| nothing | assumed | 6.7 | 12.0 | 0.5 | 3.5 | 4.1 |
+| pupil distance | assumed | 6.5 | 12.4 | 0.5 | 3.5 | 4.3 |
+| distance to the eyes | assumed | 4.9 | 10.5 | 0.6 | 1.3 | 4.3 |
+| both | assumed | 5.2 | 11.1 | 0.5 | 1.3 | 4.6 |
+| nothing | known | 3.7 | 8.4 | 0.5 | 3.1 | 1.2 |
+| pupil distance | known | 3.7 | 7.6 | 0.5 | 3.1 | 1.3 |
+| distance to the eyes | known | 2.2 | 3.9 | 0.6 | 1.2 | 1.1 |
+| both | known | 2.2 | 3.7 | 0.5 | 1.0 | 1.2 |
 
 Across, depth and up are median errors along one direction.
 
@@ -61,7 +61,7 @@ Across, depth and up are median errors along one direction.
 
 ## Conclusion
 Depth is weak, as expected, and the lid angle matters as much: 5 degrees moves the reported
-height by about 4 cm. One tape measurement of the distance plus the lid angle gives 2 cm in the
+height by about 4 cm. One tape measurement of the distance plus the lid angle gives 2.2 cm in the
 median case. Without either, about 7 cm. Asking for the pupil distance adds little.
 
 ## Next Step
