@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from noise_cancelling.ear_session import cancel_at_ears, follow, parse_args
+from noise_cancelling.first_run import rehearsal
 from noise_cancelling.play.mac_audio import SAMPLE_RATE, MacAudio
 from noise_cancelling.play.players import ToneSet
 
@@ -146,7 +147,7 @@ def test_a_phone_that_adjusts_its_gain_never_gets_to_cancel(capsys) -> None:
 
     rig.phone_tones = levelled
 
-    with pytest.raises(SystemExit, match="gain"):
+    with pytest.raises(SystemExit, match="level"):
         cancel_at_ears(parse_args(["--probe-amplitude", "0.02"]), rig, {}, ask=ask)
 
     assert not any("start cancelling" in prompt for prompt in asked)
@@ -217,3 +218,22 @@ def test_tones_too_close_to_tell_apart_in_a_short_window_get_no_late_reading() -
     follow(rig, [Follower(), Follower(), Follower()], 0.6)
 
     assert given == [False, False, True]
+
+
+@pytest.mark.parametrize("seed", [0, 1])
+def test_speakers_that_distort_are_turned_down_until_the_ears_are_no_louder(seed: int, capsys, monkeypatch) -> None:
+    monkeypatch.setattr(rehearsal, "HARMONIC", 0.1)
+    rig, report = rehearsal.SimulatedRig(("speakers distort",), seed=seed), {}
+
+    cancel_at_ears(parse_args([]), rig, report, ask=rig.ask)
+
+    assert report["spill"][0] > 1.0 and report["spill"][-1] <= 0.2  # at full level, then turned down
+    assert "the speakers distort at full level" in capsys.readouterr().out
+    assert min(ear["reduction_db"] for ear in report["ears"]) > 0.0
+
+
+def test_speakers_that_distort_badly_never_get_to_cancel() -> None:
+    rig = rehearsal.SimulatedRig(("speakers distort",), seed=0)
+
+    with pytest.raises(SystemExit, match="Nothing was cancelled"):
+        cancel_at_ears(parse_args([]), rig, {}, ask=rig.ask)

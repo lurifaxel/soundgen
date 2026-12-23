@@ -149,7 +149,7 @@ def test_replay_notices_when_what_was_played_differs(tmp_path):
     folder, _, _ = rehearse(tmp_path)
     path = folder / "events.jsonl"
     lines = path.read_text().splitlines()
-    heard = [i for i, line in enumerate(lines) if '"mac_tones"' in line]
+    heard = [i for i, line in enumerate(lines) if '"mac_tones"' in line and '"seconds": 0.3' in line]
     heard = heard[len(heard) // 2]  # one that the following steers by
     event = json.loads(lines[heard])
     _first_complex(event)[0][0] += 9.0
