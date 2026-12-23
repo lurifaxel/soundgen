@@ -21,12 +21,14 @@ from noise_cancelling.simulate_ears import Scene
 
 TONES_HZ = (150.0, 300.0)
 NOISE_AT = (0.8, 0.5, 1.1)
+HARMONIC = 0.3  # share of a tone that comes out an octave up, at HARMONIC_AT, when the speakers distort
+HARMONIC_AT = 0.02  # it grows with the level
 NOISE_LEVEL = 0.004  # as heard near the head: about as loud there as a test tone
 # What a prompt can ask the head to do, and which way that is.
 WAYS = {"to your right": (1, 0, 0), "to your left": (-1, 0, 0), "towards the screen": (0, 1, 0),
         "away from the screen": (0, -1, 0)}
 FAULTS = ("no noise", "left speaker dead", "right speaker dead", "phone silent once", "phone not moved",
-          "something moved")
+          "something moved", "speakers distort")
 
 
 class SimulatedRig:
@@ -111,6 +113,16 @@ class SimulatedRig:
     def sleep(self, seconds: float) -> None:
         self.now += seconds
 
+    def _distortion(self, i: int) -> np.ndarray:
+        """What the speakers add at tone `i` from a tone an octave below."""
+        extra = np.zeros(2, dtype=complex)
+        if "speakers distort" in self.faults:
+            for j, frequency in enumerate(self.frequencies):
+                if abs(2.0 * frequency - self.frequencies[i]) < 1.0:
+                    below = self.commands[j] * cmath.exp(1j * self.drifts[j] * self.now)
+                    extra += HARMONIC * below**2 / HARMONIC_AT
+        return extra
+
     def ears(self, frequency_index: int) -> np.ndarray:
         """The truth at both ears: rows are ears; columns noise, left speaker, right speaker."""
         return self._paths[frequency_index][1:]
@@ -133,7 +145,7 @@ class SimulatedRig:
         values = []
         for i, paths in enumerate(self._paths):
             noise = paths[place, 0] * cmath.exp(1j * (self.drift - self.tuned[i]) * self.now)
-            played = self.commands[i] * cmath.exp(1j * self.drifts[i] * self.now)
+            played = self.commands[i] * cmath.exp(1j * self.drifts[i] * self.now) + self._distortion(i)
             wrong = complex(*self.rng.standard_normal(2)) / math.sqrt(2.0)
             change = self.moved_object if place == 0 else 1.0
             error = self.reading_error * abs(paths[place, 0]) * wrong

@@ -34,7 +34,8 @@ from noise_cancelling.solve.ear_aim import (
     measure_ear,
     measure_reference,
 )
-from noise_cancelling.solve.ear_follow import EarFollower
+from noise_cancelling.solve.ear_follow import RIPPLE, EarFollower
+from noise_cancelling.solve.spill import spill_shares
 
 # The MacBook hears its own speakers at once, so it switches and corrects quickly. A short wait
 # lets a changed test tone's echoes settle; a correction changes the sound only a little.
@@ -45,11 +46,15 @@ FOLLOW_LATE_SEC = 0.1  # the end of that window, to see how fast the noise turns
 LATE_APART_HZ = 25.0  # tones closer than this run into each other in so short a window
 MAX_MISFIT = 0.3  # clean simulated readings stay under this nine times in ten
 MAX_LEVELLING = 0.4  # share of a level change undone by the phone's gain
-LEVELLED = "the phone's microphone seems to change its gain with the level"
+LEVELLED = ("the test tones are answered differently depending on their level: the phone's microphone may be "
+            "changing its gain, or the speakers distorting")
 LEVELLED_TRIES = 3
 MAX_LEVEL_SPREAD = 0.1  # simulated: one source stays under it, and most second sources a tenth as strong do not
 MAX_CHECK_READINGS = 10  # more readings than planned, so as not to end halfway through a check
 MAX_PHONE_TONES = 8  # as many as the phone app reports
+SPILL_WINDOW_SEC = 0.6
+MAX_SPILL = 0.2  # of a tone's noise, added to it by the other tones' anti-tones
+SPILL_HALVINGS = 2  # times the anti-tones are turned down before giving up
 
 
 def cancel_at_ears(args, rig, report: dict, ask: Callable[[str], object] = input) -> None:
@@ -65,6 +70,7 @@ def cancel_at_ears(args, rig, report: dict, ask: Callable[[str], object] = input
 
     ask("Put the phone down, sit as before and press Enter to start cancelling.")
     followers = start_following(args, rig, references, list(zip(*ears, strict=True)))
+    report["spill"] = back_off_if_distorting(rig, followers)
     follow(rig, followers, args.hold_sec)
     if not args.no_check:
         report["ears"] = []
@@ -162,6 +168,67 @@ def start_following(args, rig, references: list[Reference], tones: list) -> list
     limit = args.max_anti_amplitude
     return [EarFollower(reference, aim(list(ears), level, limit), limit)
             for reference, ears, level in zip(references, tones, noise, strict=True)]
+
+
+def back_off_if_distorting(rig, followers: list[EarFollower]) -> list[float]:
+    """Lower the speaker cap until the anti-tones no longer spill from one tone onto another.
+
+    Plays for a few seconds at the levels cancelling will use. Returns the worst share found at
+    each level tried, and stops the run if even the lowest one spills.
+    """
+    if len(followers) < 2:
+        return []
+    hush(rig, followers)
+    noise = np.abs(_heard_after_settling(rig))
+    wanted = np.array([f.aim * level for f, level in zip(followers, noise, strict=True)])
+    limits = np.array([f.limit for f in followers])[:, None]
+    drifts = np.array([f.drift for f in followers])
+    peak = float(np.abs(_clipped(wanted, limits)).max())
+    worst = []
+    for halving in range(SPILL_HALVINGS + 1):
+        # What is measured is what a follower with this cap plays, so tones already below it keep their level.
+        caps = np.minimum(limits, peak * 0.5**halving * (1.0 + RIPPLE)) if halving else limits
+        commands = _clipped(wanted, caps)
+        spill = _measure_spill(rig, commands, drifts)
+        if spill.max() > MAX_SPILL:  # once more, as a noise that changed looks the same
+            spill = np.minimum(spill, _measure_spill(rig, commands, drifts))
+        worst.append(float(spill.max()))
+        if spill.max() <= MAX_SPILL:
+            if halving:
+                for follower, cap in zip(followers, caps[:, 0], strict=True):
+                    follower.limit = float(cap)
+                print(f"the speakers distort at full level: anti-tones kept below {caps.max():.3f}", flush=True)
+            return worst
+    raise SystemExit(f"stopping: the anti-tones spill {worst[-1]:.0%} of a tone's noise onto it even turned down. "
+                     "The speakers distort, or the noise is changing. Nothing was cancelled.")
+
+
+def _clipped(wanted: np.ndarray, limits: np.ndarray) -> np.ndarray:
+    """`wanted` as followers with these caps play it: each speaker held below the cap, less the ripple."""
+    return wanted * np.minimum(1.0, limits / (1.0 + RIPPLE) / np.maximum(np.abs(wanted), 1e-12))
+
+
+def _measure_spill(rig, commands: np.ndarray, drifts: np.ndarray) -> np.ndarray:
+    """For each tone, what the other tones' anti-tones add to it."""
+    silence = np.zeros_like(commands)
+    found = []
+    before = _heard_after_settling(rig)
+    for tone in range(len(commands)):
+        others = commands.copy()
+        others[tone] = 0.0
+        rig.play(others, drifts)
+        during = _heard_after_settling(rig)
+        rig.play(silence, drifts)
+        after = _heard_after_settling(rig)
+        turn = drifts * (FOLLOW_SETTLE_SEC + SPILL_WINDOW_SEC)
+        found.append(spill_shares(before, during, after, turn)[tone])
+        before = after
+    return np.array(found)
+
+
+def _heard_after_settling(rig) -> np.ndarray:
+    rig.sleep(FOLLOW_SETTLE_SEC + SPILL_WINDOW_SEC)
+    return rig.mac_tones(SPILL_WINDOW_SEC)[0]
 
 
 def follow(rig, followers: list[EarFollower], seconds: float,

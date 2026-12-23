@@ -18,6 +18,7 @@ from noise_cancelling.ear_session import (
     LEVELLED,
     MAX_LEVELLING,
     MAX_MISFIT,
+    back_off_if_distorting,
     follow,
     hush,
     learn_ear,
@@ -152,6 +153,7 @@ def _steps(session: Session, report: dict) -> None:
 
     session.prompt("Put the phone down, sit as before and press Enter to start cancelling.")
     followers = start_following(args, rig, references, list(zip(*ears, strict=True)))
+    report["spill"] = session.attempt("the distortion test", lambda: back_off_if_distorting(rig, followers))
     aimed = [f.aim for f in followers]
     again = RunawayGuard(rig, _reaiming(session, positions))
     follow(rig, followers, args.hold_sec, again)

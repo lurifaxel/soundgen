@@ -1,9 +1,11 @@
 import cmath
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
-from noise_cancelling.ear_session import cancel_at_ears, follow, parse_args
+from noise_cancelling.ear_session import back_off_if_distorting, cancel_at_ears, follow, parse_args
+from noise_cancelling.first_run import rehearsal
 from noise_cancelling.play.mac_audio import SAMPLE_RATE, MacAudio
 from noise_cancelling.play.players import ToneSet
 
@@ -146,7 +148,7 @@ def test_a_phone_that_adjusts_its_gain_never_gets_to_cancel(capsys) -> None:
 
     rig.phone_tones = levelled
 
-    with pytest.raises(SystemExit, match="gain"):
+    with pytest.raises(SystemExit, match="level"):
         cancel_at_ears(parse_args(["--probe-amplitude", "0.02"]), rig, {}, ask=ask)
 
     assert not any("start cancelling" in prompt for prompt in asked)
@@ -217,3 +219,44 @@ def test_tones_too_close_to_tell_apart_in_a_short_window_get_no_late_reading() -
     follow(rig, [Follower(), Follower(), Follower()], 0.6)
 
     assert given == [False, False, True]
+
+
+@pytest.mark.parametrize("seed", [0, 1])
+def test_speakers_that_distort_are_turned_down_until_the_ears_are_no_louder(seed: int, capsys, monkeypatch) -> None:
+    monkeypatch.setattr(rehearsal, "HARMONIC", 0.1)
+    rig, report = rehearsal.SimulatedRig(("speakers distort",), seed=seed), {}
+
+    cancel_at_ears(parse_args([]), rig, report, ask=rig.ask)
+
+    assert report["spill"][0] > 1.0 and report["spill"][-1] <= 0.2  # at full level, then turned down
+    assert "the speakers distort at full level" in capsys.readouterr().out
+    assert min(ear["reduction_db"] for ear in report["ears"]) > 0.0
+
+
+def test_the_cap_left_after_turning_down_plays_what_was_measured() -> None:
+    rig, played = rehearsal.SimulatedRig(seed=0), []
+    rig.find_tones(1.0, 2)
+    followers = [SimpleNamespace(aim=np.array([aim, 0]), limit=0.06, drift=0.0, pause=lambda: None,
+                                 commands=lambda at: np.zeros(2, dtype=complex)) for aim in (10.0, 2.5)]
+    rig.mac_tones = lambda seconds: (np.full(2, 0.004 + 0j), rig.now)
+    heard = rig.mac_tones
+
+    def spilling(seconds: float):  # the loud tone's anti-tone spills onto the other above 0.02
+        phasors, at = heard(seconds)
+        return phasors + np.array([0, 0.004 * (abs(rig.commands[0, 0]) > 0.025)]), at
+
+    rig.mac_tones, play = spilling, rig.play
+    rig.play = lambda commands, drifts=None: played.append(np.abs(commands[:, 0])) or play(commands, drifts)
+
+    back_off_if_distorting(rig, followers)
+
+    assert followers[0].limit == pytest.approx(0.021)
+    assert followers[1].limit == pytest.approx(0.021)  # its 0.01 is below the cap: measured, and played, as it is
+    assert max(command[1] for command in played[-5:]) == pytest.approx(0.01)
+
+
+def test_speakers_that_distort_badly_never_get_to_cancel() -> None:
+    rig = rehearsal.SimulatedRig(("speakers distort",), seed=0)
+
+    with pytest.raises(SystemExit, match="Nothing was cancelled"):
+        cancel_at_ears(parse_args([]), rig, {}, ask=rig.ask)
