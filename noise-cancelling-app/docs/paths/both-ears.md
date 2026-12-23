@@ -52,6 +52,9 @@ one step after another, gives 15 dB at 200 Hz, and 12 dB for a whole 100 Hz hum 
 calibration: the
 MacBook's own microphone follows the noise afterwards ([ADR 0007](../adrs/0007-aim-with-the-mac-microphone.md)).
 
+It needs **one source that stays put**. In the simulation, moving it 50 cm leaves nothing from
+200 Hz up, and a second fan of a slightly different pitch, a tenth as strong, already costs 3 to 6 dB.
+
 ## Open questions
 
 1. Can the phone measure the noise and both speakers at each ear, one after the other, to within
