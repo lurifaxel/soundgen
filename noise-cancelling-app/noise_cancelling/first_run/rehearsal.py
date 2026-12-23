@@ -1,0 +1,105 @@
+"""A made-up room that stands in for the hardware, to rehearse a session or test it.
+
+The noise comes from one place, the speakers and ears are those of `simulate_ears.Scene`, and the
+phone is wherever the latest prompt asked for it. Time passes without waiting. Faults that happen
+on a desk can be switched on.
+"""
+
+from __future__ import annotations
+
+import cmath
+import math
+
+import numpy as np
+
+from noise_cancelling.room.echoes import sound_at
+from noise_cancelling.simulate_calibration import MAC_MICROPHONE
+from noise_cancelling.simulate_ears import Scene
+
+TONES_HZ = (150.0, 300.0)
+NOISE_AT = (0.8, 0.5, 1.1)
+NOISE_LEVEL = 0.004  # as heard near the head: about as loud there as a test tone
+FAULTS = ("no noise", "left speaker dead", "right speaker dead", "phone silent once", "phone not moved")
+
+
+class SimulatedRig:
+    def __init__(self, faults: tuple[str, ...] = (), *, reading_error: float = 0.01, seed: int = 1) -> None:
+        unknown = set(faults) - set(FAULTS)
+        if unknown:
+            raise ValueError(f"unknown faults: {', '.join(sorted(unknown))}")
+        self.faults = set(faults)
+        self.reading_error = reading_error
+        self.rng = np.random.default_rng(seed)
+        self.scene = Scene()
+        self.now = 0.0
+        self.frequencies: list[float] = []
+        self.side = 0  # which ear the phone is at
+        self.commands = np.zeros((0, 2), dtype=complex)
+        self.drifts = np.zeros(0)
+        self.drift = 2.0 * math.pi * 0.02  # the noise against the Mac's clock, rad/s
+
+    def ask(self, prompt: str) -> str:
+        """Do what the prompt asks: move the phone."""
+        if "phone not moved" not in self.faults and ("LEFT" in prompt or "RIGHT" in prompt):
+            self.side = 0 if "LEFT" in prompt else 1
+        self.now += 5.0
+        return ""
+
+    def find_tones(self, listen_sec: float, max_tones: int) -> list[float]:
+        self.now += listen_sec
+        if "no noise" in self.faults:
+            raise SystemExit("no steady tone to cancel")
+        self.frequencies = list(TONES_HZ[:max_tones])
+        self.tuned = np.zeros(len(self.frequencies))
+        self.commands = np.zeros((len(self.frequencies), 2), dtype=complex)
+        self.drifts = np.zeros(len(self.frequencies))
+        self._paths = [self._hear(frequency) for frequency in self.frequencies]
+        return self.frequencies
+
+    def retune(self, drifts: list[float]) -> None:
+        self.tuned = self.tuned + np.array(drifts)
+
+    def play(self, commands: np.ndarray, drifts: np.ndarray | None = None) -> None:
+        self.commands = np.array(commands, dtype=complex)
+        self.drifts = np.zeros(len(self.frequencies)) if drifts is None else np.array(drifts)
+
+    def mac_tones(self, seconds: float) -> tuple[np.ndarray, float]:
+        return self._heard(0), self.now
+
+    def phone_tones(self) -> tuple[np.ndarray, float, float]:
+        self.now += 1.0
+        if "phone silent once" in self.faults:
+            self.faults.remove("phone silent once")
+            raise RuntimeError("the phone did not report the tones")
+        clock = cmath.exp(1j * (0.003 * self.now + 2.0))  # the phone's clock is its own
+        return self._heard(1 + self.side) * clock, self.now, 1.0
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+    def ears(self, frequency_index: int) -> np.ndarray:
+        """The truth at both ears: rows are ears; columns noise, left speaker, right speaker."""
+        return self._paths[frequency_index][1:]
+
+    def _hear(self, frequency_hz: float) -> np.ndarray:
+        """Rows: Mac microphone, left ear, right ear. Columns: noise, left speaker, right speaker."""
+        scene = self.scene
+        places = np.vstack([MAC_MICROPHONE, scene.head.ears()])
+        sources = np.vstack([NOISE_AT, scene.speakers])
+        sound = sound_at(sources, places, scene.head, scene.room, frequency_hz)
+        center = np.asarray(scene.head.center)
+        sound[:, 0] *= NOISE_LEVEL * np.linalg.norm(sources[0] - center)
+        sound[:, 1:] *= np.linalg.norm(sources[1:].mean(axis=0) - center) / 2.0
+        for column, side in ((1, "left"), (2, "right")):
+            if f"{side} speaker dead" in self.faults:
+                sound[:, column] = 0.0
+        return sound
+
+    def _heard(self, place: int) -> np.ndarray:
+        values = []
+        for i, paths in enumerate(self._paths):
+            noise = paths[place, 0] * cmath.exp(1j * (self.drift - self.tuned[i]) * self.now)
+            played = self.commands[i] * cmath.exp(1j * self.drifts[i] * self.now)
+            wrong = complex(*self.rng.standard_normal(2)) / math.sqrt(2.0)
+            values.append(noise + paths[place, 1:] @ played + self.reading_error * abs(paths[place, 0]) * wrong)
+        return np.array(values)

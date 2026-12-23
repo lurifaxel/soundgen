@@ -69,4 +69,5 @@ MacBook's own microphone follows the noise afterwards ([ADR 0007](../adrs/0007-a
 | 4. Separate left and right output, MacBook microphone input, wired into a session | to confirm | written (`scripts/run_ears.py`); on the Mac, each channel's path is measured apart |
 | 5. Phone held at each ear in turn, anti-noise on and off | yes | reduction measured at both ears |
 
-Step 5 with today's canceller is also the quickest check on this whole page.
+Step 5 with today's canceller is also the quickest check on this whole page. Run it with
+[the guided first test](../first-test.md), which saves the sound and readings.

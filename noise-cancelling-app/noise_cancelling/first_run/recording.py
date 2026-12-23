@@ -1,0 +1,147 @@
+"""Record everything that passes between a session and the hardware.
+
+`RecordingRig` stands in front of a `Rig` and logs each call with what went in and came out.
+`RecordingMacAudio` keeps all the sound, and `RecordingPhone` the phone's raw recordings. None of
+them changes what the session does.
+"""
+
+from __future__ import annotations
+
+import queue
+import shutil
+import threading
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from noise_cancelling.first_run.session_log import SessionLog
+from noise_cancelling.phone.client import Phone, _wait_for_file
+from noise_cancelling.phone.commands import build_mic_meter_command
+from noise_cancelling.phone.requests import post_phone_command
+from noise_cancelling.play.mac_audio import SAMPLE_RATE, MacAudio
+
+PHONE_RECORDING_SEC = 3.0  # covers one reading: settling and one window
+AUDIO_FILE = "mac_audio.f32"  # float32, interleaved: microphone, left speaker, right speaker
+
+
+class RecordingRig:
+    """Has the methods of `ear_rig.Rig` that a session uses."""
+
+    def __init__(self, rig, log: SessionLog) -> None:
+        self.rig = rig
+        self.log = log
+
+    @property
+    def frequencies(self) -> list[float]:
+        return self.rig.frequencies
+
+    def find_tones(self, listen_sec: float, max_tones: int) -> list[float]:
+        found = self._call("find_tones", lambda: self.rig.find_tones(listen_sec, max_tones))
+        self.log.event("find_tones", listen_sec=listen_sec, max_tones=max_tones, found=list(found))
+        return found
+
+    def retune(self, drifts: list[float]) -> None:
+        self.rig.retune(drifts)
+        self.log.event("retune", drifts=list(drifts), frequencies=list(self.rig.frequencies))
+
+    def play(self, commands: np.ndarray, drifts: np.ndarray | None = None) -> None:
+        self.rig.play(commands, drifts)
+        self.log.event("play", commands=np.asarray(commands, dtype=complex), drifts=drifts)
+
+    def mac_tones(self, seconds: float) -> tuple[np.ndarray, float]:
+        phasors, at = self._call("mac_tones", lambda: self.rig.mac_tones(seconds))
+        self.log.event("mac_tones", seconds=seconds, phasors=np.asarray(phasors), time_sec=at)
+        return phasors, at
+
+    def phone_tones(self) -> tuple[np.ndarray, float, float]:
+        phasors, at, seconds = self._call("phone_tones", self.rig.phone_tones)
+        self.log.event("phone_tones", phasors=np.asarray(phasors), time_sec=at, seconds=seconds)
+        phone = getattr(self.rig, "phone", None)
+        if isinstance(phone, RecordingPhone):
+            phone.collect()
+        return phasors, at, seconds
+
+    def _call(self, kind: str, call):
+        """A call that fails is recorded too, so that a replay fails at the same step."""
+        try:
+            return call()
+        except (RuntimeError, OSError, SystemExit) as problem:
+            self.log.event(kind, error=str(problem))
+            raise
+
+    def sleep(self, seconds: float) -> None:
+        self.rig.sleep(seconds)
+
+
+class RecordingMacAudio(MacAudio):
+    """Writes every block to disk, and notes which samples each tone reading used."""
+
+    def __init__(self, player, log: SessionLog) -> None:
+        super().__init__(player)
+        self.log = log
+        self._blocks: queue.Queue = queue.Queue()
+        self._writer = threading.Thread(target=self._write, daemon=True)
+        self._writer.start()
+
+    def __call__(self, indata: np.ndarray, outdata: np.ndarray, frames: int, _time: Any, status: Any) -> None:
+        super().__call__(indata, outdata, frames, _time, status)
+        self._blocks.put(np.column_stack([indata[:, 0], outdata[:, :2]]).astype(np.float32))
+        if status:
+            self.log.event("audio_status", sample=self.heard_samples, status=str(status))
+
+    def tone(self, frequency_hz: float, seconds: float) -> tuple[complex, float]:
+        phasor, middle = super().tone(frequency_hz, seconds)
+        samples = int(seconds * SAMPLE_RATE)
+        self.log.event("mac_window", frequency_hz=frequency_hz, start_sample=round(middle * SAMPLE_RATE - samples / 2),
+                       samples=samples, phasor=phasor)
+        return phasor, middle
+
+    def close(self) -> None:
+        self._blocks.put(None)
+        self._writer.join(timeout=10)
+
+    def _write(self) -> None:
+        with (self.log.folder / AUDIO_FILE).open("wb") as out:
+            while (block := self._blocks.get()) is not None:
+                out.write(block.tobytes())
+                out.flush()
+
+
+def read_audio(folder: Path) -> np.ndarray:
+    """Columns: MacBook microphone, left speaker, right speaker, at `SAMPLE_RATE`."""
+    return np.fromfile(folder / AUDIO_FILE, dtype=np.float32).reshape(-1, 3)
+
+
+class RecordingPhone(Phone):
+    """Asks the phone for its raw sound along with every tone reading."""
+
+    def __init__(self, server_url: str, server_root: Path, log: SessionLog) -> None:
+        super().__init__(server_url, server_root)
+        self.log = log
+        self.count = 0
+        self.wanted = ""
+
+    def listen_for(self, frequencies: list[float]) -> None:
+        self.frequencies = frequencies
+        self.count += 1
+        self.wanted = f"{self.log.folder.name}-{self.count:03d}"
+        post_phone_command(self.server_url, build_mic_meter_command(
+            True, target_tone_frequencies_hz=frequencies,
+            raw_capture={"enabled": True, "capture_id": self.wanted, "label": "reading", "sample_rate": 48000,
+                         "target_duration_sec": PHONE_RECORDING_SEC}))
+
+    def collect(self) -> None:
+        """Copy the latest recording into the session. A lost one is noted, not fatal."""
+        try:
+            captures = self.server_root / self._get("/api/state", timeout=5)["run_dir_path"] / "phone_raw_audio"
+            done = captures / f"{self.wanted}_reading.json"
+            _wait_for_file(done, PHONE_RECORDING_SEC + 15, self.wanted)
+            folder = self.log.folder / "phone"
+            folder.mkdir(exist_ok=True)
+            for file in (done, done.with_suffix(".wav")):
+                shutil.copy(file, folder / file.name)
+            self.log.event("phone_audio", file=f"phone/{done.with_suffix('.wav').name}")
+        except (OSError, RuntimeError, KeyError) as problem:
+            print(f"warning: the phone's raw recording was not saved ({problem})", flush=True)
+            self.log.event("phone_audio_missing", capture=self.wanted, problem=str(problem))

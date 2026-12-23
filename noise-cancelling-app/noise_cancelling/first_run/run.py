@@ -1,0 +1,137 @@
+"""The first test on the Mac, guided and recorded. See docs/first-test.md.
+
+    python scripts/first_run.py
+    python scripts/first_run.py --rehearse          # the same steps in a made-up room, no hardware
+
+Everything is saved in `runs/sessions/<time>/`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+from collections.abc import Callable
+from pathlib import Path
+
+from noise_cancelling.ear_rig import Rig
+from noise_cancelling.ear_session import parse_args as ear_args
+from noise_cancelling.first_run.camera import HeadWatch
+from noise_cancelling.first_run.compare import as_table, compare_with_simulator
+from noise_cancelling.first_run.guide import Session, Stopped, run_session
+from noise_cancelling.first_run.recording import RecordingMacAudio, RecordingPhone, RecordingRig
+from noise_cancelling.first_run.rehearsal import FAULTS, SimulatedRig
+from noise_cancelling.first_run.session_log import SESSIONS, SessionLog, code_version
+from noise_cancelling.play.devices import resolve_input_device, resolve_output_device
+from noise_cancelling.play.mac_audio import SAMPLE_RATE
+from noise_cancelling.play.players import ToneSet
+from noise_cancelling.play.test_noise import TestNoise
+
+QUESTIONS = ("Where is the noise speaker (direction and distance in cm)?",
+             "Camera to the bridge of your nose, in cm (Enter to skip)?",
+             "Anything else worth noting about the desk or room (Enter to skip)?")
+
+
+def main(argv: list[str] | None = None, ask: Callable[[str], str] | None = None) -> Path:
+    args, rest = parse_args(argv)
+    settings = ear_args(rest)
+    log = SessionLog.new(args.sessions)
+    print("This records sound, which may hold speech. It stays in", log.folder, flush=True)
+    report: dict = {"rehearsal": args.rehearse}
+    with contextlib.ExitStack() as closing:
+        closing.callback(log.close)
+        closing.callback(lambda: log.write("report.json", report))  # also after a failure
+        answer = ask or (lambda prompt: input(prompt + " "))
+        if args.rehearse:
+            rig, head, answer = _rehearsal(args, answer)
+        else:
+            rig, head = _hardware(args, settings, log, closing)
+        _run(args, rest, settings, log, RecordingRig(rig, log), head, answer, report)
+    print("saved in", log.folder)
+    return log.folder
+
+
+def _run(args, rest, settings, log, rig, head, ask, report) -> None:
+    session = Session(settings, rig, log, ask, head)
+    notes = {question: session.prompt(question) for question in QUESTIONS}
+    log.event("settings", ear_args=rest)
+    log.write("session.json", {"code": code_version(), "options": vars(args), "ear_settings": vars(settings),
+                               "notes": notes, "sample_rate": SAMPLE_RATE, "camera": getattr(head, "setup", None)})
+    try:
+        run_session(session, report)
+    except (Stopped, KeyboardInterrupt) as stop:
+        report["stopped"] = str(stop) or "interrupted"
+        print("stopped; what was measured is saved", flush=True)
+        return
+    report["against_simulator"] = compare_with_simulator(report)
+    print(as_table(report["against_simulator"]))
+
+
+def _rehearsal(args, answer: Callable[[str], str]):
+    """A made-up room: each prompt also moves the made-up phone."""
+    rig = SimulatedRig(tuple(args.fault))
+
+    def ask(prompt: str) -> str:
+        rig.ask(prompt)
+        return answer(prompt)
+
+    return rig, lambda: None, ask
+
+
+def _hardware(args, settings, log: SessionLog, closing: contextlib.ExitStack):
+    """Open the sound, the noise, the phone and the camera, and note how to close each."""
+    phone = RecordingPhone(settings.server_url, settings.server_root, log)
+    mac = RecordingMacAudio(ToneSet(SAMPLE_RATE, settings.max_tones), log)
+    closing.callback(mac.close)
+    anti = resolve_output_device(settings.speakers, role="anti")[0]
+    stream = mac.open(resolve_input_device(settings.microphone), anti)
+    closing.callback(stream.close)
+    closing.callback(stream.stop)
+    stream.start()
+    if args.source_wav:
+        noise = TestNoise(args, anti)
+        closing.callback(noise.stream.close)
+        closing.callback(noise.stream.stop)
+        noise.stream.start()
+    head = _camera(args, log, closing)
+    return Rig(mac, phone), head
+
+
+def _camera(args, log: SessionLog, closing: contextlib.ExitStack):
+    if args.no_camera:
+        return lambda: None
+    try:
+        watch = HeadWatch(log, index=args.camera, lid_deg=args.lid_deg,
+                          video=log.folder / "video.mp4" if args.save_video else None)
+    except (RuntimeError, ImportError, OSError) as problem:
+        print(f"No camera ({problem}). Going on without it: keep your head still.", flush=True)
+        log.event("camera_missing", problem=str(problem))
+        return lambda: None
+    closing.callback(watch.close)
+
+    def head() -> float | None:
+        return watch.moved()
+
+    head.setup = watch.setup
+    return head
+
+
+def parse_args(argv: list[str] | None = None) -> tuple[argparse.Namespace, list[str]]:
+    """This script's options; anything else is passed to the ear session (see run_ears.py --help)."""
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--rehearse", action="store_true", help="use a made-up room instead of the hardware")
+    parser.add_argument("--fault", action="append", default=[], choices=FAULTS, help="rehearse something going wrong")
+    parser.add_argument("--sessions", type=Path, default=SESSIONS)
+    parser.add_argument("--no-camera", action="store_true")
+    parser.add_argument("--camera", type=int, default=0)
+    parser.add_argument("--lid-deg", type=float, default=110.0, help="how far the lid is open; 90 is upright")
+    parser.add_argument("--save-video", action="store_true", help="also keep the camera's video, which shows you")
+    parser.add_argument("--source-wav", type=Path, help="play this noise on a second speaker")
+    parser.add_argument("--source-peak", type=float, default=0.07)
+    parser.add_argument("--source-output-device", default="Huset JBL Flip 6")
+    args, rest = parser.parse_known_args(argv)
+    args.source_tones, args.add_tones, args.replace = "", "", False  # what TestNoise also reads
+    return args, rest
+
+
+if __name__ == "__main__":
+    main()
