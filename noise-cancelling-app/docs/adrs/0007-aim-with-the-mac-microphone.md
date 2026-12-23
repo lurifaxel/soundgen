@@ -1,0 +1,29 @@
+# 0007: Aim at the ears, listening with the MacBook microphone
+
+Status: accepted for the simulator. Date: 2026-12-23. Extends [0006](0006-simulate-the-ears.md).
+
+## Context
+
+Measuring a steady noise once at each ear is the only way found that reaches both ears. To use it,
+some fixed microphone must tell what the noise is doing afterwards. The phone and the Mac run on
+separate clocks, so a phase the phone hears drifts away from what the speakers play.
+
+## Decision
+
+- The MacBook's own microphone listens during the calibration and afterwards. It does not move,
+  and shares its clock with the speakers.
+- The phone is needed only for the calibration: once at each ear, with the speakers silent, then
+  left, then right, then silent. The silent windows give the drift between the clocks.
+- `solve/ear_aim.py` turns those readings into what each speaker plays per unit of noise at the
+  MacBook microphone. `solve/ear_follow.py` follows the noise from there.
+- The follower limits its own commands, so that it subtracts what was really played. Clipping
+  them elsewhere made it run away.
+
+## Consequences
+
+- The phone can be put away after calibrating.
+- The MacBook microphone hears the speakers louder than the noise, so it must know their paths to
+  it well. It learns them at the start, and they change if the lid or anything near it moves.
+- The calibration covers one tone and one noise position. Several tones need the same steps with
+  several test tones at once, which is not simulated.
+- The app cannot do this yet: it does not record the MacBook microphone.

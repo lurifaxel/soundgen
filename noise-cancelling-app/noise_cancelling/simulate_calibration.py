@@ -1,0 +1,181 @@
+"""Simulate the whole calibration, from holding the phone at each ear to cancelling without it.
+
+In a made-up room with one steady noise, the steps are those a user would take:
+
+1. The MacBook microphone learns how it hears each speaker.
+2. The phone is held at the left ear, then the right: noise, left speaker, right speaker, noise.
+3. The phone is put away and the MacBook microphone alone follows the noise.
+
+It runs the same code a session would use on these readings, then measures the true ears.
+The phone is held a little off the ear, the head has moved since, microphones add noise,
+the noise may wander in frequency, and the two clocks differ. Speakers are exact and linear.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+from dataclasses import dataclass, field, replace
+
+import numpy as np
+
+from noise_cancelling.room.echoes import sound_at
+from noise_cancelling.room.head import HEAD_RADIUS, Head
+from noise_cancelling.room.speaker import loudest_command
+from noise_cancelling.simulate_ears import Scene, moved, noise_position, random_room, summarize
+from noise_cancelling.solve.ear_aim import Readings, aim, measure_ear, measure_reference
+from noise_cancelling.solve.ear_follow import EarFollower
+
+MAC_MICROPHONE = (1.95, 1.75, 0.92)  # beside the left speaker
+TURNS = ((0, 0), (1, 0), (0, 1), (0, 0))  # which speakers play in each window of a measurement
+WINDOW_SEC = 2.0  # one turn, the change-over included
+MOVE_SEC = 8.0  # to move the phone to the other ear
+
+
+@dataclass(frozen=True)
+class Trial:
+    scene: Scene = field(default_factory=Scene)
+    off_ear_m: float = 0.02  # how far from the ear the phone was held
+    moved_m: float = 0.02  # how far the head moved afterwards
+    mic_noise: float = 0.01  # noise in one reading, as a share of the tone
+    wander_hz: float = 0.001  # how far the noise's frequency strays in a second
+    offset_hz: float = 0.02  # noise against the Mac's clock
+    clock_ppm: float = 10.0  # phone clock against the Mac's
+    probe: float = 1.0  # test tone, as a share of the noise at the head
+    follow_sec: float = 60.0
+    interval_sec: float = 1.0  # between corrections while following
+
+
+class _Room:
+    """The truth: every sound at the MacBook microphone, the phone and the ears."""
+
+    def __init__(self, trial: Trial, frequency_hz: float, rng: np.random.Generator) -> None:
+        self.trial, self.rng, self.frequency_hz = trial, rng, frequency_hz
+        scene = random_room(trial.scene, rng)
+        self.sources = np.vstack([noise_position(scene, rng), scene.speakers])
+        self.scene = scene
+        self.mac = self._hear(np.array([MAC_MICROPHONE]), scene.head)[0]
+        held = np.array([_near(scene.head, ear, trial.off_ear_m, rng) for ear in scene.head.ears()])
+        self.phone = self._hear(held, scene.head)
+        now = moved(scene.head, trial.moved_m, rng)
+        self.ears = self._hear(now.ears(), now)
+        steps = np.arange(0.0, 200.0, 0.1)
+        frequency = trial.offset_hz + np.cumsum(rng.normal(size=steps.size)) * trial.wander_hz * math.sqrt(0.1)
+        self.turns = steps, np.cumsum(frequency) * 0.1 * 2.0 * math.pi
+
+    def _hear(self, places: np.ndarray, head: Head) -> np.ndarray:
+        """Rows: places. Columns: noise, left, right, scaled as in `loudest_command`."""
+        sound = sound_at(self.sources, places, head, self.scene.room, self.frequency_hz)
+        center = np.asarray(self.scene.head.center)
+        sound[:, 0] *= np.linalg.norm(self.sources[0] - center)
+        sound[:, 1:] *= np.linalg.norm(np.mean(self.sources[1:], axis=0) - center) / 2.0
+        return sound
+
+    def noise_turn(self, time_sec: float) -> complex:
+        return complex(np.exp(1j * np.interp(time_sec, *self.turns)))
+
+    def reading(self, place: np.ndarray, time_sec: float, commands: np.ndarray) -> complex:
+        heard = place[0] * self.noise_turn(time_sec) + place[1:] @ commands
+        error = complex(*self.rng.normal(size=2)) / math.sqrt(2.0)
+        return complex(heard + self.trial.mic_noise * abs(place[0]) * error)
+
+
+def run(trial: Trial, frequency_hz: float, rng: np.random.Generator) -> float:
+    """Decibels gained at the true ears once the phone is gone, for one room and noise."""
+    room = _Room(trial, frequency_hz, rng)
+    probe = trial.probe * np.array(TURNS, dtype=complex)
+    turns = len(TURNS)
+    times = WINDOW_SEC * (np.arange(turns) + 0.5)
+    reference = measure_reference(Readings(
+        times, np.array([room.reading(room.mac, t, c) for t, c in zip(times, probe, strict=True)]), probe))
+
+    ears = []
+    clock_rate = 2.0 * math.pi * frequency_hz * trial.clock_ppm * 1e-6
+    for side in (0, 1):
+        times = (side + 1) * (turns * WINDOW_SEC + MOVE_SEC) + WINDOW_SEC * (np.arange(turns) + 0.5)
+        mac = np.array([room.reading(room.mac, t, c) for t, c in zip(times, probe, strict=True)])
+        phone = np.array([room.reading(room.phone[side], t, c) * np.exp(1j * clock_rate * t)
+                          for t, c in zip(times, probe, strict=True)])
+        ears.append(measure_ear(Readings(times, phone, probe), mac, reference))
+
+    start = times[-1] + MOVE_SEC
+    quiet = np.zeros(2, dtype=complex)
+    noise_now = room.reading(room.mac, start, quiet)
+    limit = loudest_command(frequency_hz, trial.scene.headroom_db)
+    follower = EarFollower(reference, aim(ears, noise_now, limit), limit)
+    return _follow(room, follower, start)
+
+
+def _follow(room: _Room, follower: EarFollower, start: float) -> float:
+    """Cancel for a while and return the reduction over the second half."""
+    trial = room.trial
+    noise_energy, left_energy = 0.0, 0.0
+    steps = int(trial.follow_sec / trial.interval_sec)
+    for step in range(steps):
+        time_sec = start + step * trial.interval_sec
+        follower.update(time_sec, room.reading(room.mac, time_sec, follower.commands(time_sec)))
+        if step < steps // 2:
+            continue
+        for later in time_sec + trial.interval_sec * np.array([0.25, 0.5, 0.75]):
+            noise = room.ears[:, 0] * room.noise_turn(later)
+            left = noise + room.ears[:, 1:] @ follower.commands(later)
+            noise_energy += float(np.sum(np.abs(noise) ** 2))
+            left_energy += float(np.sum(np.abs(left) ** 2))
+    return -10.0 * math.log10(max(left_energy / noise_energy, 1e-6))  # 60 dB is as good as silent
+
+
+def _near(head: Head, ear: np.ndarray, distance_m: float, rng: np.random.Generator) -> np.ndarray:
+    """A point that far from the ear, never inside the head."""
+    direction = rng.normal(size=3)
+    direction /= np.linalg.norm(direction)
+    outward = (ear - np.asarray(head.center)) / HEAD_RADIUS
+    if direction @ outward < 0.0:
+        direction -= 2.0 * (direction @ outward) * outward
+    return ear + distance_m * direction
+
+
+def compare(trial: Trial, frequencies: list[float], rooms: int = 100, seed: int = 1) -> list[dict[str, object]]:
+    """Reduction over both ears around each frequency, over many rooms and noise positions."""
+    results = []
+    for frequency_hz in frequencies:
+        rng = np.random.default_rng(seed)
+        values = [run(trial, frequency_hz * 2.0 ** rng.uniform(-1 / 6, 1 / 6), rng) for _ in range(rooms)]
+        results.append(summarize(frequency_hz, "calibrated", np.array(values)))
+    return results
+
+
+def as_table(results: list[dict[str, object]]) -> str:
+    lines = ["Reduction over both ears in dB after calibrating", "",
+             f"{'Hz':>6}{'median':>9}{'worst tenth':>13}{'louder':>8}"]
+    lines += [f"{r['frequency_hz']:>6g}{r['median_db']:>9.1f}{r['worst_tenth_db']:>13.1f}{r['louder_share']:>8.0%}"
+              for r in results]
+    return "\n".join(lines)
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--frequencies", type=float, nargs="+", default=[100, 150, 200, 300, 500])
+    parser.add_argument("--rooms", type=int, default=100)
+    parser.add_argument("--off-ear-cm", type=float, default=2.0, help="how far from the ear the phone is held")
+    parser.add_argument("--moved-cm", type=float, default=2.0, help="how far the head moves afterwards")
+    parser.add_argument("--mic-noise", type=float, default=0.01, help="noise per reading, as a share of the tone")
+    parser.add_argument("--wander-hz", type=float, default=0.001, help="frequency change of the noise per second")
+    parser.add_argument("--probe", type=float, default=1.0, help="test tone, as a share of the noise")
+    parser.add_argument("--headroom-db", type=float, default=15.0)
+    parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument("--json", action="store_true")
+    return parser.parse_args()
+
+
+def main() -> None:
+    args = parse_args()
+    trial = replace(Trial(), scene=Scene(headroom_db=args.headroom_db), off_ear_m=args.off_ear_cm / 100.0,
+                    moved_m=args.moved_cm / 100.0, mic_noise=args.mic_noise, wander_hz=args.wander_hz,
+                    probe=args.probe)
+    results = compare(trial, args.frequencies, args.rooms, args.seed)
+    print(json.dumps(results, indent=2) if args.json else as_table(results))
+
+
+if __name__ == "__main__":
+    main()

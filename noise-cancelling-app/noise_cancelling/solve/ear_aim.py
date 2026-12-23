@@ -1,0 +1,82 @@
+"""Aim the anti-tone at the ears, from a measurement taken at each ear once.
+
+The MacBook's own microphone listens all the time. It does not move and shares a clock with
+the speakers, so it tells what the noise is doing at any moment. The phone visits each ear:
+it hears the noise, then the left speaker too, then the right one, then the noise again.
+That shows how the noise and each speaker sound at that ear. From then on the MacBook
+microphone alone is enough, for a noise that stays where it is.
+
+All levels and phases are complex numbers at one tone. Commands and the MacBook microphone
+are on the Mac's clock. The phone's clock turns slowly against it.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from noise_cancelling.room.speaker import best_commands
+
+
+@dataclass
+class Readings:
+    """Several windows heard by one microphone while the speakers took turns."""
+
+    times: np.ndarray  # middle of each window, seconds on the Mac
+    heard: np.ndarray  # what the microphone heard in each
+    commands: np.ndarray  # one row per window: what the left and right speaker were told
+
+
+@dataclass
+class Reference:
+    """The speakers as the MacBook microphone hears them, and how fast the tone turns there."""
+
+    paths: np.ndarray  # left, right
+    drift: float  # rad/s
+
+    def noise(self, heard: np.ndarray, commands: np.ndarray) -> np.ndarray:
+        """The noise alone: what was heard, less our own speakers."""
+        return heard - commands @ self.paths
+
+
+@dataclass
+class EarResponse:
+    noise: complex  # noise at the ear, per unit of noise at the MacBook microphone
+    paths: np.ndarray  # left and right speaker to the ear
+
+
+def measure_reference(readings: Readings) -> Reference:
+    """Learn the speakers at the MacBook microphone, while the noise plays on."""
+    drift = _drift(readings, np.ones(len(readings.times)))
+    columns = np.column_stack([np.exp(1j * drift * readings.times), readings.commands])
+    solved = np.linalg.lstsq(columns, readings.heard, rcond=None)[0]
+    return Reference(solved[1:], drift)
+
+
+def measure_ear(phone: Readings, mac: np.ndarray, reference: Reference) -> EarResponse:
+    """Learn one ear. `mac` is what the MacBook microphone heard in the same windows."""
+    noise = reference.noise(mac, phone.commands)
+    clocks = _drift(phone, noise)
+    columns = np.column_stack([noise, phone.commands]) * np.exp(1j * clocks * phone.times)[:, None]
+    solved = np.linalg.lstsq(columns, phone.heard, rcond=None)[0]
+    return EarResponse(solved[0], solved[1:])
+
+
+def aim(ears: list[EarResponse], noise: complex, limit: float) -> np.ndarray:
+    """What each speaker should play per unit of noise at the MacBook microphone.
+
+    `noise` is its present level, which decides how close the speakers come to `limit`.
+    """
+    paths = np.array([ear.paths for ear in ears])
+    at_ears = np.array([ear.noise for ear in ears]) * noise
+    return best_commands(paths, at_ears, limit) / noise
+
+
+def _drift(readings: Readings, expected: np.ndarray) -> float:
+    """How fast what is heard turns against what is expected, from the windows with our speakers silent."""
+    silent = ~np.any(readings.commands != 0, axis=1)
+    if silent.sum() < 2:
+        raise ValueError("needs at least two windows with both speakers silent")
+    turned = np.unwrap(np.angle(readings.heard[silent] / expected[silent]))
+    return float(np.polyfit(readings.times[silent], turned, 1)[0])

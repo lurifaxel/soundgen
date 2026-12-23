@@ -1,0 +1,84 @@
+import numpy as np
+import pytest
+
+from noise_cancelling.simulate_calibration import Trial, compare
+from noise_cancelling.solve.ear_aim import Readings, Reference, aim, measure_ear, measure_reference
+from noise_cancelling.solve.ear_follow import EarFollower
+
+TURNS = np.array([(0, 0), (1, 0), (0, 1), (0, 0)], dtype=complex)
+NOISE_AT_MAC = 0.4 - 0.3j
+SPEAKERS_AT_MAC = np.array([2.0 + 1.0j, -0.5 + 0.8j])
+NOISE_AT_EARS = np.array([0.9 + 0.2j, -0.3 + 0.7j])
+SPEAKERS_AT_EARS = np.array([[0.8 - 0.1j, 0.2 + 0.3j], [0.1 + 0.4j, 0.7 + 0.2j]])
+DRIFT, CLOCKS = 0.13, -0.05  # rad/s: the noise against the Mac, the phone against the Mac
+
+
+def _at_mac(times: np.ndarray, commands: np.ndarray) -> np.ndarray:
+    return NOISE_AT_MAC * np.exp(1j * DRIFT * times) + commands @ SPEAKERS_AT_MAC
+
+
+def _calibrate() -> tuple[Reference, list]:
+    times = np.arange(4) * 2.0
+    reference = measure_reference(Readings(times, _at_mac(times, TURNS), TURNS))
+    ears = []
+    for side, start in enumerate((20.0, 40.0)):
+        times = start + np.arange(4) * 2.0
+        ratio = NOISE_AT_EARS[side] / NOISE_AT_MAC
+        noise = NOISE_AT_MAC * np.exp(1j * DRIFT * times)
+        heard = (ratio * noise + TURNS @ SPEAKERS_AT_EARS[side]) * np.exp(1j * (CLOCKS * times + 1.0))
+        ears.append(measure_ear(Readings(times, heard, TURNS), _at_mac(times, TURNS), reference))
+    return reference, ears
+
+
+def test_calibration_recovers_the_speakers_despite_the_noise_and_two_clocks() -> None:
+    reference, ears = _calibrate()
+
+    assert reference.paths == pytest.approx(SPEAKERS_AT_MAC)
+    assert reference.drift == pytest.approx(DRIFT)
+    for side, ear in enumerate(ears):
+        # Each ear's row is only known up to the phone clock's turn, which cancels out.
+        assert ear.paths / ear.noise == pytest.approx(SPEAKERS_AT_EARS[side] / (NOISE_AT_EARS[side] / NOISE_AT_MAC))
+
+
+def test_the_aim_silences_both_ears() -> None:
+    _, ears = _calibrate()
+
+    commands = aim(ears, NOISE_AT_MAC, limit=10.0) * NOISE_AT_MAC
+
+    assert np.abs(NOISE_AT_EARS + SPEAKERS_AT_EARS @ commands) == pytest.approx([0.0, 0.0], abs=1e-9)
+
+
+def test_measuring_needs_the_speakers_silent_twice() -> None:
+    with pytest.raises(ValueError, match="silent"):
+        measure_reference(Readings(np.arange(3.0), np.ones(3, dtype=complex), TURNS[1:]))
+
+
+def _follow(limit: float, steps: int = 200, frequency_off: float = 0.02) -> tuple[EarFollower, np.ndarray]:
+    reference, ears = _calibrate()
+    follower = EarFollower(reference, aim(ears, NOISE_AT_MAC, limit), limit)
+    for time in range(100, 100 + steps):
+        noise = NOISE_AT_MAC * np.exp(1j * (DRIFT + frequency_off) * time)
+        follower.update(float(time), noise + follower.commands(float(time)) @ SPEAKERS_AT_MAC)
+    later = 100 + steps - 0.5
+    noise = np.exp(1j * (DRIFT + frequency_off) * later)
+    return follower, NOISE_AT_EARS * noise + SPEAKERS_AT_EARS @ follower.commands(later)
+
+
+def test_the_follower_keeps_the_ears_quiet_when_the_noise_changes_frequency() -> None:
+    follower, at_ears = _follow(limit=10.0)
+
+    assert follower.drift == pytest.approx(DRIFT + 0.02, abs=1e-4)
+    assert np.abs(at_ears).max() < 0.01
+
+
+def test_a_speaker_at_its_limit_does_not_make_the_follower_run_away() -> None:
+    follower, _ = _follow(limit=0.3)
+
+    assert np.abs(follower.commands(299.0)).max() <= 0.3 + 1e-9
+    assert follower.drift == pytest.approx(DRIFT + 0.02, abs=1e-4)
+
+
+def test_calibrating_quiets_both_ears_in_simulated_rooms() -> None:
+    result = compare(Trial(follow_sec=20.0), [200.0], rooms=10)[0]
+
+    assert result["median_db"] > 10.0
