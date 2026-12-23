@@ -32,6 +32,11 @@ class Rig:
         self.frequencies = [tone["frequency_hz"] for tone in found]
         return self.frequencies
 
+    def retune(self, drifts: list[float]) -> None:
+        """Move each tone's frequency by its drift in rad/s, to where the noise really is."""
+        pairs = zip(self.frequencies, drifts, strict=True)
+        self.frequencies = [tone + drift / (2.0 * math.pi) for tone, drift in pairs]
+
     def play(self, commands: np.ndarray, drifts: np.ndarray | None = None) -> None:
         """Play `commands` (a row per tone: left, right), each turning at its drift in rad/s."""
         player = self.mac.player

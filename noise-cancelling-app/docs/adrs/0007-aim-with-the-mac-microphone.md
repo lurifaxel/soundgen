@@ -28,4 +28,5 @@ separate clocks, so a phase the phone hears drifts away from what the speakers p
   test tones at once. The simulator takes each tone on its own.
 - `ear_session.py` runs this on the Mac, with `play/mac_audio.py` playing and recording on one
   stream. A phone reading and the MacBook reading paired with it can be a fraction of a second
-  apart, which the simulator does not model.
+  apart. After the first step the session therefore moves to the noise's own frequency, where
+  that delay no longer matters.
