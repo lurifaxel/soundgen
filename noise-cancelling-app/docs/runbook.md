@@ -63,7 +63,8 @@ tools/lint.sh
 
 ## Cancel at both ears (not yet tried on hardware)
 
-Play a steady tone or hum on a speaker that stays put (`hum.wav` from above works), set up the phone as above, and allow the terminal
+Play a steady tone or hum on one speaker that stays put (`hum.wav` from above works), with no
+second source of the same tones, set up the phone as above, and allow the terminal
 to use the MacBook microphone.
 
 ```bash
@@ -72,7 +73,8 @@ python scripts/run_ears.py
 
 It asks you to hold the phone at each ear once, then cancels with the phone put down, and asks
 for each ear again to measure the result. If it says a reading is unsteady, hold still and
-measure that ear again. The report is written to `runs/ears/`.
+measure that ear again. If it says the noise rose and fell, look for a second source of the same
+tone. The report is written to `runs/ears/`.
 
 For the first test on real hardware use the [guided, recorded run](first-test.md) instead: the same
 steps, checked one by one, with everything saved.

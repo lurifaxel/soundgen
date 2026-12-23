@@ -108,6 +108,41 @@ first step, so that the tone stands still against the Mac. Hum, median:
 `--lag-sec` sets the delay and `--no-retune` keeps the first frequency. The figures above use a
 0.3 s delay with retuning.
 
+## Which noises it cannot handle
+The calibration learns how one source, where it stands, sounds at the ears. Median dB:
+
+| After calibrating | 100 Hz | 200 Hz | 500 Hz |
+| --- | --- | --- | --- |
+| Source stays | 13.3 | 14.5 | 10.6 |
+| Source moved 2 cm (`--noise-moved-cm 2`) | 12.9 | 13.3 | 8.9 |
+| Source moved 10 cm | 10.2 | 8.2 | 2.2 |
+| Source moved 50 cm | 5.5 | -0.6 | -1.4 |
+
+A second source of the same tone, there during the calibration too (`--second-level`):
+
+| Second source | 100 Hz | 200 Hz | 500 Hz |
+| --- | --- | --- | --- |
+| A tenth as strong, 20 mHz away | 9.4 | 9.0 | 7.0 |
+| 0.3 as strong, 20 mHz away | 6.0 | 4.0 | 2.6 |
+| As strong, 20 mHz away | 2.5 | 1.5 | 0.0 |
+| 0.3 as strong, exactly the same frequency | 10.2 | 14.4 | 9.7 |
+
+Two sources locked to one frequency, such as two hums from the mains, act as one. Two that each
+run at their own pitch, such as two fans, do not: one MacBook microphone cannot tell them apart.
+A second source can be noticed during the calibration, because one source keeps its level at the
+MacBook microphone. Over the silent windows of both ear holds, at 200 Hz in 80 rooms:
+
+| Condition | Level rose and fell by (median) | Rooms over 10% |
+| --- | --- | --- |
+| One source | 2% | 0% |
+| One source, 3% noise per reading | 5% | 1% |
+| One source straying 10 mHz per second | 2% | 0% |
+| Second source a tenth as strong | 19% | 85% |
+| Second source 0.3 as strong | 54% | 99% |
+
+The session warns above 10%. It does not notice a source that moved afterwards. Calibrate again
+after moving it.
+
 ## Decision
 - `promote`
 
