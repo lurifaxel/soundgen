@@ -45,8 +45,8 @@ Error of the reported ear positions. Both figures come from made-up data.
 
 | What was tried | Nothing measured | Distance to the eyes measured once |
 | --- | --- | --- |
-| [People, cameras and lid angles unlike the assumed](../experiments/2026-12-23_05-20_simulated_ear_tracking.md), no images; median (9 in 10) | 6.7 cm (12) | 4.9 cm (11); 2.2 cm (3.9) with the lid angle too |
-| [Drawn video of the model face itself](../experiments/2026-12-23_05-30_ear_tracking_drawn_video.md); median (9 in 10) | 5.7 cm (8.6) | 2.2 cm (4.9) |
+| [People, cameras and lid angles unlike the assumed](../experiments/2026-12-23_05-20_simulated_ear_tracking.md), no images; median (9 in 10) | 6.7 cm (12) | 5.1 cm (11); 2.2 cm (4.0) with the lid angle too |
+| [Drawn video of the model face itself](../experiments/2026-12-23_05-30_ear_tracking_drawn_video.md); median (9 in 10) | 5.7 cm (8.6) | 2.4 cm (4.9) |
 
 So the 3 cm aim looks reachable in the median case, if the person measures one distance and the
 lid angle is known. It is not shown on a real face.
@@ -70,8 +70,23 @@ python -m noise_cancelling.see.track 0 --lid-deg 110 --distance-cm 65    # live 
 The figures above assume the noise and speakers are known wherever the aim is.
 [When they are known only where the phone was held](../experiments/2026-12-23_06-05_reaiming_after_one_measurement.md),
 camera movement alone gains nothing, also with a head model. Measuring at 5 positions 8 cm apart and
-picking the nearest gives 12 dB against 6 dB at 300 Hz after a 10 cm move. Within 5 cm, one
-measurement is as good.
+[blending them](../experiments/2026-12-23_07-20_blending_measured_positions.md) gives 11 dB against 7 dB
+for one measurement at 300 Hz after a 10 cm move, with measurement errors. `solve/ear_positions.py`
+does the blending; no session calls it yet.
+
+## Trying it on a real face
+
+On the Mac, with a ruler, about five minutes:
+
+```bash
+pip install -r requirements-camera.txt
+python -m noise_cancelling.see.ruler_check --lid-deg 110
+```
+
+It asks you to move your head 10 cm in turn and reports how far off the camera was. Public
+footage with known head positions, such as the
+[UPNA database](https://www.unavarra.es/gi4e/databases/hpdb), is for non-commercial research only and
+sits behind a download form, so none has been used.
 
 ## Open questions
 

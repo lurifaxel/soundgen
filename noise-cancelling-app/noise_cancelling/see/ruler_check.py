@@ -1,0 +1,114 @@
+"""Check the camera against a ruler: move your head a known distance and compare.
+
+    python -m noise_cancelling.see.ruler_check --lid-deg 110
+
+Sit still and press Enter. Then, for each step, move your head as asked (measure with a ruler or a
+tape on the desk), keep still and press Enter. It prints how far the camera saw the ears move and
+how far off that is, and saves only those numbers in `runs/ruler/`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from collections.abc import Callable, Iterable
+from datetime import UTC, datetime
+
+import numpy as np
+
+from noise_cancelling.paths import APP_ROOT
+from noise_cancelling.see.camera import Camera, Mount
+from noise_cancelling.see.detect import FaceFinder
+from noise_cancelling.see.pose import Viewer, find_ears
+from noise_cancelling.see.track import MAX_MISFIT_PX
+
+FRAMES = 15
+TRIES = 150  # frames to look at before giving up on a face
+# What to ask for, and the movement asked, in the Mac frame: x right, y towards the screen, z up.
+STEPS = (
+    ("10 cm to your RIGHT", (0.10, 0.0, 0.0)),
+    ("10 cm to your LEFT of where you started", (-0.10, 0.0, 0.0)),
+    ("back to the start, then 10 cm TOWARDS the screen", (0.0, 0.10, 0.0)),
+    ("10 cm AWAY from the screen, counted from the start", (0.0, -0.10, 0.0)),
+    ("back to the start", (0.0, 0.0, 0.0)),
+)
+
+
+def main() -> None:
+    args = parse_args()
+    import cv2
+
+    video = cv2.VideoCapture(args.camera)
+    if not video.isOpened():
+        raise SystemExit(f"cannot open camera {args.camera}")
+    size = (int(video.get(cv2.CAP_PROP_FRAME_WIDTH)), int(video.get(cv2.CAP_PROP_FRAME_HEIGHT)))
+    viewer = Viewer(Camera.from_field_of_view(*size, args.hfov_deg), Mount(args.lid_deg))
+    finder = FaceFinder()
+    clock = iter(range(0, 10**9, 33))
+
+    def frames() -> Iterable[np.ndarray | None]:
+        for _ in range(5):
+            video.grab()  # drop frames that waited while the user moved
+        while True:
+            ok, frame = video.read()
+            if not ok:
+                return
+            yield finder.find(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB), next(clock))
+
+    try:
+        results = check(lambda: look(frames(), viewer))
+    finally:
+        finder.close()
+        video.release()
+    path = APP_ROOT / "runs" / "ruler" / f"{datetime.now(UTC):%Y%m%d-%H%M%S}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    setup = {"camera": args.camera, "frame": size, "hfov_deg": args.hfov_deg, "lid_deg": args.lid_deg}
+    path.write_text(json.dumps({**setup, "steps": results}, indent=2))
+    print("report:", path)
+
+
+def check(look_now: Callable[[], np.ndarray], ask: Callable[[str], object] = input,
+          tell: Callable[[str], object] = print) -> list[dict[str, object]]:
+    """Walk through the steps. `look_now` gives where the ears are (2x3, metres)."""
+    ask("Sit as you normally do, face the screen, keep still and press Enter.")
+    start = look_now()
+    results = []
+    for words, wanted in STEPS:
+        ask(f"Move your head {words}, keep still and press Enter.")
+        moved = (look_now() - start).mean(axis=0)
+        off_cm = float(np.linalg.norm(moved - wanted)) * 100.0
+        tell(f"  camera saw {_words(moved)}; off by {off_cm:.1f} cm")
+        results.append({"asked": words, "asked_m": list(wanted), "seen_m": np.round(moved, 4).tolist(),
+                        "off_cm": round(off_cm, 1)})
+    return results
+
+
+def look(points: Iterable[np.ndarray | None], viewer: Viewer) -> np.ndarray:
+    """The median ear positions over the next frames with a face."""
+    seen = []
+    for count, pixels in enumerate(points):
+        ears = None if pixels is None else find_ears(pixels, viewer)
+        if ears is not None and ears.misfit_px <= MAX_MISFIT_PX:
+            seen.append((ears.left, ears.right))
+        if len(seen) == FRAMES:
+            return np.median(seen, axis=0)
+        if count >= TRIES:
+            break
+    raise SystemExit("no face seen: check the light and that you face the camera")
+
+
+def _words(moved: np.ndarray) -> str:
+    x, y, z = moved * 100.0
+    return f"{x:+.1f} cm right, {y:+.1f} cm towards the screen, {z:+.1f} cm up"
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--camera", type=int, default=0)
+    parser.add_argument("--lid-deg", type=float, default=110.0, help="how far the lid is open; 90 is upright")
+    parser.add_argument("--hfov-deg", type=float, default=65.0, help="the camera's horizontal field of view")
+    return parser.parse_args()
+
+
+if __name__ == "__main__":
+    main()

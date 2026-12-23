@@ -6,6 +6,7 @@ that, frames are handled on this machine only and are never saved.
 
 from __future__ import annotations
 
+import sys
 import urllib.request
 from pathlib import Path
 
@@ -46,7 +47,7 @@ class FaceFinder:
 def fetch_model(path: Path = MODEL_PATH) -> Path:
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
-        print(f"Fetching the face model into {path}")
+        print(f"Fetching the face model into {path}", file=sys.stderr)
         part = path.with_suffix(".part")
         urllib.request.urlretrieve(MODEL_URL, part)
         part.replace(path)

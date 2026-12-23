@@ -93,8 +93,22 @@ def test_tracking_learns_the_face_from_the_first_frames_and_reports_every_frame(
     sightings = list(track(frames, Viewer(), distance_m=distance_to_eyes(pixels, person)))
 
     assert [s.time_sec for s in sightings] == [t for t, _ in frames]
-    assert sightings[3].ears is None
-    assert sightings[0].ears.center() == pytest.approx(truth.mean(axis=0), abs=0.002)
+    assert as_record(sightings[0]) == {"time_sec": 0.0, "face": True, "calibrating": True}
+    assert as_record(sightings[3]) == {"time_sec": 0.1, "face": False}
+    assert sightings[-1].ears.center() == pytest.approx(truth.mean(axis=0), abs=0.002)
+
+
+def test_each_frame_is_reported_before_the_next_is_read_even_with_no_face():
+    read = []
+
+    def frames():
+        for i in range(1000):
+            read.append(i)
+            yield i / 30, None
+
+    next(since_start(track(frames(), Viewer())))
+
+    assert read == [0]
 
 
 def test_points_that_are_not_a_face_are_reported_as_no_face():
@@ -114,12 +128,13 @@ def test_movement_is_counted_from_where_the_ears_started_even_for_an_unknown_fac
     person = Viewer(face_scale=1.08)
     still, start_truth = seen(person, (0.0, -0.55, 0.3))
     shifted, truth = seen(person, (0.08, -0.55, 0.3))
-    frames = [(i / 30, still if i < 15 else shifted) for i in range(20)]
+    frames = [(i / 30, still if i < 20 else shifted) for i in range(25)]
 
     moved = [as_record(s, m) for s, m in since_start(track(frames, Viewer()))]
 
-    assert len(moved) == 20
-    assert moved[0]["moved_left"] == pytest.approx((0.0, 0.0, 0.0), abs=1e-4)
+    assert len(moved) == 25
+    assert "moved_left" not in moved[13]  # the start is not found yet
+    assert moved[14]["moved_left"] == pytest.approx((0.0, 0.0, 0.0), abs=1e-4)
     place_error = np.linalg.norm(moved[-1]["left"] - truth[0])
     movement_error = np.linalg.norm(moved[-1]["moved_left"] - (truth[0] - start_truth[0]))
     assert movement_error < 0.015 < 0.03 < place_error

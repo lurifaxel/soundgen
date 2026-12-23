@@ -47,12 +47,12 @@ In cm.
 | --- | --- | --- | --- | --- | --- | --- |
 | nothing | assumed | 6.7 | 12.0 | 0.5 | 3.5 | 4.1 |
 | pupil distance | assumed | 6.5 | 12.4 | 0.5 | 3.5 | 4.3 |
-| distance to the eyes | assumed | 4.9 | 10.5 | 0.6 | 1.3 | 4.3 |
-| both | assumed | 5.2 | 11.1 | 0.5 | 1.3 | 4.6 |
+| distance to the eyes | assumed | 5.1 | 10.9 | 0.6 | 2.3 | 4.1 |
+| both | assumed | 5.1 | 10.7 | 0.5 | 2.2 | 4.2 |
 | nothing | known | 3.7 | 8.4 | 0.5 | 3.1 | 1.2 |
 | pupil distance | known | 3.7 | 7.6 | 0.5 | 3.1 | 1.3 |
-| distance to the eyes | known | 2.2 | 3.9 | 0.6 | 1.2 | 1.1 |
-| both | known | 2.2 | 3.7 | 0.5 | 1.0 | 1.2 |
+| distance to the eyes | known | 2.2 | 4.0 | 0.6 | 1.2 | 1.0 |
+| both | known | 2.1 | 3.6 | 0.5 | 1.0 | 1.1 |
 
 Across, depth and up are median errors along one direction.
 
