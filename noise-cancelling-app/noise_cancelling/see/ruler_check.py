@@ -62,7 +62,8 @@ def main() -> None:
         video.release()
     path = APP_ROOT / "runs" / "ruler" / f"{datetime.now(UTC):%Y%m%d-%H%M%S}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"lid_deg": args.lid_deg, "steps": results}, indent=2))
+    setup = {"camera": args.camera, "frame": size, "hfov_deg": args.hfov_deg, "lid_deg": args.lid_deg}
+    path.write_text(json.dumps({**setup, "steps": results}, indent=2))
     print("report:", path)
 
 
