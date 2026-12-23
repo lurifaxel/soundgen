@@ -113,7 +113,8 @@ def test_replay_notices_when_what_was_played_differs(tmp_path):
     folder, _, _ = rehearse(tmp_path)
     path = folder / "events.jsonl"
     lines = path.read_text().splitlines()
-    heard = [i for i, line in enumerate(lines) if '"mac_tones"' in line][-6]
+    heard = [i for i, line in enumerate(lines) if '"mac_tones"' in line]
+    heard = heard[len(heard) // 2]  # one that the following steers by
     lines[heard] = lines[heard].replace('{"complex": [[', '{"complex": [[9', 1)
     path.write_text("\n".join(lines))
 
@@ -286,3 +287,21 @@ def test_the_camera_gets_the_measured_distance_only_when_it_is_a_sensible_one():
         _use_distance(head, answer)
 
     assert given == pytest.approx([0.62, 0.585])
+
+
+def test_something_moving_on_the_desk_silences_the_speakers_instead_of_running_away(tmp_path, capsys):
+    folder, report, _ = rehearse(tmp_path, "something moved")
+
+    assert "something changed since the speaker test" in report["stopped"]
+    events = list(read_events(folder))
+    last_play = [e for e in events if e["kind"] == "play"][-1]
+    assert not np.any(last_play["commands"])
+    assert any(e["kind"] == "runaway" for e in events)
+    assert replay(folder)["different_plays"] == 0
+
+
+def test_a_steady_desk_raises_no_warnings(tmp_path):
+    _, report, _ = rehearse(tmp_path)
+
+    assert report["speaker_level_change"] < 0.1 and report["speaker_change"] < 0.1
+    assert report["audio_problems"] == 0

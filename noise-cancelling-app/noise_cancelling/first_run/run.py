@@ -18,11 +18,12 @@ import numpy as np
 from noise_cancelling.ear_rig import Rig
 from noise_cancelling.ear_session import parse_args as ear_args
 from noise_cancelling.first_run.camera import HeadWatch
+from noise_cancelling.first_run.checks import mac_volume, note_stream
 from noise_cancelling.first_run.compare import as_table, compare_with_simulator
 from noise_cancelling.first_run.guide import Session, Stopped, run_session
 from noise_cancelling.first_run.recording import RecordingMacAudio, RecordingPhone, RecordingRig
 from noise_cancelling.first_run.rehearsal import FAULTS, SimulatedRig
-from noise_cancelling.first_run.session_log import SESSIONS, SessionLog, code_version
+from noise_cancelling.first_run.session_log import SESSIONS, SessionLog, code_version, read_events
 from noise_cancelling.play.devices import resolve_input_device, resolve_output_device
 from noise_cancelling.play.mac_audio import SAMPLE_RATE
 from noise_cancelling.play.players import ToneSet
@@ -62,14 +63,28 @@ def _run(args, rest, settings, log, rig, head, ask, report) -> None:
     log.event("settings", ear_args=rest, positions=args.positions)
     log.write("session.json", {"code": code_version(), "options": vars(args), "ear_settings": vars(settings),
                                "notes": notes, "sample_rate": SAMPLE_RATE, "camera": getattr(head, "setup", None)})
+    log.event("volume", when="start", percent=(volume := mac_volume()))
     try:
         run_session(session, report)
     except (Stopped, KeyboardInterrupt) as stop:
         report["stopped"] = str(stop) or "interrupted"
         print("stopped; what was measured is saved", flush=True)
         return
+    finally:
+        _note_trouble(log, volume, report)
     report["against_simulator"] = compare_with_simulator(report)
     print(as_table(report["against_simulator"]))
+
+
+def _note_trouble(log: SessionLog, volume: int | None, report: dict) -> None:
+    """Say whether the volume was changed or audio was lost during the run."""
+    after = mac_volume()
+    log.event("volume", when="end", percent=after)
+    report["audio_problems"] = sum(event["kind"] == "audio_status" for event in read_events(log.folder))
+    if report["audio_problems"]:
+        print(f"warning: the sound system reported {report['audio_problems']} problems, such as lost audio", flush=True)
+    if after != volume:
+        print(f"warning: the volume changed from {volume} to {after} during the run", flush=True)
 
 
 def _use_distance(head, answer: str) -> None:
@@ -112,6 +127,8 @@ def _hardware(args, settings, log: SessionLog, closing: contextlib.ExitStack):
     closing.callback(stream.close)
     closing.callback(stream.stop)
     stream.start()
+    note_stream(log, stream)
+    phone.prepare()
     if args.source_wav:
         noise = TestNoise(args, anti)
         closing.callback(noise.stream.close)
