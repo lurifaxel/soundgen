@@ -148,3 +148,13 @@ def test_a_noise_that_stops_and_returns_is_cancelled_again() -> None:
     at_ears = NOISE_AT_EARS * np.exp(1j * DRIFT * between) + SPEAKERS_AT_EARS @ follower.commands(between)
 
     assert np.linalg.norm(at_ears) < 0.1 * np.linalg.norm(NOISE_AT_EARS)
+
+
+def test_the_calibration_does_not_survive_a_moved_source_or_a_second_one() -> None:
+    def median(**changes) -> float:
+        return compare(Trial(follow_sec=20.0, **changes), [200.0], rooms=10)[0]["median_db"]
+
+    steady = median()
+
+    assert median(noise_moved_m=0.5) < steady - 6.0
+    assert median(second_level=1.0) < steady - 6.0

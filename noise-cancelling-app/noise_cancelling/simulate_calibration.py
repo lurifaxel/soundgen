@@ -48,6 +48,9 @@ class Trial:
     retune: bool = True  # work at the noise's frequency, once the Mac has measured it
     probe: float = 1.0  # test tone, as a share of the noise at the head
     follow_sec: float = 60.0
+    noise_moved_m: float = 0.0  # how far the noise source moved after the calibration
+    second_level: float = 0.0  # a second source of the tone, as a share of the first
+    second_offset_hz: float = 0.02  # how far its frequency is from the first's
     interval_sec: float = 0.4  # between corrections while following
 
 
@@ -68,6 +71,13 @@ class _Room:
         frequency = trial.offset_hz + np.cumsum(rng.normal(size=steps.size)) * trial.wander_hz * math.sqrt(0.1)
         self.turns = steps, np.cumsum(frequency) * 0.1 * 2.0 * math.pi
         self.tuned = 0.0  # rad/s the session has moved its own frequency by
+        self.second = None  # position of the second source
+        if trial.second_level:
+            self.second = noise_position(scene, rng)
+            self.mac = np.append(self.mac, self._second(np.array([MAC_MICROPHONE]), scene.head))
+            self.phone = np.column_stack([self.phone, self._second(held, scene.head)])
+            self.ears = np.column_stack([self.ears, self._second(now.ears(), now)])
+        self.head_now = now
 
     def _hear(self, places: np.ndarray, head: Head) -> np.ndarray:
         """Rows: places. Columns: noise, left, right, scaled as in `loudest_command`."""
@@ -77,11 +87,32 @@ class _Room:
         sound[:, 1:] *= np.linalg.norm(np.mean(self.sources[1:], axis=0) - center) / 2.0
         return sound
 
+    def _second(self, places: np.ndarray, head: Head) -> np.ndarray:
+        sound = sound_at(self.second[None, :], places, head, self.scene.room, self.frequency_hz)[:, 0]
+        return sound * np.linalg.norm(self.second - np.asarray(self.scene.head.center)) * self.trial.second_level
+
+    def move_noise(self) -> None:
+        """The source goes elsewhere: everything heard of it from now on is new."""
+        if not self.trial.noise_moved_m:
+            return
+        direction = self.rng.normal(size=3)
+        self.sources[0] += self.trial.noise_moved_m * direction / np.linalg.norm(direction)
+        self.mac[:3] = self._hear(np.array([MAC_MICROPHONE]), self.scene.head)[0]
+        self.ears[:, :3] = self._hear(self.head_now.ears(), self.head_now)
+
+    def noise(self, place: np.ndarray, time_sec: float):
+        """The noise at one place or several, without the speakers."""
+        heard = place[..., 0] * self.noise_turn(time_sec)
+        if self.second is None:
+            return heard
+        apart = np.exp(2j * math.pi * self.trial.second_offset_hz * time_sec)
+        return heard + place[..., 3] * self.noise_turn(time_sec) * apart
+
     def noise_turn(self, time_sec: float) -> complex:
         return complex(np.exp(1j * (np.interp(time_sec, *self.turns) - self.tuned * time_sec)))
 
     def reading(self, place: np.ndarray, time_sec: float, commands: np.ndarray, noisier: float = 1.0) -> complex:
-        heard = place[0] * self.noise_turn(time_sec) + place[1:] @ commands
+        heard = self.noise(place, time_sec) + place[1:3] @ commands
         error = complex(*self.rng.normal(size=2)) / math.sqrt(2.0)
         return complex(heard + self.trial.mic_noise * noisier * abs(place[0]) * error)
 
@@ -115,6 +146,7 @@ def run(trial: Trial, frequency_hz: float, rng: np.random.Generator) -> float:
         ears.append(measure_ear(Readings(times, phone, probe), mac, reference))
 
     start = times[-1] + MOVE_SEC
+    room.move_noise()
     quiet = np.zeros(2, dtype=complex)
     noise_now = room.reading(room.mac, start, quiet)
     follower = EarFollower(reference, aim(ears, noise_now, limit), limit)
@@ -133,8 +165,8 @@ def _follow(room: _Room, follower: EarFollower, start: float) -> float:
         if step < steps // 2:
             continue
         for later in time_sec + trial.interval_sec * np.array([0.25, 0.5, 0.75]):
-            noise = room.ears[:, 0] * room.noise_turn(later)
-            left = noise + room.ears[:, 1:] @ follower.commands(later)
+            noise = room.noise(room.ears, later)
+            left = noise + room.ears[:, 1:3] @ follower.commands(later)
             noise_energy += float(np.sum(np.abs(noise) ** 2))
             left_energy += float(np.sum(np.abs(left) ** 2))
     return -10.0 * math.log10(max(left_energy / noise_energy, 1e-6))  # 60 dB is as good as silent
@@ -203,6 +235,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--lag-sec", type=float, default=0.3, help="delay between paired phone and Mac readings")
     parser.add_argument("--no-retune", action="store_true", help="keep the frequency the tone was first found at")
     parser.add_argument("--repeats", type=int, default=1, help="times the test pattern is played through")
+    parser.add_argument("--noise-moved-cm", type=float, default=0.0, help="the source moves after calibrating")
+    parser.add_argument("--second-level", type=float, default=0.0, help="a second source, as a share of the first")
+    parser.add_argument("--second-offset-hz", type=float, default=0.02, help="its frequency against the first")
     parser.add_argument("--probe", type=float, default=1.0, help="test tone, as a share of the noise")
     parser.add_argument("--headroom-db", type=float, default=15.0)
     parser.add_argument("--seed", type=int, default=1)
@@ -214,7 +249,9 @@ def main() -> None:
     args = parse_args()
     trial = replace(Trial(), scene=Scene(headroom_db=args.headroom_db), off_ear_m=args.off_ear_cm / 100.0,
                     moved_m=args.moved_cm / 100.0, mic_noise=args.mic_noise, wander_hz=args.wander_hz,
-                    probe=args.probe, lag_sec=args.lag_sec, retune=not args.no_retune, repeats=args.repeats)
+                    probe=args.probe, lag_sec=args.lag_sec, retune=not args.no_retune, repeats=args.repeats,
+                    noise_moved_m=args.noise_moved_cm / 100.0, second_level=args.second_level,
+                    second_offset_hz=args.second_offset_hz)
     results = ([compare_hum(trial, args.rooms, args.seed)] if args.hum
                else compare(trial, args.frequencies, args.rooms, args.seed))
     print(json.dumps(results, indent=2) if args.json else as_table(results))
