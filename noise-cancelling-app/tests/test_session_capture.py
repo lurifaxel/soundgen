@@ -14,6 +14,7 @@ import pytest
 from noise_cancelling.first_run.camera import HeadPosition
 from noise_cancelling.first_run.guide import Session, _bad_hold
 from noise_cancelling.first_run.recording import RecordingMacAudio, RecordingPhone, RecordingRig, read_audio
+from noise_cancelling.first_run.rehearsal import SimulatedRig
 from noise_cancelling.first_run.replay import ReplayRig, replay
 from noise_cancelling.first_run.run import _use_distance, main
 from noise_cancelling.first_run.session_log import SessionLog, decode, encode, read_events
@@ -127,6 +128,21 @@ def test_a_run_says_when_the_speaker_cap_held_it_back(tmp_path, capsys, cap, tol
     report = json.loads((folder / "report.json").read_text())
     assert (report["command_share_of_limit"] >= 0.94) == told
     assert ("reached the speaker cap" in capsys.readouterr().out) == told
+
+
+def test_the_speakers_are_silent_while_the_person_moves_about(tmp_path, monkeypatch):
+    playing = []
+    asked = SimulatedRig.ask
+
+    def note(self, prompt):
+        if "again" in prompt or "Move your head" in prompt:
+            playing.append(float(np.abs(self.commands).max()))
+        return asked(self, prompt)
+
+    monkeypatch.setattr(SimulatedRig, "ask", note)
+    main([*SETTINGS, "--sessions", str(tmp_path), "--positions", "3"], ask=carry_on)
+
+    assert len(playing) > 4 and max(playing) == 0.0
 
 
 def test_replay_notices_when_what_was_played_differs(tmp_path):

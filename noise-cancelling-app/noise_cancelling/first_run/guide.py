@@ -17,6 +17,7 @@ from noise_cancelling.ear_rig import SETTLE_SEC
 from noise_cancelling.ear_session import (
     MAX_MISFIT,
     follow,
+    hush,
     learn_ear,
     learn_speakers,
     start_following,
@@ -156,7 +157,8 @@ def _steps(session: Session, report: dict) -> None:
     report["head_moved_check_m"] = session.head_moved("after the check")
     if len(positions) > 1:
         report["ears_moved"] = _check_moved(session, followers, again, aimed)
-    report["command_share_of_limit"] = max(float(np.abs(f.commands(0.0)).max()) / f.limit for f in followers)
+    checks = report["ears"] + report.get("ears_moved", [])
+    report["command_share_of_limit"] = max(check["command_share"] for check in checks)
     if report["command_share_of_limit"] >= AT_CAP:
         session.tell("warning: the anti-tones reached the speaker cap (--max-anti-amplitude), so the reductions "
                      "may be smaller than they could be. Turn the noise down and run again.")
@@ -216,6 +218,7 @@ def _check_moved(session: Session, followers: list, again: Callable, aimed: list
         for follower, wanted in zip(followers, aimed, strict=True):
             follower.aim = wanted
 
+    hush(session.rig, followers)
     session.prompt(f"Move your head {CHECK_PLACE[0]}, keep it there and press Enter.")
     kept = RunawayGuard(session.rig, left_as_it_was)
     return [_check_ear(session, followers, side, again, kept) for side in SIDES]
@@ -268,8 +271,15 @@ def _check_ear(session: Session, followers: list, side: str, again: Callable,
     rig = session.rig
 
     def measure():
+        try:
+            return _on_and_off()
+        finally:
+            hush(rig, followers)
+
+    def _on_and_off():
         follow(rig, followers, 3.0, again)
         on = np.abs(rig.phone_tones()[0])
+        share = max(float(np.abs(f.commands(0.0)).max()) / f.limit for f in followers)
         other = None
         if also:
             follow(rig, followers, 3.0, also)
@@ -277,14 +287,14 @@ def _check_ear(session: Session, followers: list, side: str, again: Callable,
         rig.play(np.zeros((len(followers), 2), dtype=complex))
         rig.sleep(SETTLE_SEC)
         off = [np.abs(rig.phone_tones()[0]) for _ in range(2)]
-        follow(rig, followers, 1.0, again)
-        return on, other, off
+        return on, other, off, share
 
-    on, other, off = session.attempt(f"the {side.upper()} ear check", measure,
+    hush(rig, followers)  # nothing corrects the anti-tones while the person moves the phone
+    on, other, off, share = session.attempt(f"the {side.upper()} ear check", measure,
                                      before=f"Hold the phone at your {side.upper()} ear again and press Enter.")
     mean_off = (off[0] + off[1]) / 2.0
     total = _decibels(np.linalg.norm(mean_off), np.linalg.norm(on))
-    result = {"side": side, "reduction_db": total,
+    result = {"side": side, "reduction_db": total, "command_share": share,
               "tones_db": [_decibels(a, b) for a, b in zip(mean_off, on, strict=True)],
               "off_levels": mean_off,
               "phone_scatter": float(np.median(np.abs(off[0] - off[1]) / np.maximum(mean_off, 1e-12))
