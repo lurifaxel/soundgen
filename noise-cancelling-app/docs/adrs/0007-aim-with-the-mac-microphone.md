@@ -68,7 +68,8 @@ What remains:
   reads the last 0.1 s of each window, and takes the pitch from how fast the noise turned within it to
   decide how many whole turns passed between corrections
   ([figures](../experiments/2026-12-23_12-45_sudden_pitch_jump.md)). A pitch more than 1 Hz from the
-  calibrated one is still not followed: the ears gain about nothing there.
+  calibrated one is still not followed: the ears gain about nothing there. Tones closer than 25 Hz run
+  into each other in 0.1 s, so for them this is left out and a jump past 0.8 Hz is still mistaken.
 - It only knows what the MacBook microphone hears. If the head or the noise source moves, or the ears were measured
   badly, the ears can get louder and nothing here notices.
 - It corrects how the microphone hears the speakers, not the aim. After a change it goes on with (under
