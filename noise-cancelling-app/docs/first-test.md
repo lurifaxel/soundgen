@@ -3,11 +3,10 @@
 One guided run that tries cancelling at both ears and saves what is needed to work on it
 afterwards without the hardware. About ten minutes. Not yet tried on hardware.
 
-> **Wait before running this on real speakers.** In simulation the anti-tones can still grow
-> instead of settling. This applies to `scripts/first_run.py` and `scripts/run_ears.py`, until a fix
-> is merged and both have been checked again in simulation, and this notice is removed.
-> `--rehearse` and the [ruler check](experiments/2026-12-23_07-35_ruler_check.md) play nothing
-> and are fine.
+> **Before playing through real speakers.** `scripts/first_run.py` may be tried, with a quiet
+> noise, your hand near the volume key, and Ctrl-C if it gets louder. Do not try
+> `scripts/run_ears.py` yet. Checked in [simulation only](experiments/2026-12-23_11-15_runaway_fix_check.md):
+> strong bass distortion from the speakers could still make it louder for a while before it stops.
 
 ## Before
 
