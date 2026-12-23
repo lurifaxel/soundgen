@@ -45,7 +45,7 @@ def calibrate(phone, anti: ToneSet) -> PathModel:
 def _line_up_clocks(phone, anti: ToneSet, frequencies: list[float]) -> None:
     """Line the player's clock up with the phone's, to within the audio delay."""
     phone.listen_for(frequencies)
-    bank, start = _reading(phone, frequencies)
+    bank, start = wait_for_reading(phone, frequencies)
     anti.origin_sec += start + bank["window_sec"] - anti.clock_sec()
 
 
@@ -66,16 +66,16 @@ def _play_and_read(phone, anti: ToneSet, frequencies: list[float], *, phase_rad:
     """Average a few readings of the tones once they can be heard."""
     for i, f in enumerate(frequencies):
         anti.set(i, f, AMPLITUDE, phase_rad)
-    bank, start = _reading(phone, frequencies)
-    start = _reading(phone, frequencies, start + bank["window_sec"] + SETTLE_SEC)[1]
+    bank, start = wait_for_reading(phone, frequencies)
+    start = wait_for_reading(phone, frequencies, start + bank["window_sec"] + SETTLE_SEC)[1]
     seen = []
     for _ in range(READINGS_PER_SIDE):
-        bank, start = _reading(phone, frequencies, start + 0.1 if seen else start)
+        bank, start = wait_for_reading(phone, frequencies, start + 0.1 if seen else start)
         seen.append([_phasor(tone) for tone in bank["tones"]])
     return np.mean(seen, axis=0), start + bank["window_sec"] / 2, bank["sample_clock_id"]
 
 
-def _reading(phone, frequencies: list[float], after_sec: float | None = None) -> tuple[dict, float]:
+def wait_for_reading(phone, frequencies: list[float], after_sec: float | None = None) -> tuple[dict, float]:
     """Wait for a reading of these frequencies whose window starts late enough."""
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
