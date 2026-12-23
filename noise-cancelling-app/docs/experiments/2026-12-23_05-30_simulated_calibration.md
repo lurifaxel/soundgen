@@ -35,32 +35,47 @@ Takes about 1 minute.
 ## Results
 | Around | Median | Worst tenth | Made louder |
 | --- | --- | --- | --- |
-| 100 Hz | 11.6 dB | 2.6 dB | 0% |
-| 150 Hz | 15.6 dB | 7.7 dB | 0% |
-| 200 Hz | 15.1 dB | 7.2 dB | 0% |
-| 300 Hz | 12.7 dB | 6.0 dB | 1% |
-| 500 Hz | 9.9 dB | 3.5 dB | 1% |
+| 100 Hz | 15.0 dB | 5.4 dB | 0% |
+| 150 Hz | 15.3 dB | 7.1 dB | 0% |
+| 200 Hz | 15.6 dB | 7.7 dB | 0% |
+| 300 Hz | 12.4 dB | 5.6 dB | 0% |
+| 500 Hz | 10.0 dB | 3.6 dB | 0% |
 
 Median dB with one condition changed:
 
 | Change | 100 Hz | 200 Hz | 500 Hz |
 | --- | --- | --- | --- |
-| Phone held exactly at the ear | 12.0 | 16.5 | 11.4 |
-| Phone held 5 cm off | 10.3 | 12.0 | 7.1 |
-| Head does not move | 12.3 | 15.6 | 10.3 |
-| Head moves 5 cm | 10.5 | 12.3 | 7.2 |
-| Head moves 10 cm | 8.9 | 9.0 | 2.9 |
-| 5% noise per reading | 8.7 | 7.8 | 6.4 |
-| Noise strays 10 mHz per second | 10.0 | 13.0 | 8.7 |
-| Test tones 0.3 times the noise | 10.0 | 9.9 | 7.7 |
-| Noise 10 dB louder (`--headroom-db 5`), test tones limited to match | 3.1 | 8.5 | 4.3 |
-| Another seed | 12.4 | 15.1 | 9.3 |
+| Phone held exactly at the ear | 15.9 | 16.7 | 13.1 |
+| Phone held 5 cm off | 12.6 | 12.6 | 6.6 |
+| Head does not move | 13.2 | 15.5 | 11.3 |
+| Head moves 5 cm | 12.6 | 13.5 | 6.3 |
+| Head moves 10 cm | 10.5 | 9.6 | 2.1 |
+| 5% noise per reading | 10.0 | 7.8 | 5.6 |
+| Noise strays 10 mHz per second | 10.5 | 12.3 | 8.6 |
+| Test tones 0.3 times the noise | 12.1 | 9.7 | 7.8 |
+| Noise 10 dB louder (`--headroom-db 5`), test tones limited to match | 3.5 | 8.9 | 4.5 |
+| Another seed | 12.7 | 14.9 | 10.2 |
+
+A whole hum (100 Hz with four harmonics, at the levels of `make_hum_wav.py`), all tones calibrated
+together, `--hum`:
+
+| Condition | Median | Worst tenth |
+| --- | --- | --- |
+| As above | 10.6 dB | 4.6 dB |
+| Head moves 5 cm | 8.9 dB | 3.9 dB |
+| Noise 10 dB louder | 5.0 dB | 3.1 dB |
+
+## A fault the hum exposed
+The first version measured the noise's frequency from one silent window before and one after the
+test tones. A tone found more than 0.08 Hz off its true frequency then lost a whole turn: the hum's
+500 Hz harmonic, 0.1 Hz off, gained 0.7 dB instead of 9. Two silent windows side by side now give
+a rough rate first, which allows about 0.25 Hz.
 
 ## Decision
 - `promote`
 
 ## Conclusion
-The hypothesis holds: 15 dB at 200 Hz, and the phone is not needed afterwards. What matters most
+The hypothesis holds: 16 dB at 200 Hz, and the phone is not needed afterwards. What matters most
 is a clean reading (noise per reading, loud enough test tones) and keeping the head within about
 5 cm of where it was. At 100 Hz with a loud noise the speakers are the limit.
 
@@ -71,5 +86,6 @@ much noise one reading really carries, and how steady the path to the MacBook mi
 ## Notes
 - Speakers are exact and linear, there is no self-noise in them, and the windows of the phone and
   the Mac are assigned to the right test tone without error.
-- One tone, one noise source. A user's hand and the phone near the head are not modelled.
+- One noise source. Each tone of the hum is simulated on its own, so test tones do not disturb
+  each other. A user's hand and the phone near the head are not modelled.
 - Other simplifications are in [ADR 0006](../adrs/0006-simulate-the-ears.md).
