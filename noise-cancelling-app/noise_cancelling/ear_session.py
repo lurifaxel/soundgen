@@ -23,10 +23,23 @@ from noise_cancelling.phone.client import Phone
 from noise_cancelling.play.devices import resolve_input_device, resolve_output_device
 from noise_cancelling.play.mac_audio import SAMPLE_RATE, MacAudio
 from noise_cancelling.play.players import ToneSet
-from noise_cancelling.solve.ear_aim import TURNS, EarResponse, Readings, Reference, aim, measure_ear, measure_reference
+from noise_cancelling.solve.ear_aim import (
+    REFERENCE_TURNS,
+    TURNS,
+    EarResponse,
+    Readings,
+    Reference,
+    aim,
+    measure_ear,
+    measure_reference,
+)
 from noise_cancelling.solve.ear_follow import EarFollower
 
-FOLLOW_WINDOW_SEC = 0.5
+# The MacBook hears its own speakers at once, so it switches and corrects quickly. A short wait
+# lets a changed test tone's echoes settle; a correction changes the sound only a little.
+REFERENCE_SETTLE_SEC = 0.3
+FOLLOW_SETTLE_SEC = 0.1
+FOLLOW_WINDOW_SEC = 0.3
 MAX_PHONE_TONES = 8  # as many as the phone app reports
 
 
@@ -54,10 +67,10 @@ def cancel_at_ears(args, rig, report: dict, ask: Callable[[str], object] = input
 def learn_speakers(args, rig, tones: int) -> list[Reference]:
     """How the MacBook microphone hears each speaker, at each tone."""
     times, heard, commands = [], [], []
-    for turn in TURNS:
+    for turn in REFERENCE_TURNS:
         command = _probe(args, turn, tones)
         rig.play(command)
-        rig.sleep(SETTLE_SEC + args.window_sec)
+        rig.sleep(REFERENCE_SETTLE_SEC + args.window_sec)
         phasors, at = rig.mac_tones(args.window_sec)
         times.append(at)
         heard.append(phasors)
@@ -98,7 +111,7 @@ def learn_ear(args, rig, references: list[Reference]) -> list[EarResponse]:
 
 def start_following(args, rig, references: list[Reference], tones: list) -> list[EarFollower]:
     """One follower per tone. `tones` holds each tone's two ear responses."""
-    rig.sleep(SETTLE_SEC + FOLLOW_WINDOW_SEC)
+    rig.sleep(FOLLOW_SETTLE_SEC + FOLLOW_WINDOW_SEC)
     noise, _ = rig.mac_tones(FOLLOW_WINDOW_SEC)
     limit = args.max_anti_amplitude
     return [EarFollower(reference, aim(list(ears), level, limit), limit)
@@ -108,8 +121,8 @@ def start_following(args, rig, references: list[Reference], tones: list) -> list
 def follow(rig, followers: list[EarFollower], seconds: float) -> None:
     """Correct the anti-tones from what the MacBook hears."""
     _resume(rig, followers)
-    for _ in range(max(1, int(seconds / (SETTLE_SEC + FOLLOW_WINDOW_SEC)))):
-        rig.sleep(SETTLE_SEC + FOLLOW_WINDOW_SEC)
+    for _ in range(max(1, int(seconds / (FOLLOW_SETTLE_SEC + FOLLOW_WINDOW_SEC)))):
+        rig.sleep(FOLLOW_SETTLE_SEC + FOLLOW_WINDOW_SEC)
         heard, at = rig.mac_tones(FOLLOW_WINDOW_SEC)
         for follower, phasor in zip(followers, heard, strict=True):
             follower.update(at, phasor)
@@ -145,7 +158,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--max-tones", type=int, default=5, choices=range(1, MAX_PHONE_TONES + 1))
     parser.add_argument("--probe-amplitude", type=float, default=0.02, help="level of each test tone")
     parser.add_argument("--max-anti-amplitude", type=float, default=0.12)
-    parser.add_argument("--window-sec", type=float, default=1.0, help="length of each MacBook test reading")
+    parser.add_argument("--window-sec", type=float, default=0.4, help="length of each MacBook test reading")
     parser.add_argument("--listen-sec", type=float, default=3.0, help="used to find the tone")
     parser.add_argument("--hold-sec", type=float, default=30.0, help="how long to cancel, before and after the check")
     parser.add_argument("--no-check", action="store_true", help="skip measuring the result at each ear")

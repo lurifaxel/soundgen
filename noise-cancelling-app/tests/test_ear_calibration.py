@@ -5,8 +5,8 @@ from noise_cancelling import simulate_calibration
 from noise_cancelling.room.speaker import loudest_command
 from noise_cancelling.simulate_calibration import Trial, compare, compare_hum
 from noise_cancelling.simulate_ears import Scene
+from noise_cancelling.solve.ear_aim import REFERENCE_TURNS, Readings, Reference, aim, measure_ear, measure_reference
 from noise_cancelling.solve.ear_aim import TURNS as PATTERN
-from noise_cancelling.solve.ear_aim import Readings, Reference, aim, measure_ear, measure_reference
 from noise_cancelling.solve.ear_follow import EarFollower
 
 TURNS = np.array(PATTERN, dtype=complex)
@@ -53,6 +53,18 @@ def test_a_tone_found_a_little_off_its_frequency_is_still_followed() -> None:
 
     assert reference.drift == pytest.approx(drift)
     assert reference.paths == pytest.approx(SPEAKERS_AT_MAC)
+
+
+def test_a_wandering_noise_does_little_harm_to_what_is_learned_about_the_speakers() -> None:
+    rng = np.random.default_rng(1)
+    turns = np.array(REFERENCE_TURNS, dtype=complex)
+    times = np.arange(len(turns)) * 0.6
+    phase = np.cumsum(rng.normal(size=len(turns))) * 0.2  # radians: a few tens of mHz of wander
+    heard = NOISE_AT_MAC * np.exp(1j * phase) + turns @ SPEAKERS_AT_MAC
+
+    paths = measure_reference(Readings(times, heard, turns)).paths
+
+    assert np.abs(paths - SPEAKERS_AT_MAC).max() < 0.1 * np.abs(SPEAKERS_AT_MAC).max()
 
 
 def test_the_aim_silences_both_ears() -> None:
@@ -103,9 +115,9 @@ def test_simulated_test_tones_stay_within_what_the_speakers_can_play(monkeypatch
     played = []
     reading = simulate_calibration._Room.reading
 
-    def noted(room, place, time_sec, commands):
+    def noted(room, place, time_sec, commands, **kwargs):
         played.append(np.abs(commands).max())
-        return reading(room, place, time_sec, commands)
+        return reading(room, place, time_sec, commands, **kwargs)
 
     monkeypatch.setattr(simulate_calibration._Room, "reading", noted)
 

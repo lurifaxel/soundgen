@@ -30,45 +30,55 @@ after the phone is put away.
 python -m noise_cancelling.simulate_calibration
 ```
 
-Takes about 1 minute.
+Takes about 2 minutes. Every change is tried on the same rooms and noises.
 
 ## Results
 | Around | Median | Worst tenth | Made louder |
 | --- | --- | --- | --- |
-| 100 Hz | 15.1 dB | 5.4 dB | 0% |
-| 150 Hz | 15.2 dB | 7.1 dB | 0% |
-| 200 Hz | 15.3 dB | 8.1 dB | 0% |
-| 300 Hz | 12.6 dB | 5.3 dB | 0% |
-| 500 Hz | 9.8 dB | 3.8 dB | 0% |
+| 100 Hz | 13.3 dB | 3.7 dB | 0% |
+| 150 Hz | 16.1 dB | 8.0 dB | 0% |
+| 200 Hz | 14.9 dB | 6.1 dB | 1% |
+| 300 Hz | 12.4 dB | 4.6 dB | 0% |
+| 500 Hz | 10.1 dB | 4.8 dB | 0% |
 
 Median dB with one condition changed:
 
 | Change | 100 Hz | 200 Hz | 500 Hz |
 | --- | --- | --- | --- |
-| Phone held exactly at the ear | 15.9 | 17.1 | 12.8 |
-| Phone held 5 cm off | 12.8 | 12.6 | 6.7 |
-| Head does not move | 13.2 | 15.6 | 11.3 |
-| Head moves 5 cm | 12.5 | 13.3 | 6.6 |
-| Head moves 10 cm | 10.5 | 9.4 | 2.2 |
-| 5% noise per reading | 9.9 | 7.8 | 6.0 |
-| Noise strays 10 mHz per second | 10.5 | 11.5 | 8.6 |
-| Test tones 0.3 times the noise | 11.5 | 9.4 | 7.7 |
-| Noise 10 dB louder (`--headroom-db 5`), test tones limited to match | 3.5 | 8.8 | 4.5 |
-| Another seed | 12.8 | 15.4 | 10.0 |
+| Phone held exactly at the ear | 14.2 | 16.5 | 13.2 |
+| Phone held 5 cm off | 11.8 | 12.1 | 6.3 |
+| Head does not move | 14.1 | 15.9 | 12.0 |
+| Head moves 5 cm | 12.3 | 12.7 | 7.1 |
+| Head moves 10 cm | 10.1 | 9.2 | 3.1 |
+| 5% noise per reading | 8.5 | 8.1 | 6.0 |
+| Noise strays 10 mHz per second | 11.6 | 12.1 | 9.3 |
+| Test tones 0.3 times the noise | 10.7 | 9.8 | 7.5 |
+| Noise 10 dB louder (`--headroom-db 5`), test tones limited to match | 3.1 | 8.4 | 4.8 |
+| Another seed | 12.1 | 14.4 | 9.8 |
 
 A whole hum (100 Hz with four harmonics, at the levels of `make_hum_wav.py`), all tones calibrated
 together, `--hum`:
 
 | Condition | Median | Worst tenth |
 | --- | --- | --- |
-| As above | 10.7 dB | 4.6 dB |
-| Head moves 5 cm | 9.1 dB | 3.9 dB |
-| Noise 10 dB louder | 5.0 dB | 3.1 dB |
+| As above | 12.3 dB | 5.8 dB |
+| Head moves 5 cm | 9.5 dB | 4.6 dB |
+| Noise 10 dB louder | 5.1 dB | 3.1 dB |
+| Each harmonic strays 10 mHz times its number per second | 7.3 dB | 2.5 dB |
+
+## A noise that drifts in pitch
+The first version followed such a hum badly: 0.9 dB in the last row's case. Two changes fixed it.
+
+- The speakers are now learned from short test tones, each between two silent windows, so the
+  noise under a test tone is read from just before and after it. On 40 rooms with a drifting
+  200 Hz tone, the error in the speaker paths fell from 8% to 1.5% (median).
+- The session corrects every 0.4 s instead of every 1.3 s. It only listens to the MacBook
+  microphone there, so it need not wait for the phone.
 
 ## A fault the hum exposed
 The first version measured the noise's frequency from one silent window before and one after the
 test tones. A tone found more than 0.08 Hz off its true frequency then lost a whole turn: the hum's
-500 Hz harmonic, 0.1 Hz off, gained 0.7 dB instead of 9. Two silent windows side by side now give
+500 Hz harmonic, 0.1 Hz off, gained 0.7 dB instead of 9 (figures from before the changes above). Two silent windows side by side now give
 a rough rate first, which allows about 0.25 Hz.
 
 ## Delay between the paired readings
@@ -78,8 +88,8 @@ first step, so that the tone stands still against the Mac. Hum, median:
 
 | Delay | Keeping the first frequency | Moving to the noise's |
 | --- | --- | --- |
-| 0.3 s | 10.2 dB | 10.7 dB |
-| 1 s | 7.8 dB | 10.4 dB |
+| 0.3 s | 11.5 dB | 12.3 dB |
+| 1 s | 8.3 dB | 11.2 dB |
 
 `--lag-sec` sets the delay and `--no-retune` keeps the first frequency. The figures above use a
 0.3 s delay with retuning.

@@ -21,6 +21,8 @@ from noise_cancelling.room.speaker import best_commands
 # Which speakers play in each window of a measurement. Two silent windows side by side show
 # how fast the tone turns; the last one, later on, pins it down.
 TURNS = ((0, 0), (0, 0), (1, 0), (0, 1), (0, 0))
+# The MacBook alone can switch quickly, so each of its test windows sits between two silent ones.
+REFERENCE_TURNS = ((0, 0), (1, 0), (0, 0), (0, 1)) * 3 + ((0, 0),)
 
 
 @dataclass
@@ -51,11 +53,18 @@ class EarResponse:
 
 
 def measure_reference(readings: Readings) -> Reference:
-    """Learn the speakers at the MacBook microphone, while the noise plays on."""
+    """Learn the speakers at the MacBook microphone, while the noise plays on.
+
+    The noise under each test tone is read off the silent windows just before and after it,
+    so a noise whose pitch wanders does little harm.
+    """
     drift = _drift(readings, np.ones(len(readings.times)))
-    columns = np.column_stack([np.exp(1j * drift * readings.times), readings.commands])
-    solved = np.linalg.lstsq(columns, readings.heard, rcond=None)[0]
-    return Reference(solved[1:], drift)
+    silent = ~np.any(readings.commands != 0, axis=1)
+    turn = np.exp(1j * drift * readings.times)
+    noise = np.interp(readings.times, readings.times[silent], (readings.heard / turn)[silent]) * turn
+    played = readings.heard - noise
+    paths = np.linalg.lstsq(readings.commands[~silent], played[~silent], rcond=None)[0]
+    return Reference(paths, drift)
 
 
 def measure_ear(phone: Readings, mac: np.ndarray, reference: Reference) -> EarResponse:

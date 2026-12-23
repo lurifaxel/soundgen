@@ -96,7 +96,7 @@ pip install -r requirements.txt -r requirements-dev.txt
 python -m noise_cancelling.simulate       # try the control loop without hardware
 python -m noise_cancelling.simulate_ears  # what the ears would hear, about 40 s
 python -m noise_cancelling.simulate_estimates  # ways to aim at the ears, about 45 s
-python -m noise_cancelling.simulate_calibration  # calibrate at each ear, then cancel, about 1 min
+python -m noise_cancelling.simulate_calibration  # calibrate at each ear, then cancel, about 2 min
 python -m pytest
 ```
 

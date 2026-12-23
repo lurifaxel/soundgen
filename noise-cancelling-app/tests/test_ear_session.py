@@ -78,7 +78,7 @@ def test_a_noise_that_grows_never_pushes_the_speakers_past_their_limit() -> None
 
     def noted(commands, drifts=None) -> None:
         played.append(np.abs(commands).max())
-        if len(played) == 20:  # once cancelling has started, the noise becomes ten times as loud
+        if len(played) == 30:  # once cancelling has started, the noise becomes ten times as loud
             rig.gain = 10.0
         play(commands, drifts)
 
