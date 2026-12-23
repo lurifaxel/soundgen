@@ -42,7 +42,8 @@ test tones it catches less, and the existing unsteady-reading check then asks fo
 A speaker that distorts turns part of a 100 Hz command into 200 Hz, so one tone's anti-tone adds to
 another's noise. The quiet test tones do not show it. Before cancelling, the session therefore plays
 every anti-tone but one at its full level and measures what that one tone gains. Over a fifth of its
-noise, all of them are halved and measured again, and after two halvings the run stops
+noise, the speaker cap is halved from the loudest anti-tone and it measures again, and after two
+halvings the run stops
 ([figures](../experiments/2026-12-23_13-00_speaker_distortion_check.md)). How much the MacBook
 speakers distort is not known. Harmonics that fall between the tones are not looked for, and neither
 is distortion that only starts when the noise grows during a run.

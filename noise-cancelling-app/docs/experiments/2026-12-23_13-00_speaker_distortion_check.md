@@ -12,7 +12,8 @@ known, so the session measures it rather than assuming a size.
 ## Method
 After the ear holds, every tone's anti-tone but one plays at the level cancelling will use, and
 whatever that tone gains at the MacBook microphone, against the silence either side, is spill. Over
-0.2 of the tone's noise, all anti-tones are halved and it is measured again, at most twice.
+0.2 of the tone's noise, the cap on every anti-tone is halved from the loudest one and it is measured
+again, at most twice. Anti-tones already under the cap keep their level, as they will when cancelling.
 
 Tried in the rehearsal room (150 and 300 Hz, 6 seeds) with `rehearsal.HARMONIC` of the lower tone
 coming out an octave up at level `HARMONIC_AT`, growing with the level, and the noise level

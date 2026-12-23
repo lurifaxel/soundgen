@@ -181,25 +181,31 @@ def back_off_if_distorting(rig, followers: list[EarFollower]) -> list[float]:
     hush(rig, followers)
     noise = np.abs(_heard_after_settling(rig))
     wanted = np.array([f.aim * level for f, level in zip(followers, noise, strict=True)])
-    room = np.array([f.limit / (1.0 + RIPPLE) for f in followers])[:, None]
-    commands = wanted * np.minimum(1.0, room / np.maximum(np.abs(wanted), 1e-12))
+    limits = np.array([f.limit for f in followers])[:, None]
     drifts = np.array([f.drift for f in followers])
+    peak = float(np.abs(_clipped(wanted, limits)).max())
     worst = []
     for halving in range(SPILL_HALVINGS + 1):
-        share = 0.5**halving
-        spill = _measure_spill(rig, commands * share, drifts)
+        # What is measured is what a follower with this cap plays, so tones already below it keep their level.
+        caps = np.minimum(limits, peak * 0.5**halving * (1.0 + RIPPLE)) if halving else limits
+        commands = _clipped(wanted, caps)
+        spill = _measure_spill(rig, commands, drifts)
         if spill.max() > MAX_SPILL:  # once more, as a noise that changed looks the same
-            spill = np.minimum(spill, _measure_spill(rig, commands * share, drifts))
+            spill = np.minimum(spill, _measure_spill(rig, commands, drifts))
         worst.append(float(spill.max()))
         if spill.max() <= MAX_SPILL:
             if halving:
-                cap = float(np.abs(commands).max()) * share * (1.0 + RIPPLE)
-                for follower in followers:
-                    follower.limit = min(follower.limit, cap)
-                print(f"the speakers distort at full level: anti-tones kept below {cap:.3f}", flush=True)
+                for follower, cap in zip(followers, caps[:, 0], strict=True):
+                    follower.limit = float(cap)
+                print(f"the speakers distort at full level: anti-tones kept below {caps.max():.3f}", flush=True)
             return worst
     raise SystemExit(f"stopping: the anti-tones spill {worst[-1]:.0%} of a tone's noise onto it even turned down. "
                      "The speakers distort, or the noise is changing. Nothing was cancelled.")
+
+
+def _clipped(wanted: np.ndarray, limits: np.ndarray) -> np.ndarray:
+    """`wanted` as followers with these caps play it: each speaker held below the cap, less the ripple."""
+    return wanted * np.minimum(1.0, limits / (1.0 + RIPPLE) / np.maximum(np.abs(wanted), 1e-12))
 
 
 def _measure_spill(rig, commands: np.ndarray, drifts: np.ndarray) -> np.ndarray:
