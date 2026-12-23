@@ -6,12 +6,13 @@ import json
 import threading
 import urllib.request
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 from noise_cancelling.first_run.camera import HeadPosition
-from noise_cancelling.first_run.recording import RecordingMacAudio, RecordingPhone, read_audio
+from noise_cancelling.first_run.recording import RecordingMacAudio, RecordingPhone, RecordingRig, read_audio
 from noise_cancelling.first_run.replay import ReplayRig, replay
 from noise_cancelling.first_run.run import main
 from noise_cancelling.first_run.session_log import SessionLog, decode, encode, read_events
@@ -179,3 +180,25 @@ def test_replay_counts_a_different_drift_as_a_different_play():
     rig.play(commands, np.array([0.1]))
 
     assert rig.different_plays == 1
+
+
+def test_the_phone_recording_is_not_waited_for_between_a_reading_and_its_mac_partner(tmp_path):
+    done = []
+
+    class Phone(RecordingPhone):
+        def collect(self) -> None:
+            done.append("saved")
+
+    quiet = np.zeros(1)
+    rig = SimpleNamespace(phone=Phone("", tmp_path, None), play=lambda *a: done.append("play"),
+                          mac_tones=lambda seconds: done.append("mac") or (quiet, 0.0),
+                          phone_tones=lambda: done.append("phone") or (quiet, 0.0, 1.0))
+    log = SessionLog.new(tmp_path)
+    recorded = RecordingRig(rig, log)
+
+    recorded.phone_tones()
+    recorded.mac_tones(1.0)
+    recorded.play(quiet)
+    log.close()
+
+    assert done == ["saved", "phone", "mac", "saved", "play"]

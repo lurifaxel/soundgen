@@ -45,7 +45,9 @@ def main(argv: list[str] | None = None, ask: Callable[[str], str] | None = None)
             rig, head, answer = _rehearsal(args, answer)
         else:
             rig, head = _hardware(args, settings, log, closing)
-        _run(args, rest, settings, log, RecordingRig(rig, log), head, answer, report)
+        recorded = RecordingRig(rig, log)
+        closing.callback(recorded.finish)  # the phone's last recording, however the run ends
+        _run(args, rest, settings, log, recorded, head, answer, report)
     print("saved in", log.folder)
     return log.folder
 

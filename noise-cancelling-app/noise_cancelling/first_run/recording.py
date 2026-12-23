@@ -46,6 +46,7 @@ class RecordingRig:
         self.log.event("retune", drifts=list(drifts), frequencies=list(self.rig.frequencies))
 
     def play(self, commands: np.ndarray, drifts: np.ndarray | None = None) -> None:
+        self.finish()  # before what is played changes under the phone's recording
         self.rig.play(commands, drifts)
         self.log.event("play", commands=np.asarray(commands, dtype=complex), drifts=drifts)
 
@@ -55,12 +56,17 @@ class RecordingRig:
         return phasors, at
 
     def phone_tones(self) -> tuple[np.ndarray, float, float]:
+        self.finish()  # asking for a new recording would cut the last one short
         phasors, at, seconds = self._call("phone_tones", self.rig.phone_tones)
         self.log.event("phone_tones", phasors=np.asarray(phasors), time_sec=at, seconds=seconds)
+        return phasors, at, seconds
+
+    def finish(self) -> None:
+        """Save the phone's latest recording. Not done right after its reading: the session then
+        reads the MacBook microphone for the same moment, and must not be kept waiting."""
         phone = getattr(self.rig, "phone", None)
         if isinstance(phone, RecordingPhone):
             phone.collect()
-        return phasors, at, seconds
 
     def _call(self, kind: str, call):
         """A call that fails is recorded too, so that a replay fails at the same step."""
@@ -121,11 +127,13 @@ class RecordingPhone(Phone):
         self.log = log
         self.count = 0
         self.wanted = ""
+        self.pending = False
 
     def listen_for(self, frequencies: list[float]) -> None:
         self.frequencies = frequencies
         self.count += 1
         self.wanted = f"{self.log.folder.name}-{self.count:03d}"
+        self.pending = True
         post_phone_command(self.server_url, build_mic_meter_command(
             True, target_tone_frequencies_hz=frequencies,
             raw_capture={"enabled": True, "capture_id": self.wanted, "label": "reading", "sample_rate": 48000,
@@ -133,6 +141,9 @@ class RecordingPhone(Phone):
 
     def collect(self) -> None:
         """Copy the latest recording into the session. A lost one is noted, not fatal."""
+        if not self.pending:
+            return
+        self.pending = False
         try:
             captures = self.server_root / self._get("/api/state", timeout=5)["run_dir_path"] / "phone_raw_audio"
             done = captures / f"{self.wanted}_reading.json"
