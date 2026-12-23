@@ -1,0 +1,84 @@
+"""The geometry that turns face points in an image into ear positions. No camera or image needed."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from noise_cancelling.see import face
+from noise_cancelling.see.calibrate import calibrate, distance_to_eyes
+from noise_cancelling.see.camera import Camera, Mount
+from noise_cancelling.see.pose import FACING_THE_CAMERA, Viewer, find_ears
+from noise_cancelling.simulate_tracking import Spread, error_budget
+
+
+def seen(viewer: Viewer, ears_middle: tuple, turn_deg: float = 0.0) -> tuple[np.ndarray, np.ndarray]:
+    """Pixels of the model face with its ears around `ears_middle`, and where those ears are."""
+    angle = np.radians(turn_deg)
+    turn = np.array([[np.cos(angle), -np.sin(angle), 0], [np.sin(angle), np.cos(angle), 0], [0, 0, 1]])
+    into_mac = turn @ Mount(90.0).axes() @ FACING_THE_CAMERA
+    ears = face.EARS * viewer.face_scale
+
+    def to_mac(points):
+        return (points - ears.mean(axis=0)) @ into_mac.T + ears_middle
+
+    points = to_mac(face.POINTS * viewer.face_scale)
+    return viewer.camera.pixels(viewer.mount.to_camera(points)), to_mac(ears)
+
+
+def test_the_camera_faces_the_listener_and_is_not_mirrored():
+    mount = Mount(90.0)
+    camera = Camera()
+    ahead, to_the_right = mount.to_camera(np.array([[0.0, -0.5, 0.2], [0.1, -0.5, 0.2]]))
+
+    assert ahead[2] > 0.5  # in front of the camera
+    # The listener's right is on the left of an unmirrored image.
+    assert camera.pixels(to_the_right[None])[0, 0] < camera.pixels(ahead[None])[0, 0]
+
+
+@pytest.mark.parametrize("turn_deg", [-30.0, 0.0, 25.0])
+def test_a_known_face_gives_back_its_ears(turn_deg):
+    viewer = Viewer()
+    pixels, truth = seen(viewer, (0.12, -0.6, 0.32), turn_deg)
+
+    ears = find_ears(pixels, viewer)
+
+    assert np.array([ears.left, ears.right]) == pytest.approx(truth, abs=1e-4)
+    assert ears.turn_deg() == pytest.approx(turn_deg, abs=0.1)
+    assert ears.center() == pytest.approx((0.12, -0.6, 0.32), abs=1e-4)
+
+
+def test_left_ear_is_left():
+    viewer = Viewer()
+    ears = find_ears(seen(viewer, (0.0, -0.55, 0.3))[0], viewer)
+
+    assert ears.left[0] < 0 < ears.right[0]
+
+
+def test_one_measured_distance_settles_the_face_size():
+    person = Viewer(face_scale=1.08)
+    pixels, truth = seen(person, (0.0, -0.55, 0.3))
+
+    viewer = calibrate(pixels, Viewer(), distance_m=distance_to_eyes(pixels, person))
+
+    assert viewer.face_scale == pytest.approx(1.08, abs=0.002)
+    assert find_ears(pixels, viewer).center() == pytest.approx(truth.mean(axis=0), abs=0.002)
+    assert np.linalg.norm(find_ears(pixels, Viewer()).center() - truth.mean(axis=0)) > 0.03
+
+
+def test_pupil_distance_and_measured_distance_also_settle_the_field_of_view():
+    person = Viewer(camera=Camera(focal_px=1100.0), face_scale=0.93)
+    pixels, _ = seen(person, (0.0, -0.55, 0.3))
+
+    viewer = calibrate(pixels, Viewer(), face.eye_distance(face.POINTS) * 0.93, distance_to_eyes(pixels, person))
+
+    assert viewer.face_scale == pytest.approx(0.93)
+    assert viewer.camera.focal_px == pytest.approx(1100.0, rel=0.01)
+
+
+def test_with_nothing_unknown_the_simulated_error_is_nil():
+    nothing_unknown = Spread(0.0, 0.0, (0.0, 0.0, 0.0), 0.0, 0.0, 0.0, 0.0)
+
+    results = error_budget(3, nothing_unknown)
+
+    assert max(r["nine_in_ten_cm"] for r in results if not r["lid_angle_known"]) < 0.2
