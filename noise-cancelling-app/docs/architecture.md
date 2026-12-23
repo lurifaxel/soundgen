@@ -37,6 +37,9 @@ Start at [`session.py`](../noise_cancelling/session.py): `cancel_noise` is the w
 | `gui/` | A small window over a session; `scripts/run_gui.py` opens it. |
 | `testbed/` | Sets up volume, cable ports, server and app before a run. `testbed/prepare.py`. |
 | `simulate.py` | The control loop against a made-up room, for trying changes without hardware. |
+| `simulate_ears.py` | What a listener's ears hear, for different ways to aim the anti-noise. |
+| `simulate_estimates.py` | How well the ears' sound can be worked out from other microphones. |
+| `room/` | The made-up room for both: a head, echoes and how loud the MacBook can play. |
 
 ## Two ideas to hold on to
 

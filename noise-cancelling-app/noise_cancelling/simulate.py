@@ -4,6 +4,7 @@ It models what the controller actually has to cope with: a delay before a comman
 heard, windows averaged by the phone, microphone noise, stale readings, and separate
 clocks for the source and anti-tone speakers. All tones are phasors on the phone clock.
 It does not model room reverberation changing, speaker distortion or people moving.
+What the ears hear, with a head and echoes, is in `simulate_ears.py`.
 """
 
 from __future__ import annotations
@@ -38,6 +39,9 @@ class LoopConfig:
     change_at_sec: float = math.inf  # the source changes once, as if moved or turned up
     change_gain: float = 1.0
     change_phase_deg: float = 0.0
+    # Other places to listen, such as the ears. The controller never hears them. Each is the
+    # noise there and the speaker path there, both relative to the microphone.
+    elsewhere: tuple[tuple[complex, complex], ...] = ()
 
 
 def run_loop(config: LoopConfig, controller_config: PhasorConfig | None = None) -> dict[str, object]:
@@ -53,6 +57,7 @@ def run_loop(config: LoopConfig, controller_config: PhasorConfig | None = None) 
     now = 0.0
     last: Measurement | None = None
     reductions: list[float] = []
+    elsewhere: list[list[float]] = [[] for _ in config.elsewhere]
     states: list[str] = []
 
     while now < config.duration_sec:
@@ -66,8 +71,10 @@ def run_loop(config: LoopConfig, controller_config: PhasorConfig | None = None) 
         anti_wave = path * cmath.rect(command.amplitude, command.phase_rad) * np.exp(1j * anti_phase)
         residual = source_wave + anti_wave
 
-        rms = float(np.sqrt(np.mean(np.abs(residual) ** 2)))
-        reductions.append(20.0 * math.log10(config.source_level / max(rms, 1e-9)))
+        reductions.append(_reduction_db(residual, config.source_level))
+        for (noise_there, path_there), there in zip(config.elsewhere, elsewhere, strict=True):
+            heard = noise_there * source_wave + path_there * anti_wave
+            there.append(_reduction_db(heard, abs(noise_there) * config.source_level))
 
         noise = complex(rng.normal(), rng.normal()) * config.noise_rms / math.sqrt(2.0)
         phasor = complex(np.mean(residual)) + noise
@@ -89,7 +96,13 @@ def run_loop(config: LoopConfig, controller_config: PhasorConfig | None = None) 
         "worst_reduction_db": float(np.min(tail)),
         "tracking_fraction": states.count("track") / len(states),
         "reductions_db": reductions,
+        "elsewhere_median_db": [float(np.median(there[len(there) // 2 :])) for there in elsewhere],
     }
+
+
+def _reduction_db(heard: np.ndarray, noise_level: float) -> float:
+    rms = float(np.sqrt(np.mean(np.abs(heard) ** 2)))
+    return 20.0 * math.log10(noise_level / max(rms, 1e-9))
 
 
 def main() -> None:
@@ -108,6 +121,7 @@ def main() -> None:
     for name, changes in scenarios.items():
         result = run_loop(LoopConfig(seed=args.seed, **changes))
         result.pop("reductions_db")
+        result.pop("elsewhere_median_db")
         summary[name] = result
     print(json.dumps({"base": asdict(LoopConfig(seed=args.seed)), "scenarios": summary}, indent=2))
 
