@@ -29,15 +29,15 @@ python -m noise_cancelling.see.check_video
 ```
 
 ## Results
-The face was found in all 300 frames. In cm.
+The face was found in all 300 frames. With the distance, the first 15 go to calibration. In cm.
 
 | Measured once | Median | 9 in 10 within | Across | Depth | Up |
 | --- | --- | --- | --- | --- | --- |
 | nothing | 5.7 | 8.6 | 0.5 | 5.0 | 2.1 |
-| distance to the eyes | 2.2 | 4.9 | 0.5 | 1.4 | 1.3 |
+| distance to the eyes | 2.4 | 4.9 | 0.5 | 1.5 | 1.4 |
 
-Movement since the start, which is what to aim by, was off by 2.1 cm in the median frame (4.9 cm in
-9 of 10) with nothing measured, and 1.9 cm (4.7 cm) with the distance. The head in this run turns
+Movement since the start, which is what to aim by, was off by 2.3 cm in the median frame (5.0 cm in
+9 of 10) with nothing measured, and 2.1 cm (4.8 cm) with the distance. The head in this run turns
 while it moves, which is where most of that comes from.
 
 ## Decision

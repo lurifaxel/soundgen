@@ -45,8 +45,8 @@ Error of the reported ear positions. Both figures come from made-up data.
 
 | What was tried | Nothing measured | Distance to the eyes measured once |
 | --- | --- | --- |
-| [People, cameras and lid angles unlike the assumed](../experiments/2026-12-23_05-20_simulated_ear_tracking.md), no images; median (9 in 10) | 6.7 cm (12) | 4.9 cm (11); 2.2 cm (3.9) with the lid angle too |
-| [Drawn video of the model face itself](../experiments/2026-12-23_05-30_ear_tracking_drawn_video.md); median (9 in 10) | 5.7 cm (8.6) | 2.2 cm (4.9) |
+| [People, cameras and lid angles unlike the assumed](../experiments/2026-12-23_05-20_simulated_ear_tracking.md), no images; median (9 in 10) | 6.7 cm (12) | 5.1 cm (11); 2.2 cm (4.0) with the lid angle too |
+| [Drawn video of the model face itself](../experiments/2026-12-23_05-30_ear_tracking_drawn_video.md); median (9 in 10) | 5.7 cm (8.6) | 2.4 cm (4.9) |
 
 So the 3 cm aim looks reachable in the median case, if the person measures one distance and the
 lid angle is known. It is not shown on a real face.
