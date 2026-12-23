@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 from noise_cancelling.first_run.camera import HeadPosition
-from noise_cancelling.first_run.guide import Session
+from noise_cancelling.first_run.guide import Session, _bad_hold
 from noise_cancelling.first_run.recording import RecordingMacAudio, RecordingPhone, RecordingRig, read_audio
 from noise_cancelling.first_run.replay import ReplayRig, replay
 from noise_cancelling.first_run.run import main
@@ -23,8 +23,14 @@ from noise_cancelling.phone.server.handler import PhoneNoiseLabHandler
 from noise_cancelling.phone.server.state import PhoneNoiseLabState
 from noise_cancelling.play.mac_audio import SAMPLE_RATE
 from noise_cancelling.play.players import ToneSet
+from noise_cancelling.solve.ear_aim import EarResponse
 
 SETTINGS = ["--rehearse", "--hold-sec", "10"]
+
+
+def carry_on(prompt: str) -> str:
+    """Press Enter at each step, and stop at a problem rather than retry for ever."""
+    return "q" if prompt.startswith("Problem") else ""
 
 
 def rehearse(tmp_path, *faults: str, answers: tuple[str, ...] = ()) -> tuple[Path, dict, list[str]]:
@@ -232,7 +238,7 @@ def test_replay_counts_a_different_retuning_as_a_difference():
 
 
 def test_measuring_more_positions_keeps_the_ears_quiet_when_the_head_moves(tmp_path):
-    folder = main([*SETTINGS, "--positions", "3", "--sessions", str(tmp_path)], ask=lambda prompt: "")
+    folder = main([*SETTINGS, "--positions", "3", "--sessions", str(tmp_path)], ask=carry_on)
     report = json.loads((folder / "report.json").read_text())
 
     assert [p[0] for p in report["positions_m"]] == pytest.approx([0.0, 0.08, -0.08])
@@ -244,7 +250,7 @@ def test_measuring_more_positions_keeps_the_ears_quiet_when_the_head_moves(tmp_p
 
 def test_without_a_camera_only_the_seat_is_measured(tmp_path):
     folder = main([*SETTINGS, "--positions", "3", "--no-camera", "--sessions", str(tmp_path)],
-                  ask=lambda prompt: "")
+                  ask=carry_on)
     report = json.loads((folder / "report.json").read_text())
 
     assert len(report["positions_m"]) == 1 and "ears_moved" not in report
@@ -259,3 +265,11 @@ def test_a_saved_room_predicts_what_was_measured_and_what_a_weaker_speaker_would
     for line in lines:
         assert line["predicted_db"] == pytest.approx(line["measured_db"], abs=15.0)  # a ceiling to compare settings by, not a forecast
         assert line["changed_db"] < line["predicted_db"] - 10.0
+
+
+def test_a_hold_whose_readings_disagree_is_reported():
+    steady = EarResponse(1.0, np.array([1.0, 0.5j]), 0.05)
+    unsteady = EarResponse(1.0, np.array([1.0, 0.5j]), 0.6)
+
+    assert _bad_hold([steady], [], 0.02, np.array([0.01])) == ""
+    assert "unsteady (60% unexplained)" in _bad_hold([unsteady], [], 0.02, np.array([0.01]))

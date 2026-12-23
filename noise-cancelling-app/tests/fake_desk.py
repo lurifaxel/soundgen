@@ -39,6 +39,8 @@ class Desk:
 
     def ask(self, prompt: str) -> str:
         """Do what the prompt asks: move the phone."""
+        if prompt.startswith("Problem"):
+            return "q"  # stop and let the test say what went wrong, rather than retry for ever
         if "LEFT" in prompt or "RIGHT" in prompt:
             self.phone_at = "left" if "LEFT" in prompt else "right"
         return ""

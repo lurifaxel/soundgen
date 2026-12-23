@@ -14,7 +14,14 @@ from dataclasses import dataclass
 import numpy as np
 
 from noise_cancelling.ear_rig import SETTLE_SEC
-from noise_cancelling.ear_session import follow, learn_ear, learn_speakers, start_following, tune_in
+from noise_cancelling.ear_session import (
+    MAX_MISFIT,
+    follow,
+    learn_ear,
+    learn_speakers,
+    start_following,
+    tune_in,
+)
 from noise_cancelling.first_run.session_log import SessionLog
 from noise_cancelling.solve.ear_positions import MeasuredPosition, reaim
 
@@ -117,7 +124,7 @@ def run_session(session: Session, report: dict) -> None:
     references = tune_in(rig, references)
 
     ears = _hold_both(session, references, noise)
-    report["ear_responses"] = {side: [{"noise": e.noise, "paths": e.paths} for e in ear]
+    report["ear_responses"] = {side: [{"noise": e.noise, "paths": e.paths, "misfit": e.misfit} for e in ear]
                                for side, ear in zip(SIDES, ears, strict=True)}
     positions = _measure_places(session, references, noise, ears)
     report["positions_m"] = [p.offset.tolist() for p in positions]
@@ -209,6 +216,7 @@ def _unheard_speaker(references: list, probe: float, noise: np.ndarray) -> str:
 
 
 def _bad_hold(found: list, earlier: list, probe: float, noise: np.ndarray) -> str:
+    worst = max(response.misfit for response in found)
     at_phone = np.array([abs(e.noise) for e in found]) * noise
     heard = np.array([np.abs(e.paths) * probe for e in found])
     for column, side in enumerate(SIDES):
@@ -216,6 +224,8 @@ def _bad_hold(found: list, earlier: list, probe: float, noise: np.ndarray) -> st
             return f"the phone did not hear the {side} speaker. Is the phone's microphone uncovered?"
     if earlier and _alike(found, earlier[0]):
         return "the readings are the same as for the other ear. Did the phone move to this ear?"
+    if worst > MAX_MISFIT:
+        return f"the readings are unsteady ({worst:.0%} unexplained). Hold still in a quiet moment."
     return ""
 
 
