@@ -27,7 +27,7 @@ from noise_cancelling.solve.speaker_paths import SpeakerPaths
 
 QUIET_SHARE = 0.3  # of the level at the start: below this there is no pitch to follow
 GONE_SHARE = 0.1  # and below this no noise to cancel
-MAX_DRIFT_CHANGE = 2.0 * np.pi * 1.0  # rad/s from the calibrated pitch; corrections 0.4 s apart can tell 1.25 Hz
+MAX_DRIFT_CHANGE = 2.0 * np.pi * 1.0  # rad/s from calibration; a jump past ~0.8 Hz aliases (ADR 0007)
 
 LOUDER, QUIETER = 1.1, 0.8  # of the level last heard without the speakers: outside these, check again
 CLEARLY = 3.0  # times the error of one reading, which is allowed on top
