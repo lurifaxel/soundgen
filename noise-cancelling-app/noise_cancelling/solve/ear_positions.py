@@ -1,8 +1,9 @@
 """Aim at ears that have moved, from measurements taken at a few head positions.
 
 Hold the head still at a position, measure both ears with the phone (`ear_session.learn_ear`),
-and do that again a few centimetres away. `aim_for` then blends those measurements according to
-how far the camera says the head has moved (`see/track.py`, `moved_left` and `moved_right`).
+and do that again a few centimetres away. `aim_for` (or `reaim`, for running followers) then blends
+those measurements according to how far the camera says the head has moved (`see/track.py`,
+`moved_left` and `moved_right`).
 
 Positions are `moved` from the first one, in metres: x to the right, y towards the screen, z up.
 Along each direction the blend follows a straight line through the measurements, and it never
@@ -54,3 +55,13 @@ def blend_weights(offsets: np.ndarray, moved: np.ndarray) -> np.ndarray:
 def _blend(responses: list[EarResponse], weights: np.ndarray) -> EarResponse:
     noise = complex(weights @ np.array([r.noise for r in responses]))
     return EarResponse(noise, weights @ np.array([r.paths for r in responses]))
+
+
+def reaim(followers: list, positions: list[MeasuredPosition], moved: np.ndarray) -> None:
+    """Point each tone's `EarFollower` at where the ears are now."""
+    if any(follower.level == 0.0 for follower in followers):
+        return  # not started: there is no noise level to aim for
+    noise = [follower.level for follower in followers]
+    limit = followers[0].limit
+    for follower, wanted in zip(followers, aim_for(positions, moved, noise, limit), strict=True):
+        follower.aim = wanted

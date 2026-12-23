@@ -9,16 +9,22 @@ from __future__ import annotations
 
 import cmath
 import math
+import re
+from dataclasses import replace
 
 import numpy as np
 
 from noise_cancelling.room.echoes import sound_at
+from noise_cancelling.room.head import Head
 from noise_cancelling.simulate_calibration import MAC_MICROPHONE
 from noise_cancelling.simulate_ears import Scene
 
 TONES_HZ = (150.0, 300.0)
 NOISE_AT = (0.8, 0.5, 1.1)
 NOISE_LEVEL = 0.004  # as heard near the head: about as loud there as a test tone
+# What a prompt can ask the head to do, and which way that is.
+WAYS = {"to your right": (1, 0, 0), "to your left": (-1, 0, 0), "towards the screen": (0, 1, 0),
+        "away from the screen": (0, -1, 0)}
 FAULTS = ("no noise", "left speaker dead", "right speaker dead", "phone silent once", "phone not moved")
 
 
@@ -31,6 +37,9 @@ class SimulatedRig:
         self.reading_error = reading_error
         self.rng = np.random.default_rng(seed)
         self.scene = Scene()
+        self.seat = np.array(self.scene.head.center)
+        self.shift = np.zeros(3)  # of the head from the seat
+        self.reference = np.zeros(3)  # where the made-up camera measures from
         self.now = 0.0
         self.frequencies: list[float] = []
         self.side = 0  # which ear the phone is at
@@ -39,11 +48,30 @@ class SimulatedRig:
         self.drift = 2.0 * math.pi * 0.02  # the noise against the Mac's clock, rad/s
 
     def ask(self, prompt: str) -> str:
-        """Do what the prompt asks: move the phone."""
+        """Do what the prompt asks: move the phone or the head."""
+        self._move_head(prompt)
         if "phone not moved" not in self.faults and ("LEFT" in prompt or "RIGHT" in prompt):
             self.side = 0 if "LEFT" in prompt else 1
         self.now += 5.0
         return ""
+
+    def offset(self) -> np.ndarray:
+        return self.shift - self.reference
+
+    def restart(self) -> None:
+        self.reference = self.shift.copy()
+
+    def _move_head(self, prompt: str) -> None:
+        asked = re.search(r"Move your head about (\d+) cm (" + "|".join(WAYS) + ")", prompt)
+        if asked:
+            self._place_head(int(asked[1]) / 100.0 * np.array(WAYS[asked[2]]))
+        elif "sit as before" in prompt:
+            self._place_head(np.zeros(3))
+
+    def _place_head(self, shift: np.ndarray) -> None:
+        self.shift = shift
+        self.scene = replace(self.scene, head=Head(tuple(self.seat + shift)))
+        self._paths = [self._hear(frequency) for frequency in self.frequencies]
 
     def find_tones(self, listen_sec: float, max_tones: int) -> list[float]:
         self.now += listen_sec
@@ -89,7 +117,7 @@ class SimulatedRig:
         places = np.vstack([MAC_MICROPHONE, scene.head.ears()])
         sources = np.vstack([NOISE_AT, scene.speakers])
         sound = sound_at(sources, places, scene.head, scene.room, frequency_hz)
-        center = np.asarray(scene.head.center)
+        center = self.seat  # levels are set for the seat, and do not follow the head
         sound[:, 0] *= NOISE_LEVEL * np.linalg.norm(sources[0] - center)
         sound[:, 1:] *= np.linalg.norm(sources[1:].mean(axis=0) - center) / 2.0
         for column, side in ((1, "left"), (2, "right")):

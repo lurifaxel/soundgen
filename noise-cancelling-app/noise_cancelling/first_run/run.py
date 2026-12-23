@@ -13,6 +13,8 @@ import contextlib
 from collections.abc import Callable
 from pathlib import Path
 
+import numpy as np
+
 from noise_cancelling.ear_rig import Rig
 from noise_cancelling.ear_session import parse_args as ear_args
 from noise_cancelling.first_run.camera import HeadWatch
@@ -53,9 +55,9 @@ def main(argv: list[str] | None = None, ask: Callable[[str], str] | None = None)
 
 
 def _run(args, rest, settings, log, rig, head, ask, report) -> None:
-    session = Session(settings, rig, log, ask, head)
+    session = Session(settings, rig, log, ask, head, positions=args.positions)
     notes = {question: session.prompt(question) for question in QUESTIONS}
-    log.event("settings", ear_args=rest)
+    log.event("settings", ear_args=rest, positions=args.positions)
     log.write("session.json", {"code": code_version(), "options": vars(args), "ear_settings": vars(settings),
                                "notes": notes, "sample_rate": SAMPLE_RATE, "camera": getattr(head, "setup", None)})
     try:
@@ -76,7 +78,12 @@ def _rehearsal(args, answer: Callable[[str], str]):
         rig.ask(prompt)
         return answer(prompt)
 
-    return rig, lambda: None, ask
+    def head() -> float | None:
+        return None if args.no_camera else float(np.linalg.norm(rig.offset()))
+
+    if not args.no_camera:
+        head.offset, head.restart = rig.offset, rig.restart
+    return rig, head, ask
 
 
 def _hardware(args, settings, log: SessionLog, closing: contextlib.ExitStack):
@@ -113,7 +120,7 @@ def _camera(args, log: SessionLog, closing: contextlib.ExitStack):
     def head() -> float | None:
         return watch.moved()
 
-    head.setup, head.restart = watch.setup, watch.restart
+    head.setup, head.restart, head.offset = watch.setup, watch.restart, watch.offset
     return head
 
 
@@ -123,6 +130,8 @@ def parse_args(argv: list[str] | None = None) -> tuple[argparse.Namespace, list[
     parser.add_argument("--rehearse", action="store_true", help="use a made-up room instead of the hardware")
     parser.add_argument("--fault", action="append", default=[], choices=FAULTS, help="rehearse something going wrong")
     parser.add_argument("--sessions", type=Path, default=SESSIONS)
+    parser.add_argument("--positions", type=int, default=1, choices=(1, 3, 5),
+                        help="head positions to measure; more than one re-aims as you move (needs the camera)")
     parser.add_argument("--no-camera", action="store_true")
     parser.add_argument("--camera", type=int, default=0)
     parser.add_argument("--lid-deg", type=float, default=110.0, help="how far the lid is open; 90 is upright")

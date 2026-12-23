@@ -72,7 +72,8 @@ The figures above assume the noise and speakers are known wherever the aim is.
 camera movement alone gains nothing, also with a head model. Measuring at 5 positions 8 cm apart and
 [blending them](../experiments/2026-12-23_07-20_blending_measured_positions.md) gives 11 dB against 7 dB
 for one measurement at 300 Hz after a 10 cm move, with measurement errors. `solve/ear_positions.py`
-does the blending; no session calls it yet.
+does the blending. The [guided run](../first-test.md#following-your-head) measures the positions
+and re-aims from the camera (`--positions 3`); so far only in the made-up room.
 
 ## Trying it on a real face
 

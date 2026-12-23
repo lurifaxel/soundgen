@@ -228,3 +228,23 @@ def test_replay_counts_a_different_retuning_as_a_difference():
         rig.retune([drift])
 
     assert (same.different_plays, other.different_plays) == (0, 1)
+
+
+def test_measuring_more_positions_keeps_the_ears_quiet_when_the_head_moves(tmp_path):
+    folder = main([*SETTINGS, "--positions", "3", "--sessions", str(tmp_path)], ask=lambda prompt: "")
+    report = json.loads((folder / "report.json").read_text())
+
+    assert [p[0] for p in report["positions_m"]] == pytest.approx([0.0, 0.08, -0.08])
+    for ear in report["ears_moved"]:
+        assert ear["reduction_db"] > ear["not_reaimed_db"] + 3.0
+    again = replay(folder)
+    assert again["different_plays"] == 0 and again["calls_left"] == 0 and again["stopped"] == ""
+
+
+def test_without_a_camera_only_the_seat_is_measured(tmp_path):
+    folder = main([*SETTINGS, "--positions", "3", "--no-camera", "--sessions", str(tmp_path)],
+                  ask=lambda prompt: "")
+    report = json.loads((folder / "report.json").read_text())
+
+    assert len(report["positions_m"]) == 1 and "ears_moved" not in report
+    assert replay(folder)["different_plays"] == 0
