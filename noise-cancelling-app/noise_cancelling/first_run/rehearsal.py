@@ -25,7 +25,8 @@ NOISE_LEVEL = 0.004  # as heard near the head: about as loud there as a test ton
 # What a prompt can ask the head to do, and which way that is.
 WAYS = {"to your right": (1, 0, 0), "to your left": (-1, 0, 0), "towards the screen": (0, 1, 0),
         "away from the screen": (0, -1, 0)}
-FAULTS = ("no noise", "left speaker dead", "right speaker dead", "phone silent once", "phone not moved")
+FAULTS = ("no noise", "left speaker dead", "right speaker dead", "phone silent once", "phone not moved",
+          "something moved")
 
 
 class SimulatedRig:
@@ -43,6 +44,7 @@ class SimulatedRig:
         self.now = 0.0
         self.frequencies: list[float] = []
         self.side = 0  # which ear the phone is at
+        self.moved_object = 1.0 + 0j  # on the speakers' way to the MacBook microphone
         self.commands = np.zeros((0, 2), dtype=complex)
         self.drifts = np.zeros(0)
         self.drift = 2.0 * math.pi * 0.02  # the noise against the Mac's clock, rad/s
@@ -50,6 +52,8 @@ class SimulatedRig:
     def ask(self, prompt: str) -> str:
         """Do what the prompt asks: move the phone or the head."""
         self._move_head(prompt)
+        if "something moved" in self.faults and "Put the phone down" in prompt:
+            self.moved_object = 1.4 * cmath.exp(0.5j)  # the speakers now sound different at the MacBook
         if "phone not moved" not in self.faults and ("LEFT" in prompt or "RIGHT" in prompt):
             self.side = 0 if "LEFT" in prompt else 1
         self.now += 5.0
@@ -131,5 +135,7 @@ class SimulatedRig:
             noise = paths[place, 0] * cmath.exp(1j * (self.drift - self.tuned[i]) * self.now)
             played = self.commands[i] * cmath.exp(1j * self.drifts[i] * self.now)
             wrong = complex(*self.rng.standard_normal(2)) / math.sqrt(2.0)
-            values.append(noise + paths[place, 1:] @ played + self.reading_error * abs(paths[place, 0]) * wrong)
+            change = self.moved_object if place == 0 else 1.0
+            error = self.reading_error * abs(paths[place, 0]) * wrong
+            values.append(noise + change * paths[place, 1:] @ played + error)
         return np.array(values)

@@ -21,7 +21,9 @@ from noise_cancelling.ear_session import (
     learn_speakers,
     start_following,
     tune_in,
+    warn_if_unsteady,
 )
+from noise_cancelling.first_run.checks import PATH_CHANGE, Runaway, RunawayGuard, louder_test, path_change
 from noise_cancelling.first_run.session_log import SessionLog
 from noise_cancelling.solve.ear_positions import MeasuredPosition, reaim
 
@@ -104,6 +106,15 @@ def _try(action: Callable[[], object], check: Callable[[object], str] | None) ->
 
 
 def run_session(session: Session, report: dict) -> None:
+    try:
+        _steps(session, report)
+    except Runaway as problem:
+        session.log.event("runaway", problem=str(problem))
+        session.tell(str(problem))
+        raise Stopped(str(problem)) from problem
+
+
+def _steps(session: Session, report: dict) -> None:
     args, rig = session.args, session.rig
     frequencies = session.attempt("listening for the noise", lambda: rig.find_tones(args.listen_sec, args.max_tones),
                                   before="Start the noise, sit as you will sit and press Enter.")
@@ -122,8 +133,13 @@ def run_session(session: Session, report: dict) -> None:
     session.head_moved("seated")
     report["speakers"] = [{"paths": r.paths, "drift": r.drift} for r in references]
     references = tune_in(rig, references)
+    report["speaker_level_change"] = louder_test(args, rig, references)
+    if report["speaker_level_change"] > PATH_CHANGE:
+        session.tell(f"warning: played twice as loud, the speakers sound {report['speaker_level_change']:.0%} "
+                     "different from expected. Lower the Mac's volume or --max-anti-amplitude.")
 
     ears = _hold_both(session, references, noise)
+    warn_if_unsteady(frequencies, ears, report)
     report["ear_responses"] = {side: [{"noise": e.noise, "paths": e.paths, "misfit": e.misfit} for e in ear]
                                for side, ear in zip(SIDES, ears, strict=True)}
     positions = _measure_places(session, references, noise, ears)
@@ -133,7 +149,7 @@ def run_session(session: Session, report: dict) -> None:
     session.prompt("Put the phone down, sit as before and press Enter to start cancelling.")
     followers = start_following(args, rig, references, list(zip(*ears, strict=True)))
     aimed = [f.aim for f in followers]
-    again = _reaiming(session, positions)
+    again = RunawayGuard(rig, _reaiming(session, positions))
     follow(rig, followers, args.hold_sec, again)
     report["ears"] = [_check_ear(session, followers, side, again) for side in SIDES]
     report["head_moved_check_m"] = session.head_moved("after the check")
@@ -142,6 +158,10 @@ def run_session(session: Session, report: dict) -> None:
     report["command_share_of_limit"] = max(float(np.abs(f.commands(0.0)).max()) / f.limit for f in followers)
     report["followers"] = [{"aim": f.aim, "held": f.held, "drift": f.drift} for f in followers]
     rig.play(np.zeros((len(followers), 2), dtype=complex))
+    report["speaker_change"] = path_change(references, learn_speakers(args, rig, len(frequencies)))
+    if report["speaker_change"] > PATH_CHANGE:
+        session.tell(f"warning: the speaker paths changed {report['speaker_change']:.0%} during the run, "
+                     "so something on the desk or in the sound settings changed")
     report["noise_change"] = float(np.linalg.norm(_quiet_noise(session)[0]) / np.linalg.norm(noise)) - 1.0
 
 
@@ -193,7 +213,8 @@ def _check_moved(session: Session, followers: list, again: Callable, aimed: list
             follower.aim = wanted
 
     session.prompt(f"Move your head {CHECK_PLACE[0]}, keep it there and press Enter.")
-    return [_check_ear(session, followers, side, again, left_as_it_was) for side in SIDES]
+    kept = RunawayGuard(session.rig, left_as_it_was)
+    return [_check_ear(session, followers, side, again, kept) for side in SIDES]
 
 
 def _quiet_noise(session: Session) -> tuple[np.ndarray, float]:

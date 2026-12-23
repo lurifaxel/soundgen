@@ -7,7 +7,10 @@ afterwards without the hardware. About ten minutes. Not yet tried on hardware.
 
 1. Set up as in the [runbook](runbook.md#before-every-run). It must end with `"ok": true`.
 2. `pip install -r requirements-camera.txt`, and allow the terminal to use the camera and microphone.
-3. Put the noise speaker where it will stay, and sit where you will stay.
+3. Put the noise speaker where it will stay, and sit where you will stay. Keep the noise quiet:
+   the MacBook speakers seem to compress when driven hard.
+4. In Control Centre, set the microphone mode to Standard if it is offered. Do not touch the lid,
+   the volume or anything on the desk during a run.
 
 ## Run
 
@@ -46,6 +49,10 @@ What to expect, from the model with errors in the readings and positions, 200 to
 
 Three positions only help with sideways movement, so measure five
 ([why](experiments/2026-12-23_08-20_reaiming_in_the_guided_run.md)).
+
+If the anti-tones run away, everything is silenced and the run stops: something on the desk or in
+the sound settings changed, or the noise got louder. It also warns if the speakers do not scale
+with level, if their paths changed during the run, if audio was lost or the volume changed.
 
 When a step fails it says why. Press Enter to try again, `c` to go on anyway, or `q` to stop.
 What was measured up to then is kept. At the end it prints what it saw next to what the
