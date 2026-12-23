@@ -29,13 +29,23 @@ desk, then walks through these steps. Each says what to do and waits for Enter.
 ## Following your head
 
 ```bash
-python scripts/first_run.py --source-wav hum.wav --positions 3
+python scripts/first_run.py --source-wav hum.wav --positions 5
 ```
 
-After the two ear holds it asks you to move your head about 8 cm right, then left, and hold the
-phone at each ear again there (`5` adds towards and away from the screen). While cancelling, the
+After the two ear holds it asks you to move your head about 8 cm right, left, towards the screen and
+away from it, and hold the phone at each ear again there: ten holds in all. While cancelling, the
 camera then keeps the aim on your head. At the end you move 5 cm to the right and it measures each
 ear twice: re-aimed, and with the aim left as it was. Do a run with one position first.
+
+What to expect, from the model with errors in the readings and positions, 200 to 300 Hz:
+
+| Head moved | Aim left as it was | Re-aimed, 3 positions | Re-aimed, 5 positions |
+| --- | --- | --- | --- |
+| 5 cm | 10 to 12 dB | 10 to 13 dB | 14 to 16 dB |
+| 10 cm | 7 to 9 dB | 7 to 10 dB | 11 to 13 dB |
+
+Three positions only help with sideways movement, so measure five
+([why](experiments/2026-12-23_08-20_reaiming_in_the_guided_run.md)).
 
 When a step fails it says why. Press Enter to try again, `c` to go on anyway, or `q` to stop.
 What was measured up to then is kept. At the end it prints what it saw next to what the
