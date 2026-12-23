@@ -60,3 +60,15 @@ python -m pytest
 ```bash
 tools/lint.sh
 ```
+
+## Cancel at both ears (not yet tried on hardware)
+
+Play a steady tone on a speaker that stays put, set up the phone as above, and allow the terminal
+to use the MacBook microphone.
+
+```bash
+python scripts/run_ears.py
+```
+
+It asks you to hold the phone at each ear once, then cancels with the phone put down, and asks
+for each ear again to measure the result. The report is written to `runs/ears/`.

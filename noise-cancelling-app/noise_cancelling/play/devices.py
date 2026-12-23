@@ -37,6 +37,21 @@ def open_output(device: int, sample_rate: int, callback) -> sd.OutputStream:
     return sd.OutputStream(device=device, channels=2, samplerate=sample_rate, dtype="float32", callback=callback)
 
 
+def resolve_input_device(spec: int | str) -> int:
+    """Return the index of an input device given by index or by (part of) its name."""
+    text = str(spec).strip()
+    if text.isdigit():
+        return int(text)
+    inputs = [(i, str(d.get("name") or "")) for i, d in enumerate(sd.query_devices())
+              if int(d.get("max_input_channels", 0) or 0) > 0]
+    wanted = text.lower()
+    matches = [o for o in inputs if o[1].lower() == wanted] or [o for o in inputs if wanted and wanted in o[1].lower()]
+    if not matches:
+        names = ", ".join(name for _, name in inputs) or "none"
+        raise RuntimeError(f"no input device {spec!r}; inputs available: {names}")
+    return matches[0][0]
+
+
 def _by_index(index: int, role: str) -> tuple[int, str]:
     device = sd.query_devices(index)
     if not _can_play(device):

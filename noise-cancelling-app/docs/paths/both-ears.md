@@ -1,6 +1,6 @@
 # Path: cancel at both ears from the MacBook
 
-Status: simulated. The calibration is written but not yet part of a session. Figures are from
+Status: simulated, and written as a session that has not been tried on hardware. Figures are from
 [the ear simulation](../experiments/2026-12-23_05-05_simulated_ears.md) unless said, not from hardware.
 
 ## Can one speaker cancel at both ears?
@@ -22,7 +22,8 @@ The MacBook has a left and a right speaker. Driven separately they can satisfy b
 They cost output, because close together they partly work against each other. At 100 Hz and
 below the speakers run out first, and two signals then do little better than one.
 
-`play/players.py` can drive them apart. Today's canceller does not yet, and plays the same on both.
+`play/players.py` can drive them apart. The tone canceller plays the same on both;
+`scripts/run_ears.py` drives them apart.
 
 ## The problem that comes first
 
@@ -64,7 +65,7 @@ MacBook's own microphone follows the noise afterwards ([ADR 0007](../adrs/0007-a
 | 1. Simulate the ears for each way of aiming | no | done |
 | 2. Simulate working out the ears' sound from fixed microphones | no | done: measuring this noise at the ears passes 10 dB at 200 Hz |
 | 3. The measuring steps and a controller for two speakers and two ears, in the simulator | no | done: 15 dB at 200 Hz against the simulated 17 dB |
-| 4. Separate left and right output, MacBook microphone input, wired into a session | to confirm | a session runs the calibration and each channel's path is measured apart |
+| 4. Separate left and right output, MacBook microphone input, wired into a session | to confirm | written (`scripts/run_ears.py`); on the Mac, each channel's path is measured apart |
 | 5. Phone held at each ear in turn, anti-noise on and off | yes | reduction measured at both ears |
 
 Step 5 with today's canceller is also the quickest check on this whole page.
