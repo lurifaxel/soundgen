@@ -66,7 +66,7 @@ def test_aligned_oscillator_has_the_phase_of_one_running_since_time_zero() -> No
     player.align(0, 210.0)
     player.set(0, 210.0, 0.5, 0.0)
     expected = 0.5 * np.sin(2 * math.pi * 210.0 * (12_345 + np.arange(100)) / 48_000)
-    assert np.allclose(player.render(100), expected)
+    assert np.allclose(player.render(100), expected[:, None])
 
 
 def test_extra_delay_at_low_frequencies_is_still_interpolated() -> None:

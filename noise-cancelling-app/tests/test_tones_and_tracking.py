@@ -52,6 +52,18 @@ def test_tone_set_keeps_phase_across_blocks() -> None:
     assert np.allclose(whole.render(2000), np.concatenate([split.render(517), split.render(1483)]))
 
 
+def test_tone_set_can_drive_the_speakers_apart() -> None:
+    player = ToneSet(48000, 2)
+    player.set(0, 200.0, 0.2)
+    player.set(1, 310.0, 0.1)
+    player.set_balance(0, 1.0, -0.5j)
+    time = np.arange(1000) / 48000
+    other = 0.1 * np.sin(2 * math.pi * 310.0 * time)  # not rebalanced: the same on both
+    left = 0.2 * np.sin(2 * math.pi * 200.0 * time)
+    right = 0.1 * np.sin(2 * math.pi * 200.0 * time - math.pi / 2)  # half as loud, a quarter turn late
+    assert np.allclose(player.render(1000), np.column_stack([left + other, right + other]))
+
+
 def test_analyse_reports_tone_and_band_levels() -> None:
     result = analyse(_noise(48000, 3, [(200.0, 0.1)], noise=0.0), 48000, [200.0])
     assert result["tone_dbfs"][0] == pytest.approx(-20.0, abs=0.1)
