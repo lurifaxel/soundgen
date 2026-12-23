@@ -2,11 +2,14 @@
 
     python -m noise_cancelling.see.track recording.mp4 --lid-deg 112 --distance-cm 68
 
-Prints one line of JSON per frame: the ears in the Mac frame, in metres (see `camera.py`), or
-`"face": false`. Only these numbers leave this process; no frame is saved.
+Prints one line of JSON per frame: the ears in the Mac frame, in metres (see `camera.py`), and
+how far each has moved since the start, or `"face": false`. Only these numbers leave this process;
+no frame is saved. The start is where the ears were over the first frames with a face. Aim by the
+movement: it is far more exact than the place, because what the camera gets wrong about a person
+stays much the same and cancels.
 
 With `--distance-cm` (camera to the bridge of the nose), the face size is learned from the first
-frames, so sit still and face the screen for a moment. The video must not be mirrored.
+frames. Sit still and face the screen for the first moment in any case. The video must not be mirrored.
 """
 
 from __future__ import annotations
@@ -23,7 +26,7 @@ from noise_cancelling.see.camera import Camera, Mount
 from noise_cancelling.see.detect import FaceFinder
 from noise_cancelling.see.pose import Ears, Viewer, find_ears
 
-CALIBRATION_FRAMES = 15  # their median shrugs off a blink or a badly placed point
+START_FRAMES = 15  # their median shrugs off a blink or a badly placed point
 MAX_MISFIT_PX = 8.0  # worse than this, the face points do not look like a face
 
 
@@ -40,9 +43,10 @@ def main() -> None:
     try:
         first, frames = _open(source)
         viewer = Viewer(Camera.from_field_of_view(first[0], first[1], args.hfov_deg), Mount(args.lid_deg))
-        for sighting in track(_points(frames, finder), viewer, _metres(args.pupil_mm, 1000.0),
-                              _metres(args.distance_cm, 100.0)):
-            print(json.dumps(as_record(sighting)), flush=True)
+        sightings = track(_points(frames, finder), viewer, _metres(args.pupil_mm, 1000.0),
+                          _metres(args.distance_cm, 100.0))
+        for sighting, moved in since_start(sightings):
+            print(json.dumps(as_record(sighting, moved)), flush=True)
     finally:
         finder.close()
 
@@ -58,20 +62,46 @@ def track(points: Iterable[tuple[float, np.ndarray | None]], viewer: Viewer, pup
             continue
         held.append((time_sec, pixels))
         usable = [p for _, p in held if p is not None]
-        if len(usable) < CALIBRATION_FRAMES:
+        if len(usable) < START_FRAMES:
             continue
         viewer = calibrate(np.median(usable, axis=0), viewer, pupil_distance_m, distance_m)
         calibrated = True
         yield from (_sight(t, p, viewer) for t, p in held)
     if not calibrated:
-        raise ValueError(f"calibration needs {CALIBRATION_FRAMES} frames with a face")
+        raise ValueError(f"calibration needs {START_FRAMES} frames with a face")
 
 
-def as_record(sighting: Sighting) -> dict[str, object]:
+def since_start(sightings: Iterable[Sighting]) -> Iterator[tuple[Sighting, np.ndarray | None]]:
+    """Each sighting with how far the left and right ear are from where they started (2x3, metres).
+
+    Frames used to find the start are reported after it.
+    """
+    held: list[Sighting] = []
+    start = None
+    for sighting in sightings:
+        if start is not None:
+            yield sighting, _moved(sighting, start)
+            continue
+        held.append(sighting)
+        seen = [(s.ears.left, s.ears.right) for s in held if s.ears is not None]
+        if len(seen) == START_FRAMES:
+            start = np.median(seen, axis=0)
+            yield from ((s, _moved(s, start)) for s in held)
+    if start is None:  # too short to have a start
+        yield from ((s, None) for s in held)
+
+
+def _moved(sighting: Sighting, start: np.ndarray) -> np.ndarray | None:
+    if sighting.ears is None:
+        return None
+    return np.array([sighting.ears.left, sighting.ears.right]) - start
+
+
+def as_record(sighting: Sighting, moved: np.ndarray | None = None) -> dict[str, object]:
     ears = sighting.ears
     if ears is None:
         return {"time_sec": round(sighting.time_sec, 3), "face": False}
-    return {
+    record = {
         "time_sec": round(sighting.time_sec, 3),
         "face": True,
         "left": np.round(ears.left, 4).tolist(),
@@ -79,6 +109,9 @@ def as_record(sighting: Sighting) -> dict[str, object]:
         "turn_deg": round(ears.turn_deg(), 1),
         "misfit_px": round(ears.misfit_px, 2),
     }
+    if moved is not None:
+        record["moved_left"], record["moved_right"] = np.round(moved, 4).tolist()
+    return record
 
 
 def _sight(time_sec: float, pixels: np.ndarray | None, viewer: Viewer) -> Sighting:

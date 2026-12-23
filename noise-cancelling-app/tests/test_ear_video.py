@@ -18,3 +18,4 @@ def test_ears_are_found_in_drawn_video():
     assert calibrated["face_found"] == calibrated["frames"]
     assert calibrated["median_cm"] < 3.5
     assert calibrated["median_cm"] < uncalibrated["median_cm"]
+    assert uncalibrated["movement_median_cm"] < uncalibrated["median_cm"] / 2

@@ -20,7 +20,7 @@ from noise_cancelling.see import face, render
 from noise_cancelling.see.camera import Camera, Mount
 from noise_cancelling.see.detect import MODEL_PATH, FaceFinder, fetch_model
 from noise_cancelling.see.pose import FACING_THE_CAMERA, Viewer
-from noise_cancelling.see.track import Sighting, track
+from noise_cancelling.see.track import Sighting, since_start, track
 
 FRAME_RATE = 15
 MIDDLE = np.array((0.0, -0.55, 0.34))  # ears' midpoint in the Mac frame
@@ -79,6 +79,8 @@ def _summary(sightings: list[Sighting], truth: np.ndarray) -> dict[str, object]:
     seen = [i for i, s in enumerate(sightings) if s.ears is not None]
     off = 100.0 * np.abs(np.array([(sightings[i].ears.left, sightings[i].ears.right) for i in seen]) - truth[seen])
     distance = np.linalg.norm(off, axis=2)
+    moved = np.array([m for _, m in since_start(sightings) if m is not None])
+    moved_off = np.linalg.norm(100.0 * (moved - (truth[seen] - truth[0])), axis=2)  # it starts still
     across, depth, up = (round(float(np.median(off[..., axis])), 1) for axis in range(3))
     return {
         "frames": len(sightings),
@@ -88,6 +90,8 @@ def _summary(sightings: list[Sighting], truth: np.ndarray) -> dict[str, object]:
         "median_across_cm": across,
         "median_depth_cm": depth,
         "median_up_cm": up,
+        "movement_median_cm": round(float(np.median(moved_off)), 1),
+        "movement_nine_in_ten_cm": round(float(np.percentile(moved_off, 90)), 1),
     }
 
 
