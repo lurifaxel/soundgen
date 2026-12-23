@@ -18,7 +18,7 @@ class FakeRig:
     def __init__(self, noise_drift: float = 0.1, phone_clock: float = 0.04) -> None:
         self.now, self.noise_drift, self.phone_clock = 0.0, noise_drift, phone_clock
         self.commands, self.drift = np.zeros(2, dtype=complex), 0.0
-        self.phone_at = "right"
+        self.phone_at, self.gain = "right", 1.0
 
     def ask(self, prompt: str) -> None:
         self.phone_at = "left" if "LEFT" in prompt else "right"
@@ -32,7 +32,7 @@ class FakeRig:
 
     def at(self, place: str, time: float) -> complex:
         played = self.commands * cmath.exp(1j * self.drift * time)
-        return complex(NOISE[place] * cmath.exp(1j * self.noise_drift * time) + SPEAKERS[place] @ played)
+        return complex(self.gain * NOISE[place] * cmath.exp(1j * self.noise_drift * time) + SPEAKERS[place] @ played)
 
     def mac_tone(self, seconds: float):
         return self.at("mac", self.now), self.now
@@ -53,6 +53,23 @@ def test_a_session_quiets_both_ears_and_measures_it(capsys) -> None:
 
     assert [ear["side"] for ear in report["ears"]] == ["left", "right"]
     assert min(ear["reduction_db"] for ear in report["ears"]) > 30.0
+
+
+def test_a_noise_that_grows_never_pushes_the_speakers_past_their_limit() -> None:
+    rig, played = FakeRig(), []
+    play = rig.play
+
+    def noted(commands, drift: float = 0.0) -> None:
+        played.append(np.abs(commands).max())
+        if len(played) == 14:  # once cancelling has started, the noise becomes ten times as loud
+            rig.gain = 10.0
+        play(commands, drift)
+
+    rig.play = noted
+
+    cancel_at_ears(parse_args(["--max-anti-amplitude", "0.05"]), rig, {}, ask=rig.ask)
+
+    assert max(played) == pytest.approx(0.05)
 
 
 def test_the_mac_microphone_reads_a_tone_on_the_stream_clock() -> None:

@@ -96,7 +96,7 @@ def follow(rig, follower: EarFollower, seconds: float) -> None:
         rig.sleep(SETTLE_SEC + FOLLOW_WINDOW_SEC)
         heard, at = rig.mac_tone(FOLLOW_WINDOW_SEC)
         follower.update(at, heard)
-        rig.play(follower.held, follower.drift)
+        _resume(rig, follower)
 
 
 def check_ear(rig, follower: EarFollower, side: str, ask: Callable[[str], object]) -> dict:
@@ -114,7 +114,7 @@ def check_ear(rig, follower: EarFollower, side: str, ask: Callable[[str], object
 
 
 def _resume(rig, follower: EarFollower) -> None:
-    rig.play(follower.held, follower.drift)
+    rig.play(follower.commands(0.0), follower.drift)  # at time 0: the held level, within the limit
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
