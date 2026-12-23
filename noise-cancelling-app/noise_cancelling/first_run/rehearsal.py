@@ -58,6 +58,8 @@ class SimulatedRig:
 
     def retune(self, drifts: list[float]) -> None:
         self.tuned = self.tuned + np.array(drifts)
+        pairs = zip(self.frequencies, drifts, strict=True)
+        self.frequencies = [tone + drift / (2.0 * math.pi) for tone, drift in pairs]  # as `Rig.retune` does
 
     def play(self, commands: np.ndarray, drifts: np.ndarray | None = None) -> None:
         self.commands = np.array(commands, dtype=complex)
