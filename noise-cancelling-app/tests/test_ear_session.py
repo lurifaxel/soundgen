@@ -7,37 +7,41 @@ from noise_cancelling.ear_session import cancel_at_ears, parse_args
 from noise_cancelling.play.mac_audio import SAMPLE_RATE, MacAudio
 from noise_cancelling.play.players import ToneSet
 
-NOISE = {"mac": 0.02 - 0.01j, "left": 0.03 + 0.005j, "right": -0.01 + 0.025j}
-SPEAKERS = {"mac": np.array([1.0 + 0.4j, -0.3 + 0.5j]), "left": np.array([0.6 - 0.1j, 0.2 + 0.2j]),
-            "right": np.array([0.1 + 0.3j, 0.5 + 0.1j])}
+ONE_NOISE = {"mac": 0.02 - 0.01j, "left": 0.03 + 0.005j, "right": -0.01 + 0.025j}
+ONE_SPEAKERS = {"mac": [1.0 + 0.4j, -0.3 + 0.5j], "left": [0.6 - 0.1j, 0.2 + 0.2j], "right": [0.1 + 0.3j, 0.5 + 0.1j]}
+SECOND_TONE = 0.7 * cmath.exp(1.2j)  # the second tone differs from the first by this much
+NOISE = {place: value * np.array([1.0, SECOND_TONE]) for place, value in ONE_NOISE.items()}
+SPEAKERS = {place: np.array([row, np.array(row) * np.array([1j, -1])]) for place, row in ONE_SPEAKERS.items()}
 
 
 class FakeRig:
-    """A room with one noise: the phone is wherever the last prompt put it."""
+    """A room with two tones: the phone is wherever the last prompt put it."""
 
-    def __init__(self, noise_drift: float = 0.1, phone_clock: float = 0.04) -> None:
-        self.now, self.noise_drift, self.phone_clock = 0.0, noise_drift, phone_clock
-        self.commands, self.drift = np.zeros(2, dtype=complex), 0.0
+    def __init__(self, phone_clock: float = 0.04) -> None:
+        self.now, self.noise_drifts, self.phone_clock = 0.0, np.array([0.1, -0.07]), phone_clock
+        self.commands, self.drifts = np.zeros((2, 2), dtype=complex), np.zeros(2)
         self.phone_at, self.gain = "right", 1.0
 
     def ask(self, prompt: str) -> None:
         self.phone_at = "left" if "LEFT" in prompt else "right"
         self.now += 5.0
 
-    def find_tone(self, listen_sec: float) -> float:
-        return 200.0
+    def find_tones(self, listen_sec: float, max_tones: int):
+        return [200.0, 300.0]
 
-    def play(self, commands, drift: float = 0.0) -> None:
-        self.commands, self.drift = np.array(commands), drift
+    def play(self, commands, drifts=None) -> None:
+        self.commands = np.array(commands)
+        self.drifts = np.zeros(2) if drifts is None else np.array(drifts)
 
-    def at(self, place: str, time: float) -> complex:
-        played = self.commands * cmath.exp(1j * self.drift * time)
-        return complex(self.gain * NOISE[place] * cmath.exp(1j * self.noise_drift * time) + SPEAKERS[place] @ played)
+    def at(self, place: str, time: float) -> np.ndarray:
+        played = self.commands * np.exp(1j * self.drifts * time)[:, None]
+        noise = self.gain * NOISE[place] * np.exp(1j * self.noise_drifts * time)
+        return noise + np.einsum("ts,ts->t", SPEAKERS[place], played)
 
-    def mac_tone(self, seconds: float):
+    def mac_tones(self, seconds: float):
         return self.at("mac", self.now), self.now
 
-    def phone_tone(self):
+    def phone_tones(self):
         self.now += 1.0
         return self.at(self.phone_at, self.now) * cmath.exp(1j * (self.phone_clock * self.now + 2.0)), self.now, 1.0
 
@@ -59,11 +63,11 @@ def test_a_noise_that_grows_never_pushes_the_speakers_past_their_limit() -> None
     rig, played = FakeRig(), []
     play = rig.play
 
-    def noted(commands, drift: float = 0.0) -> None:
+    def noted(commands, drifts=None) -> None:
         played.append(np.abs(commands).max())
         if len(played) == 20:  # once cancelling has started, the noise becomes ten times as loud
             rig.gain = 10.0
-        play(commands, drift)
+        play(commands, drifts)
 
     rig.play = noted
 

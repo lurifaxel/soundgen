@@ -24,8 +24,8 @@ separate clocks, so a phase the phone hears drifts away from what the speakers p
 - The phone can be put away after calibrating.
 - The MacBook microphone hears the speakers louder than the noise, so it must know their paths to
   it well. It learns them at the start, and they change if the lid or anything near it moves.
-- The calibration covers one tone and one noise position. Several tones need the same steps with
-  several test tones at once, which is not simulated.
+- The calibration covers one noise position. Several tones are calibrated together, with all
+  test tones at once. The simulator takes each tone on its own.
 - `ear_session.py` runs this on the Mac, with `play/mac_audio.py` playing and recording on one
   stream. A phone reading and the MacBook reading paired with it can be a fraction of a second
   apart, which the simulator does not model.

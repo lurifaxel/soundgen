@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import cmath
+import math
 import time
 
 import numpy as np
 
-from noise_cancelling.listen.readings import measurement_from_telemetry
+from noise_cancelling.listen.readings import bank_measurements
 from noise_cancelling.listen.tones import find_tones
 from noise_cancelling.phone.client import Phone
 from noise_cancelling.play.mac_audio import SAMPLE_RATE, MacAudio
@@ -20,40 +20,43 @@ class Rig:
     def __init__(self, mac: MacAudio, phone: Phone) -> None:
         self.mac = mac
         self.phone = phone
-        self.frequency_hz = 0.0
+        self.frequencies: list[float] = []
         self.phone_clock = ""
 
-    def find_tone(self, listen_sec: float) -> float:
-        """The strongest steady tone the MacBook hears. Everything after works on this one."""
+    def find_tones(self, listen_sec: float, max_tones: int) -> list[float]:
+        """The strongest steady tones the MacBook hears. Everything after works on these."""
         time.sleep(listen_sec)
-        found = find_tones(self.mac.recent(listen_sec)[0], SAMPLE_RATE, max_tones=1)
+        found = find_tones(self.mac.recent(listen_sec)[0], SAMPLE_RATE, max_tones=max_tones)
         if not found:
             raise SystemExit("no steady tone to cancel")
-        self.frequency_hz = found[0]["frequency_hz"]
-        return self.frequency_hz
+        self.frequencies = [tone["frequency_hz"] for tone in found]
+        return self.frequencies
 
-    def play(self, commands: np.ndarray, drift: float = 0.0) -> None:
-        """Play `commands` (left, right), turning at `drift` rad/s from the tone."""
-        frequency = self.frequency_hz + drift / (2.0 * cmath.pi)
+    def play(self, commands: np.ndarray, drifts: np.ndarray | None = None) -> None:
+        """Play `commands` (a row per tone: left, right), each turning at its drift in rad/s."""
         player = self.mac.player
-        player.align(0, frequency)
-        player.set_balance(0, commands[0], commands[1])
-        player.set(0, frequency, 1.0, 0.0)
+        drifts = np.zeros(len(self.frequencies)) if drifts is None else drifts
+        for i, (tone, command, drift) in enumerate(zip(self.frequencies, commands, drifts, strict=True)):
+            frequency = tone + drift / (2.0 * math.pi)
+            player.align(i, frequency)
+            player.set_balance(i, command[0], command[1])
+            player.set(i, frequency, 1.0, 0.0)
 
-    def mac_tone(self, seconds: float) -> tuple[complex, float]:
-        return self.mac.tone(self.frequency_hz, seconds)
+    def mac_tones(self, seconds: float) -> tuple[np.ndarray, float]:
+        """Each tone's phasor at the MacBook over the latest `seconds`, and the middle of that window."""
+        readings = [self.mac.tone(frequency, seconds) for frequency in self.frequencies]
+        return np.array([phasor for phasor, _ in readings]), readings[-1][1]
 
-    def phone_tone(self) -> tuple[complex, float, float]:
-        """The tone at the phone from a window that started after now: phasor, time, length."""
-        self.phone.listen_for([self.frequency_hz])
-        first = wait_for_reading(self.phone, [self.frequency_hz])[1]
-        bank, _ = wait_for_reading(self.phone, [self.frequency_hz], first + SETTLE_SEC)
-        shared = {k: v for k, v in bank.items() if k != "tones"}
-        reading = measurement_from_telemetry({**shared, **bank["tones"][0]})
-        if self.phone_clock and reading.clock_id != self.phone_clock:
+    def phone_tones(self) -> tuple[np.ndarray, float, float]:
+        """The tones at the phone from a window that started after now: phasors, time, length."""
+        self.phone.listen_for(self.frequencies)
+        first = wait_for_reading(self.phone, self.frequencies)[1]
+        bank, _ = wait_for_reading(self.phone, self.frequencies, first + SETTLE_SEC)
+        readings, _, _ = bank_measurements(bank, len(self.frequencies))
+        if self.phone_clock and readings[0].clock_id != self.phone_clock:
             raise RuntimeError("the phone microphone restarted: run again")
-        self.phone_clock = reading.clock_id
-        return reading.phasor, reading.time_sec, float(bank["window_sec"])
+        self.phone_clock = readings[0].clock_id
+        return np.array([r.phasor for r in readings]), readings[0].time_sec, float(bank["window_sec"])
 
     def sleep(self, seconds: float) -> None:
         time.sleep(seconds)

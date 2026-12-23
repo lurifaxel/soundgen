@@ -31,6 +31,7 @@ MAC_MICROPHONE = (1.95, 1.75, 0.92)  # beside the left speaker
 TURNS = ((0, 0), (1, 0), (0, 1), (0, 0))  # which speakers play in each window of a measurement
 WINDOW_SEC = 2.0  # one turn, the change-over included
 MOVE_SEC = 8.0  # to move the phone to the other ear
+HUM = ((100.0, 1.0), (200.0, 0.7), (300.0, 0.5), (400.0, 0.35), (500.0, 0.25))  # as in make_hum_wav.py
 
 
 @dataclass(frozen=True)
@@ -145,6 +146,21 @@ def compare(trial: Trial, frequencies: list[float], rooms: int = 100, seed: int 
     return results
 
 
+def compare_hum(trial: Trial, rooms: int = 100, seed: int = 1) -> dict[str, object]:
+    """Reduction of a whole hum, all its tones calibrated together in the same room.
+
+    Each tone is followed on its own. Its level at the ears is taken as its level at the source.
+    """
+    levels = np.array([level for _, level in HUM]) ** 2
+    values = []
+    for room in range(rooms):
+        left = [10.0 ** (-run(replace(trial, offset_hz=trial.offset_hz * k, wander_hz=trial.wander_hz * k),
+                              frequency_hz, np.random.default_rng([seed, room])) / 10.0)
+                for k, (frequency_hz, _) in enumerate(HUM, start=1)]
+        values.append(-10.0 * math.log10(float(np.dot(levels, left) / levels.sum())))
+    return summarize(HUM[0][0], "hum", np.array(values))
+
+
 def as_table(results: list[dict[str, object]]) -> str:
     lines = ["Reduction over both ears in dB after calibrating", "",
              f"{'Hz':>6}{'median':>9}{'worst tenth':>13}{'louder':>8}"]
@@ -157,6 +173,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--frequencies", type=float, nargs="+", default=[100, 150, 200, 300, 500])
     parser.add_argument("--rooms", type=int, default=100)
+    parser.add_argument("--hum", action="store_true", help="a 100 Hz hum with four harmonics instead of one tone")
     parser.add_argument("--off-ear-cm", type=float, default=2.0, help="how far from the ear the phone is held")
     parser.add_argument("--moved-cm", type=float, default=2.0, help="how far the head moves afterwards")
     parser.add_argument("--mic-noise", type=float, default=0.01, help="noise per reading, as a share of the tone")
@@ -173,7 +190,8 @@ def main() -> None:
     trial = replace(Trial(), scene=Scene(headroom_db=args.headroom_db), off_ear_m=args.off_ear_cm / 100.0,
                     moved_m=args.moved_cm / 100.0, mic_noise=args.mic_noise, wander_hz=args.wander_hz,
                     probe=args.probe)
-    results = compare(trial, args.frequencies, args.rooms, args.seed)
+    results = ([compare_hum(trial, args.rooms, args.seed)] if args.hum
+               else compare(trial, args.frequencies, args.rooms, args.seed))
     print(json.dumps(results, indent=2) if args.json else as_table(results))
 
 

@@ -56,6 +56,18 @@ Median dB with one condition changed:
 | Noise 10 dB louder (`--headroom-db 5`), test tones limited to match | 3.1 | 8.5 | 4.3 |
 | Another seed | 12.4 | 15.1 | 9.3 |
 
+A whole hum (100 Hz with four harmonics, as `make_hum_wav.py` makes it), all tones calibrated
+together, `--hum`:
+
+| Condition | Median | Worst tenth |
+| --- | --- | --- |
+| As above | 9.3 dB | 4.8 dB |
+| Head moves 5 cm | 8.0 dB | 4.3 dB |
+| Noise 10 dB louder | 4.1 dB | 2.5 dB |
+
+The hum gains less than its strongest tones would suggest, because the 100 Hz fundamental and
+the upper harmonics, the weaker spots in the first table, both count.
+
 ## Decision
 - `promote`
 
