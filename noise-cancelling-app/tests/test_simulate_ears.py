@@ -103,6 +103,21 @@ def test_commands_stay_within_the_limit_and_still_help() -> None:
     assert reduction_db(noise, paths @ free) > reduction_db(noise, paths @ held) > 0.0
 
 
+def test_one_speaker_at_its_limit_does_not_hold_back_the_other() -> None:
+    assert best_commands(np.eye(2), np.array([2.0, 1.0]), limit=1.0) == pytest.approx([-1.0, -1.0])
+
+
+def test_no_other_commands_within_the_limit_do_better() -> None:
+    rng = np.random.default_rng(4)
+    for _ in range(5):
+        paths = np.array([[1.0, 0.9j], [0.9, 1.0j]]) + 0.1 * rng.normal(size=(2, 2))
+        noise = 3.0 * (rng.normal(size=2) + 1j * rng.normal(size=2))
+        left = np.linalg.norm(noise + paths @ best_commands(paths, noise, limit=1.0))
+        tries = np.sqrt(rng.uniform(0.5, 1.0, (2, 20_000))) * np.exp(2j * math.pi * rng.uniform(size=(2, 20_000)))
+
+        assert left <= np.linalg.norm(noise[:, None] + paths @ tries, axis=0).min() + 1e-6
+
+
 # Strategies
 
 

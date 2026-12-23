@@ -15,10 +15,10 @@ Reduction over both ears with two signals, by how far off the assumed head posit
 
 | Off by | 150 Hz | 200 Hz | 300 Hz | 500 Hz |
 | --- | --- | --- | --- | --- |
-| 2 cm | 21 dB | 20 dB | 15 dB | 13 dB |
-| 3 cm | 18 dB | 17 dB | 14 dB | 11 dB |
+| 2 cm | 21 dB | 20 dB | 15 dB | 14 dB |
+| 3 cm | 18 dB | 17 dB | 14 dB | 12 dB |
 | 5 cm | 16 dB | 14 dB | 12 dB | 8 dB |
-| 10 cm | 13 dB | 10 dB | 7 dB | 4 dB |
+| 10 cm | 13 dB | 10 dB | 8 dB | 4 dB |
 
 - **Aim for 3 cm.** Better than that gains little next to the other limits.
 - **At 100 Hz and below tracking adds little.** The speakers are the limit there.

@@ -12,6 +12,7 @@ import numpy as np
 
 LIMIT_HZ = (67.0, 80.0, 100.0, 130.0)
 LIMIT_DB = (-24.0, -14.0, -9.0, 0.0)
+MAX_ROUNDS = 5000
 
 
 def loudest_command(frequency_hz: float, headroom_db: float) -> float:
@@ -29,22 +30,20 @@ def best_commands(paths: np.ndarray, noise: np.ndarray, limit: float) -> np.ndar
 
     `paths` has a row per place to be quiet and a column per speaker.
     """
-    commands = _least_squares(paths, noise, 0.0)
-    if np.abs(commands).max() <= limit:
-        return commands
-    # Asking for less output leaves more noise, so find the least restraint that fits.
-    low, high = 0.0, np.linalg.norm(paths) ** 2
-    while np.abs(_least_squares(paths, noise, high)).max() > limit:
-        high *= 4.0
-    for _ in range(40):
-        middle = (low + high) / 2.0
-        too_loud = np.abs(_least_squares(paths, noise, middle)).max() > limit
-        low, high = (middle, high) if too_loud else (low, middle)
-    return _least_squares(paths, noise, high)
-
-
-def _least_squares(paths: np.ndarray, noise: np.ndarray, restraint: float) -> np.ndarray:
-    if restraint == 0.0:
-        return -np.linalg.lstsq(paths, noise, rcond=None)[0]
-    turned = paths.conj().T
-    return -np.linalg.solve(turned @ paths + restraint * np.eye(paths.shape[1]), turned @ noise)
+    free = -np.linalg.lstsq(paths, noise, rcond=None)[0]
+    if np.abs(free).max() <= limit:
+        return free
+    # Improve one speaker at a time with the others held. Each step is exact and each
+    # speaker has its own limit, so this ends at the best there is.
+    overlap = (paths.conj().T @ paths).tolist()
+    wanted = (-paths.conj().T @ noise).tolist()
+    commands = [0j] * len(wanted)
+    for _ in range(MAX_ROUNDS):
+        before = list(commands)
+        for i, row in enumerate(overlap):
+            others = sum(row[j] * c for j, c in enumerate(commands) if j != i)
+            command = (wanted[i] - others) / row[i].real
+            commands[i] = command * min(1.0, limit / max(abs(command), 1e-12))
+        if max(abs(c - b) for c, b in zip(commands, before, strict=True)) < 1e-7 * limit:
+            break
+    return np.array(commands)

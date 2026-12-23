@@ -34,22 +34,22 @@ The two right-hand columns assume a head position 2 cm off, with everything else
 
 | Around | Aimed at the phone | One signal, both ears | Two signals, both ears |
 | --- | --- | --- | --- |
-| 80 Hz | 1.6 (-2.4), louder in 25% | 6.5 (1.3) | 6.6 (1.2) |
-| 100 Hz | 2.7 (-2.9), louder in 23% | 9.2 (3.3) | 9.9 (3.5) |
-| 150 Hz | 0.4 (-4.1), louder in 44% | 11.7 (5.4) | 20.5 (8.5) |
+| 80 Hz | 1.6 (-2.4), louder in 25% | 6.5 (1.3) | 6.6 (1.3) |
+| 100 Hz | 2.7 (-2.9), louder in 23% | 9.2 (3.3) | 10.4 (3.7) |
+| 150 Hz | 0.4 (-4.1), louder in 44% | 11.7 (5.4) | 20.8 (9.1) |
 | 200 Hz | -0.4 (-5.0), louder in 56% | 10.4 (3.2) | 20.1 (9.2) |
-| 300 Hz | -1.0 (-6.7), louder in 65% | 6.7 (1.1) | 15.2 (6.0) |
-| 500 Hz | -1.1 (-7.1), louder in 63% | 3.3 (0.5) | 13.1 (5.6) |
+| 300 Hz | -1.0 (-6.7), louder in 65% | 6.7 (1.1) | 15.1 (6.0) |
+| 500 Hz | -1.1 (-7.1), louder in 63% | 3.3 (0.5) | 13.5 (5.8) |
 
 Changing one thing at a time:
 
-- **Noise 10 dB louder** (`--headroom-db 5`): the speakers become the limit. Two signals fall to 7.6 dB
-  at 200 Hz and about 2 dB at 100 Hz, no better than one.
+- **Noise 10 dB louder** (`--headroom-db 5`): the speakers become the limit. Two signals fall to 7.9 dB
+  at 200 Hz and 2.5 dB at 100 Hz, hardly better than one.
 - **No echoes** (`--echo-time-sec 0`): aiming at the phone gives 6.2 dB at 100 Hz and 2.7 dB at 200 Hz.
   Echoes make the phone a worse stand-in for the ears.
 - **Head position further off**: see [ear tracking](../paths/ear-tracking.md).
 - **Another seed** (`--seed 2`): medians moved by up to 1.4 dB for the phone, 3.5 dB for one signal
-  and 6.7 dB for two signals. The largest shifts were at 100 Hz. The order of the columns held,
+  and 6.6 dB for two signals. The largest shifts were at 100 Hz. The order of the columns held,
   except at 80 Hz, where one and two signals are level.
 
 Counting twice as many echoes changed the phone and one-signal medians by 0.2 dB at 100, 200 and
