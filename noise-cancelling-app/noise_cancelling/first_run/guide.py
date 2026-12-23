@@ -15,6 +15,8 @@ import numpy as np
 
 from noise_cancelling.ear_rig import SETTLE_SEC
 from noise_cancelling.ear_session import (
+    LEVELLED,
+    MAX_LEVELLING,
     MAX_MISFIT,
     follow,
     hush,
@@ -252,6 +254,8 @@ def _bad_hold(found: list, earlier: list, probe: float, noise: np.ndarray) -> st
             return f"the phone did not hear the {side} speaker. Is the phone's microphone uncovered?"
     if earlier and _alike(found, earlier[0]):
         return "the readings are the same as for the other ear. Did the phone move to this ear?"
+    if max(response.levelling for response in found) > MAX_LEVELLING:
+        return f"{LEVELLED}. Do not go on anyway: cancelling could make your ears louder."
     if worst > MAX_MISFIT:
         return f"the readings are unsteady ({worst:.0%} unexplained). Hold still in a quiet moment."
     return ""

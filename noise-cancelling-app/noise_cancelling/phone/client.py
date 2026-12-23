@@ -13,17 +13,26 @@ from scipy.io import wavfile
 from noise_cancelling.phone.commands import build_mic_meter_command
 from noise_cancelling.phone.requests import fetch_phone_heartbeat, post_phone_command
 
+# Android is asked to leave gain and noise suppression off on this source, unlike on the default one.
+STEADY_MIC = {"audio_source": "voice_recognition"}
+
 
 class Phone:
-    def __init__(self, server_url: str, server_root: Path) -> None:
+    def __init__(self, server_url: str, server_root: Path, mic_config: dict | None = None) -> None:
         self.server_url = server_url
+        self.mic_config = mic_config  # None records with the phone's default source
         self.server_root = server_root
         self.frequencies: list[float] = []
 
     def listen_for(self, frequencies: list[float]) -> None:
         """Ask the phone to report the level and phase of these tones."""
         self.frequencies = frequencies
-        post_phone_command(self.server_url, build_mic_meter_command(True, target_tone_frequencies_hz=frequencies))
+        post_phone_command(self.server_url, build_mic_meter_command(
+            True, target_tone_frequencies_hz=frequencies, mic_config=self.mic_config))
+
+    def prepare(self) -> None:
+        """Switch the phone to its microphone source, before anything is measured."""
+        post_phone_command(self.server_url, build_mic_meter_command(True, mic_config=self.mic_config))
 
     def tone_bank(self) -> dict | None:
         """The latest report on those tones."""

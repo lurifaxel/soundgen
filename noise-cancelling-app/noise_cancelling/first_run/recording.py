@@ -16,14 +16,12 @@ from typing import Any
 import numpy as np
 
 from noise_cancelling.first_run.session_log import SessionLog
-from noise_cancelling.phone.client import Phone, _wait_for_file
+from noise_cancelling.phone.client import STEADY_MIC, Phone, _wait_for_file
 from noise_cancelling.phone.commands import build_mic_meter_command
 from noise_cancelling.phone.requests import post_phone_command
 from noise_cancelling.play.mac_audio import SAMPLE_RATE, MacAudio
 
 PHONE_RECORDING_SEC = 3.0  # covers one reading: settling and one window
-# Android must not adjust gain or suppress noise on this source, as it may on the default one.
-MIC_CONFIG = {"audio_source": "voice_recognition"}
 AUDIO_FILE = "mac_audio.f32"  # float32, interleaved: microphone, left speaker, right speaker
 
 
@@ -125,15 +123,11 @@ class RecordingPhone(Phone):
     """Asks the phone for its raw sound along with every tone reading."""
 
     def __init__(self, server_url: str, server_root: Path, log: SessionLog) -> None:
-        super().__init__(server_url, server_root)
+        super().__init__(server_url, server_root, STEADY_MIC)
         self.log = log
         self.count = 0
         self.wanted = ""
         self.pending = False
-
-    def prepare(self) -> None:
-        """Switch the phone to the microphone source used here, before anything is measured."""
-        post_phone_command(self.server_url, build_mic_meter_command(True, mic_config=MIC_CONFIG))
 
     def listen_for(self, frequencies: list[float]) -> None:
         self.frequencies = frequencies
@@ -141,7 +135,7 @@ class RecordingPhone(Phone):
         self.wanted = f"{self.log.folder.name}-{self.count:03d}"
         self.pending = True
         post_phone_command(self.server_url, build_mic_meter_command(
-            True, target_tone_frequencies_hz=frequencies, mic_config=MIC_CONFIG,
+            True, target_tone_frequencies_hz=frequencies, mic_config=self.mic_config,
             raw_capture={"enabled": True, "capture_id": self.wanted, "label": "reading", "sample_rate": 48000,
                          "target_duration_sec": PHONE_RECORDING_SEC}))
 
