@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 
 from noise_cancelling.first_run.camera import HeadPosition
+from noise_cancelling.first_run.guide import Session
 from noise_cancelling.first_run.recording import RecordingMacAudio, RecordingPhone, RecordingRig, read_audio
 from noise_cancelling.first_run.replay import ReplayRig, replay
 from noise_cancelling.first_run.run import main
@@ -202,3 +203,17 @@ def test_the_phone_recording_is_not_waited_for_between_a_reading_and_its_mac_par
     log.close()
 
     assert done == ["saved", "phone", "mac", "saved", "play"]
+
+
+def test_head_movement_is_measured_from_where_the_user_sat_for_the_speaker_test():
+    restarts = []
+
+    def head() -> None:
+        return None
+
+    head.restart = lambda: restarts.append(1)
+
+    Session(None, None, None, None, head).sit_here()
+    Session(None, None, None, None, lambda: None).sit_here()
+
+    assert restarts == [1]

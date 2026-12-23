@@ -71,6 +71,11 @@ class HeadWatch:
         self._thread = threading.Thread(target=self._watch, daemon=True)
         self._thread.start()
 
+    def restart(self) -> None:
+        """Take where the head is from now on as the place to measure movement from."""
+        with self._lock:
+            self._position = HeadPosition()
+
     def moved(self) -> float | None:
         """How far the ears are from where they were first seen, in metres."""
         with self._lock:

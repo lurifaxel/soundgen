@@ -41,6 +41,9 @@ class Session:
         self.log.event("answer", prompt=words, answer=answer)
         return answer
 
+    def sit_here(self) -> None:
+        getattr(self.head, "restart", lambda: None)()  # without a camera there is nothing to restart
+
     def head_moved(self, when: str) -> float | None:
         moved = self.head()
         self.log.event("head", when=when, moved_m=moved)
@@ -80,13 +83,17 @@ def run_session(session: Session, report: dict) -> None:
                                   before="Start the noise, sit as you will sit and press Enter.")
     report["frequencies_hz"] = list(frequencies)
     session.tell("the MacBook hears " + ", ".join(f"{f:.2f} Hz" for f in frequencies))
-    session.head_moved("start")
     noise, report["mac_scatter"] = _quiet_noise(session)
     report["mac_noise"], report["probe_amplitude"] = noise, args.probe_amplitude
 
-    references = session.attempt("the speaker test", lambda: learn_speakers(args, rig, len(frequencies)),
+    def speaker_test() -> list:
+        session.sit_here()  # asked to keep still: this is where later movement is measured from
+        return learn_speakers(args, rig, len(frequencies))
+
+    references = session.attempt("the speaker test", speaker_test,
                                  lambda found: _unheard_speaker(found, args.probe_amplitude, np.abs(noise)),
                                  before="Keep still and press Enter: each speaker plays a short test tone.")
+    session.head_moved("seated")
     report["speakers"] = [{"paths": r.paths, "drift": r.drift} for r in references]
     references = tune_in(rig, references)
 

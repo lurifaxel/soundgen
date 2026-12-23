@@ -113,7 +113,7 @@ def _camera(args, log: SessionLog, closing: contextlib.ExitStack):
     def head() -> float | None:
         return watch.moved()
 
-    head.setup = watch.setup
+    head.setup, head.restart = watch.setup, watch.restart
     return head
 
 
