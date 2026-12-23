@@ -37,7 +37,7 @@ is not told the frequencies. Figures are from raw phone audio, anti-noise on aga
 | 100 Hz hum with four harmonics and hiss, moderate level | 25 to 28 dB overall |
 | The same hum, about twice as loud | 12 to 14 dB overall |
 
-Limits:
+Limits of these hardware results:
 
 - One microphone position, nothing moving. How far the quiet area extends is unmeasured.
 - A quiet phone probably does not mean quiet ears. In
@@ -51,6 +51,25 @@ Details are in the [experiment notes](docs/experiments/2026-12-22_18-33_cancel_u
 and the decision records [0002](docs/adrs/0002-phasor-controller.md) and
 [0003](docs/adrs/0003-several-unknown-tones.md). Hardware results from before 2026-12-21 are not
 valid: the tone generator restarted the phase at every audio block.
+
+### At the ears: simulation only
+
+Holding the phone at each ear once, then cancelling with the MacBook's own microphone and both
+speakers, is written as a guided, recorded run. None of it has been tried on hardware, and it
+should not yet be played through real speakers ([why](docs/first-test.md)).
+
+| In the made-up room | Reduction at the ears |
+| --- | --- |
+| 200 Hz tone, head still | [about 15 dB](docs/experiments/2026-12-23_05-30_simulated_calibration.md) |
+| 100 Hz hum with harmonics, head still | [about 12 dB](docs/experiments/2026-12-23_05-30_simulated_calibration.md) |
+| 200 to 300 Hz, head moved 5 cm, aim left as it was | [10 to 12 dB](docs/experiments/2026-12-23_08-20_reaiming_in_the_guided_run.md) |
+| The same, re-aimed from the camera after measuring 5 positions | [14 to 16 dB](docs/experiments/2026-12-23_08-20_reaiming_in_the_guided_run.md) |
+
+Expect less on a desk. [Real audio hardware does things the made-up room leaves
+out](docs/experiments/2026-12-23_09-00_hardware_effects_audit.md), such as speakers that compress,
+lost audio and settings that change, and the sizes of those effects are guesses. It also needs a
+steady noise from one source that stays put. What to measure first is listed in
+[the first test](docs/first-test.md#what-the-first-session-should-find-out).
 
 ## Try it on the rig
 
@@ -106,7 +125,8 @@ On Linux, install PortAudio and Tk first (`apt install libportaudio2 python3-tk`
 
 - [Cancel at both ears](docs/paths/both-ears.md): what one speaker can do, what two can do, and
   how to aim at the ears. In simulation, holding the phone at each ear once is what works.
-- [Follow the ears by video](docs/paths/ear-tracking.md): how exact it must be, and why it waits.
+- [Follow the ears by video](docs/paths/ear-tracking.md): how exact it must be, and how far it has
+  come.
 
 ## The code
 

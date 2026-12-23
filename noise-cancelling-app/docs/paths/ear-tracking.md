@@ -1,9 +1,8 @@
 # Path: follow the ears by video
 
 Status: ear positions can be read from a video (step 1), and in simulation following them pays off
-(step 2). They are not used to aim anything, and have
-not been tried on a real face or a Mac. Aiming waits for step 3 of
-[cancelling at both ears](both-ears.md). With the noise measured at the ears once, the head can move
+(step 2). The guided run can aim by them (`--positions 5`), so far only in
+the made-up room. Nothing has been tried on a real face or a Mac. With the noise measured at the ears once, the head can move
 5 cm and still gain [about 12 dB or more up to 300 Hz](../experiments/2026-12-23_05-13_simulated_ear_estimates.md), so tracking matters most
 for larger movements and higher tones. Figures are from
 [the ear simulation](../experiments/2026-12-23_05-05_simulated_ears.md), not from hardware.

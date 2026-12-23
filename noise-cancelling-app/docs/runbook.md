@@ -63,6 +63,8 @@ tools/lint.sh
 
 ## Cancel at both ears (not yet tried on hardware)
 
+**Do not run this on real speakers yet.** See the notice at the top of [first-test.md](first-test.md).
+
 Play a steady tone or hum on one speaker that stays put (`hum.wav` from above works), with no
 second source of the same tones, set up the phone as above, and allow the terminal
 to use the MacBook microphone.
