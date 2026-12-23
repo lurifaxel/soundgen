@@ -3,10 +3,10 @@
 One guided run that tries cancelling at both ears and saves what is needed to work on it
 afterwards without the hardware. About ten minutes. Not yet tried on hardware.
 
-> **Before playing through real speakers.** `scripts/first_run.py` may be tried, with a quiet
-> noise, your hand near the volume key, and Ctrl-C if it gets louder. Do not try
-> `scripts/run_ears.py` yet. Checked in [simulation only](experiments/2026-12-23_11-15_runaway_fix_check.md):
-> strong bass distortion from the speakers could still make it louder for a while before it stops.
+> **Before playing through real speakers.** Start with a quiet noise and a low volume, keep your
+> hand near the volume key, and press Ctrl-C if it gets louder. This holds for
+> `scripts/first_run.py` and `scripts/run_ears.py`; use `first_run.py` first, as it saves what
+> happened. Both were checked in [simulation only](experiments/2026-12-23_14-00_check_after_fixes.md).
 
 ## Before
 
