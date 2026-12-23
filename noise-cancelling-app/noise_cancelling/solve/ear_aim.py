@@ -2,7 +2,7 @@
 
 The MacBook's own microphone listens all the time. It does not move and shares a clock with
 the speakers, so it tells what the noise is doing at any moment. The phone visits each ear:
-it hears the noise (twice), then the left speaker too, then the right one, then the noise again.
+it hears the noise (twice), then each speaker too, twice over, then the noise again.
 That shows how the noise and each speaker sound at that ear. From then on the MacBook
 microphone alone is enough, for a noise that stays where it is.
 
@@ -20,7 +20,7 @@ from noise_cancelling.room.speaker import best_commands
 
 # Which speakers play in each window of a measurement. Two silent windows side by side show
 # how fast the tone turns; the last one, later on, pins it down.
-TURNS = ((0, 0), (0, 0), (1, 0), (0, 1), (0, 0))
+TURNS = ((0, 0), (0, 0), (1, 0), (0, 1), (1, 0), (0, 1), (0, 0))  # each speaker twice, so a bad window shows
 # The MacBook alone can switch quickly, so each of its test windows sits between two silent ones.
 REFERENCE_TURNS = ((0, 0), (1, 0), (0, 0), (0, 1)) * 3 + ((0, 0),)
 
@@ -50,6 +50,7 @@ class Reference:
 class EarResponse:
     noise: complex  # noise at the ear, per unit of noise at the MacBook microphone
     paths: np.ndarray  # left and right speaker to the ear
+    misfit: float = 0.0  # what the readings leave unexplained, as a share of what the test tones added
 
 
 def measure_reference(readings: Readings) -> Reference:
@@ -73,7 +74,16 @@ def measure_ear(phone: Readings, mac: np.ndarray, reference: Reference) -> EarRe
     clocks = _drift(phone, noise)
     columns = np.column_stack([noise, phone.commands]) * np.exp(1j * clocks * phone.times)[:, None]
     solved = np.linalg.lstsq(columns, phone.heard, rcond=None)[0]
-    return EarResponse(solved[0], solved[1:])
+    return EarResponse(solved[0], solved[1:], _misfit(phone, columns, solved))
+
+
+def _misfit(readings: Readings, columns: np.ndarray, solved: np.ndarray) -> float:
+    """A bumped or noisy reading does not agree with the others, and this shows how much."""
+    spare = len(readings.times) - columns.shape[1] - 1  # one more unknown: the drift between clocks
+    left = np.linalg.norm(readings.heard - columns @ solved) / np.sqrt(max(spare, 1))
+    played = np.any(readings.commands != 0, axis=1)
+    added = np.linalg.norm(readings.commands[played] @ solved[1:]) / np.sqrt(max(int(played.sum()), 1))
+    return float(left / max(added, 1e-12))
 
 
 def aim(ears: list[EarResponse], noise: complex, limit: float) -> np.ndarray:

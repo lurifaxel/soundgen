@@ -13,7 +13,7 @@ separate clocks, so a phase the phone hears drifts away from what the speakers p
 - The MacBook's own microphone listens during the calibration and afterwards. It does not move,
   and shares its clock with the speakers.
 - The phone is needed only for the calibration: once at each ear, with the speakers silent twice, then
-  left, then right, then silent. The silent windows give the drift between the clocks.
+  left and right twice each, then silent. The silent windows give the drift between the clocks.
 - `solve/ear_aim.py` turns those readings into what each speaker plays per unit of noise at the
   MacBook microphone. `solve/ear_follow.py` follows the noise from there.
 - The follower limits its own commands, so that it subtracts what was really played. Clipping

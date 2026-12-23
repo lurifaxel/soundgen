@@ -40,6 +40,8 @@ from noise_cancelling.solve.ear_follow import EarFollower
 REFERENCE_SETTLE_SEC = 0.3
 FOLLOW_SETTLE_SEC = 0.1
 FOLLOW_WINDOW_SEC = 0.3
+MAX_MISFIT = 0.3  # clean simulated readings stay under this nine times in ten
+MAX_RETRIES = 2
 MAX_PHONE_TONES = 8  # as many as the phone app reports
 
 
@@ -51,10 +53,7 @@ def cancel_at_ears(args, rig, report: dict, ask: Callable[[str], object] = input
     references = learn_speakers(args, rig, len(frequencies))
     references = tune_in(rig, references)
 
-    ears = []
-    for side in ("LEFT", "RIGHT"):
-        ask(f"Hold the phone at your {side} ear, microphone by the ear, and press Enter.")
-        ears.append(learn_ear(args, rig, references))
+    ears = [hold_at(args, rig, references, side, ask) for side in ("LEFT", "RIGHT")]
 
     ask("Put the phone down, sit as before and press Enter to start cancelling.")
     followers = start_following(args, rig, references, list(zip(*ears, strict=True)))
@@ -78,6 +77,20 @@ def learn_speakers(args, rig, tones: int) -> list[Reference]:
     rig.play(_probe(args, (0, 0), tones))
     heard, commands = np.array(heard), np.array(commands)  # turn, tone (, speaker)
     return [measure_reference(Readings(np.array(times), heard[:, i], commands[:, i])) for i in range(tones)]
+
+
+def hold_at(args, rig, references: list[Reference], side: str, ask: Callable[[str], object]) -> list[EarResponse]:
+    """Measure one ear, and offer to do it again if the readings do not agree with each other."""
+    ask(f"Hold the phone at your {side} ear, microphone by the ear, and press Enter.")
+    for _ in range(MAX_RETRIES):
+        responses = learn_ear(args, rig, references)
+        worst = max(response.misfit for response in responses)
+        if worst <= MAX_MISFIT:
+            return responses
+        print(f"the {side} ear readings are unsteady ({worst:.0%} unexplained)", flush=True)
+        if ask("Hold still in a quiet moment and press Enter to measure again, or type k to keep them.") == "k":
+            return responses
+    return learn_ear(args, rig, references)
 
 
 def tune_in(rig, references: list[Reference]) -> list[Reference]:

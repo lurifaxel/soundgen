@@ -71,4 +71,5 @@ python scripts/run_ears.py
 ```
 
 It asks you to hold the phone at each ear once, then cancels with the phone put down, and asks
-for each ear again to measure the result. The report is written to `runs/ears/`.
+for each ear again to measure the result. If it says a reading is unsteady, hold still and
+measure that ear again. The report is written to `runs/ears/`.
