@@ -217,3 +217,14 @@ def test_head_movement_is_measured_from_where_the_user_sat_for_the_speaker_test(
     Session(None, None, None, None, lambda: None).sit_here()
 
     assert restarts == [1]
+
+
+def test_replay_counts_a_different_retuning_as_a_difference():
+    events = [{"kind": "find_tones", "found": [200.0]}, {"kind": "retune", "frequencies": [200.0]}]
+    same, other = ReplayRig(events), ReplayRig(events)
+
+    for rig, drift in ((same, 0.0), (other, 2.0 * np.pi)):
+        rig.find_tones(1.0, 1)
+        rig.retune([drift])
+
+    assert (same.different_plays, other.different_plays) == (0, 1)

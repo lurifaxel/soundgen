@@ -12,6 +12,7 @@ Two checks show whether the folder is complete enough to work from:
 from __future__ import annotations
 
 import argparse
+import math
 from pathlib import Path
 
 import numpy as np
@@ -54,7 +55,10 @@ class ReplayRig:
         return self.frequencies
 
     def retune(self, drifts: list[float]) -> None:
-        self.frequencies = self._next("retune")["frequencies"]
+        then = self._next("retune")["frequencies"]
+        now = np.array(self.frequencies) + np.array(drifts) / (2.0 * math.pi)  # as `Rig.retune` does
+        self.different_plays += not np.allclose(then, now, rtol=0.0, atol=1e-6)  # it changes all later sound
+        self.frequencies = then
 
     def play(self, commands: np.ndarray, drifts: np.ndarray | None = None) -> None:
         then = self._next("play")
