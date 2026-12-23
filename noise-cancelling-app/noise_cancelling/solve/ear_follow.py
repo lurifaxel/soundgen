@@ -17,6 +17,7 @@ grow until the speakers can go no further. `EarFollower` guards against it:
 from __future__ import annotations
 
 import cmath
+import math
 from collections import deque
 from dataclasses import dataclass
 
@@ -27,7 +28,7 @@ from noise_cancelling.solve.speaker_paths import SpeakerPaths
 
 QUIET_SHARE = 0.3  # of the level at the start: below this there is no pitch to follow
 GONE_SHARE = 0.1  # and below this no noise to cancel
-MAX_DRIFT_CHANGE = 2.0 * np.pi * 1.0  # rad/s from calibration; a jump past ~0.8 Hz aliases (ADR 0007)
+MAX_DRIFT_CHANGE = 2.0 * np.pi * 1.0  # rad/s from the calibrated pitch
 
 LOUDER, QUIETER = 1.1, 0.8  # of the level last heard without the speakers: outside these, check again
 CLEARLY = 3.0  # times the error of one reading, which is allowed on top
@@ -88,6 +89,7 @@ class EarFollower:
         self.heard_level = 0.0  # of the noise, when last heard without the speakers' help
         self._wanted = np.zeros(2, dtype=complex)  # `held` without the ripple
         self._readings: deque[Reading] = deque(maxlen=4)
+        self._turning: deque[float] = deque(maxlen=3)  # rad/s the noise turned within each window
         self._ripple = np.random.default_rng(1)
         self._doubts = 0  # times in a row that the speakers were not heard as calibrated
         self._since_check = 0  # corrections
@@ -107,6 +109,7 @@ class EarFollower:
     def pause(self) -> None:
         """Fall silent, and check the paths again before going on. For when nobody will call `update`."""
         self._readings.clear()
+        self._turning.clear()
         self.previous = None
         self._fall_silent()
 
@@ -115,12 +118,18 @@ class EarFollower:
         self.lost = self.lost or reason
         self._fall_silent()
 
-    def update(self, time_sec: float, heard: complex) -> None:
+    def update(self, time_sec: float, heard: complex, late: tuple[float, complex] | None = None) -> None:
+        """`heard` is the tone over a window centred at `time_sec`, `late` the time and tone of its end.
+
+        Readings a time apart cannot tell pitches apart that differ by one turn in that time.
+        What the noise did within one window can.
+        """
         if self.lost:
             return
         if not cmath.isfinite(heard):
             self.pause()
             return
+        self._note_turning(time_sec, heard, late)
         ripple = (self.held - self._wanted) * cmath.exp(1j * self.drift * time_sec)
         self._readings.append(Reading(time_sec, complex(heard), self.commands(time_sec), ripple))
         {
@@ -129,6 +138,14 @@ class EarFollower:
             FOLLOWING: self._keep_following,
             DIPPING: self._heard_in_a_dip,
         }[self.state]()
+
+    def _note_turning(self, time_sec: float, heard: complex, late: tuple[float, complex] | None) -> None:
+        if late is None or late[0] <= time_sec or not cmath.isfinite(late[1]):
+            return
+        first = self.paths.noise(heard, self.commands(time_sec))
+        second = self.paths.noise(late[1], self.commands(late[0]))
+        if min(abs(first), abs(second)) >= QUIET_SHARE * self.level:
+            self._turning.append(cmath.phase(second / first) / (late[0] - time_sec))
 
     def _heard_in_silence(self) -> None:
         """What is heard is the noise and nothing else, once what played before has died away."""
@@ -260,7 +277,12 @@ class EarFollower:
         if min(abs(before), abs(turned_back)) < QUIET_SHARE * self.level:
             return
         gain = 1.0 if self.state == SILENT else self.drift_gain
-        change = gain * cmath.phase(turned_back / before) / (time_sec - then)
+        apart = time_sec - then
+        turned = cmath.phase(turned_back / before)
+        if self._turning:  # whole turns in between, from how fast it turned within the windows
+            expected = (float(np.median(self._turning)) - self.drift) * apart
+            turned += 2.0 * math.pi * round((expected - turned) / (2.0 * math.pi))
+        change = gain * turned / apart
         lowest, highest = (self.reference.drift + sign * MAX_DRIFT_CHANGE for sign in (-1.0, 1.0))
         change = float(np.clip(self.drift + change, lowest, highest)) - self.drift
         self.drift += change

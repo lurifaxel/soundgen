@@ -41,6 +41,8 @@ from noise_cancelling.solve.ear_follow import EarFollower
 REFERENCE_SETTLE_SEC = 0.3
 FOLLOW_SETTLE_SEC = 0.3  # covers a sound round trip of up to about a quarter second
 FOLLOW_WINDOW_SEC = 0.3
+FOLLOW_LATE_SEC = 0.1  # the end of that window, to see how fast the noise turns within it
+LATE_APART_HZ = 25.0  # tones closer than this run into each other in so short a window
 MAX_MISFIT = 0.3  # clean simulated readings stay under this nine times in ten
 MAX_LEVELLING = 0.4  # share of a level change undone by the phone's gain
 LEVELLED = "the phone's microphone seems to change its gain with the level"
@@ -181,11 +183,21 @@ def follow(rig, followers: list[EarFollower], seconds: float,
             return
         rig.sleep(FOLLOW_SETTLE_SEC + FOLLOW_WINDOW_SEC)
         heard, at = rig.mac_tones(FOLLOW_WINDOW_SEC)
-        for follower, phasor in zip(followers, heard, strict=True):
-            follower.update(at, phasor)
+        for follower, phasor, late in zip(followers, heard, _late_readings(rig, len(followers)), strict=True):
+            follower.update(at, phasor, late)
         _stop_all_if_lost(followers)
         reaim(followers)
         _resume(rig, followers)
+
+
+def _late_readings(rig, tones: int) -> list[tuple[float, complex] | None]:
+    """Each tone at the end of the window just read, or None if another tone is too close to tell."""
+    late, at = rig.mac_tones(FOLLOW_LATE_SEC)
+    frequencies = np.array(getattr(rig, "frequencies", []), dtype=float)
+    if len(frequencies) != tones:
+        return [(at, end) for end in late]
+    apart = [np.sum(np.abs(frequencies - one) < LATE_APART_HZ) == 1 for one in frequencies]
+    return [(at, end) if alone else None for end, alone in zip(late, apart, strict=True)]
 
 
 def hush(rig, followers: list[EarFollower]) -> None:

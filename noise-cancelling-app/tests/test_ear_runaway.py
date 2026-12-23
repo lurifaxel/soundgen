@@ -195,3 +195,25 @@ def test_nothing_plays_while_the_user_is_asked_something() -> None:
 
     assert max(rig.playing_at_prompts) == 0.0
     assert not report["lost"]
+
+
+@pytest.mark.parametrize("jump_hz", [0.9, -0.9, 1.0])
+def test_a_sudden_pitch_jump_is_followed_and_not_taken_for_one_the_other_way(jump_hz: float) -> None:
+    rng = np.random.default_rng(1)
+    paths = np.array([1.0 + 0.5j, -0.4 + 0.8j])
+    follower = EarFollower(Reference(paths, 0.0), AIM, limit=4.0)
+
+    def noise(time: float) -> complex:
+        return complex(np.exp(2j * np.pi * jump_hz * max(time - 30.0, 0.0)))
+
+    left = []
+    for reading in range(300):
+        time = reading * STEP_SEC
+        heard, late = (noise(t) + follower.commands(t) @ paths + 0.02 * complex(*rng.normal(size=2))
+                       for t in (time, time + 0.1))
+        follower.update(time, heard, (time + 0.1, late))
+        later = time + STEP_SEC / 2.0
+        left.append(abs(noise(later) + AT_EAR @ follower.commands(later)))
+
+    assert not follower.lost
+    assert average_db(np.array(left[-50:])) < -15.0

@@ -174,7 +174,10 @@ def _follow(room: _Room, follower: EarFollower, start: float) -> float:
             room.change_speakers()
         time_sec = start + step * trial.interval_sec
         heard_at = time_sec - trial.interval_sec * 0.4  # the middle of the window just recorded
-        follower.update(heard_at, room.reading(room.mac, heard_at, follower.commands(heard_at), noisier=2.0))
+        heard = room.reading(room.mac, heard_at, follower.commands(heard_at), noisier=2.0)
+        end = heard_at + 0.1  # the last part of the window, read for how fast the noise turns
+        late = room.reading(room.mac, end, follower.commands(end), noisier=3.0)
+        follower.update(heard_at, heard, (end, late))
         if step < steps // 2:
             continue
         for later in time_sec + trial.interval_sec * np.array([0.25, 0.5, 0.75]):

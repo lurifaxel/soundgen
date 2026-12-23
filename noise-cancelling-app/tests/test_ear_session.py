@@ -3,7 +3,7 @@ import cmath
 import numpy as np
 import pytest
 
-from noise_cancelling.ear_session import cancel_at_ears, parse_args
+from noise_cancelling.ear_session import cancel_at_ears, follow, parse_args
 from noise_cancelling.play.mac_audio import SAMPLE_RATE, MacAudio
 from noise_cancelling.play.players import ToneSet
 
@@ -192,3 +192,28 @@ def test_the_mac_microphone_reads_a_tone_on_the_stream_clock() -> None:
 
     assert phasor == pytest.approx(0.1 * cmath.exp(0.7j), abs=1e-4)
     assert middle == pytest.approx(0.75)
+
+
+def test_tones_too_close_to_tell_apart_in_a_short_window_get_no_late_reading() -> None:
+    given = []
+
+    class Follower:
+        lost, checking, drift = "", False, 0.0
+
+        def update(self, at, heard, late):
+            given.append(late is not None)
+
+        def pause(self):
+            pass
+
+        def commands(self, at):
+            return np.zeros(2, dtype=complex)
+
+    rig = FakeRig()
+    rig.frequencies = [200.0, 210.0, 400.0]
+    rig.mac_tones = lambda seconds: (np.ones(3, dtype=complex), rig.now)
+    rig.play = lambda commands, drifts=None: None
+
+    follow(rig, [Follower(), Follower(), Follower()], 0.6)
+
+    assert given == [False, False, True]
