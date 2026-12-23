@@ -95,6 +95,7 @@ source .venv/bin/activate
 pip install -r requirements.txt -r requirements-dev.txt
 python -m noise_cancelling.simulate       # try the control loop without hardware
 python -m noise_cancelling.simulate_ears  # what the ears would hear, about 40 s
+python -m noise_cancelling.simulate_estimates  # ways to aim at the ears, about 45 s
 python -m pytest
 ```
 
@@ -103,7 +104,7 @@ On Linux, install PortAudio and Tk first (`apt install libportaudio2 python3-tk`
 ## Where it goes next
 
 - [Cancel at both ears](docs/paths/both-ears.md): what one speaker can do, what two can do, and
-  how to aim at the ears instead of the phone.
+  how to aim at the ears. In simulation, holding the phone at each ear once is what works.
 - [Follow the ears by video](docs/paths/ear-tracking.md): how exact it must be, and why it waits.
 
 ## The code

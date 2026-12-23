@@ -1,7 +1,9 @@
 # Path: follow the ears by video
 
-Status: not started. Nothing is built, and it waits for step 2 of
-[cancelling at both ears](both-ears.md). Figures are from
+Status: not started. Nothing is built, and it waits for step 3 of
+[cancelling at both ears](both-ears.md). With the noise measured at the ears once, the head can move
+5 cm and still gain [about 12 dB or more up to 300 Hz](../experiments/2026-12-23_05-13_simulated_ear_estimates.md), so tracking matters most
+for larger movements and higher tones. Figures are from
 [the ear simulation](../experiments/2026-12-23_05-05_simulated_ears.md), not from hardware.
 
 ## What it is for

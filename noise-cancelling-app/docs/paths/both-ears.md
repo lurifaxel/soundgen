@@ -1,7 +1,7 @@
 # Path: cancel at both ears from the MacBook
 
 Status: simulated, not built. Figures are from
-[the ear simulation](../experiments/2026-12-23_05-05_simulated_ears.md), not from hardware.
+[the ear simulation](../experiments/2026-12-23_05-05_simulated_ears.md) unless said, not from hardware.
 
 ## Can one speaker cancel at both ears?
 
@@ -29,13 +29,27 @@ Today `play/players.py` puts the same signal on both channels.
 The canceller makes the *phone* quiet. In the simulation, that leaves the ears about as loud as
 before: 0 to 3 dB better up to 150 Hz, and louder in more than half the cases from 200 Hz up.
 Neither one signal nor two can be aimed at the ears until the app can work out what the ears
-hear from what the phone hears.
+hear from what a fixed microphone hears.
+
+## What works: measure the noise at the ears once
+
+[Simulated](../experiments/2026-12-23_05-13_simulated_ear_estimates.md) at 200 Hz, phone on the desk, two signals:
+
+| How the ears are estimated | Reduction at both ears |
+| --- | --- |
+| Not at all, silence the phone (today) | -1 dB |
+| From positions alone | 0 dB |
+| Learned from 30 other noises in the room | 1 dB, or 2 dB with the Mac's microphone too |
+| **Measured once with this noise, phone held at each ear** | **17 dB** |
+
+This suits a steady noise that stays put, such as a fan. It must be repeated if the noise moves.
+Without any [ear tracking](ear-tracking.md), it still gives about 13 dB after the head has moved
+5 cm, and about 10 dB after 10 cm.
 
 ## Open questions
 
-1. How well can the sound at the ears be worked out from one phone microphone? From the phone
-   plus the Mac's own microphone? The usual method is the *remote microphone technique*: measure
-   once with a microphone at the ears, then predict from the fixed one.
+1. Can the phone measure the noise and both speakers at each ear, one after the other, to within
+   about 5%? At 20% the gain halves. `--mode reuse` has been much further off than that.
 2. How loud can each MacBook speaker play below 100 Hz? The simulator guesses.
 3. Does the left and right separation in the simulation hold on a real MacBook on a real desk?
 
@@ -44,8 +58,8 @@ hear from what the phone hears.
 | Step | Needs hardware | Done when |
 | --- | --- | --- |
 | 1. Simulate the ears for each way of aiming | no | done |
-| 2. Simulate working out the ears' sound from fixed microphones | no | one method gives 10 dB at both ears at 200 Hz in the median room, or none does |
-| 3. A controller for two speakers and two places | no | it reaches the simulated limit within 3 dB |
+| 2. Simulate working out the ears' sound from fixed microphones | no | done: measuring this noise at the ears passes 10 dB at 200 Hz |
+| 3. The measuring steps and a controller for two speakers and two ears, in the simulator | no | it reaches the simulated 17 dB within 3 dB at 200 Hz |
 | 4. Separate left and right output | to confirm | each channel's path to the phone is measured apart |
 | 5. Phone held at each ear in turn, anti-noise on and off | yes | reduction measured at both ears |
 

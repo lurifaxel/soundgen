@@ -69,21 +69,30 @@ def compare(scene: Scene, frequencies: list[float], noises: int = 100, head_erro
     for frequency_hz in frequencies:
         rows = [_reductions(room, noise, believed, frequency_hz * detune) for room, noise, believed, detune in cases]
         for strategy, values in zip(STRATEGIES, np.transpose(rows), strict=True):
-            results.append({
-                "frequency_hz": frequency_hz,
-                "strategy": strategy,
-                "median_db": round(float(np.median(values)), 1),
-                "worst_tenth_db": round(float(np.percentile(values, 10)), 1),
-                "louder_share": round(float(np.mean(values < 0.0)), 2),
-            })
+            results.append(summarize(frequency_hz, strategy, values))
     return results
+
+
+def summarize(frequency_hz: float, strategy: str, values: np.ndarray) -> dict[str, object]:
+    return {
+        "frequency_hz": frequency_hz,
+        "strategy": strategy,
+        "median_db": round(float(np.median(values)), 1),
+        "worst_tenth_db": round(float(np.percentile(values, 10)), 1),
+        "louder_share": round(float(np.mean(values < 0.0)), 2),
+    }
 
 
 def _random_case(scene: Scene, head_error_m: float, rng: np.random.Generator) -> tuple[Scene, np.ndarray, Head, float]:
     """A room with its far walls elsewhere, a noise in it, where the head is thought to be, and a detuning."""
+    varied = random_room(scene, rng)
+    return varied, noise_position(varied, rng), moved(scene.head, head_error_m, rng), 2.0 ** rng.uniform(-1 / 6, 1 / 6)
+
+
+def random_room(scene: Scene, rng: np.random.Generator) -> Scene:
+    """The same desk in a room of another size."""
     size = tuple(float(s) for s in np.array(scene.room.size) * rng.uniform(0.9, 1.5, 3) * (1.0, 1.0, 0.85))
-    varied = replace(scene, room=replace(scene.room, size=size))
-    return varied, noise_position(varied, rng), _moved(scene.head, head_error_m, rng), 2.0 ** rng.uniform(-1 / 6, 1 / 6)
+    return replace(scene, room=replace(scene.room, size=size))
 
 
 def _reductions(scene: Scene, noise: np.ndarray, believed: Head, frequency_hz: float) -> list[float]:
@@ -124,7 +133,7 @@ def noise_position(scene: Scene, rng: np.random.Generator) -> np.ndarray:
             return position
 
 
-def _moved(head: Head, distance_m: float, rng: np.random.Generator) -> Head:
+def moved(head: Head, distance_m: float, rng: np.random.Generator) -> Head:
     if distance_m == 0.0:
         return head
     direction = rng.normal(size=3)
