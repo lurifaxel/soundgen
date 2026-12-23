@@ -24,7 +24,8 @@ class FakeRig:
         self.tuned, self.lag_sec = np.zeros(2), 0.0
 
     def ask(self, prompt: str) -> None:
-        self.phone_at = "left" if "LEFT" in prompt else "right"
+        if "LEFT" in prompt or "RIGHT" in prompt or "left" in prompt or "right" in prompt:
+            self.phone_at = "left" if "left" in prompt.lower() else "right"
         self.now += 5.0
 
     def find_tones(self, listen_sec: float, max_tones: int):
@@ -87,6 +88,46 @@ def test_a_noise_that_grows_never_pushes_the_speakers_past_their_limit() -> None
     cancel_at_ears(parse_args(["--max-anti-amplitude", "0.05"]), rig, {}, ask=rig.ask)
 
     assert max(played) == pytest.approx(0.05)
+
+
+def test_a_bumped_reading_is_measured_again(capsys) -> None:
+    rig, report = FakeRig(), {}
+    hear, calls = rig.phone_tones, []
+
+    def bumped():
+        phasors, time, seconds = hear()
+        calls.append(time)
+        return (phasors * 3.0 if len(calls) == 4 else phasors), time, seconds  # one window, first hold
+
+    rig.phone_tones = bumped
+
+    cancel_at_ears(parse_args(["--max-anti-amplitude", "0.5"]), rig, report, ask=rig.ask)
+
+    assert "LEFT ear readings are unsteady" in capsys.readouterr().out
+    assert min(ear["reduction_db"] for ear in report["ears"]) > 30.0
+
+
+def test_unsteady_readings_are_only_kept_when_the_user_says_so(capsys) -> None:
+    rig, asked = FakeRig(), []
+    hear, windows = rig.phone_tones, []
+
+    def shaky():
+        phasors, time, seconds = hear()
+        windows.append(time)
+        return phasors * (3.0 if len(windows) % 7 == 0 else 1.0), time, seconds  # one bad window per hold
+
+    def ask(prompt: str) -> str:
+        rig.ask(prompt)
+        if "type k" not in prompt:
+            return ""
+        asked.append(prompt)
+        return "k" if len(asked) % 3 == 0 else ""  # keep the third try at each ear
+
+    rig.phone_tones = shaky
+
+    cancel_at_ears(parse_args(["--no-check"]), rig, {}, ask=ask)
+
+    assert len(asked) == 6
 
 
 def test_more_tones_than_the_phone_reports_are_refused_up_front() -> None:

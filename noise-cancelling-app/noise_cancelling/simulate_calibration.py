@@ -3,7 +3,7 @@
 In a made-up room with one steady noise, the steps are those a user would take:
 
 1. The MacBook microphone learns how it hears each speaker.
-2. The phone is held at the left ear, then the right: noise, left speaker, right speaker, noise.
+2. The phone is held at the left ear, then the right: noise, then each speaker twice, noise.
 3. The phone is put away and the MacBook microphone alone follows the noise.
 
 It runs the same code a session would use on these readings, then measures the true ears.
