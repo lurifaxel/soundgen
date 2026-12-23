@@ -13,6 +13,7 @@ from pathlib import Path
 import numpy as np
 
 from noise_cancelling.first_run.session_log import SessionLog
+from noise_cancelling.see.calibrate import calibrate
 from noise_cancelling.see.camera import Camera, Mount
 from noise_cancelling.see.detect import FaceFinder
 from noise_cancelling.see.pose import Viewer, find_ears
@@ -73,16 +74,28 @@ class HeadWatch:
             self._video = cv2.VideoWriter(str(video), cv2.VideoWriter_fourcc(*"mp4v"), 15.0, size)
         self._log = log
         self._finder = FaceFinder()
+        self._uncalibrated = self._viewer
+        self._distance_m: float | None = None
+        self._calibrating: list[np.ndarray] | None = None  # frames being gathered to size the face
         self._position = HeadPosition()
         self._lock = threading.Lock()
         self._running = True
         self._thread = threading.Thread(target=self._watch, daemon=True)
         self._thread.start()
 
+    def use_distance(self, distance_m: float) -> None:
+        """The measured distance from the camera to the bridge of the nose, for the next `restart`."""
+        self._distance_m = distance_m
+
     def restart(self) -> None:
-        """Take where the head is from now on as the place to measure movement from."""
+        """Take where the head is from now on as the place to measure movement from.
+
+        With a measured distance, the face's size is first learned from the next frames.
+        """
         with self._lock:
             self._position = HeadPosition()
+            if self._distance_m is not None:
+                self._calibrating = []
 
     def moved(self) -> float | None:
         """How far the ears are from where they were first seen, in metres."""
@@ -115,7 +128,20 @@ class HeadWatch:
             pixels = self._finder.find(self._cv2.cvtColor(frame, self._cv2.COLOR_BGR2RGB), int(elapsed * 1000))
             self._note(elapsed, pixels)
 
+    def _size_face(self, pixels: np.ndarray) -> None:
+        with self._lock:
+            gathered = self._calibrating
+            gathered.append(pixels)
+            if len(gathered) < START_FRAMES:
+                return
+            self._viewer = calibrate(np.median(gathered, axis=0), self._uncalibrated, distance_m=self._distance_m)
+            self._calibrating = None
+            self._position = HeadPosition()
+        self._log.event("face_sized", distance_m=self._distance_m, face_scale=self._viewer.face_scale)
+
     def _note(self, elapsed: float, pixels: np.ndarray | None) -> None:
+        if pixels is not None and self._calibrating is not None:
+            self._size_face(pixels)
         ears = None if pixels is None else find_ears(pixels, self._viewer)
         if ears is None or ears.misfit_px > MAX_MISFIT_PX:
             self._log.event("face", camera_sec=elapsed, points=pixels)
@@ -123,4 +149,5 @@ class HeadWatch:
         both = np.array([ears.left, ears.right])
         self._log.event("face", camera_sec=elapsed, points=pixels, ears=both)
         with self._lock:
-            self._position.add(time.monotonic(), both)
+            if self._calibrating is None:
+                self._position.add(time.monotonic(), both)
