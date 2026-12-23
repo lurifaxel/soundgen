@@ -42,6 +42,8 @@ class Trial:
     wander_hz: float = 0.001  # how far the noise's frequency strays in a second
     offset_hz: float = 0.02  # noise against the Mac's clock
     clock_ppm: float = 10.0  # phone clock against the Mac's
+    lag_sec: float = 0.3  # how much later the Mac reading paired with a phone reading was taken
+    retune: bool = True  # work at the noise's frequency, once the Mac has measured it
     probe: float = 1.0  # test tone, as a share of the noise at the head
     follow_sec: float = 60.0
     interval_sec: float = 1.0  # between corrections while following
@@ -63,6 +65,7 @@ class _Room:
         steps = np.arange(0.0, 200.0, 0.1)
         frequency = trial.offset_hz + np.cumsum(rng.normal(size=steps.size)) * trial.wander_hz * math.sqrt(0.1)
         self.turns = steps, np.cumsum(frequency) * 0.1 * 2.0 * math.pi
+        self.tuned = 0.0  # rad/s the session has moved its own frequency by
 
     def _hear(self, places: np.ndarray, head: Head) -> np.ndarray:
         """Rows: places. Columns: noise, left, right, scaled as in `loudest_command`."""
@@ -73,7 +76,7 @@ class _Room:
         return sound
 
     def noise_turn(self, time_sec: float) -> complex:
-        return complex(np.exp(1j * np.interp(time_sec, *self.turns)))
+        return complex(np.exp(1j * (np.interp(time_sec, *self.turns) - self.tuned * time_sec)))
 
     def reading(self, place: np.ndarray, time_sec: float, commands: np.ndarray) -> complex:
         heard = place[0] * self.noise_turn(time_sec) + place[1:] @ commands
@@ -91,11 +94,13 @@ def run(trial: Trial, frequency_hz: float, rng: np.random.Generator) -> float:
     reference = measure_reference(Readings(
         times, np.array([room.reading(room.mac, t, c) for t, c in zip(times, probe, strict=True)]), probe))
 
+    if trial.retune:
+        room.tuned, reference.drift = reference.drift, 0.0
     ears = []
     clock_rate = 2.0 * math.pi * frequency_hz * trial.clock_ppm * 1e-6
     for side in (0, 1):
         times = (side + 1) * (turns * WINDOW_SEC + MOVE_SEC) + WINDOW_SEC * (np.arange(turns) + 0.5)
-        mac = np.array([room.reading(room.mac, t, c) for t, c in zip(times, probe, strict=True)])
+        mac = np.array([room.reading(room.mac, t + trial.lag_sec, c) for t, c in zip(times, probe, strict=True)])
         phone = np.array([room.reading(room.phone[side], t, c) * np.exp(1j * clock_rate * t)
                           for t, c in zip(times, probe, strict=True)])
         ears.append(measure_ear(Readings(times, phone, probe), mac, reference))
@@ -182,6 +187,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--moved-cm", type=float, default=2.0, help="how far the head moves afterwards")
     parser.add_argument("--mic-noise", type=float, default=0.01, help="noise per reading, as a share of the tone")
     parser.add_argument("--wander-hz", type=float, default=0.001, help="frequency change of the noise per second")
+    parser.add_argument("--lag-sec", type=float, default=0.3, help="delay between paired phone and Mac readings")
+    parser.add_argument("--no-retune", action="store_true", help="keep the frequency the tone was first found at")
     parser.add_argument("--probe", type=float, default=1.0, help="test tone, as a share of the noise")
     parser.add_argument("--headroom-db", type=float, default=15.0)
     parser.add_argument("--seed", type=int, default=1)
@@ -193,7 +200,7 @@ def main() -> None:
     args = parse_args()
     trial = replace(Trial(), scene=Scene(headroom_db=args.headroom_db), off_ear_m=args.off_ear_cm / 100.0,
                     moved_m=args.moved_cm / 100.0, mic_noise=args.mic_noise, wander_hz=args.wander_hz,
-                    probe=args.probe)
+                    probe=args.probe, lag_sec=args.lag_sec, retune=not args.no_retune)
     results = ([compare_hum(trial, args.rooms, args.seed)] if args.hum
                else compare(trial, args.frequencies, args.rooms, args.seed))
     print(json.dumps(results, indent=2) if args.json else as_table(results))

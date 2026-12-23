@@ -11,6 +11,7 @@ import argparse
 import json
 import math
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -35,6 +36,7 @@ def cancel_at_ears(args, rig, report: dict, ask: Callable[[str], object] = input
     print("the MacBook hears", ", ".join(f"{f:.2f} Hz" for f in frequencies), flush=True)
     ask("Sit as you will sit, keep still and press Enter: the speakers play two short sets of test tones.")
     references = learn_speakers(args, rig, len(frequencies))
+    references = tune_in(rig, references)
 
     ears = []
     for side in ("LEFT", "RIGHT"):
@@ -63,6 +65,16 @@ def learn_speakers(args, rig, tones: int) -> list[Reference]:
     rig.play(_probe(args, (0, 0), tones))
     heard, commands = np.array(heard), np.array(commands)  # turn, tone (, speaker)
     return [measure_reference(Readings(np.array(times), heard[:, i], commands[:, i])) for i in range(tones)]
+
+
+def tune_in(rig, references: list[Reference]) -> list[Reference]:
+    """Work at the frequencies the noise really has from here on.
+
+    A phone reading and the Mac reading paired with it are not taken at quite the same time.
+    A tone that stands still against the Mac does not mind.
+    """
+    rig.retune([reference.drift for reference in references])
+    return [replace(reference, drift=0.0) for reference in references]
 
 
 def learn_ear(args, rig, references: list[Reference]) -> list[EarResponse]:

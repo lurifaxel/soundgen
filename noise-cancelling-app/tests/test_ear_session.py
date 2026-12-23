@@ -21,6 +21,7 @@ class FakeRig:
         self.now, self.noise_drifts, self.phone_clock = 0.0, np.array([0.1, -0.07]), phone_clock
         self.commands, self.drifts = np.zeros((2, 2), dtype=complex), np.zeros(2)
         self.phone_at, self.gain = "right", 1.0
+        self.tuned, self.lag_sec = np.zeros(2), 0.0
 
     def ask(self, prompt: str) -> None:
         self.phone_at = "left" if "LEFT" in prompt else "right"
@@ -29,17 +30,20 @@ class FakeRig:
     def find_tones(self, listen_sec: float, max_tones: int):
         return [200.0, 300.0]
 
+    def retune(self, drifts) -> None:
+        self.tuned = self.tuned + np.array(drifts)
+
     def play(self, commands, drifts=None) -> None:
         self.commands = np.array(commands)
         self.drifts = np.zeros(2) if drifts is None else np.array(drifts)
 
     def at(self, place: str, time: float) -> np.ndarray:
         played = self.commands * np.exp(1j * self.drifts * time)[:, None]
-        noise = self.gain * NOISE[place] * np.exp(1j * self.noise_drifts * time)
+        noise = self.gain * NOISE[place] * np.exp(1j * (self.noise_drifts - self.tuned) * time)
         return noise + np.einsum("ts,ts->t", SPEAKERS[place], played)
 
     def mac_tones(self, seconds: float):
-        return self.at("mac", self.now), self.now
+        return self.at("mac", self.now + self.lag_sec), self.now + self.lag_sec
 
     def phone_tones(self):
         self.now += 1.0
@@ -56,6 +60,15 @@ def test_a_session_quiets_both_ears_and_measures_it(capsys) -> None:
     cancel_at_ears(args, rig, report, ask=rig.ask)
 
     assert [ear["side"] for ear in report["ears"]] == ["left", "right"]
+    assert min(ear["reduction_db"] for ear in report["ears"]) > 30.0
+
+
+def test_a_late_mac_reading_does_not_spoil_the_calibration() -> None:
+    rig, report = FakeRig(), {}
+    rig.lag_sec = 0.8
+
+    cancel_at_ears(parse_args(["--max-anti-amplitude", "0.5"]), rig, report, ask=rig.ask)
+
     assert min(ear["reduction_db"] for ear in report["ears"]) > 30.0
 
 
