@@ -64,7 +64,7 @@ together, `--hum`:
 | As above | 12.3 dB | 5.8 dB |
 | Head moves 5 cm | 9.5 dB | 4.6 dB |
 | Noise 10 dB louder | 5.1 dB | 3.1 dB |
-| Each harmonic strays 10 mHz times its number per second | 7.3 dB | 2.5 dB |
+| Each harmonic strays 10 mHz times its number per second | 7.1 dB | 2.5 dB |
 
 ## A noise that drifts in pitch
 The first version followed such a hum badly: 0.9 dB in the last row's case. Two changes fixed it.
