@@ -16,9 +16,16 @@ import numpy as np
 from noise_cancelling.ear_rig import SETTLE_SEC
 from noise_cancelling.ear_session import follow, learn_ear, learn_speakers, start_following, tune_in
 from noise_cancelling.first_run.session_log import SessionLog
+from noise_cancelling.solve.ear_positions import MeasuredPosition, reaim
 
 SIDES = ("left", "right")
 QUIET_READINGS = 4
+# The head positions measured after the first, as asked and as (right, towards the screen, up) in metres.
+PLACES = (("about 8 cm to your right", (0.08, 0.0, 0.0)),
+          ("about 8 cm to your left of where you started", (-0.08, 0.0, 0.0)),
+          ("about 8 cm towards the screen", (0.0, 0.08, 0.0)),
+          ("about 8 cm away from the screen", (0.0, -0.08, 0.0)))
+CHECK_PLACE = ("about 5 cm to your right", (0.05, 0.0, 0.0))  # between measured places
 
 
 class Stopped(Exception):
@@ -35,6 +42,7 @@ class Session:
     ask: Callable[[str], str]
     head: Callable[[], float | None]  # how far the head is from where it started, metres
     tell: Callable[[str], object] = print
+    positions: int = 1  # how many head positions to measure
 
     def prompt(self, words: str) -> str:
         answer = str(self.ask(words)).strip().lower()
@@ -43,6 +51,17 @@ class Session:
 
     def sit_here(self) -> None:
         getattr(self.head, "restart", lambda: None)()  # without a camera there is nothing to restart
+
+    def has_camera(self) -> bool:
+        return hasattr(self.head, "offset")
+
+    def offset(self) -> np.ndarray | None:
+        """Which way the head has moved, if the camera can tell."""
+        if not self.has_camera():
+            return None
+        offset = self.head.offset()
+        self.log.event("offset", offset_m=None if offset is None else [float(v) for v in offset])
+        return None if offset is None else np.asarray(offset, dtype=float)
 
     def head_moved(self, when: str) -> float | None:
         moved = self.head()
@@ -97,25 +116,77 @@ def run_session(session: Session, report: dict) -> None:
     report["speakers"] = [{"paths": r.paths, "drift": r.drift} for r in references]
     references = tune_in(rig, references)
 
-    ears = []
-    for side in SIDES:
-        ears.append(session.attempt(
-            f"the {side.upper()} ear hold", lambda: learn_ear(args, rig, references),
-            lambda found: _bad_hold(found, ears, args.probe_amplitude, np.abs(noise)),
-            before=f"Hold the phone at your {side.upper()} ear, microphone by the ear, and press Enter."))
+    ears = _hold_both(session, references, noise)
     report["ear_responses"] = {side: [{"noise": e.noise, "paths": e.paths} for e in ear]
                                for side, ear in zip(SIDES, ears, strict=True)}
+    positions = _measure_places(session, references, noise, ears)
+    report["positions_m"] = [p.offset.tolist() for p in positions]
     report["head_moved_holds_m"] = session.head_moved("after the holds")
 
     session.prompt("Put the phone down, sit as before and press Enter to start cancelling.")
     followers = start_following(args, rig, references, list(zip(*ears, strict=True)))
-    follow(rig, followers, args.hold_sec)
-    report["ears"] = [_check_ear(session, followers, side) for side in SIDES]
+    aimed = [f.aim for f in followers]
+    again = _reaiming(session, positions)
+    follow(rig, followers, args.hold_sec, again)
+    report["ears"] = [_check_ear(session, followers, side, again) for side in SIDES]
     report["head_moved_check_m"] = session.head_moved("after the check")
+    if len(positions) > 1:
+        report["ears_moved"] = _check_moved(session, followers, again, aimed)
     report["command_share_of_limit"] = max(float(np.abs(f.commands(0.0)).max()) / f.limit for f in followers)
     report["followers"] = [{"aim": f.aim, "held": f.held, "drift": f.drift} for f in followers]
     rig.play(np.zeros((len(followers), 2), dtype=complex))
     report["noise_change"] = float(np.linalg.norm(_quiet_noise(session)[0]) / np.linalg.norm(noise)) - 1.0
+
+
+def _hold_both(session: Session, references: list, noise: np.ndarray) -> list:
+    """The phone at each ear in turn: for each side, what that ear hears of each tone."""
+    ears = []
+    for side in SIDES:
+        ears.append(session.attempt(
+            f"the {side.upper()} ear hold", lambda: learn_ear(session.args, session.rig, references),
+            lambda found: _bad_hold(found, ears, session.args.probe_amplitude, np.abs(noise)),
+            before=f"Hold the phone at your {side.upper()} ear, microphone by the ear, and press Enter."))
+    return ears
+
+
+def _measure_places(session: Session, references: list, noise: np.ndarray, first: list) -> list[MeasuredPosition]:
+    """The ears at the seat, and at the other places asked for."""
+    seat = session.offset()
+    positions = [MeasuredPosition(np.zeros(3) if seat is None else seat, list(zip(*first, strict=True)))]
+    if session.positions > 1 and not session.has_camera():
+        session.tell("without the camera the head cannot be followed, so only this position is measured")
+        return positions
+    for words, asked in PLACES[: session.positions - 1]:
+        session.prompt(f"Move your head {words}, keep it there and press Enter.")
+        ears = _hold_both(session, references, noise)
+        seen = session.offset()
+        if seen is None:
+            session.tell("the camera did not see your face, so the position is taken to be as asked")
+        positions.append(MeasuredPosition(np.array(asked) if seen is None else seen, list(zip(*ears, strict=True))))
+    return positions
+
+
+def _reaiming(session: Session, positions: list[MeasuredPosition]) -> Callable[[list], None]:
+    """What `follow` calls to keep the aim on the head. With one position there is nothing to do."""
+
+    def again(followers: list) -> None:
+        if len(positions) > 1:
+            offset = session.offset()
+            if offset is not None:
+                reaim(followers, positions, offset)
+
+    return again
+
+
+def _check_moved(session: Session, followers: list, again: Callable, aimed: list) -> list[dict]:
+    """With the head somewhere else: how much quieter when re-aimed, and when the aim is left as it was."""
+
+    def left_as_it_was(followers: list) -> None:
+        for follower, wanted in zip(followers, aimed, strict=True):
+            follower.aim = wanted
+
+    session.prompt(f"Move your head {CHECK_PLACE[0]}, keep it there and press Enter.")
+    return [_check_ear(session, followers, side, again, left_as_it_was) for side in SIDES]
 
 
 def _quiet_noise(session: Session) -> tuple[np.ndarray, float]:
@@ -153,28 +224,42 @@ def _alike(one: list, other: list) -> bool:
     return float(np.linalg.norm(values[0] - values[1]) / np.linalg.norm(values[1])) < 0.2  # ears differ far more
 
 
-def _check_ear(session: Session, followers: list, side: str) -> dict:
-    """The level of each tone at one ear with the anti-tones on and off."""
+def _check_ear(session: Session, followers: list, side: str, again: Callable,
+               also: Callable | None = None) -> dict:
+    """The level of each tone at one ear with the anti-tones on and off.
+
+    `again` keeps the aim up to date. `also`, if given, aims another way to compare with.
+    """
     rig = session.rig
 
     def measure():
-        follow(rig, followers, 3.0)
+        follow(rig, followers, 3.0, again)
         on = np.abs(rig.phone_tones()[0])
+        other = None
+        if also:
+            follow(rig, followers, 3.0, also)
+            other = np.abs(rig.phone_tones()[0])
         rig.play(np.zeros((len(followers), 2), dtype=complex))
         rig.sleep(SETTLE_SEC)
         off = [np.abs(rig.phone_tones()[0]) for _ in range(2)]
-        follow(rig, followers, 1.0)
-        return on, off
+        follow(rig, followers, 1.0, again)
+        return on, other, off
 
-    on, off = session.attempt(f"the {side.upper()} ear check", measure,
-                              before=f"Hold the phone at your {side.upper()} ear again and press Enter.")
+    on, other, off = session.attempt(f"the {side.upper()} ear check", measure,
+                                     before=f"Hold the phone at your {side.upper()} ear again and press Enter.")
     mean_off = (off[0] + off[1]) / 2.0
     total = _decibels(np.linalg.norm(mean_off), np.linalg.norm(on))
-    session.tell(f"{side} ear: {total:.1f} dB quieter with the anti-tones on")
-    return {"side": side, "reduction_db": total,
-            "tones_db": [_decibels(a, b) for a, b in zip(mean_off, on, strict=True)],
-            "off_levels": mean_off,
-            "phone_scatter": float(np.median(np.abs(off[0] - off[1]) / np.maximum(mean_off, 1e-12)) / math.sqrt(2.0))}
+    result = {"side": side, "reduction_db": total,
+              "tones_db": [_decibels(a, b) for a, b in zip(mean_off, on, strict=True)],
+              "off_levels": mean_off,
+              "phone_scatter": float(np.median(np.abs(off[0] - off[1]) / np.maximum(mean_off, 1e-12))
+                                     / math.sqrt(2.0))}
+    told = f"{side} ear: {total:.1f} dB quieter with the anti-tones on"
+    if other is not None:
+        result["not_reaimed_db"] = _decibels(np.linalg.norm(mean_off), np.linalg.norm(other))
+        told += f" ({result['not_reaimed_db']:.1f} dB without re-aiming)"
+    session.tell(told)
+    return result
 
 
 def _decibels(off: float, on: float) -> float:

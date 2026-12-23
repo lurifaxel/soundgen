@@ -118,14 +118,20 @@ def start_following(args, rig, references: list[Reference], tones: list) -> list
             for reference, ears, level in zip(references, tones, noise, strict=True)]
 
 
-def follow(rig, followers: list[EarFollower], seconds: float) -> None:
-    """Correct the anti-tones from what the MacBook hears."""
+def follow(rig, followers: list[EarFollower], seconds: float,
+           reaim: Callable[[list[EarFollower]], object] = lambda followers: None) -> None:
+    """Correct the anti-tones from what the MacBook hears.
+
+    `reaim` is called after each correction, and may change the followers' aims if the head has moved
+    (see `solve/ear_positions.py`).
+    """
     _resume(rig, followers)
     for _ in range(max(1, int(seconds / (FOLLOW_SETTLE_SEC + FOLLOW_WINDOW_SEC)))):
         rig.sleep(FOLLOW_SETTLE_SEC + FOLLOW_WINDOW_SEC)
         heard, at = rig.mac_tones(FOLLOW_WINDOW_SEC)
         for follower, phasor in zip(followers, heard, strict=True):
             follower.update(at, phasor)
+        reaim(followers)
         _resume(rig, followers)
 
 

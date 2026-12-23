@@ -40,11 +40,19 @@ class HeadPosition:
 
     def moved(self, now: float) -> float | None:
         """How far each ear has moved, averaged, in metres. None when the face is not in view."""
+        shift = self._shift(now)
+        # Each ear's distance first: a turning head moves the ears in opposite directions.
+        return None if shift is None else float(np.linalg.norm(shift, axis=1).mean())
+
+    def offset(self, now: float) -> np.ndarray | None:
+        """Which way the middle of the two ears has moved: right, towards the screen, up."""
+        shift = self._shift(now)
+        return None if shift is None else shift.mean(axis=0)
+
+    def _shift(self, now: float) -> np.ndarray | None:
         if self._start is None or now - self._seen > LOST_SEC:
             return None
-        # Each ear's distance first: a turning head moves the ears in opposite directions.
-        shift = np.median(self._recent, axis=0) - self._start
-        return float(np.linalg.norm(shift, axis=1).mean())
+        return np.median(self._recent, axis=0) - self._start
 
 
 class HeadWatch:
@@ -80,6 +88,11 @@ class HeadWatch:
         """How far the ears are from where they were first seen, in metres."""
         with self._lock:
             return self._position.moved(time.monotonic())
+
+    def offset(self) -> np.ndarray | None:
+        """Which way the head has moved, for re-aiming."""
+        with self._lock:
+            return self._position.offset(time.monotonic())
 
     def close(self) -> None:
         self._running = False

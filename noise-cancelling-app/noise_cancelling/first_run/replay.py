@@ -93,7 +93,7 @@ def replay(folder: Path) -> dict[str, object]:
     moves = iter(e["moved_m"] for e in events if e["kind"] == "head")
     rig, report = ReplayRig(events), {}
     session = Session(ear_args(settings["ear_args"]), rig, _Silent(), lambda prompt: next(answers, "q"),
-                      lambda: next(moves, None), tell=lambda words: None)
+                      _head(events, moves), tell=lambda words: None, positions=settings.get("positions", 1))
     stopped = ""
     try:
         run_session(session, report)
@@ -101,6 +101,19 @@ def replay(folder: Path) -> dict[str, object]:
         stopped = str(problem)
     return {"plays": rig.plays, "different_plays": rig.different_plays, "calls_left": len(rig.events) - rig.at,
             "stopped": stopped, "ears": report.get("ears"), **_check_audio(folder, events)}
+
+
+def _head(events: list[dict], moves) -> object:
+    """The camera as recorded: it has a direction to give only if the session had one."""
+    seen = [e["offset_m"] for e in events if e["kind"] == "offset"]
+    offsets = iter(seen)
+
+    def head() -> float | None:
+        return next(moves, None)
+
+    if seen:
+        head.offset = lambda: next(offsets, None)
+    return head
 
 
 class _Silent:

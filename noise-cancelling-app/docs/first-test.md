@@ -26,11 +26,22 @@ desk, then walks through these steps. Each says what to do and waits for Enter.
 | Cancel | put the phone down | |
 | Check | hold the phone at each ear again | how much quieter, with the anti-tones on and off |
 
+## Following your head
+
+```bash
+python scripts/first_run.py --source-wav hum.wav --positions 3
+```
+
+After the two ear holds it asks you to move your head about 8 cm right, then left, and hold the
+phone at each ear again there (`5` adds towards and away from the screen). While cancelling, the
+camera then keeps the aim on your head. At the end you move 5 cm to the right and it measures each
+ear twice: re-aimed, and with the aim left as it was. Do a run with one position first.
+
 When a step fails it says why. Press Enter to try again, `c` to go on anyway, or `q` to stop.
 What was measured up to then is kept. At the end it prints what it saw next to what the
 simulator assumed, and `yes` where they agree.
 
-Options: `--no-camera`, `--lid-deg 110` (how far the lid is open), `--save-video`, and any
+Options: `--positions`, `--no-camera`, `--lid-deg 110` (how far the lid is open), `--save-video`, and any
 option of `scripts/run_ears.py`. To check the camera by itself first, see
 [the ruler check](experiments/2026-12-23_07-35_ruler_check.md).
 
