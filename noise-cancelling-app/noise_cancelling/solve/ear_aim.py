@@ -2,7 +2,7 @@
 
 The MacBook's own microphone listens all the time. It does not move and shares a clock with
 the speakers, so it tells what the noise is doing at any moment. The phone visits each ear:
-it hears the noise, then the left speaker too, then the right one, then the noise again.
+it hears the noise (twice), then the left speaker too, then the right one, then the noise again.
 That shows how the noise and each speaker sound at that ear. From then on the MacBook
 microphone alone is enough, for a noise that stays where it is.
 
@@ -17,6 +17,10 @@ from dataclasses import dataclass
 import numpy as np
 
 from noise_cancelling.room.speaker import best_commands
+
+# Which speakers play in each window of a measurement. Two silent windows side by side show
+# how fast the tone turns; the last one, later on, pins it down.
+TURNS = ((0, 0), (0, 0), (1, 0), (0, 1), (0, 0))
 
 
 @dataclass
@@ -78,5 +82,10 @@ def _drift(readings: Readings, expected: np.ndarray) -> float:
     silent = ~np.any(readings.commands != 0, axis=1)
     if silent.sum() < 2:
         raise ValueError("needs at least two windows with both speakers silent")
-    turned = np.unwrap(np.angle(readings.heard[silent] / expected[silent]))
-    return float(np.polyfit(readings.times[silent], turned, 1)[0])
+    times = readings.times[silent]
+    turned = readings.heard[silent] / expected[silent]
+    # The closest pair gives a rough rate without losing whole turns. The rest refine it.
+    first = int(np.argmin(np.diff(times)))
+    rough = np.angle(turned[first + 1] / turned[first]) / (times[first + 1] - times[first])
+    left = np.unwrap(np.angle(turned * np.exp(-1j * rough * times)))
+    return float(rough + np.polyfit(times, left, 1)[0])

@@ -1,4 +1,4 @@
-"""Quiet one steady tone at both ears. Start reading at `cancel_at_ears`.
+"""Quiet steady tones at both ears. Start reading at `cancel_at_ears`.
 
 The phone is held at each ear once while the noise plays. After that the MacBook microphone
 follows the noise and the phone can be put away. See docs/adrs/0007-aim-with-the-mac-microphone.md.
@@ -11,6 +11,7 @@ import argparse
 import json
 import math
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -22,104 +23,127 @@ from noise_cancelling.phone.client import Phone
 from noise_cancelling.play.devices import resolve_input_device, resolve_output_device
 from noise_cancelling.play.mac_audio import SAMPLE_RATE, MacAudio
 from noise_cancelling.play.players import ToneSet
-from noise_cancelling.solve.ear_aim import EarResponse, Readings, Reference, aim, measure_ear, measure_reference
+from noise_cancelling.solve.ear_aim import TURNS, EarResponse, Readings, Reference, aim, measure_ear, measure_reference
 from noise_cancelling.solve.ear_follow import EarFollower
 
-TURNS = ((0, 0), (1, 0), (0, 1), (0, 0))  # which speakers play in each window of a measurement
 FOLLOW_WINDOW_SEC = 0.5
-SILENT = np.zeros(2, dtype=complex)
+MAX_PHONE_TONES = 8  # as many as the phone app reports
 
 
 def cancel_at_ears(args, rig, report: dict, ask: Callable[[str], object] = input) -> None:
-    frequency = rig.find_tone(args.listen_sec)
-    report["frequency_hz"] = frequency
-    print(f"the MacBook hears a tone at {frequency:.2f} Hz", flush=True)
-    ask("Sit as you will sit, keep still and press Enter: the speakers play two short test tones.")
-    reference = learn_speakers(args, rig)
+    frequencies = rig.find_tones(args.listen_sec, args.max_tones)
+    report["frequencies_hz"] = frequencies
+    print("the MacBook hears", ", ".join(f"{f:.2f} Hz" for f in frequencies), flush=True)
+    ask("Sit as you will sit, keep still and press Enter: the speakers play two short sets of test tones.")
+    references = learn_speakers(args, rig, len(frequencies))
+    references = tune_in(rig, references)
 
     ears = []
     for side in ("LEFT", "RIGHT"):
         ask(f"Hold the phone at your {side} ear, microphone by the ear, and press Enter.")
-        ears.append(learn_ear(args, rig, reference))
+        ears.append(learn_ear(args, rig, references))
 
     ask("Put the phone down, sit as before and press Enter to start cancelling.")
-    follower = start_following(args, rig, reference, ears)
-    follow(rig, follower, args.hold_sec)
+    followers = start_following(args, rig, references, list(zip(*ears, strict=True)))
+    follow(rig, followers, args.hold_sec)
     if not args.no_check:
-        report["ears"] = [check_ear(rig, follower, side, ask) for side in ("left", "right")]
-        follow(rig, follower, args.hold_sec)
+        report["ears"] = [check_ear(rig, followers, side, ask) for side in ("left", "right")]
+        follow(rig, followers, args.hold_sec)
 
 
-def learn_speakers(args, rig) -> Reference:
-    """How the MacBook microphone hears each speaker."""
+def learn_speakers(args, rig, tones: int) -> list[Reference]:
+    """How the MacBook microphone hears each speaker, at each tone."""
     times, heard, commands = [], [], []
     for turn in TURNS:
-        command = args.probe_amplitude * np.array(turn, dtype=complex)
+        command = _probe(args, turn, tones)
         rig.play(command)
         rig.sleep(SETTLE_SEC + args.window_sec)
-        phasor, at = rig.mac_tone(args.window_sec)
+        phasors, at = rig.mac_tones(args.window_sec)
         times.append(at)
-        heard.append(phasor)
+        heard.append(phasors)
         commands.append(command)
-    rig.play(SILENT)
-    return measure_reference(Readings(np.array(times), np.array(heard), np.array(commands)))
+    rig.play(_probe(args, (0, 0), tones))
+    heard, commands = np.array(heard), np.array(commands)  # turn, tone (, speaker)
+    return [measure_reference(Readings(np.array(times), heard[:, i], commands[:, i])) for i in range(tones)]
 
 
-def learn_ear(args, rig, reference: Reference) -> EarResponse:
-    """How the noise and each speaker sound at the ear the phone is held at."""
+def tune_in(rig, references: list[Reference]) -> list[Reference]:
+    """Work at the frequencies the noise really has from here on.
+
+    A phone reading and the Mac reading paired with it are not taken at quite the same time.
+    A tone that stands still against the Mac does not mind.
+    """
+    rig.retune([reference.drift for reference in references])
+    return [replace(reference, drift=0.0) for reference in references]
+
+
+def learn_ear(args, rig, references: list[Reference]) -> list[EarResponse]:
+    """How the noise and each speaker sound at the ear the phone is held at, at each tone."""
+    tones = len(references)
     times, at_phone, at_mac, commands = [], [], [], []
     for turn in TURNS:
-        command = args.probe_amplitude * np.array(turn, dtype=complex)
+        command = _probe(args, turn, tones)
         rig.play(command)
         rig.sleep(SETTLE_SEC)
-        phasor, at, seconds = rig.phone_tone()
+        phasors, at, seconds = rig.phone_tones()
         times.append(at)
-        at_phone.append(phasor)
-        at_mac.append(rig.mac_tone(seconds)[0])  # the same moment, on the Mac
+        at_phone.append(phasors)
+        at_mac.append(rig.mac_tones(seconds)[0])  # the same moment, on the Mac
         commands.append(command)
-    rig.play(SILENT)
-    readings = Readings(np.array(times), np.array(at_phone), np.array(commands))
-    return measure_ear(readings, np.array(at_mac), reference)
+    rig.play(_probe(args, (0, 0), tones))
+    at_phone, at_mac, commands = np.array(at_phone), np.array(at_mac), np.array(commands)
+    return [measure_ear(Readings(np.array(times), at_phone[:, i], commands[:, i]), at_mac[:, i], reference)
+            for i, reference in enumerate(references)]
 
 
-def start_following(args, rig, reference: Reference, ears: list[EarResponse]) -> EarFollower:
+def start_following(args, rig, references: list[Reference], tones: list) -> list[EarFollower]:
+    """One follower per tone. `tones` holds each tone's two ear responses."""
     rig.sleep(SETTLE_SEC + FOLLOW_WINDOW_SEC)
-    noise, _ = rig.mac_tone(FOLLOW_WINDOW_SEC)
+    noise, _ = rig.mac_tones(FOLLOW_WINDOW_SEC)
     limit = args.max_anti_amplitude
-    return EarFollower(reference, aim(ears, noise, limit), limit)
+    return [EarFollower(reference, aim(list(ears), level, limit), limit)
+            for reference, ears, level in zip(references, tones, noise, strict=True)]
 
 
-def follow(rig, follower: EarFollower, seconds: float) -> None:
+def follow(rig, followers: list[EarFollower], seconds: float) -> None:
     """Correct the anti-tones from what the MacBook hears."""
-    _resume(rig, follower)
+    _resume(rig, followers)
     for _ in range(max(1, int(seconds / (SETTLE_SEC + FOLLOW_WINDOW_SEC)))):
         rig.sleep(SETTLE_SEC + FOLLOW_WINDOW_SEC)
-        heard, at = rig.mac_tone(FOLLOW_WINDOW_SEC)
-        follower.update(at, heard)
-        _resume(rig, follower)
+        heard, at = rig.mac_tones(FOLLOW_WINDOW_SEC)
+        for follower, phasor in zip(followers, heard, strict=True):
+            follower.update(at, phasor)
+        _resume(rig, followers)
 
 
-def check_ear(rig, follower: EarFollower, side: str, ask: Callable[[str], object]) -> dict:
-    """Compare the level at one ear with the anti-tones on and off."""
+def check_ear(rig, followers: list[EarFollower], side: str, ask: Callable[[str], object]) -> dict:
+    """Compare the level of all the tones at one ear with the anti-tones on and off."""
     ask(f"Hold the phone at your {side.upper()} ear again and press Enter.")
-    follow(rig, follower, 3.0)
-    on = abs(rig.phone_tone()[0])
-    rig.play(SILENT)
+    follow(rig, followers, 3.0)
+    on = np.linalg.norm(rig.phone_tones()[0])
+    rig.play(np.zeros((len(followers), 2), dtype=complex))
     rig.sleep(SETTLE_SEC)
-    off = abs(rig.phone_tone()[0])
-    _resume(rig, follower)
-    reduction = 20.0 * math.log10(max(off, 1e-9) / max(on, 1e-9))
-    print(f"{side} ear: {reduction:.1f} dB quieter with the anti-tone on", flush=True)
+    off = np.linalg.norm(rig.phone_tones()[0])
+    _resume(rig, followers)
+    reduction = 20.0 * math.log10(max(float(off), 1e-9) / max(float(on), 1e-9))
+    print(f"{side} ear: {reduction:.1f} dB quieter with the anti-tones on", flush=True)
     return {"side": side, "reduction_db": reduction}
 
 
-def _resume(rig, follower: EarFollower) -> None:
-    rig.play(follower.commands(0.0), follower.drift)  # at time 0: the held level, within the limit
+def _probe(args, turn: tuple[int, int], tones: int) -> np.ndarray:
+    """Test tones for one window: a row per tone, left and right."""
+    return args.probe_amplitude * np.tile(np.array(turn, dtype=complex), (tones, 1))
+
+
+def _resume(rig, followers: list[EarFollower]) -> None:
+    held = np.array([f.commands(0.0) for f in followers])  # at time 0: the held level, within the limit
+    rig.play(held, np.array([f.drift for f in followers]))
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--probe-amplitude", type=float, default=0.02, help="level of the two test tones")
+    parser.add_argument("--max-tones", type=int, default=5, choices=range(1, MAX_PHONE_TONES + 1))
+    parser.add_argument("--probe-amplitude", type=float, default=0.02, help="level of each test tone")
     parser.add_argument("--max-anti-amplitude", type=float, default=0.12)
     parser.add_argument("--window-sec", type=float, default=1.0, help="length of each MacBook test reading")
     parser.add_argument("--listen-sec", type=float, default=3.0, help="used to find the tone")
@@ -136,7 +160,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> None:
     """Set up the audio, run the steps, and always leave a report."""
     args = parse_args(argv)
-    mac = MacAudio(ToneSet(SAMPLE_RATE, 1))
+    mac = MacAudio(ToneSet(SAMPLE_RATE, args.max_tones))
     stream = mac.open(resolve_input_device(args.microphone), resolve_output_device(args.speakers, role="anti")[0])
     report: dict = {"config": {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()}}
     try:

@@ -48,7 +48,7 @@ Without any [ear tracking](ear-tracking.md), it still gives about 13 dB after th
 5 cm, and about 10 dB after 10 cm.
 
 [Simulating the calibration itself](../experiments/2026-12-23_05-30_simulated_calibration.md),
-one step after another, gives 15 dB at 200 Hz. The phone is needed only for the calibration: the
+one step after another, gives 15 dB at 200 Hz, and 11 dB for a whole 100 Hz hum with harmonics. The phone is needed only for the calibration: the
 MacBook's own microphone follows the noise afterwards ([ADR 0007](../adrs/0007-aim-with-the-mac-microphone.md)).
 
 ## Open questions
