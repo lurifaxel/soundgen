@@ -119,3 +119,15 @@ scenario.
 ## Notes
 The ear paths at 100 Hz are the weakest numbers: holds read them between a fifth and a half of what linear
 speakers would give. Treat the decibels as a check of the program, not a forecast.
+
+## Added later: the camera (2026-12-24 23:20 UTC)
+`--positions 4` with a made-up camera that sees the head exactly unless the face is hidden; the desk's
+angles change with the head's distance to each speaker. Scenarios `follow*`. Two ways to waste a run came
+out and are fixed:
+- The phone hiding the face during an ear check turned the anti-tones off, so the check read 0 dB. During
+  the checks a lost face now keeps the last aim.
+- A camera that never saw the face let all eight holds pass and then stayed silent. The run now asks about
+  the camera right after the speaker test.
+
+A lean of 25 cm, or looking away for 10 s, turned the anti-tones off and on again as meant. The camera's
+errors are not in these scenarios.

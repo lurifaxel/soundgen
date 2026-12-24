@@ -63,7 +63,8 @@ def run_scenario(name: str, out: Path, *, seed: int = 1, references: Path = REFE
     person = Person(world, phone, scenario.events(), retries=scenario.retries, quits=scenario.quits)
     install(world, phone)
     crashed, folder = "", None
-    argv = ["--no-camera", "--sessions", str(work / "sessions"), "--server-root", str(work), *scenario.options]
+    camera = [] if scenario.camera else ["--no-camera"]
+    argv = [*camera, "--sessions", str(work / "sessions"), "--server-root", str(work), *scenario.options]
     with contextlib.redirect_stdout(_Screen(person)):
         try:
             folder = main(argv, ask=person.ask)

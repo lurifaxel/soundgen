@@ -25,36 +25,58 @@ CAP = 0.06  # per speaker and tone, as `--max-anti-amplitude`
 
 
 def holds(folder: Path) -> list[dict]:
-    found, references, speakers, mine = [], None, [], []
-    side, volume, play = "?", None, None
-    events = list(read_events(folder))
-    for index, event in enumerate(events):
+    walk = _Walk(list(read_events(folder)))
+    for index, event in enumerate(walk.events):
+        walk.note(index, event)
+    return walk.found
+
+
+class _Walk:
+    """Goes through a run's events, gathering readings into speaker tests and holds."""
+
+    def __init__(self, events: list[dict]) -> None:
+        self.events = events
+        self.found, self.references, self.speakers, self.mine = [], None, [], []
+        self.side, self.volume, self.play = "?", None, None
+
+    def note(self, index: int, event: dict) -> None:
         kind = event["kind"]
-        if kind == "prompt" or kind == "answer":
-            words = event.get("words") or event.get("prompt") or ""
-            side = "left" if "LEFT" in words else "right" if "RIGHT" in words else side
-        elif kind == "volume":
-            volume = event.get("percent")
-        elif kind == "turn_up" and event.get("turned"):
-            volume = event["turned"][1]
+        answered = self.play is not None and "error" not in event
+        if kind in ("prompt", "answer", "volume", "turn_up"):
+            self._note_setting(kind, event)
         elif kind == "play":
-            play = event
-        elif kind == "phone_tones" and play is not None and "error" not in event:
-            mac = next(e for e in events[index + 1 :] if e["kind"] == "mac_tones")
-            mine.append((play, event, mac))
-            play, speakers = None, []
-            if len(mine) == len(TURNS) and references is not None:
-                found.append({"side": side, "volume": volume, "at": _clock(event), **_hold(mine, references)})
-                mine = []
-        elif kind == "mac_tones" and play is not None and "error" not in event:
-            speakers = [*speakers, (play, event)][-len(REFERENCE_TURNS) :]
-            play = None
-            if _is_speaker_test(speakers):
-                probe = _probe_level(speakers)
-                if references is None or probe <= references[1] * 1.5:  # not the test at twice the level
-                    references = (_references(speakers), probe)
-                speakers, mine = [], []
-    return found
+            self.play = event
+        elif kind == "phone_tones" and answered:
+            self._note_hold_window(index, event)
+        elif kind == "mac_tones" and answered:
+            self._note_speaker_window(event)
+
+    def _note_setting(self, kind: str, event: dict) -> None:
+        if kind == "volume":
+            self.volume = event.get("percent")
+        elif kind != "turn_up":
+            words = event.get("words") or event.get("prompt") or ""
+            self.side = "left" if "LEFT" in words else "right" if "RIGHT" in words else self.side
+        elif event.get("turned"):
+            self.volume = event["turned"][1]
+
+    def _note_hold_window(self, index: int, event: dict) -> None:
+        mac = next(e for e in self.events[index + 1 :] if e["kind"] == "mac_tones")
+        self.mine.append((self.play, event, mac))
+        self.play, self.speakers = None, []
+        if len(self.mine) == len(TURNS) and self.references is not None:
+            self.found.append({"side": self.side, "volume": self.volume, "at": _clock(event),
+                               **_hold(self.mine, self.references)})
+            self.mine = []
+
+    def _note_speaker_window(self, event: dict) -> None:
+        self.speakers = [*self.speakers, (self.play, event)][-len(REFERENCE_TURNS) :]
+        self.play = None
+        if _is_speaker_test(self.speakers):
+            probe = _probe_level(self.speakers)
+            if self.references is None or probe <= self.references[1] * 1.5:  # not the test at twice the level
+                self.references = (_references(self.speakers), probe)
+            self.speakers, self.mine = [], []
 
 
 def _is_speaker_test(windows: list) -> bool:
