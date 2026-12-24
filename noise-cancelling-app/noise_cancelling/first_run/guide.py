@@ -332,8 +332,14 @@ def _bad_hold(found: list, earlier: list, probe: float, noise: np.ndarray) -> st
 
 
 def _alike(one: list, other: list) -> bool:
-    values = [np.concatenate([[e.noise, *e.paths] for e in ear]) for ear in (one, other)]
-    return float(np.linalg.norm(values[0] - values[1]) / np.linalg.norm(values[1])) < 0.2  # ears differ far more
+    """Was the phone at the same place both times? Then the speakers sound the same.
+
+    Only the speakers are compared. A low hum sounds nearly the same at both ears and is far
+    bigger than the test tones, so with it in the comparison two different ears look alike.
+    """
+    # A turn of the phone's clock between the holds turns noise and speakers alike, so take it out.
+    first, second = (np.concatenate([e.paths * np.exp(-1j * np.angle(e.noise)) for e in ear]) for ear in (one, other))
+    return float(np.linalg.norm(first - second) / max(np.linalg.norm(second), 1e-12)) < 0.2
 
 
 def _check_ear(session: Session, followers: list, side: str, again: Callable,
