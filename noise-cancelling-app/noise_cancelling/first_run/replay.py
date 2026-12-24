@@ -24,7 +24,7 @@ from noise_cancelling.first_run.session_log import read_events
 from noise_cancelling.listen.readings import demodulate
 from noise_cancelling.play.mac_audio import SAMPLE_RATE
 
-CALLS = ("find_tones", "retune", "play", "mac_tones", "phone_tones", "spoiled", "turn_up")
+CALLS = ("find_tones", "retune", "play", "mac_tones", "phone_tones", "spoiled")
 
 
 class Diverged(Exception):
@@ -77,10 +77,6 @@ class ReplayRig:
     def phone_tones(self) -> tuple[np.ndarray, float, float]:
         event = self._next("phone_tones")
         return event["phasors"], event["time_sec"], event["seconds"]
-
-    def turn_up(self, decibels: float, ceiling: int) -> tuple[int, int] | None:
-        turned = self._next("turn_up")["turned"]
-        return tuple(turned) if turned else None
 
     def watch(self) -> None:
         self.slips = 0

@@ -36,9 +36,7 @@ AT_CAP = 0.94  # the follower stops at 0.95 of the cap, to leave room for its ri
 SIDES = ("left", "right")
 QUIET_READINGS = 4
 CALIBRATION_TRIES = 3
-# The speakers at their cap must at least match the noise at the ear. Readings that disagree while
-# they reach less than this many times it are most likely just too faint to read.
-HEADROOM = 3.0
+MAX_FAILURES = 3  # of one step, before more tries are a waste of the person's time
 KEEP_VOLUME = "Leave the Mac's volume alone: the app sets it and stops if it changes."
 # The head positions measured after the first, as asked and as (right, towards the screen, up) in metres.
 PLACES = (("about 8 cm to your right", (0.08, 0.0, 0.0)),
@@ -91,7 +89,11 @@ class Session:
 
     def attempt(self, name: str, action: Callable[[], object], check: Callable[[object], str] | None = None,
                 before: str = ""):
-        """Do one step until it passes its check, or the user accepts it or stops."""
+        """Do one step until it passes its check, or the user accepts it or stops.
+
+        After `MAX_FAILURES` it stops by itself, unless the step gave something to go on with.
+        """
+        failures = 0
         while True:
             if before:
                 self.prompt(before)
@@ -99,6 +101,14 @@ class Session:
             if not problem:
                 return value
             self.log.event("problem", step=name, problem=problem)
+            failures += 1
+            if failures >= MAX_FAILURES and value is None:
+                raise Stopped(f"{name} failed {failures} times: {problem}")
+            if failures >= MAX_FAILURES:
+                if self.prompt(f"Problem with {name}: {problem}\nIt has failed {failures} times, so more tries are "
+                               "unlikely to help. Type c to go on anyway, or press Enter to stop.") == "c":
+                    return value
+                raise Stopped(f"{name} failed {failures} times: {problem}")
             keep = "" if value is None else ", c to go on anyway"
             answer = self.prompt(f"Problem with {name}: {problem}\nPress Enter to try again{keep}, or q to stop.")
             if answer == "q":
@@ -217,8 +227,7 @@ def _hold_both(session: Session, references: list, noise: np.ndarray) -> list:
     for side in SIDES:
         ears.append(session.attempt(
             f"the {side.upper()} ear hold", lambda: learn_ear(session.args, session.rig, references),
-            lambda found: _too_quiet(session, found, noise) or _bad_hold(found, ears, session.args.probe_amplitude,
-                                                                        np.abs(noise)),
+            lambda found: _judge_hold(session, found, ears, noise),
             before=f"Hold the phone at your {side.upper()} ear, microphone by the ear, and press Enter. "
                    f"You will hear faint test tones, or hardly any at a low pitch. {KEEP_VOLUME}"))
     return ears
@@ -285,26 +294,20 @@ def _unheard_speaker(references: list, probe: float, noise: np.ndarray) -> str:
     return ""
 
 
-def _too_quiet(session: Session, found: list, noise: np.ndarray) -> str:
-    """Can the speakers get as loud as the noise at this ear? If not, turn the Mac up and calibrate again."""
+def _judge_hold(session: Session, found: list, earlier: list, noise: np.ndarray) -> str:
+    """What is wrong with an ear hold, and whether another try is worth it."""
     args = session.args
     heard = np.array([np.abs(e.paths).sum() for e in found]) * args.max_anti_amplitude
     at_ear = np.array([abs(e.noise) for e in found]) * np.abs(noise)
-    reach = float(np.min(heard / np.maximum(at_ear, 1e-12)))  # for the tone the speakers are weakest at
-    unsteady = max(e.misfit for e in found) > MAX_MISFIT
-    if reach >= HEADROOM or (reach >= 1.0 and not unsteady) or reach <= 0.0:
-        return ""  # nothing heard at all is for `_bad_hold` to explain
-    short = 20.0 * math.log10(HEADROOM / reach)
-    turned = session.rig.turn_up(short, args.max_volume)
-    if turned:
-        raise Spoiled(f"the test tones were too quiet at your ear, so the app turned the volume up from "
-                      f"{turned[0]} to {turned[1]}")
-    advice = (f"the speakers are about {short:.0f} dB too quiet at your ear for this noise. For more, run again "
-              "with a higher --max-volume, such as 75.")
-    if unsteady:
-        return advice
-    session.tell(f"warning: {advice}")  # the readings are good, so cancelling can still be tried
-    return ""
+    faint = 0.0 < float(np.min(heard / np.maximum(at_ear, 1e-12))) < 1.0  # for the weakest tone
+    problem = _bad_hold(found, earlier, args.probe_amplitude, np.abs(noise))
+    if not problem and faint:
+        session.tell("warning: the speakers are quieter than the noise at this ear, so expect only a small "
+                     "reduction there.")
+    if problem.startswith("the readings are unsteady"):
+        problem += (" The speakers are also quieter than the noise here, so another try is unlikely to help."
+                    if faint else " One more try is worth it if something moved or made a noise.")
+    return problem
 
 
 def _bad_hold(found: list, earlier: list, probe: float, noise: np.ndarray) -> str:

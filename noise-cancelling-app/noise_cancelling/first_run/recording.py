@@ -90,11 +90,6 @@ class RecordingRig:
         self.slips = 0
         self.watching = True
 
-    def turn_up(self, decibels: float, ceiling: int) -> tuple[int, int] | None:
-        turned = getattr(self.rig, "turn_up", lambda *_: None)(decibels, ceiling)
-        self.log.event("turn_up", decibels=decibels, ceiling=ceiling, turned=turned)
-        return tuple(turned) if turned else None
-
     def sleep(self, seconds: float) -> None:
         began = time.monotonic()
         problem = getattr(self.rig, "spoiled", lambda: "")() if self.watching else ""

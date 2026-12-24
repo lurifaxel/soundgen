@@ -82,7 +82,24 @@ def measure_ear(phone: Readings, mac: np.ndarray, reference: Reference, clocks: 
 
     Give `clocks` to use a drift between the clocks that was found on a stronger tone.
     """
-    noise = reference.noise(mac, phone.commands)
+    each = reference.noise(mac, phone.commands)
+    between = _between_silences(phone, each, reference.drift)
+    fits = [_fit_ear(phone, noise, clocks) for noise in (each, between)]
+    return min(fits, key=lambda fit: fit.misfit)
+
+
+def _between_silences(phone: Readings, noise: np.ndarray, drift: float) -> np.ndarray:
+    """The noise at the Mac read from the silent windows only, and carried across the others.
+
+    Loud test tones leave more behind than they should when taken away, if the speakers' paths are a
+    little off. Silent windows have nothing to take away, but miss what the noise did in between.
+    """
+    silent = ~np.any(phone.commands != 0, axis=1)
+    turn = np.exp(1j * drift * phone.times)
+    return np.interp(phone.times, phone.times[silent], (noise / turn)[silent]) * turn
+
+
+def _fit_ear(phone: Readings, noise: np.ndarray, clocks: float | None) -> EarResponse:
     clocks = _drift(phone, noise) if clocks is None else clocks
     columns = np.column_stack([noise, phone.commands]) * np.exp(1j * clocks * phone.times)[:, None]
     solved = np.linalg.lstsq(columns, phone.heard, rcond=None)[0]
