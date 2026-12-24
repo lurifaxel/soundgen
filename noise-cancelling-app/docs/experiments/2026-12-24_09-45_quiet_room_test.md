@@ -1,7 +1,11 @@
 # Experiment: what can be measured without a noise?
 
 ## Status
-- `done`. Checked on a made-up desk, then run once on the MacBook and phone, 2026-12-24.
+- `done`. Checked on a made-up desk, then run once on the MacBook and phone.
+- Start time: 2026-12-24:18-57-56 UTC (the hardware run)
+- End time:   about 2026-12-24:19-09 UTC
+
+Time was mostly waiting for the person between the four parts; the parts themselves were not timed.
 
 ## Purpose
 Answer questions 2 and 3 of [the first session](../first-test.md#what-the-first-session-should-find-out), and
@@ -9,6 +13,35 @@ whether the phone changes its microphone gain, with only the MacBook and the pho
 
 The slow gain control is the case the ear holds do not catch: up to
 [9 dB louder](2026-12-23_14-00_check_after_fixes.md) in simulation.
+
+## Hypothesis
+With only the MacBook and phone, the delay, the speakers, the phone's gain and the paths to each ear can
+be measured in a quiet room.
+
+## Control
+The same desk, Mac, phone and volume throughout.
+
+## Variable
+Which speakers play, how loud, and where the phone is.
+
+## Primary Metric
+Whether the phone's gain holds when the sound gets louder, in dB.
+
+## Stop Condition
+Four parts; a part with a disturbance is repeated.
+
+## Setup
+- Device(s): MacBook speakers and microphone, Pixel phone on USB. No JBL speaker, no camera.
+- Signal type: sweeps and steady tones. Nothing is cancelled.
+- Anti-noise settings: MacBook speakers, Mac volume 100, amplitudes 0.02 and 0.06.
+- Commit hash: `11a1dbc` (the hardware run).
+- Hardware check: the setup ended `"ok": true` after the phone was unlocked.
+
+## Expected Failure Mode
+The phone or the speakers are not heard, or the room is too loud to tell.
+
+## Artifacts
+- `runs/sessions/20261224-185756-487921/`
 
 ## Method
 [The quiet-room test](../quiet-test.md). A weak 260 Hz tone plays unchanged while a 610 Hz tone comes for
@@ -68,6 +101,12 @@ again. Setup now restarts such a server.
 
 The only steady tone found in the quiet stretches was 100 Hz at about -86 dBFS. That it is mains hum is a
 guess.
+
+## Decision
+- `promote`: the phone's gain holds well enough to cancel at the ears.
+
+## Conclusion
+The setup can be used for cancelling: the ears measured well. The speakers hold back a little when loud.
 
 ## Next Step
 Cancel a steady tone at the ears: see [the first cancelling run](2026-12-24_20-05_first_cancelling_run.md).
