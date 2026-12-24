@@ -39,6 +39,7 @@ async function show() {
 setInterval(() => show().catch(() => {}), 250);
 </script>"""
 GOOD, BAD, EAR, UNSEEN = (0, 220, 0), (0, 0, 255), (0, 220, 255), (150, 150, 150)  # blue, green, red
+NO_FACE = "no face seen: keep all of it in the picture, not too close or turned"
 TURNED_AWAY = 0.25  # cosine between an ear's outward side and the way from the camera, above which it is hidden
 
 
@@ -93,7 +94,7 @@ def draw(frame: np.ndarray, pixels: np.ndarray | None, viewer: Viewer, moved: np
     import cv2
 
     picture = frame.copy()
-    lines, places = (["no face seen: keep all of it in the picture, not too close or turned"], []) if pixels is None else _mark_face(picture, pixels, viewer)
+    lines, places = ([NO_FACE], []) if pixels is None else _mark_face(picture, pixels, viewer)
     if moved is not None:
         x, y, z = np.asarray(moved) * 100.0
         lines.append(f"moved since start: {x:+.1f} right, {y:+.1f} to screen, {z:+.1f} up (cm)")
