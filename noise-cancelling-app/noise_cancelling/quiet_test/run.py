@@ -37,11 +37,13 @@ from noise_cancelling.quiet_test.steps import Bench, run_steps
 from noise_cancelling.see.debug_view import DebugView, sound_levels
 
 QUESTION = "Anything worth noting about the desk, the room or the phone's case (Enter to skip)?"
+TEST_AMPLITUDE = 0.02
 
 
 def main(argv: list[str] | None = None, ask: Callable[[str], str] | None = None) -> Path:
     args, rest = parse_args(argv)
-    settings = ear_args(rest)
+    # Its speaker steps compare this level with the loudest, so it stays low here (first_run plays louder).
+    settings = ear_args(["--probe-amplitude", str(TEST_AMPLITUDE), *rest])
     log = SessionLog.new(args.sessions)
     print("This records sound, which may hold speech. It stays in", log.folder, flush=True)
     with contextlib.ExitStack() as closing:
