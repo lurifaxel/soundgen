@@ -39,6 +39,21 @@ None.
 `room.py` and `an.py` as written out in the [first room's note](2026-12-24_20-51_room_sound_check.md), with
 `an.py` pointed at this folder. `find_tones` with its default settings was also run on each 3 s slice.
 
+```bash
+sed "s#runs/room_check/20261224-205128/#runs/room_check/20261224-211017/#; s/>100Hz RMS/>60Hz RMS/" an.py > an2.py
+```
+
+`an2.py` also skips a missing `phone.wav`, as the first line in the per-microphone loop:
+`if not __import__('os').path.exists(D+name+'.wav'):continue`, and ends with:
+
+```python
+import os
+for name in ('mac','phone'):
+    if not os.path.exists(D+name+'.wav'):continue
+    r,x=wavfile.read(D+name+'.wav');x=x.astype(float)/(np.iinfo(x.dtype).max if x.dtype.kind=='i' else 1)
+    print('slices',name,[[(round(q['frequency_hz'],1),round(q['magnitude_dbfs']),round(q['prominence_db'],1)) for q in find_tones(x[i*3*r:(i+1)*3*r],r)] for i in range(10)])
+```
+
 ## Procedure
 Record 30 s, find tones, follow each peak over ten 3 s windows.
 
