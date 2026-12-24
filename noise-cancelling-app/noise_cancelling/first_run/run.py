@@ -103,9 +103,9 @@ def _run(args, rest, settings, log, rig, head, ask, report, saved) -> None:
 def _saved(args) -> calibration.Calibration | None:
     if not args.reuse:
         return None
-    folder = calibration.last(args.sessions) if args.reuse == "last" else Path(args.reuse)
+    folder = calibration.last(args.sessions, args.rehearse) if args.reuse == "last" else Path(args.reuse)
     print("reusing the ear measurements in", folder, flush=True)
-    return calibration.load(folder)
+    return calibration.load(folder, args.rehearse)
 
 
 def _telling(log: SessionLog) -> Callable[[str], None]:

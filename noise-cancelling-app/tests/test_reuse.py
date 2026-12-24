@@ -7,7 +7,7 @@ import json
 import numpy as np
 import pytest
 
-from noise_cancelling.first_run import rehearsal
+from noise_cancelling.first_run import calibration, rehearsal
 from noise_cancelling.first_run.run import main
 
 
@@ -43,8 +43,11 @@ def test_the_ear_check_notices_that_the_noise_moved(tmp_path, monkeypatch):
     monkeypatch.setattr(rehearsal, "NOISE_AT", tuple(np.add(rehearsal.NOISE_AT, (0.3, 0.0, 0.0))))
 
     again, _ = run(tmp_path, "--reuse", "last")
+    third, _ = run(tmp_path, "--reuse", "last")
 
     assert again["saved_calibration_fits"] is False
+    assert third["saved_calibration_fits"] is False  # still judged against the first run, not the failed one
+    assert third["calibration"]["ears_db"] == again["calibration"]["ears_db"]
 
 
 def test_a_noise_at_another_pitch_is_not_cancelled(tmp_path, monkeypatch):
@@ -59,3 +62,10 @@ def test_a_noise_at_another_pitch_is_not_cancelled(tmp_path, monkeypatch):
 def test_without_an_earlier_run_it_says_so(tmp_path):
     with pytest.raises(SystemExit, match="no finished calibration"):
         run(tmp_path, "--reuse", "last")
+
+
+def test_hardware_does_not_reuse_a_rehearsal(tmp_path):
+    run(tmp_path)
+
+    with pytest.raises(SystemExit, match="no finished calibration"):
+        calibration.last(tmp_path, rehearsal=False)
