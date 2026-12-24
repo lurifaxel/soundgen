@@ -24,3 +24,12 @@ def test_a_stall_while_cancelling_is_mended_and_the_run_finishes(tmp_path) -> No
 
     assert result["reached_cancelling"] and result["ended"] == "ran to the end", result
     assert min(result["app_db"].values()) > 5, result
+
+
+def test_a_locked_phone_is_waited_for(tmp_path) -> None:
+    result = practice("phone-locked", tmp_path)
+
+    assert result["reached_cancelling"] and result["ended"] == "ran to the end", result
+    screen = (tmp_path / "phone-locked.screen.txt").read_text()
+    assert "Unlock it" in screen and "the phone answers again" in screen
+    assert "Problem with the RIGHT ear hold: no calibration" not in screen

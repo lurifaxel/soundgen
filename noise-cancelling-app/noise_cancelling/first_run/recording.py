@@ -84,6 +84,12 @@ class RecordingRig:
             self.log.event(kind, error=str(problem))
             raise
 
+    def wait_for_phone(self, timeout_sec: float) -> bool:
+        wait = getattr(self.rig, "wait_for_phone", None)  # a made-up room's phone is never locked
+        back = bool(wait and wait(timeout_sec))
+        self.log.event("wait_for_phone", back=back)
+        return back
+
     def watch(self) -> None:
         """From now on, `sleep` raises `Spoiled` as soon as the calibration no longer holds."""
         getattr(self.rig, "watch", lambda: None)()  # a made-up room has nothing to watch
