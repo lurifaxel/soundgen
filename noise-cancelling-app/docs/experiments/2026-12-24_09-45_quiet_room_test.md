@@ -12,7 +12,7 @@ The slow gain control is the case the ear holds do not catch: up to
 
 ## Method
 [The quiet-room test](../quiet-test.md). A weak 260 Hz tone plays unchanged while a 610 Hz tone comes for
-20 s and goes, and both microphones follow the weak one. Tones and harmonics keep 10 Hz from the
+a while and goes, and both microphones follow the weak one. Tones and harmonics keep 10 Hz from the
 multiples of 50 Hz.
 
 ## Results on the made-up desk
@@ -30,6 +30,15 @@ One fault at a time. The sizes of the faults are assumptions.
 | Speakers add a second harmonic | 13% harmonics |
 | Delay jumps by 10 ms | 480 samples |
 | Microphone clock 5 parts in a million fast | not steady, 29 samples |
+
+## Shorter version, 2026-12-24 10:45
+Four minutes of quiet was too much for a home. Now about 55 s in real time against fake devices, in four
+parts that each wait for Enter. Speakers play two at a time, at two levels instead of three. The gain stages
+are 6, 10 and 5 s instead of 10, 20 and 10. An ear hold keeps the phone listening while the tones change.
+
+On the made-up desk each fault above is still reported. A gain that undoes 10% of a change over 5 s shows as
+-1.0 dB (before: -1.2), and 70% over 5 s as -9.1 dB (before: -9.9). A gain much slower than 10 s would show
+only partly. Someone talking during the speaker tones is noticed, and that part alone is repeated.
 
 ## Run Command
 ```bash

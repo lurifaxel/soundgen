@@ -15,7 +15,6 @@ from noise_cancelling.phone.server.app import PhoneNoiseLabServer
 from noise_cancelling.phone.server.handler import PhoneNoiseLabHandler
 from noise_cancelling.phone.server.state import PhoneNoiseLabState
 from noise_cancelling.play import devices, mac_audio
-from noise_cancelling.quiet_test import made_up_desk
 from noise_cancelling.quiet_test.analyse import _verdict, analyse
 from noise_cancelling.quiet_test.made_up_desk import PLACES
 from noise_cancelling.quiet_test.results import in_words
@@ -24,7 +23,7 @@ from noise_cancelling.quiet_test.run import main
 
 def rehearse(tmp_path, *faults: str, answer: str = "q"):
     """Run the whole test on the made-up desk. `answer` is given to every reported problem."""
-    options, problems = ["--rehearse", "--sessions", str(tmp_path), "--gain-sec", "5"], []
+    options, problems = ["--rehearse", "--sessions", str(tmp_path)], []
     for fault in faults:
         options += ["--fault", fault]
 
@@ -73,20 +72,13 @@ def test_faults_are_told_apart(tmp_path):
     assert not report["delay"]["steady"] and report["delay"]["change_samples"] == pytest.approx(480, abs=2)
 
 
-def test_a_slow_upload_does_not_blur_the_gain(tmp_path, monkeypatch):
-    collect = made_up_desk._DeskPhone.collect
+def test_someone_talking_is_noticed_and_only_that_part_is_done_again(tmp_path):
+    folder, report, problems = rehearse(tmp_path, "someone talks", answer="")
 
-    def slowly(self):
-        waiting = self.pending
-        collect(self)
-        if waiting:
-            self.desk.wait(6.0)
-
-    monkeypatch.setattr(made_up_desk._DeskPhone, "collect", slowly)
-
-    _, report, _ = rehearse(tmp_path)
-
-    assert report["gain"]["verdict"] == "steady"
+    assert len(problems) == 1 and "did not hold still" in problems[0]
+    assert "stopped" not in report and report["gain"]["verdict"] == "steady"
+    assert not any(s["disturbed"] for s in report["speakers"])
+    assert sum(e["kind"] == "ear_start" for e in read_events(folder)) == 2  # no other part was repeated
 
 
 def test_a_phone_that_goes_quiet_halfway_is_not_called_steady():
@@ -124,7 +116,7 @@ def test_stopping_at_a_problem_keeps_what_was_measured(tmp_path, fault, told, ke
 
 
 def test_it_works_from_the_sound_devices_to_the_report(tmp_path, monkeypatch):
-    """The command as it runs on the Mac, in real time, with fake sound devices and phone. Takes two minutes."""
+    """The command as it runs on the Mac, in real time, with fake sound devices and phone. Takes a minute."""
     monkeypatch.setattr(fake_desk, "HUM", {place: ((0.0, 0.0), (0.0, 0.0)) for place in fake_desk.HUM})  # quiet
     desk = Desk()
     monkeypatch.setattr(devices, "sd", SoundDevices(desk))
@@ -136,7 +128,7 @@ def test_it_works_from_the_sound_devices_to_the_report(tmp_path, monkeypatch):
     url = "http://{}:{}".format(*server.server_address)
     phone = FakePhone(desk, url)
     try:
-        folder = main(["--sessions", str(tmp_path / "sessions"), "--gain-sec", "5", "--server-url", url,
+        folder = main(["--sessions", str(tmp_path / "sessions"), "--server-url", url,
                        "--server-root", str(tmp_path)], ask=desk.ask)
     finally:
         phone.close()
@@ -149,4 +141,4 @@ def test_it_works_from_the_sound_devices_to_the_report(tmp_path, monkeypatch):
     assert report["delay"]["seconds"] == pytest.approx(530 / 48_000, abs=0.001) and report["delay"]["steady"]
     assert report["gain"]["verdict"] == "steady" and report["gain"]["louder_db"] > 10.0
     assert max(ear["misfit"] for ear in report["ears"].values()) < 0.1
-    assert "phone_audio_missing" not in kinds and kinds.count("phone_audio") == 4 + 12
+    assert "phone_audio_missing" not in kinds and kinds.count("phone_audio") == 3 + 2

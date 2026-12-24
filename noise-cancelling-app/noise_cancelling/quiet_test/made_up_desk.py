@@ -40,8 +40,9 @@ FAULTS = {
     "mac gain": "the MacBook microphone does it, over 5 s",
     "speakers compress": "above a level of 0.03",
     "speakers distort": "adding a second harmonic that grows with the level",
-    "lost audio": "the delay jumps by 10 ms after a minute",
+    "lost audio": "the delay jumps by 10 ms after 20 s",
     "separate clocks": "the MacBook microphone runs 5 parts in a million fast against its speakers",
+    "someone talks": "for 3 s in each part, the first time that part is done",
     "left speaker dead": "",
     "phone not moved": "it stays where it was first put",
 }
@@ -70,6 +71,8 @@ class MadeUpDesk:
         self.at_phone = np.zeros(SAMPLE_RATE * 60, dtype=np.float32)
         self.now = 0  # samples so far
         self.phone_at = "desk"
+        self.talk_from = -math.inf  # sample
+        self.parts_done: set[str] = set()
         self.gains = {"mac": MicrophoneGain(5.0) if "mac gain" in self.faults else None,
                       "phone": self._phone_gain()}
         self.loudness = np.zeros(2)  # of each speaker lately, for a compressor
@@ -85,6 +88,9 @@ class MadeUpDesk:
         """Do what each prompt asks, which is to move the phone, and pass the prompt on."""
 
         def ask(prompt: str) -> str:
+            if "someone talks" in self.faults and prompt.startswith("Part") and prompt not in self.parts_done:
+                self.parts_done.add(prompt)
+                self.talk_from = self.now + 4 * SAMPLE_RATE
             if not prompt.startswith("Problem") and "phone not moved" not in self.faults:
                 asked = [place for place in ("LEFT", "RIGHT") if place in prompt]
                 self.phone_at = asked[0].lower() if asked else self.phone_at
@@ -110,14 +116,23 @@ class MadeUpDesk:
         self.now = end
 
     def _hear(self, place: str, start: int, microphone: str) -> np.ndarray:
-        late = 480 if "lost audio" in self.faults and start > 60 * SAMPLE_RATE else 0
+        late = 480 if "lost audio" in self.faults and start > 20 * SAMPLE_RATE else 0
         early = 5e-6 * start if "separate clocks" in self.faults and place == "mac" else 0.0
         sound = ROOM * self.rng.standard_normal(BLOCK)
         for speaker, ways in enumerate(PLACES[place]):
             for level, delay in ways:
                 sound += level * self._sent(speaker, start - delay - late + early)
+        if 0 <= start - self.talk_from < 3 * SAMPLE_RATE:
+            sound = sound + self._voice(start)
         gain = self.gains[microphone]
         return gain(sound) if gain else sound
+
+    @staticmethod
+    def _voice(start: int) -> np.ndarray:
+        """A hum with overtones that wanders in pitch and comes in syllables, as speech does."""
+        t = (start + np.arange(BLOCK)) / SAMPLE_RATE
+        turns = 2.0 * math.pi * 150.0 * t + 12.0 * np.sin(2.0 * math.pi * 0.7 * t)
+        return 0.01 * np.abs(np.sin(2.0 * math.pi * 2.0 * t)) * sum(np.sin(n * turns) / n for n in range(1, 8))
 
     def _sent(self, speaker: int, first: float) -> np.ndarray:
         """A block of what a speaker sent out, also from between two samples."""

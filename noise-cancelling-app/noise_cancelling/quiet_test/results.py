@@ -44,18 +44,19 @@ def _delay_words(found: dict | None) -> list[str]:
 def _speaker_words(found: list[dict], gain_found: dict | None) -> list[str]:
     if not found:
         return ["Speakers: not measured."]
-    heard = [s for s in found if s["heard"]]
+    calm = [s for s in found if not s["disturbed"]]
+    heard = [s for s in calm if s["heard"]]
     clear = [s for s in heard if s["harmonics_clear"]]
     bad = [_over(heard, "change", PATH_CHANGE, "changes when played louder, by up to"),
            _over(clear, "harmonics", MOST_HARMONIC, "adds harmonics, up to")]
     words = [line for line in bad if line]
-    if words and gain_found and gain_found["verdict"] == "mac":
+    if (words or len(calm) < len(found)) and gain_found and gain_found["verdict"] == "mac":
         words.append("  That may be the Mac microphone's gain and not the speakers.")
     if heard and not words:
         words.append("Speakers: clean and even up to the loudest level cancelling uses"
                      + (", where they could be judged." if len(clear) < len(found) else "."))
-    return words + _unjudged("too weak to judge", found, heard) + _unjudged("harmonics hidden by the room",
-                                                                           heard, clear)
+    return [*words, *_unjudged("the sound did not hold still", found, calm),
+            *_unjudged("too weak to judge", calm, heard), *_unjudged("harmonics hidden by the room", heard, clear)]
 
 
 def _over(found: list[dict], key: str, limit: float, told: str) -> str:

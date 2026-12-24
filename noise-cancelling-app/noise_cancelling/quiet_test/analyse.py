@@ -28,6 +28,7 @@ STEADY_SAMPLES = 1.0  # a delay that changes by more than this turns the anti-to
 HEARD = 5.0  # times the room's own sound at that frequency
 MOST_HARMONIC = 0.03  # of the tone: in simulation this halved the reduction in dB
 LATE_SEC, EARLY_SEC = 4.0, (1.5, 3.5)  # the end of a stage, and just after its start, allowing for late readings
+UNSTEADY = 0.05  # of the tone: the halves of a window differ by more only if something disturbed it
 ENOUGH_LOUDER_DB = 10.0  # a smaller step would not show a gain control
 SEEN_DB, FINE_DB = 0.5, 1.5  # the smallest gain change to report, and the blurriest reading to trust
 ROOM_OFFSETS_HZ = (-25.0, -15.0, 0.0, 15.0, 25.0)  # one reading of a hiss can be small by chance, five hardly
@@ -96,23 +97,34 @@ def delay(audio: np.ndarray, events: list[dict]) -> dict | None:
 
 def speakers(audio: np.ndarray, events: list[dict]) -> list[dict]:
     """For each speaker and tone: does it change when played louder, and what harmonics does it add?"""
+    starts = [i for i, e in enumerate(events) if e["kind"] == "speakers_start"]
+    events = events[starts[-1] :] if starts else events
+    silent = [e for e in events if e["kind"] == "speaker_room"]
     steps = {}
     for event in (e for e in events if e["kind"] == "speaker_step"):
         steps.setdefault((event["speaker"], event["frequency_hz"]), []).append(event)
-    return [_speaker_tone(audio, side, hz, found) for (side, hz), found in steps.items() if len(found) > 1]
+    found = []
+    for (side, hz), own in steps.items():
+        rooms = silent or [e for e in own if e["amplitude"] == 0.0]  # the first version had a silent step per tone
+        played = [e for e in own if e["amplitude"] > 0.0]
+        if rooms and len(played) > 1:
+            found.append(_speaker_tone(audio, side, hz, rooms, played))
+    return found
 
 
-def _speaker_tone(audio: np.ndarray, side: str, hz: float, steps: list[dict]) -> dict:
-    room = _room(audio, hz, steps[0])  # the first step is silent
+def _speaker_tone(audio: np.ndarray, side: str, hz: float, rooms: list[dict], steps: list[dict]) -> dict:
+    room = np.min([_room(audio, hz, silent) for silent in rooms], axis=0)  # a noise may have come during one
     levels = []
-    for step in steps[1:]:
+    for step in steps:
         heard, path = _step(audio, side, hz, step)
         own = np.where(heard[1:] > HEARD * room[1:], heard[1:], 0.0)  # harmonics that are not just the room
         levels.append({"amplitude": step["amplitude"], "path": path, "heard": bool(heard[0] > HEARD * room[0]),
                        "second": own[0] / heard[0], "third": own[1] / heard[0],
-                       "smallest_harmonic": HEARD * room[1:].max() / heard[0]})  # that would have been seen
+                       "smallest_harmonic": HEARD * room[1:].max() / heard[0],  # that would have been seen
+                       "disturbed": _halves_differ(audio, hz, step, room)})
     quiet, loud = levels[0], levels[-1]
     return {"speaker": side, "frequency_hz": hz, "heard": quiet["heard"], "levels": levels,
+            "disturbed": quiet["disturbed"] or loud["disturbed"],
             "change": abs(loud["path"] - quiet["path"]) / max(abs(quiet["path"]), 1e-12),
             "change_db": 20.0 * math.log10(max(abs(loud["path"]), 1e-12) / max(abs(quiet["path"]), 1e-12)),
             "harmonics": max(loud["second"], loud["third"]),
@@ -126,6 +138,14 @@ def _step(audio: np.ndarray, side: str, hz: float, step: dict) -> tuple[np.ndarr
     heard = [demodulate(part[:, 0], SAMPLE_RATE, hz * n, start) for n in (1, 2, 3)]
     given = demodulate(part[:, 1 + SIDES.index(side)], SAMPLE_RATE, hz, start)
     return np.maximum(np.abs(heard), 1e-12), heard[0] / given  # a microphone that is off gives plain zeros
+
+
+def _halves_differ(audio: np.ndarray, hz: float, step: dict, room: np.ndarray) -> bool:
+    """What our speakers play stays the same throughout a window. Most other sounds do not."""
+    start, half = step["start_sample"], step["samples"] // 2
+    first, second = (np.array([demodulate(audio[at : at + half, 0], SAMPLE_RATE, hz * n, at) for n in (1, 2, 3)])
+                     for at in (start, start + half))
+    return bool(np.any(np.abs(first - second) > np.maximum(UNSTEADY * abs(first[0]), HEARD * room)))
 
 
 def _room(audio: np.ndarray, hz: float, step: dict) -> np.ndarray:
@@ -174,8 +194,17 @@ def _changes(levels: dict, stages: dict, ends: dict) -> dict:
     result = {name: float(np.median(pick(stage, late)) - np.median(before)) for name, stage, late in (
         ("soon_db", "loud", False), ("held_db", "loud", True), ("just_after_db", "after", False),
         ("later_db", "after", True))}
-    result["scatter_db"] = float(np.std(before))
+    result["scatter_db"] = max(_scatter(pick(stage, late)) for stage, late in (
+        ("before", True), ("loud", False), ("loud", True), ("after", False)))
     return result
+
+
+def _scatter(levels: np.ndarray) -> float:
+    """How far readings stray from a straight line: a slow gain control follows one, a passing noise does not."""
+    if len(levels) < 4:
+        return math.nan
+    at = np.arange(len(levels))
+    return float(np.std(levels - np.polyval(np.polyfit(at, levels, 1), at)))
 
 
 def _louder_db(folder: Path, events: list[dict]) -> float | None:
@@ -209,15 +238,13 @@ def _verdict(phone: dict, mac: dict, louder: float | None) -> str:
         return "unclear"
     limit = max(SEEN_DB, 3.0 * phone["scatter_db"], 3.0 * mac["scatter_db"])
     at_phone, at_mac = _worst(phone), _worst(mac)
-    if limit > FINE_DB:
-        return "unclear"
     if abs(at_phone) > limit and abs(at_mac) > limit:
         return "speakers" if abs(at_phone - at_mac) <= limit else "several"
     if abs(at_phone) > limit:
         return "phone"
     if abs(at_mac) > limit:
         return "mac"
-    return "steady" if louder is not None and louder >= ENOUGH_LOUDER_DB else "unclear"
+    return "steady" if limit <= FINE_DB and louder is not None and louder >= ENOUGH_LOUDER_DB else "unclear"
 
 
 # Ears
