@@ -78,7 +78,11 @@ python -m pytest
 tools/lint.sh
 ```
 
-## Cancel at both ears (not yet tried on hardware)
+## Cancel at both ears
+
+On hardware, only a tone the Mac played itself has been cancelled this way
+([results](experiments/2026-12-24_20-05_first_cancelling_run.md)). What to reach next is in the
+[roadmap](roadmap.md).
 
 Read the notice at the top of [first-test.md](first-test.md) before playing this through real speakers.
 
@@ -100,7 +104,7 @@ anti-tone may stop for a second or two and come back: it is checking the speaker
 anti-tones are off, the speakers no longer sound as they did when calibrating, and they stay off:
 run it again from the start.
 
-Start with a low volume. The checks have only been tried in simulation, and they do not notice
+Start with a low volume. Most of the checks have only been tried in simulation, and they do not notice
 that your head or the noise has moved. If it gets louder at your ears, press Ctrl-C. What can still go wrong is
 in [ADR 0007](adrs/0007-aim-with-the-mac-microphone.md#when-the-speakers-come-to-sound-different).
 

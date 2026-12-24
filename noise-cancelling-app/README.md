@@ -52,11 +52,14 @@ and the decision records [0002](docs/adrs/0002-phasor-controller.md) and
 [0003](docs/adrs/0003-several-unknown-tones.md). Hardware results from before 2026-12-21 are not
 valid: the tone generator restarted the phase at every audio block.
 
-### At the ears: simulation only
+### At the ears
 
 Holding the phone at each ear once, then cancelling with the MacBook's own microphone and both
-speakers, is written as a guided, recorded run. None of it has been tried on hardware; read the
-[notice](docs/first-test.md) before playing it through real speakers.
+speakers, is a guided, recorded run. On hardware it has been tried with one easy noise only: an 800 Hz tone
+the Mac played itself [dropped 12.8 dB at the left ear and 16.7 dB at the
+right](docs/experiments/2026-12-24_20-05_first_cancelling_run.md), one run, head still. A noise in the room,
+and following a moving head, have not been tried. Read the [notice](docs/first-test.md) before playing it
+through real speakers. The figures below are simulated.
 
 | In the made-up room | Reduction at the ears |
 | --- | --- |
@@ -125,6 +128,8 @@ python -m pytest
 On Linux, install PortAudio and Tk first (`apt install libportaudio2 python3-tk`).
 
 ## Where it goes next
+
+The milestones, with proposed pass marks, are in the [roadmap](docs/roadmap.md).
 
 - [Cancel at both ears](docs/paths/both-ears.md): what one speaker can do, what two can do, and
   how to aim at the ears. In simulation, holding the phone at each ear once is what works.

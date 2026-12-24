@@ -1,6 +1,7 @@
 # Path: cancel at both ears from the MacBook
 
-Status: simulated, and written as a session that has not been tried on hardware. Figures are from
+Status: simulated, and tried on hardware with [one easy tone](../experiments/2026-12-24_20-05_first_cancelling_run.md),
+not yet with a noise in the room. Figures are from
 [the ear simulation](../experiments/2026-12-23_05-05_simulated_ears.md) unless said, not from hardware.
 
 ## Can one speaker cancel at both ears?
@@ -69,8 +70,8 @@ It needs **one source that stays put**. In the simulation, moving it 50 cm leave
 | 1. Simulate the ears for each way of aiming | no | done |
 | 2. Simulate working out the ears' sound from fixed microphones | no | done: measuring this noise at the ears passes 10 dB at 200 Hz |
 | 3. The measuring steps and a controller for two speakers and two ears, in the simulator | no | done: 15 dB at 200 Hz against the simulated 17 dB |
-| 4. Separate left and right output, MacBook microphone input, wired into a session | to confirm | written (`scripts/run_ears.py`); on the Mac, each channel's path is measured apart |
-| 5. Phone held at each ear in turn, anti-noise on and off | yes | reduction measured at both ears |
+| 4. Separate left and right output, MacBook microphone input, wired into a session | to confirm | done: [run on the Mac](../experiments/2026-12-24_20-05_first_cancelling_run.md) |
+| 5. Phone held at each ear in turn, anti-noise on and off | yes | reduction measured at both ears, so far for a tone the Mac played itself |
 
 Step 5 with today's canceller is also the quickest check on this whole page. Run it with
 [the guided first test](../first-test.md), which saves the sound and readings.

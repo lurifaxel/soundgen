@@ -1,0 +1,24 @@
+# Roadmap
+
+The milestones toward the [goal](../README.md#goal), in order. **The pass marks are proposed, not yet agreed.**
+
+| Milestone | Pass mark (proposed) | State |
+| --- | --- | --- |
+| 0. A tone the Mac plays itself, head still | quieter at both ears | Done once: [12.8 and 16.7 dB](experiments/2026-12-24_20-05_first_cancelling_run.md) |
+| 1. One real room noise, head still | 6 dB quieter at both ears, twice in a row | next |
+| 2. Fine-tune at the ear | 3 dB better than without it, and never louder | |
+| 3. Several tones at once, like a fan | 6 dB on each | |
+| 4. Camera accuracy check | within 3 cm of a [ruler](experiments/2026-12-23_07-35_ruler_check.md) | |
+| 5. Follow your head, with filters stored for several head positions | for a 5 cm move, 3 dB better than without the camera | |
+| 6. Reuse the calibration and stored noises after a restart | within 3 dB of a fresh calibration | |
+| 7. You just sit and listen | you can hear when it is on | |
+| Later: quick mode for new low hums, phone near your head | to be set after a simulation | |
+
+A reduction is measured at each ear, anti-tones on against off. The camera check makes no sound and needs
+no noise, so it can be done at any time before milestone 5.
+
+Camera aiming [adds little at 100 Hz and below](paths/ear-tracking.md#how-exact-it-must-be), so test
+milestone 5 with a higher noise, such as 200 to 500 Hz.
+
+The steps within each path are in [cancel at both ears](paths/both-ears.md#steps) and
+[follow the ears by video](paths/ear-tracking.md#steps).

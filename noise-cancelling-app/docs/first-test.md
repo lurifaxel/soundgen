@@ -1,7 +1,9 @@
 # The first test on the Mac
 
 One guided run that tries cancelling at both ears and saves what is needed to work on it
-afterwards without the hardware. About ten minutes. Not yet tried on hardware.
+afterwards without the hardware. About ten minutes. On hardware it has run with a tone the Mac played itself
+([results](experiments/2026-12-24_20-05_first_cancelling_run.md)); a noise in the room and `--positions` are
+untried.
 
 > **Before playing through real speakers.** Start with a quiet noise and a low volume, keep your
 > hand near the volume key, and press Ctrl-C if it gets louder. This holds for

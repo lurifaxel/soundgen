@@ -2,7 +2,7 @@
 
 The phone is held at each ear once while the noise plays. After that the MacBook microphone
 follows the noise and the phone can be put away. See docs/adrs/0007-aim-with-the-mac-microphone.md.
-Not yet tried on hardware.
+On hardware, tried only with a tone the Mac played itself.
 """
 
 from __future__ import annotations

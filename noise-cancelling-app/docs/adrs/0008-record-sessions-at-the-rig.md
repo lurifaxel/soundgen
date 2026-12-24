@@ -1,6 +1,6 @@
 # 0008: Record a session where it touches the hardware
 
-Status: accepted, not yet tried on hardware. Date: 2026-12-23. Extends [0007](0007-aim-with-the-mac-microphone.md).
+Status: accepted, [first tried on hardware](../experiments/2026-12-24_20-05_first_cancelling_run.md) 2026-12-24. Date: 2026-12-23. Extends [0007](0007-aim-with-the-mac-microphone.md).
 
 ## Context
 

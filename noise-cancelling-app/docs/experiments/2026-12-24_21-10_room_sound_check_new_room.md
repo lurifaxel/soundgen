@@ -84,4 +84,4 @@ The app can lock on to 100 Hz here.
 
 ## Notes
 Without the phone's recording it is not known whether the hum is sound or electrical noise in the Mac. An
-earlier simulation suggests only 1 to 6 dB of reduction around this pitch.
+earlier simulation, with no note of its own, suggested only 1 to 6 dB of reduction around this pitch.

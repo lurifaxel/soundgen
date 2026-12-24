@@ -1,6 +1,6 @@
 # 0007: Aim at the ears, listening with the MacBook microphone
 
-Status: accepted, not yet tried on hardware. Date: 2026-12-23. Extends [0006](0006-simulate-the-ears.md).
+Status: accepted, [first tried on hardware](../experiments/2026-12-24_20-05_first_cancelling_run.md) 2026-12-24. Date: 2026-12-23. Extends [0006](0006-simulate-the-ears.md).
 
 ## Context
 
