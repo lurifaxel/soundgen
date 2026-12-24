@@ -11,6 +11,8 @@ Use `docs/runbook.md` as the source of truth for milestones, prerequisites, and 
 - Reduce runtime, supervision, and token cost when possible.
 - Improve noisy manual procedures instead of working around them.
 - Verify code changes with the relevant test suite and `tools/lint.sh` before completion.
+  `python -m pytest` runs 4 tests at a time (`pytest.ini`; needs `requirements-dev.txt`). CI is off, so
+  these local runs are the only check.
 - Write outline first: a file opens with what it does and its main function; details follow.
 - Put code in the folder of the step it serves; see `docs/architecture.md`.
 - Nothing may import from `archive/`.
