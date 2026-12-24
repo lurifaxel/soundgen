@@ -102,23 +102,22 @@ class Session:
                 return value
             self.log.event("problem", step=name, problem=problem)
             failures += 1
-            if not self._go_on(name, problem, failures, value is not None):
+            if self._go_on_anyway(name, problem, value, failures):
                 return value
 
-    def _go_on(self, name: str, problem: str, failures: int, usable: bool) -> bool:
-        """True to try the step again, False to go on with what it gave. Raises `Stopped` to end the run."""
-        keep = usable and failures >= MAX_FAILURES
+    def _go_on_anyway(self, name: str, problem: str, value: object, failures: int) -> bool:
+        """Ask what to do about a failed step: True to go on with what it gave, False to try again."""
         if failures >= MAX_FAILURES:
-            question = (f"Problem with {name}: {problem}\nIt has failed {failures} times, so more tries are unlikely "
-                        "to help. Type c to go on anyway, or press Enter to stop.")
-            if keep and self.prompt(question) == "c":
-                return False
+            if value is not None and self.prompt(
+                    f"Problem with {name}: {problem}\nIt has failed {failures} times, so more tries are unlikely "
+                    "to help. Type c to go on anyway, or press Enter to stop.") == "c":
+                return True
             raise Stopped(f"{name} failed {failures} times: {problem}")
-        offer = ", c to go on anyway" if usable else ""
-        answer = self.prompt(f"Problem with {name}: {problem}\nPress Enter to try again{offer}, or q to stop.")
+        keep = "" if value is None else ", c to go on anyway"
+        answer = self.prompt(f"Problem with {name}: {problem}\nPress Enter to try again{keep}, or q to stop.")
         if answer == "q":
             raise Stopped(name)
-        return not (answer == "c" and usable)
+        return answer == "c" and value is not None
 
 
 def _try(action: Callable[[], object], check: Callable[[object], str] | None) -> tuple[object, str]:
@@ -167,8 +166,11 @@ def _steps(session: Session, report: dict) -> None:
     followers = start_following(args, rig, references, seated)
     report["spill"] = session.attempt("the distortion test", lambda: back_off_if_distorting(rig, followers))
     aimed = [f.aim for f in followers]
-    again = RunawayGuard(rig, _reaiming(session, positions))
+    head = _reaiming(session, positions)
+    again = RunawayGuard(rig, head)
     follow(rig, followers, args.hold_sec, again)
+    if isinstance(head, HeadAim):
+        head.holding = True  # from here the phone is at an ear, in front of the face
     report["ears"] = [_check_ear(session, followers, side, again) for side in SIDES]
     report["head_moved_check_m"] = session.head_moved("after the check")
     if len(positions) > 1:
@@ -193,6 +195,7 @@ def _calibrate(session: Session, report: dict, noise: np.ndarray) -> tuple[list,
         try:
             session.rig.watch()
             references = _test_speakers(session, report, noise)
+            _find_face(session)
             return references, *_measure_places(session, references, noise)
         except Spoiled as problem:
             session.rig.play(np.zeros((len(session.rig.frequencies), 2), dtype=complex))
@@ -202,6 +205,13 @@ def _calibrate(session: Session, report: dict, noise: np.ndarray) -> tuple[list,
                 raise Stopped(str(problem)) from problem
             session.tell(f"{problem}. What was measured no longer holds, so the speaker test and ear holds start "
                          "again. Leave the volume keys alone and close other busy programs.")
+
+
+def _find_face(session: Session) -> None:
+    """Better to hear of a camera that cannot see you now than after all the holds."""
+    if session.positions > 1 and session.has_camera():
+        session.attempt("the camera", session.offset, lambda seen: "" if seen is not None else
+                        "the camera cannot see your face. Face the screen with light on your face, then keep still")
 
 
 def _test_speakers(session: Session, report: dict, noise: np.ndarray) -> list:

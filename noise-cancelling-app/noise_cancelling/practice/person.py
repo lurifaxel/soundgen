@@ -5,9 +5,13 @@ What they would see on the screen is kept, with the time of each line.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+import numpy as np
+
+from noise_cancelling.first_run.rehearsal import WAYS
 from noise_cancelling.practice.phone_app import PhoneApp
 from noise_cancelling.practice.world import World
 
@@ -65,6 +69,12 @@ class Person:
                 return "", PRESS_SEC
             can_go_on = "c to go on anyway" in prompt and not self.quits
             return ("c" if can_go_on else "q"), PRESS_SEC
+        asked = re.search(r"Move your head about (\d+) cm (" + "|".join(WAYS) + ")", prompt)
+        if asked:
+            self.world.head = int(asked[1]) / 100.0 * np.array(WAYS[asked[2]], dtype=float)
+            return "", MOVE_SEC
+        if "sit as before" in prompt.lower() or "Sit as before" in prompt:
+            self.world.head = np.zeros(3)
         for side in ("LEFT", "RIGHT"):
             if f"at your {side} ear" in prompt:
                 self.world.phone_at = side.lower()
