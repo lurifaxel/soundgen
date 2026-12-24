@@ -29,6 +29,7 @@ from noise_cancelling.play.mac_audio import SAMPLE_RATE
 from noise_cancelling.play.players import ToneSet
 from noise_cancelling.play.test_noise import TestNoise
 from noise_cancelling.see.debug_view import DebugView, sound_levels
+from noise_cancelling.testbed.mac_audio import lower_output_volume
 
 QUESTIONS = ("Roughly where is the noise speaker (Enter to skip)?",
              "Anything else worth noting about the desk or room (Enter to skip)?")
@@ -122,6 +123,7 @@ def _hardware(args, settings, log: SessionLog, closing: contextlib.ExitStack):
     mac = RecordingMacAudio(ToneSet(SAMPLE_RATE, settings.max_tones), log)
     closing.callback(mac.close)
     anti = resolve_output_device(settings.speakers, role="anti")[0]
+    lower_output_volume(settings.max_volume)
     stream = mac.open(resolve_input_device(settings.microphone), anti)
     closing.callback(stream.close)
     closing.callback(stream.stop)

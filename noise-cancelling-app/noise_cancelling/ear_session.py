@@ -36,6 +36,7 @@ from noise_cancelling.solve.ear_aim import (
 )
 from noise_cancelling.solve.ear_follow import RIPPLE, EarFollower
 from noise_cancelling.solve.spill import spill_shares
+from noise_cancelling.testbed.mac_audio import lower_output_volume
 
 # The MacBook hears its own speakers at once, so it switches and corrects quickly. A short wait
 # lets a changed test tone's echoes settle; a correction changes the sound only a little.
@@ -318,6 +319,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--probe-amplitude", type=float, default=0.02, help="level of each test tone")
     parser.add_argument("--max-anti-amplitude", type=float, default=0.06,
                         help="per tone; the MacBook speakers seem to compress above this")
+    parser.add_argument("--max-volume", type=int, default=40, choices=range(101), metavar="0-100",
+                        help="the Mac's volume is turned down to this before anything plays")
     parser.add_argument("--window-sec", type=float, default=0.4, help="length of each MacBook test reading")
     parser.add_argument("--listen-sec", type=float, default=3.0, help="used to find the tone")
     parser.add_argument("--hold-sec", type=float, default=30.0, help="how long to cancel, before and after the check")
@@ -334,6 +337,7 @@ def main(argv: list[str] | None = None) -> None:
     """Set up the audio, run the steps, and always leave a report."""
     args = parse_args(argv)
     mac = MacAudio(ToneSet(SAMPLE_RATE, args.max_tones))
+    lower_output_volume(args.max_volume)
     stream = mac.open(resolve_input_device(args.microphone), resolve_output_device(args.speakers, role="anti")[0])
     report: dict = {"config": {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()}}
     try:
