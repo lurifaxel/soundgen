@@ -53,26 +53,31 @@ silences it everywhere.
 ## Following your head
 
 ```bash
-python scripts/first_run.py --source-wav hum.wav --positions 5
+python scripts/first_run.py --source-wav hum.wav --positions 4
 ```
 
-After the two ear holds it asks you to move your head about 8 cm right, left, towards the screen and
-away from it, and hold the phone at each ear again there: ten holds in all. While cancelling, the
-camera then keeps the aim on your head. At the end you move 5 cm to the right and it measures each
-ear twice: re-aimed, and with the aim left as it was. Do a run with one position first.
+It asks you to move your head about 8 cm right, left, towards the screen and away from where you
+started, and hold the phone at each ear there: eight holds. While cancelling, the camera then keeps
+the aim on your head. At the end you move 5 cm to the right and it measures each ear twice:
+re-aimed, and with the aim left as it was. Leave `--mac-tone` and `--no-camera` out. Do a run with one
+position first.
 
-What to expect, from the model with errors in the readings and positions, 200 to 300 Hz:
+The anti-tones go off by themselves, and say why, when the camera has not seen your face for about
+3 s, or your head is more than 3 cm outside the places measured. They come back when it sees you there
+again. Far from the measured places they could be louder than nothing, and the app cannot hear that.
+This does not cover a camera that reports the wrong place: if it gets louder, press Ctrl-C.
 
-| Head moved | Aim left as it was | Re-aimed, 3 positions | Re-aimed, 5 positions |
-| --- | --- | --- | --- |
-| 5 cm | 10 to 12 dB | 10 to 13 dB | 14 to 16 dB |
-| 10 cm | 7 to 9 dB | 7 to 10 dB | 11 to 13 dB |
+What to expect in simulation with a camera 1.5 cm off, median room, 200 to 500 Hz:
 
-The head moves only need to be rough: the camera records where you actually went, so long as it
-can see your face.
+| Head moved | Aim left as it was | Re-aimed, 4 positions |
+| --- | --- | --- |
+| 5 cm | 8 to 13 dB | 13 to 18 dB |
+| 10 cm | 4 to 10 dB | 9 to 14 dB |
 
-Three positions only help with sideways movement, so measure five
-([why](experiments/2026-12-23_08-20_reaiming_in_the_guided_run.md)).
+Fewer positions lose 2 to 3 dB
+([why](experiments/2026-12-24_22-55_fewer_holds_for_following_the_head.md)). At 800 Hz and above, a
+10 cm move leaves little, and in some rooms it gets louder than with no anti-tone. The head moves only
+need to be rough: the camera records where you went. This has not run on hardware.
 
 If the anti-tones run away, everything is silenced and the run stops: something on the desk or in
 the sound settings changed, or the noise got louder. It also warns if the speakers do not scale
@@ -108,7 +113,7 @@ In this order, because each depends on the ones before. Stop and fix at the firs
 | 3 | Do the speakers stay the same when played louder, and over the run? | `speaker_level_change`, `speaker_change` |
 | 4 | How steady are the noise and the readings? | `mac_scatter`, `noise_change`, each ear's `misfit` |
 | 5 | How much quieter is each ear, head still? | `ears`, and `command_share_of_limit` (1 means the speaker cap held it back) |
-| 6 | Does re-aiming help when the head moves? | a second run with `--positions 5`: `ears_moved` |
+| 6 | Does re-aiming help when the head moves? | a second run with `--positions 4`: `ears_moved` |
 
 Keep every session folder, also from runs that stopped. They are what the next round of work
 without hardware starts from.

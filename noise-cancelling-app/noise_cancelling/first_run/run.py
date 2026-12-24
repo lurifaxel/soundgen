@@ -217,7 +217,7 @@ def parse_args(argv: list[str] | None = None) -> tuple[argparse.Namespace, list[
     parser.add_argument("--rehearse", action="store_true", help="use a made-up room instead of the hardware")
     parser.add_argument("--fault", action="append", default=[], choices=FAULTS, help="rehearse something going wrong")
     parser.add_argument("--sessions", type=Path, default=SESSIONS)
-    parser.add_argument("--positions", type=int, default=1, choices=(1, 3, 5),
+    parser.add_argument("--positions", type=int, default=1, choices=(1, 3, 4, 5),
                         help="head positions to measure; more than one re-aims as you move (needs the camera)")
     parser.add_argument("--no-camera", action="store_true")
     parser.add_argument("--camera", type=int, default=0)
