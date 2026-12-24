@@ -61,7 +61,7 @@ by about 2 cm in the median frame, with or without calibration.
 
 ```bash
 pip install -r requirements-camera.txt
-python -m noise_cancelling.see.track 0 --lid-deg 110 --distance-cm 65    # live camera, positions only
+python -m noise_cancelling.see.track 0    # live camera, positions only
 ```
 
 ## With only a phone measurement, one position is not enough
@@ -80,11 +80,17 @@ On the Mac, with a ruler, about five minutes:
 
 ```bash
 pip install -r requirements-camera.txt
-python -m noise_cancelling.see.ruler_check --lid-deg 110
+python -m noise_cancelling.see.ruler_check
 ```
 
 It asks you to slide the Mac 10 cm each way on the desk while your head stays still, and reports
-how far off the camera was. Public
+how far off the camera was.
+
+Nothing has to be measured first. A wrong lid angle tilts what the camera reports, and an unknown
+face size stretches it, but the guided run measures the ears and follows the head with the same
+camera, so both cancel. The check works both out from the slides and reports them.
+
+Public
 footage with known head positions, such as the
 [UPNA database](https://www.unavarra.es/gi4e/databases/hpdb), is for non-commercial research only and
 sits behind a download form, so none has been used.
@@ -94,7 +100,7 @@ sits behind a download form, so none has been used.
 1. How far off is it on a real face? The camera cannot see the ears reliably, so they are placed
    behind the face from typical head measures, which nobody has checked against this user. Glasses,
    hair, beards and poor light are untried. So are the MacBook camera's field of view, its place
-   above the speakers, and reading the lid angle.
+   above the speakers.
 2. How quickly must the aim follow? The canceller now needs about a second per correction.
 3. How is the speakers' sound at a new ear position predicted in a room with echoes?
 

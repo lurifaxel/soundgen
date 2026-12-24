@@ -1,6 +1,6 @@
 """Check the camera against a ruler: keep your head still, slide the Mac a known distance, compare.
 
-    python -m noise_cancelling.see.ruler_check --lid-deg 110
+    python -m noise_cancelling.see.ruler_check
 
 Judging how far your own head moved is guesswork, so the Mac moves instead. To the camera that is
 the same thing, and a distance on the desk is easy to measure.
@@ -8,14 +8,20 @@ the same thing, and a distance on the desk is easy to measure.
 Before you start, put a long strip of tape on the desk along the Mac's front edge, and mark it
 10 cm to each side of the Mac's left corner. Mark 10 cm towards you and 10 cm away from you too.
 Slide the Mac by its base, keep its front edge parallel to the tape so that it does not turn, and
-do not touch the lid. It prints how far the camera saw your ears move and how far off that is, and
-saves only those numbers in `runs/ruler/`.
+do not touch the lid.
+
+Nothing about the Mac or the person has to be measured first. The slides towards and away from you
+are level, so they show how the camera is tilted (how far the lid is open), and all the slides show
+how large the camera takes your movements to be. Neither needs to be right for the guided run to
+follow your head, as long as they stay the same within a run; how much is left over after allowing
+for both is what counts. It saves only these numbers, in `runs/ruler/`.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import math
 from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 
@@ -64,13 +70,15 @@ def main() -> None:
 
     try:
         results = check(lambda: look(frames(), viewer))
+        tilt_deg, size = fit_tilt_and_size(results)
     finally:
         finder.close()
         video.release()
     path = APP_ROOT / "runs" / "ruler" / f"{datetime.now(UTC):%Y%m%d-%H%M%S}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     setup = {"camera": args.camera, "frame": size, "hfov_deg": args.hfov_deg, "lid_deg": args.lid_deg}
-    path.write_text(json.dumps({**setup, "steps": results}, indent=2))
+    found = {"lid_seen_deg": round(args.lid_deg + tilt_deg, 1), "size_seen": round(size, 3)}
+    path.write_text(json.dumps({**setup, **found, "steps": results}, indent=2))
     print("report:", path)
 
 
@@ -88,10 +96,35 @@ def check(look_now: Callable[[], np.ndarray], ask: Callable[[str], object] = inp
         tell(f"  camera saw {_words(moved)}; off by {off_cm:.1f} cm")
         results.append({"asked": words, "asked_m": list(wanted), "seen_m": np.round(moved, 4).tolist(),
                         "off_cm": round(off_cm, 1)})
+    tilt_deg, size = fit_tilt_and_size(results)
+    worst = 0.0
+    for result in results:
+        left_over = np.array(result["seen_m"]) - size * _tilted(result["asked_m"], tilt_deg)
+        result["fitted_off_cm"] = round(float(np.linalg.norm(left_over)) / size * 100.0, 1)
+        worst = max(worst, result["fitted_off_cm"])
+    tell(f"The camera is tilted {tilt_deg:+.0f} degrees from what was assumed and sees moves at {size:.0%} of their "
+         f"size. Allowing for both, it is off by at most {worst:.1f} cm.")
     if results[-1]["off_cm"] > HELD_STILL_CM:  # the last step is back at the start
         tell("The Mac is back where it started but the camera does not see you there, so your head moved "
              "(or the Mac turned). Run the check again.")
     return results
+
+
+def fit_tilt_and_size(results: list[dict]) -> tuple[float, float]:
+    """The tilt about the left-right axis, and the factor on every distance, that best explain what was seen."""
+    asked = np.array([result["asked_m"] for result in results])
+    seen = np.array([result["seen_m"] for result in results])
+    towards = asked[:, 1]
+    tilt_deg = math.degrees(math.atan2(float(seen[:, 2] @ towards), float(seen[:, 1] @ towards)))
+    turned = np.array([_tilted(step, tilt_deg) for step in asked])
+    return tilt_deg, float(np.sum(seen * turned) / np.sum(turned**2))
+
+
+def _tilted(movement: list[float] | np.ndarray, tilt_deg: float) -> np.ndarray:
+    """A movement as a camera tilted by `tilt_deg` reports it: forward turns partly into up."""
+    x, y, z = movement
+    angle = math.radians(tilt_deg)
+    return np.array([x, y * math.cos(angle) - z * math.sin(angle), y * math.sin(angle) + z * math.cos(angle)])
 
 
 def look(points: Iterable[np.ndarray | None], viewer: Viewer) -> np.ndarray:
