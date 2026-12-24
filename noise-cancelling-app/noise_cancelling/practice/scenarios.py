@@ -55,6 +55,16 @@ def phone_back(side: str, speakers: complex = 0.6 + 0.4j, noise: complex = 1.1 -
     return phone_moves(side, 1 / speakers, 1 / noise)
 
 
+def faint_right(factor: float):
+    """The right ear's first reading tonight came out fainter and unsteadier than the desk alone explains."""
+
+    def change(world, phone):
+        world.gain["right"] *= factor
+        world.unsteady = 0.1 if factor < 1 else 0.03
+
+    return change
+
+
 def lock(world, phone):
     phone.locked = True
 
