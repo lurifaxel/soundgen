@@ -175,6 +175,7 @@ class _DeskPhone(RecordingPhone):
         self.count += 1
         self.wanted = f"{self.log.folder.name}-{self.count:03d}"
         self.pending, self.since = True, self.desk.now
+        self.asked_sec = self.recording_sec  # the app is told the length when asked, as here
 
     def tone_bank(self) -> dict:
         self.desk.wait(0.08)
@@ -195,7 +196,7 @@ class _DeskPhone(RecordingPhone):
         if not self.pending:
             return
         self.pending = False
-        end = self.since + int(self.recording_sec * SAMPLE_RATE)
+        end = self.since + int(self.asked_sec * SAMPLE_RATE)
         self.desk.wait(max(end - self.desk.now, 0) / SAMPLE_RATE)
         folder = self.log.folder / "phone"
         folder.mkdir(exist_ok=True)

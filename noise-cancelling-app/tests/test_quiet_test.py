@@ -9,6 +9,7 @@ import fake_desk
 import numpy as np
 import pytest
 from fake_desk import Desk, FakePhone, SoundDevices
+from scipy.io import wavfile
 
 from noise_cancelling.first_run.session_log import read_events
 from noise_cancelling.phone.server.app import PhoneNoiseLabServer
@@ -46,6 +47,8 @@ def test_a_good_desk_passes_and_its_folder_gives_the_same_results_again(tmp_path
     assert report["gain"]["verdict"] == "steady"
     again = analyse(folder)
     assert in_words(again) == in_words(report)
+    seconds = [len(wavfile.read(file)[1]) / 48_000 for file in sorted((folder / "phone").glob("*.wav"))]
+    assert seconds == [4.0, 4.0, 4.0, 10.0, 10.0]  # as long as the phone app would be asked for
     left, right = (np.abs(again["ears"][side]["paths"]) for side in ("left", "right"))
     assert again["ears"]["left"]["misfit"] < 0.05
     assert np.median(left[:, 0] / left[:, 1]) > 1.2 and np.median(right[:, 1] / right[:, 0]) > 1.2  # nearer is louder
