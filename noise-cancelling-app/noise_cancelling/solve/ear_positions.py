@@ -8,15 +8,22 @@ those measurements according to how far the camera says the head has moved (`see
 Positions are `moved` from the first one, in metres: x to the right, y towards the screen, z up.
 Along each direction the blend follows a straight line through the measurements, and it never
 reaches past the outermost ones. A direction in which nothing was measured is ignored.
+
+`HeadAim` does this while cancelling, and falls silent where the measurements say nothing: the app
+cannot hear the ears, and far from where they were measured the anti-tones can be louder than none.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
 
 from noise_cancelling.solve.ear_aim import EarResponse, aim
+
+OUTSIDE_M = 0.03  # how far past the outermost measured positions the head may be, sideways or forward
+UNSEEN_CORRECTIONS = 5  # without the camera seeing the face for this many, about 3 s, it falls silent
 
 
 @dataclass(frozen=True)
@@ -65,3 +72,47 @@ def reaim(followers: list, positions: list[MeasuredPosition], moved: np.ndarray)
     limit = followers[0].limit
     for follower, wanted in zip(followers, aim_for(positions, moved, noise, limit), strict=True):
         follower.aim = wanted
+
+
+class HeadAim:
+    """What `ear_session.follow` calls after each correction to keep the aim on the head.
+
+    `offset` says which way the head has moved, or None while the camera cannot tell; `tell`
+    gets a line when the anti-tones are turned off for the head's sake, and when they come back.
+    """
+
+    def __init__(self, positions: list[MeasuredPosition], offset: Callable[[], np.ndarray | None],
+                 tell: Callable[[str], object] = print) -> None:
+        self.positions, self.offset, self.tell = positions, offset, tell
+        self.unseen = 0
+        self.quiet = ""  # why the anti-tones are off, if they are
+
+    def __call__(self, followers: list) -> None:
+        moved = self.offset()
+        self.unseen = self.unseen + 1 if moved is None else 0
+        if moved is None:
+            if self.unseen >= UNSEEN_CORRECTIONS:
+                self._hush(followers, "the camera cannot see your face")
+            elif self.quiet:
+                self._hush(followers, self.quiet)
+        elif outside(self.positions, moved) > OUTSIDE_M:
+            self._hush(followers, "your head is outside where the ears were measured")
+        else:
+            if self.quiet:
+                self.tell("the anti-tones are on again")
+                self.quiet = ""
+            reaim(followers, self.positions, moved)
+
+    def _hush(self, followers: list, why: str) -> None:
+        if why != self.quiet:
+            self.tell(f"anti-tones off for now: {why}")
+            self.quiet = why
+        for follower in followers:
+            follower.aim = np.zeros(2, dtype=complex)
+
+
+def outside(positions: list[MeasuredPosition], moved: np.ndarray) -> float:
+    """How far the head is past the measured positions, seen from above, in metres."""
+    offsets = np.array([p.offset for p in positions])[:, :2]
+    flat = np.asarray(moved)[:2]
+    return float(np.linalg.norm(flat - np.clip(flat, offsets.min(axis=0), offsets.max(axis=0))))
