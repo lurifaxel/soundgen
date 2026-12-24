@@ -332,7 +332,8 @@ def _alike(one: list, other: list) -> bool:
     Only the speakers are compared. A low hum sounds nearly the same at both ears and is far
     bigger than the test tones, so with it in the comparison two different ears look alike.
     """
-    first, second = (np.concatenate([e.paths for e in ear]) for ear in (one, other))
+    # A turn of the phone's clock between the holds turns noise and speakers alike, so take it out.
+    first, second = (np.concatenate([e.paths * np.exp(-1j * np.angle(e.noise)) for e in ear]) for ear in (one, other))
     return float(np.linalg.norm(first - second) / max(np.linalg.norm(second), 1e-12)) < 0.2
 
 
