@@ -204,9 +204,12 @@ def _share_undone(phone: dict, louder: float | None) -> float | None:
 
 def _verdict(phone: dict, mac: dict, louder: float | None) -> str:
     """Whose gain changed: both microphones hear the same speakers."""
+    needed = [change[k] for change in (phone, mac) for k in ("soon_db", "held_db", "just_after_db", "scatter_db")]
+    if not np.all(np.isfinite(needed)):  # some part was not read, and the slow part matters most
+        return "unclear"
     limit = max(SEEN_DB, 3.0 * phone["scatter_db"], 3.0 * mac["scatter_db"])
     at_phone, at_mac = _worst(phone), _worst(mac)
-    if not limit <= FINE_DB or not math.isfinite(at_phone + at_mac):  # also when nothing could be read
+    if limit > FINE_DB:
         return "unclear"
     if abs(at_phone) > limit and abs(at_mac) > limit:
         return "speakers" if abs(at_phone - at_mac) <= limit else "several"

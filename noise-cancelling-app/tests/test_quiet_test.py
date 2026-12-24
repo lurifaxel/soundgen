@@ -16,7 +16,7 @@ from noise_cancelling.phone.server.handler import PhoneNoiseLabHandler
 from noise_cancelling.phone.server.state import PhoneNoiseLabState
 from noise_cancelling.play import devices, mac_audio
 from noise_cancelling.quiet_test import made_up_desk
-from noise_cancelling.quiet_test.analyse import analyse
+from noise_cancelling.quiet_test.analyse import _verdict, analyse
 from noise_cancelling.quiet_test.made_up_desk import PLACES
 from noise_cancelling.quiet_test.results import in_words
 from noise_cancelling.quiet_test.run import main
@@ -87,6 +87,15 @@ def test_a_slow_upload_does_not_blur_the_gain(tmp_path, monkeypatch):
     _, report, _ = rehearse(tmp_path)
 
     assert report["gain"]["verdict"] == "steady"
+
+
+def test_a_phone_that_goes_quiet_halfway_is_not_called_steady():
+    fine = {"soon_db": 0.0, "held_db": 0.0, "just_after_db": 0.0, "scatter_db": 0.01}
+
+    assert _verdict(fine, fine, 13.0) == "steady"
+    for missing in ("held_db", "just_after_db", "scatter_db"):
+        assert _verdict({**fine, missing: float("nan")}, fine, 13.0) == "unclear"
+        assert _verdict(fine, {**fine, missing: float("nan")}, 13.0) == "unclear"
 
 
 def test_speakers_that_hold_back_are_not_taken_for_the_phone(tmp_path):
