@@ -23,14 +23,21 @@ from noise_cancelling.ear_session import (
     hush,
     learn_ear,
     learn_speakers,
-    start_following,
     tune_in,
     warn_if_unsteady,
 )
-from noise_cancelling.first_run.checks import PATH_CHANGE, Runaway, RunawayGuard, louder_test, path_change
+from noise_cancelling.first_run.checks import (
+    PATH_CHANGE,
+    Runaway,
+    RunawayGuard,
+    Stopped,
+    louder_test,
+    path_change,
+)
 from noise_cancelling.first_run.recording import Spoiled
+from noise_cancelling.first_run.recover import Cancelling
 from noise_cancelling.first_run.session_log import SessionLog
-from noise_cancelling.solve.ear_positions import HeadAim, MeasuredPosition, ears_at
+from noise_cancelling.solve.ear_positions import HeadAim, MeasuredPosition
 
 AT_CAP = 0.94  # the follower stops at 0.95 of the cap, to leave room for its ripple: there it is held back
 SIDES = ("left", "right")
@@ -44,10 +51,6 @@ PLACES = (("about 8 cm to your right", (0.08, 0.0, 0.0)),
           ("about 8 cm towards the screen", (0.0, 0.08, 0.0)),
           ("about 8 cm away from the screen", (0.0, -0.08, 0.0)))
 CHECK_PLACE = ("about 5 cm to your right", (0.05, 0.0, 0.0))  # between measured places
-
-
-class Stopped(Exception):
-    """The user chose to stop."""
 
 
 @dataclass
@@ -134,7 +137,7 @@ def run_session(session: Session, report: dict) -> None:
         session.log.event("runaway", problem=str(problem))
         session.tell(str(problem))
         raise Stopped(str(problem)) from problem
-    except Spoiled as problem:  # while cancelling: calibrating again would be the whole run over
+    except Spoiled as problem:  # outside the steps that can mend it
         session.rig.play(np.zeros((len(session.rig.frequencies), 2), dtype=complex))
         session.tell(f"Stopped, and the anti-tones are off: {problem}. Run again.")
         raise Stopped(str(problem)) from problem
@@ -158,17 +161,37 @@ def _steps(session: Session, report: dict) -> None:
 
     session.prompt("Put the phone down, sit as before and press Enter to start cancelling. The anti-tones are "
                    f"quiet: what you should notice is the hum getting weaker, not a new sound. {KEEP_VOLUME}")
-    # With several positions, begin with what they say about the seat, which need not be one of them.
-    seated = ears_at(positions, np.zeros(3)) if len(positions) > 1 else positions[0].tones
-    followers = start_following(args, rig, references, seated)
-    report["spill"] = session.attempt("the distortion test", lambda: back_off_if_distorting(rig, followers))
-    aimed = [f.aim for f in followers]
-    again = RunawayGuard(rig, _reaiming(session, positions))
-    follow(rig, followers, args.hold_sec, again)
-    report["ears"] = [_check_ear(session, followers, side, again) for side in SIDES]
+    _cancel(session, report, noise, references, positions)
+
+
+def _cancel(session: Session, report: dict, noise: np.ndarray, references: list, positions: list) -> None:
+    """Cancel and check each ear. A stall or a volume change on the way is mended, and the step done again."""
+    args, rig = session.args, session.rig
+
+    def distortion_test(cancelling: Cancelling, followers: list) -> None:
+        report["spill"] = session.attempt("the distortion test", lambda: back_off_if_distorting(rig, followers))
+
+    cancelling = Cancelling(session, references, positions, lambda: _calibrate(session, report, noise),
+                            distortion_test)
+    report["recoveries"] = cancelling.recoveries
+
+    def guard() -> RunawayGuard:
+        return RunawayGuard(rig, _reaiming(session, cancelling.positions))
+
+    aimed = cancelling.run(lambda followers: [f.aim for f in followers])
+    cancelling.run(lambda followers: follow(rig, followers, args.hold_sec, guard()))
+    report["ears"] = [cancelling.run(lambda followers, side=side: _check_ear(session, followers, side, guard()))
+                      for side in SIDES]
     report["head_moved_check_m"] = session.head_moved("after the check")
     if len(positions) > 1:
-        report["ears_moved"] = _check_moved(session, followers, again, aimed)
+        report["ears_moved"] = cancelling.run(lambda followers: _check_moved(session, followers, guard(), aimed))
+    _finish(session, report, noise, cancelling)
+
+
+def _finish(session: Session, report: dict, noise: np.ndarray, cancelling: Cancelling) -> None:
+    """Silence, and see whether the desk is still as it was."""
+    args, rig = session.args, session.rig
+    followers = cancelling.run(lambda followers: followers)
     checks = report["ears"] + report.get("ears_moved", [])
     report["command_share_of_limit"] = max(check["command_share"] for check in checks)
     if report["command_share_of_limit"] >= AT_CAP:
@@ -176,11 +199,15 @@ def _steps(session: Session, report: dict) -> None:
                      "may be smaller than they could be. Turn the noise down and run again.")
     report["followers"] = [{"aim": f.aim, "held": f.held, "drift": f.drift} for f in followers]
     rig.play(np.zeros((len(followers), 2), dtype=complex))
-    report["speaker_change"] = path_change(references, learn_speakers(args, rig, len(frequencies)))
-    if report["speaker_change"] > PATH_CHANGE:
-        session.tell(f"warning: the speaker paths changed {report['speaker_change']:.0%} during the run, "
-                     "so something on the desk or in the sound settings changed")
-    report["noise_change"] = float(np.linalg.norm(_quiet_noise(session)[0]) / np.linalg.norm(noise)) - 1.0
+    try:
+        report["speaker_change"] = path_change(cancelling.references,
+                                               learn_speakers(args, rig, len(rig.frequencies)))
+        if report["speaker_change"] > PATH_CHANGE:
+            session.tell(f"warning: the speaker paths changed {report['speaker_change']:.0%} during the run, "
+                         "so something on the desk or in the sound settings changed")
+        report["noise_change"] = float(np.linalg.norm(_quiet_noise(session)[0]) / np.linalg.norm(noise)) - 1.0
+    except Spoiled as problem:  # the results are in: nothing left to mend
+        session.tell(f"{problem}, after the last check. The results above stand.")
 
 
 def _calibrate(session: Session, report: dict, noise: np.ndarray) -> tuple[list, list, list[MeasuredPosition]]:

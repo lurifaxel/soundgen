@@ -147,7 +147,7 @@ class World:
         period = 1.0 / measured.HUM_HZ
         for speaker, path in enumerate(self.paths(place)):
             transfer = 1j * path  # a command c plays as -jc, so the sound itself is turned a quarter
-            extra = (-cmath.phase(transfer) / (2 * math.pi * measured.HUM_HZ) - self.delay_sec) % period
+            extra = (-cmath.phase(transfer) / (2 * math.pi * measured.HUM_HZ) - measured.LOOP_DELAY_SEC) % period
             then = n - round((self.delay_sec + extra) * RATE)
             sound[then >= 0] += abs(path) * self.played[then[then >= 0] % RING, speaker]
         return sound
