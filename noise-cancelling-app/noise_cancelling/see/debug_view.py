@@ -16,14 +16,19 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import numpy as np
 
-from noise_cancelling.see.pose import Viewer, find_ears
+from noise_cancelling.see import face
+from noise_cancelling.see.pose import Viewer, find_ears, fit_pose
 from noise_cancelling.see.track import MAX_MISFIT_PX
 
 SHOWN_PER_SEC = 15  # plenty to look at, and leaves the computer for the face finding
 # The bars run from -90 to 0 dB below full scale.
 PAGE = b"""<!doctype html><meta charset=utf-8><title>What the system sees and hears</title>
 <body style="margin:0;background:#111;color:#eee;font:14px monospace">
-<table id=levels style="margin:8px"></table><img src="/stream" style="max-width:100%">
+<table id=levels style="margin:8px"></table>
+<p style="margin:8px">To check an ear, turn your head until you can see it: its yellow circle should
+sit on the ear opening. A thin grey circle is a guess at the ear the camera cannot see. Distance from the screen
+cannot be judged from the picture, and the cancelling only uses how the circles move.</p>
+<img src="/stream" style="max-width:100%">
 <script>
 async function show() {
   const levels = await (await fetch('/levels')).json();
@@ -33,7 +38,9 @@ async function show() {
 }
 setInterval(() => show().catch(() => {}), 250);
 </script>"""
-GOOD, BAD, EAR = (0, 220, 0), (0, 0, 255), (0, 220, 255)  # blue, green, red
+GOOD, BAD, EAR, UNSEEN = (0, 220, 0), (0, 0, 255), (0, 220, 255), (150, 150, 150)  # blue, green, red
+NO_FACE = "no face seen: keep all of it in the picture, not too close or turned"
+TURNED_AWAY = 0.25  # cosine between an ear's outward side and the way from the camera, above which it is hidden
 
 
 class DebugView:
@@ -87,7 +94,7 @@ def draw(frame: np.ndarray, pixels: np.ndarray | None, viewer: Viewer, moved: np
     import cv2
 
     picture = frame.copy()
-    lines, places = (["no face seen"], []) if pixels is None else _mark_face(picture, pixels, viewer)
+    lines, places = ([NO_FACE], []) if pixels is None else _mark_face(picture, pixels, viewer)
     if moved is not None:
         x, y, z = np.asarray(moved) * 100.0
         lines.append(f"moved since start: {x:+.1f} right, {y:+.1f} to screen, {z:+.1f} up (cm)")
@@ -126,19 +133,31 @@ def _mark_face(picture: np.ndarray, pixels: np.ndarray, viewer: Viewer) -> tuple
         cv2.circle(picture, (int(x), int(y)), 3, GOOD if fits else BAD, -1)
     both = np.array([ears.left, ears.right])
     places = viewer.camera.pixels(viewer.mount.to_camera(both))
-    for x, y in places:
-        cv2.circle(picture, (int(x), int(y)), 9, EAR, 2)
+    for (x, y), hidden in zip(places, hidden_ears(pixels, viewer), strict=True):
+        cv2.circle(picture, (int(x), int(y)), 9, UNSEEN if hidden else EAR, 1 if hidden else 2)
     lines = [f"{name}: {x:+.1f} right, {y:+.1f} to screen, {z:+.1f} up (cm)"
              for name, (x, y, z) in zip(("left ear ", "right ear"), both * 100.0, strict=True)]
     lines.append(f"fit: {ears.misfit_px:.1f} px" + ("" if fits else " (too poor, not used)"))
     return lines, places
 
 
+def hidden_ears(pixels: np.ndarray, viewer: Viewer) -> list[bool]:
+    """Whether the head is turned so that the left, and the right, ear face away from the camera."""
+    pose = fit_pose(pixels, viewer)
+    places = pose.apply(face.EARS * viewer.face_scale)
+    outward = np.array([pose.turn[:, 0], -pose.turn[:, 0]])  # face x points to the person's left
+    return [float(side @ place) / float(np.linalg.norm(place)) > TURNED_AWAY
+            for side, place in zip(outward, places, strict=True)]
+
+
 def _write(picture: np.ndarray, words: str, at: tuple[int, int]) -> None:
     import cv2
 
-    for colour, thickness in (((0, 0, 0), 4), ((255, 255, 255), 1)):  # a dark edge, readable on anything
-        cv2.putText(picture, words, at, cv2.FONT_HERSHEY_SIMPLEX, 0.7, colour, thickness, cv2.LINE_AA)
+    # A dark edge, readable on anything. Made by shifting the same letters: some OpenCV versions
+    # space thicker letters wider, so a thicker copy underneath does not line up.
+    for dx, dy in ((-2, 0), (2, 0), (0, -2), (0, 2), (-1, -1), (1, 1), (-1, 1), (1, -1), (0, 0)):
+        colour = (255, 255, 255) if (dx, dy) == (0, 0) else (0, 0, 0)
+        cv2.putText(picture, words, (at[0] + dx, at[1] + dy), cv2.FONT_HERSHEY_SIMPLEX, 0.7, colour, 1, cv2.LINE_AA)
 
 
 def _handler(view: DebugView) -> type[BaseHTTPRequestHandler]:
