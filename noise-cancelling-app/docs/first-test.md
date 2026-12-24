@@ -38,6 +38,16 @@ desk, then walks through these steps. Each says what to do and waits for Enter.
 | Cancel | put the phone down | |
 | Check | hold the phone at each ear again | how much quieter, with the anti-tones on and off |
 
+No second speaker and no steady hum? The Mac can play the noise itself:
+
+```bash
+python scripts/first_run.py --mac-tone 800
+```
+
+It runs every step on the real hardware. The reduction it reports says little about a noise in the
+room: the noise comes out of one of the speakers that cancel it, so playing its opposite there
+silences it everywhere.
+
 ## Following your head
 
 ```bash
