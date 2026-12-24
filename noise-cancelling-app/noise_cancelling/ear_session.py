@@ -44,7 +44,7 @@ from noise_cancelling.testbed.mac_audio import lower_output_volume
 REFERENCE_SETTLE_SEC = 0.3
 FOLLOW_SETTLE_SEC = 0.3  # covers a sound round trip of up to about a quarter second
 FOLLOW_WINDOW_SEC = 0.3
-SLIPPED = "the sound stalled, so the speaker paths measured earlier no longer hold: run again"
+SLIPPED = "the sound stalled, so the speaker paths measured earlier no longer hold"
 FOLLOW_LATE_SEC = 0.1  # the end of that window, to see how fast the noise turns within it
 LATE_APART_HZ = 25.0  # tones closer than this run into each other in so short a window
 MAX_MISFIT = 0.3  # clean simulated readings stay under this nine times in ten
