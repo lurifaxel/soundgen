@@ -68,9 +68,13 @@ def path_change(before: list, after: list) -> float:
 
 
 def louder_test(args: argparse.Namespace, rig, references: list) -> float:
-    """Do the speakers give twice the sound for twice the signal? The change in their paths if not."""
-    twice = argparse.Namespace(**{**vars(args), "probe_amplitude": 2.0 * args.probe_amplitude})
-    return path_change(references, learn_speakers(twice, rig, len(references)))
+    """Do the speakers sound the same per unit of signal at another level? The change in their paths if not.
+
+    Twice as loud as the test, or half as loud where twice would go past the most an anti-tone may play.
+    """
+    factor = 2.0 if 2.0 * args.probe_amplitude <= args.max_anti_amplitude else 0.5
+    other = argparse.Namespace(**{**vars(args), "probe_amplitude": factor * args.probe_amplitude})
+    return path_change(references, learn_speakers(other, rig, len(references)))
 
 
 def mac_volume() -> int | None:
