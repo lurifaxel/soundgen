@@ -1,7 +1,7 @@
 # Experiment: what can be measured without a noise?
 
 ## Status
-- `planned` on hardware. Checked on a made-up desk, 2026-12-24.
+- `done`. Checked on a made-up desk, then run once on the MacBook and phone, 2026-12-24.
 
 ## Purpose
 Answer questions 2 and 3 of [the first session](../first-test.md#what-the-first-session-should-find-out), and
@@ -47,8 +47,27 @@ python scripts/quiet_test.py
 ```
 
 ## Results on hardware
-None yet.
+One run on 2026-12-24, 19:57 (UTC+1), code `11a1dbc`, volume 100, all four parts done with none repeated.
+Everything here is measured. Session `runs/sessions/20261224-185756-487921`.
+
+| What | Result |
+| --- | --- |
+| Delay | 192 ms (the sound system said 259 ms). 30 ms longer at the end, see [delay and stalls](2026-12-24_19-10_delay_and_stalls.md) |
+| Speakers, played at 0.06 against 0.02 | change by 6 to 25%, most at 210 Hz right; 0.7 to 2.4% harmonics |
+| Gain: weak tone while the loud one plays (+9.6 dB) | phone -1.1 dB, Mac -1.0 dB; just after, -0.3 and -0.6 dB |
+| Ears, share of readings unexplained | left 5%, right 7%; worst at 110 Hz (12% and 19%) |
+| Lost audio flags | none |
+
+The two microphones dipped by about the same amount, so the report blames the speakers and not the
+phone's gain. The right ear was recorded after the delay jumped, so its phases carry the extra 30 ms
+and cannot be compared with the left ear's without correcting for it.
+
+The phone's recordings were not copied into the session while it ran: a phone server left running from
+another copy of the code saved them there. They were copied in afterwards and the results worked out
+again. Setup now restarts such a server.
+
+The only steady tone found in the quiet stretches was 100 Hz at about -86 dBFS. That it is mains hum is a
+guess.
 
 ## Next Step
-If the phone's gain holds, borrow a steady noise for [the first test](../first-test.md). If not, find a phone
-microphone setting that holds before cancelling at the ears.
+Cancel a steady tone at the ears: see [the first cancelling run](2026-12-24_20-05_first_cancelling_run.md).
