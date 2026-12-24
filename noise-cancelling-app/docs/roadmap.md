@@ -6,7 +6,7 @@ The milestones toward the [goal](../README.md#goal), in order. **The pass marks 
 | --- | --- | --- |
 | 0. A tone the Mac plays itself, head still | quieter at both ears | Done once: [12.8 and 16.7 dB](experiments/2026-12-24_20-05_first_cancelling_run.md) |
 | 1. One real room noise, head still | 6 dB quieter at both ears, twice in a row | next |
-| 2. Fine-tune at the ear | 3 dB better than without it, and never louder | |
+| 2. Fine-tune at the ear | 3 dB better than without it, and never louder | [simulated: about 1 dB, not met](experiments/2026-12-24_22-05_fine_tuning_at_the_ear.md) |
 | 3. Several tones at once, like a fan | 6 dB on each | |
 | 4. Camera accuracy check | within 3 cm of a [ruler](experiments/2026-12-23_07-35_ruler_check.md) | |
 | 5. Follow your head, with filters stored for several head positions | for a 5 cm move, 3 dB better than without the camera | |
