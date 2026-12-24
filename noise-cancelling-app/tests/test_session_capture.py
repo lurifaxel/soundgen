@@ -343,3 +343,12 @@ def test_a_steady_desk_raises_no_warnings(tmp_path):
 
     assert report["speaker_level_change"] < 0.1 and report["speaker_change"] < 0.1
     assert report["audio_problems"] == 0
+
+
+def test_a_low_hum_that_both_ears_hear_alike_is_not_taken_for_an_unmoved_phone() -> None:
+    noise = 1.5 * np.exp(1.26j)  # about what both ears heard at 100 Hz
+    left = [EarResponse(noise, np.array([0.0056, 0.0105j]))]
+    right = [EarResponse(noise * 0.96, np.array([0.0105, 0.0056j]))]
+
+    assert not _bad_hold(right, [left], 0.02, np.array([0.0005]))
+    assert "same as for the other ear" in _bad_hold(left, [left], 0.02, np.array([0.0005]))
