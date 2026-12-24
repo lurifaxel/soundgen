@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+import numpy as np
+
 from noise_cancelling.practice import measured
 from noise_cancelling.practice.person import Event
 
@@ -25,6 +27,7 @@ class Scenario:
     quits: bool = False  # see `Person`
     right_ear_db: float = 0.0
     speakers_db: float = 0.0  # how much weaker or stronger both ears hear the speakers
+    camera: bool = False  # follows the head; without it the run has `--no-camera`
 
 
 def stall(world, phone):
@@ -66,6 +69,23 @@ def unlock(world, phone):
 
 def left_retry(world, phone):
     world.left_override = measured.LEFT_RETRY
+
+
+def face(hidden: bool):
+    def turn(world, phone):
+        world.face_hidden = hidden
+
+    return turn
+
+
+def head_goes(metres_right: float):
+    def move(world, phone):
+        world.head = np.array((metres_right, 0.0, 0.0))
+
+    return move
+
+
+FOLLOW = {"camera": True, "options": ("--max-tones", "1", "--positions", "4")}
 
 
 def unsteady(share: float):
@@ -111,5 +131,20 @@ SCENARIOS = {
                                    events=lambda: [Event(LEFT, lock, 1.0, words="the phone locks")]),
     "right-ear-weaker": Scenario("the right ear hears the speakers 14 dB weaker than the left", right_ear_db=-14.0),
     "quiet-speakers": Scenario("both ears hear the speakers 10 dB weaker", speakers_db=-10.0, retries=3),
+    "follow": Scenario("the camera follows your head from four places", **FOLLOW),
+    "follow-face-hidden-at-check": Scenario(
+        "the phone hides your face from the camera while you check an ear", **FOLLOW,
+        events=lambda: [Event("Hold the phone at your LEFT ear again", face(True), words="your face is hidden"),
+                        Event("Move your head about 5 cm", face(False))]),
+    "follow-face-lost-a-while": Scenario(
+        "you look away for ten seconds while cancelling", **FOLLOW,
+        events=lambda: [Event(CANCEL, face(True), 10.0, words="you look away"),
+                        Event(CANCEL, face(False), 20.0, words="you look back")]),
+    "follow-head-leaves": Scenario(
+        "you lean 25 cm to the side while cancelling, and come back", **FOLLOW,
+        events=lambda: [Event(CANCEL, head_goes(0.25), 10.0, words="you lean away"),
+                        Event(CANCEL, head_goes(0.0), 20.0, words="you sit back")]),
+    "follow-no-face": Scenario("the camera never sees your face", **FOLLOW,
+                               events=lambda: [Event("Start the noise", face(True), words="too dark to see you")]),
     "fan": Scenario("the fan instead of the hum, with its own tones, up to five", noise="fan", options=()),
 }

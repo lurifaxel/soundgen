@@ -38,6 +38,21 @@ class _Stream:
         pass
 
 
+def _camera(world: World):
+    """A camera that sees the head exactly, unless the face is hidden."""
+    start = [world.head.copy()]
+
+    def offset():
+        return None if world.face_hidden else world.head - start[0]
+
+    def head():
+        return None if world.face_hidden else float(((world.head - start[0]) ** 2).sum() ** 0.5)
+
+    head.offset, head.restart, head.use_distance = offset, lambda: start.__setitem__(0, world.head.copy()), str
+    head.setup = {"practice": True}
+    return head
+
+
 def install(world: World, phone: PhoneApp) -> None:
     sound = SimpleNamespace(
         query_devices=lambda index=None: list(DEVICES) if index is None else DEVICES[index],
@@ -65,6 +80,7 @@ def install(world: World, phone: PhoneApp) -> None:
     mac_volume.run, mac_volume.attempt = run, attempt
     first_run.mac_volume = lambda: world.volume
     first_run.warn_if_busy = lambda: None
+    first_run._camera = lambda args, *others: _camera(world) if not args.no_camera else (lambda: None)
 
     def post(server_url, payload, timeout_sec=10.0):
         return phone.command(payload)
