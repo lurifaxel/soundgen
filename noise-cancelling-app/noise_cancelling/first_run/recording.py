@@ -31,14 +31,11 @@ class RecordingRig:
     def __init__(self, rig, log: SessionLog) -> None:
         self.rig = rig
         self.log = log
+        self.slips = 0  # as of the latest MacBook reading, so that a replay sees the same
 
     @property
     def frequencies(self) -> list[float]:
         return self.rig.frequencies
-
-    @property
-    def slips(self) -> int:
-        return getattr(self.rig, "slips", 0)
 
     def find_tones(self, listen_sec: float, max_tones: int) -> list[float]:
         found = self._call("find_tones", lambda: self.rig.find_tones(listen_sec, max_tones))
@@ -56,7 +53,8 @@ class RecordingRig:
 
     def mac_tones(self, seconds: float) -> tuple[np.ndarray, float]:
         phasors, at = self._call("mac_tones", lambda: self.rig.mac_tones(seconds))
-        self.log.event("mac_tones", seconds=seconds, phasors=np.asarray(phasors), time_sec=at)
+        self.slips = getattr(self.rig, "slips", 0)
+        self.log.event("mac_tones", seconds=seconds, phasors=np.asarray(phasors), time_sec=at, slips=self.slips)
         return phasors, at
 
     def phone_tones(self) -> tuple[np.ndarray, float, float]:

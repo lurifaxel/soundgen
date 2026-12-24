@@ -6,6 +6,8 @@ import numpy as np
 import pytest
 
 from noise_cancelling.ear_session import SLIPPED, follow
+from noise_cancelling.first_run.recording import RecordingRig
+from noise_cancelling.first_run.replay import ReplayRig
 from noise_cancelling.play.mac_audio import SAMPLE_RATE, MacAudio
 
 BLOCK = 512
@@ -55,3 +57,13 @@ def test_cancelling_falls_silent_after_a_stall(capsys) -> None:
     follow(rig, [follower], 10.0)
     assert follower.lost == SLIPPED
     assert "stalled" in capsys.readouterr().out
+
+
+def test_a_replay_sees_the_stall_the_session_saw() -> None:
+    events = []
+    log = SimpleNamespace(event=lambda kind, **values: events.append({"kind": kind, **values}))
+    live = RecordingRig(SimpleNamespace(slips=1, mac_tones=lambda _: (np.ones(1, dtype=complex), 1.0)), log)
+    live.mac_tones(0.3)
+    again = ReplayRig(events)
+    again.mac_tones(0.3)
+    assert (live.slips, again.slips) == (1, 1)

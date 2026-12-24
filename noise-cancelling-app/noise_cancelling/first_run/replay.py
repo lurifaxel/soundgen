@@ -40,6 +40,7 @@ class ReplayRig:
         self.frequencies: list[float] = []
         self.plays = 0
         self.different_plays = 0
+        self.slips = 0
 
     def _next(self, kind: str) -> dict:
         if self.at >= len(self.events) or self.events[self.at]["kind"] != kind:
@@ -70,6 +71,7 @@ class ReplayRig:
 
     def mac_tones(self, seconds: float) -> tuple[np.ndarray, float]:
         event = self._next("mac_tones")
+        self.slips = event.get("slips", 0)
         return event["phasors"], event["time_sec"]
 
     def phone_tones(self) -> tuple[np.ndarray, float, float]:
