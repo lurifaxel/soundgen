@@ -51,6 +51,16 @@ Follow `.codex/skills/experiment-runner/SKILL.md` for what goes in the note, whe
 
 When the active goal changes, completes, aborts, or becomes impossible, update a dated goal snapshot.
 
+## Recordings
+
+`runs/` is not in git. It is backed up to the private Hugging Face dataset `lurifaxel/soundgen-recordings`,
+which also holds the index (`index/runs.csv`: date, room, noise source, settings, experiment note and checksum
+per run). Never make that dataset public or copy recordings or the index into this public repo.
+
+- To find a recording: `uv run tools/backup_recordings.py list 800`, then `... fetch <run>` to download only it.
+- After a run on the Mac, back it up: `uv run tools/backup_recordings.py backup`.
+- Both need a Hugging Face login, or `HF_TOKEN` with read access to the dataset.
+
 ## Git Workflow
 
 - Check `git status --short` before staging.
