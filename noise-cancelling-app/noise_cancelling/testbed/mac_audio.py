@@ -42,3 +42,17 @@ def ensure_macos_output_volume(volume: int = 100) -> dict[str, Any]:
         return result
     current = get_macos_output_volume()
     return {**result, "ok": bool(current.get("ok")), "current_volume": current.get("volume")}
+
+
+def lower_output_volume(limit: int) -> None:
+    """Turn the Mac down to `limit` if it is louder, and say so. It is never turned up.
+
+    The setup leaves it at 100, which is for measuring. Cancelling that goes wrong gets loud.
+    """
+    before = get_macos_output_volume().get("volume")
+    if before is None or before <= limit:
+        return
+    if ensure_macos_output_volume(limit).get("ok"):
+        print(f"turned the Mac's volume down from {before} to {limit} (change with --max-volume)", flush=True)
+    else:
+        raise SystemExit(f"the Mac's volume is {before}: turn it down to {limit} and run again")
