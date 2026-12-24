@@ -55,3 +55,13 @@ def test_each_tone_gets_an_aim_that_can_be_given_to_its_follower():
 
     ears = np.array([[1.0, 0.5j], [0.5j, 1.0]])
     assert ears @ command == pytest.approx(-np.array([0.02, 0.02j]))
+
+
+@pytest.mark.parametrize("tilt_deg, size", [(20.0, 1.0), (-15.0, 0.8), (0.0, 1.3)])
+def test_a_camera_with_the_wrong_lid_angle_or_size_blends_the_same(tilt_deg, size):
+    places = 0.08 * np.array([(0, 0, 0), (1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0)])
+    moved = np.array((0.05, 0.02, 0.0))
+    angle = np.radians(tilt_deg)
+    wrong = size * np.array([(1, 0, 0), (0, np.cos(angle), -np.sin(angle)), (0, np.sin(angle), np.cos(angle))])
+
+    assert blend_weights(places @ wrong.T, wrong @ moved) == pytest.approx(blend_weights(places, moved))

@@ -23,7 +23,7 @@ afterwards without the hardware. About ten minutes. Not yet tried on hardware.
 python scripts/first_run.py --source-wav hum.wav
 ```
 
-Leave out `--source-wav` to work on a hum already in the room. It asks three questions about the
+Leave out `--source-wav` to work on a hum already in the room. It asks two questions about the
 desk, then walks through these steps. Each says what to do and waits for Enter.
 
 | Step | You do | It checks |
@@ -66,7 +66,7 @@ When a step fails it says why. Press Enter to try again, `c` to go on anyway, or
 What was measured up to then is kept. At the end it prints what it saw next to what the
 simulator assumed, and `yes` where they agree.
 
-Options: `--positions`, `--no-camera`, `--lid-deg 110` (how far the lid is open), `--save-video`, and any
+Options: `--positions`, `--no-camera`, `--save-video`, and any
 option of `scripts/run_ears.py`. To check the camera by itself first, see
 [the ruler check](experiments/2026-12-23_07-35_ruler_check.md).
 
