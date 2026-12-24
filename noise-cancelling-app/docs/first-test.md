@@ -21,7 +21,8 @@ No separate speaker? A steady hum already in the room will do, such as a fan. In
 3. Put the noise speaker, if you use one, where it will stay, and sit where you will stay. Keep the noise quiet:
    the MacBook speakers seem to compress when driven hard.
 4. In Control Centre, set the microphone mode to Standard if it is offered. Do not touch the lid,
-   the volume or anything on the desk during a run.
+   the volume or anything on the desk during a run. A stall or a volume change while cancelling is mended:
+   the anti-tones fall silent, the speaker test is played again, and cancelling goes on.
 
 ## Run
 

@@ -19,7 +19,17 @@ def test_a_run_with_a_stall_in_an_ear_hold_reaches_cancelling(tmp_path) -> None:
     assert "the sound stalls" in (tmp_path / "stall-in-hold.screen.txt").read_text()
 
 
-def test_a_stall_while_cancelling_stops_the_run_and_says_why(tmp_path) -> None:
+def test_a_stall_while_cancelling_is_mended_and_the_run_finishes(tmp_path) -> None:
     result = practice("stall-while-cancelling", tmp_path)
 
-    assert not result["reached_cancelling"] and "stalled" in result["ended"], result
+    assert result["reached_cancelling"] and result["ended"] == "ran to the end", result
+    assert min(result["app_db"].values()) > 5, result
+
+
+def test_a_locked_phone_is_waited_for(tmp_path) -> None:
+    result = practice("phone-locked", tmp_path)
+
+    assert result["reached_cancelling"] and result["ended"] == "ran to the end", result
+    screen = (tmp_path / "phone-locked.screen.txt").read_text()
+    assert "Unlock it" in screen and "the phone answers again" in screen
+    assert "Problem with the RIGHT ear hold: no calibration" not in screen

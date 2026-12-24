@@ -97,5 +97,17 @@ class Rig:
         self.phone_clock = readings[0].clock_id
         return np.array([r.phasor for r in readings]), readings[0].time_sec, float(bank["window_sec"])
 
+    def wait_for_phone(self, timeout_sec: float) -> bool:
+        """Ask for readings until the phone answers again. Its app may have started its microphone anew."""
+        deadline = time.monotonic() + timeout_sec
+        while time.monotonic() < deadline:
+            self.phone_clock = ""  # each hold stands on its own, so a new clock does no harm between them
+            try:
+                self.phone_tones()
+                return True
+            except RuntimeError:
+                pass
+        return False
+
     def sleep(self, seconds: float) -> None:
         time.sleep(seconds)

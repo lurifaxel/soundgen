@@ -37,16 +37,23 @@ class Calibration:
 def load(folder: Path) -> Calibration:
     try:
         report = decode(json.loads((folder / "report.json").read_text(encoding="utf-8")))
-        tones = [f + s["drift"] / (2.0 * np.pi)
-                 for f, s in zip(report["frequencies_hz"], report["speakers"], strict=True)]
+        saved = report["calibration"]
         places = [MeasuredPosition(np.array(place["offset_m"]),
                                    [[EarResponse(e["noise"], np.asarray(e["paths"])) for e in ears]
                                     for ears in place["ears"]])
-                  for place in report["places"]]
-        return Calibration(tones, [np.asarray(s["paths"]) for s in report["speakers"]], places,
+                  for place in saved["places"]]
+        return Calibration(saved["tones_hz"], [np.asarray(paths) for paths in saved["speakers"]], places,
                            {check["side"]: check["reduction_db"] for check in report["ears"]})
     except (OSError, KeyError, ValueError) as problem:
         raise SystemExit(f"{folder} holds no finished calibration ({problem!r}): run without --reuse") from problem
+
+
+def kept(tones_hz: list[float], references: list, places: list[MeasuredPosition]) -> dict:
+    """What goes in the report for a later run to `load`. The tones and paths are those of one speaker test."""
+    return {"tones_hz": tones_hz, "speakers": [r.paths for r in references],
+            "places": [{"offset_m": p.offset.tolist(),
+                        "ears": [[{"noise": e.noise, "paths": e.paths} for e in tone] for tone in p.tones]}
+                       for p in places]}
 
 
 def last(sessions: Path) -> Path:
