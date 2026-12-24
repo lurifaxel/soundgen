@@ -101,6 +101,11 @@ What would still fail in a real run:
 
 Not covered: the camera and head movement, real echoes, the phone app and server, USB.
 
+### After the ear comparison was fixed (main at `7eed7b2`, 23:10 UTC)
+Fault 1 is gone: "same as for the other ear" appeared in none of the 14 scenarios. The yes and no per
+scenario did not change. `bathroom-run-22-36` still stops at the right hold, which this desk makes faint and
+unsteady on purpose. The fan still sets off the runaway guard.
+
 ## Decision
 - `promote`
 
