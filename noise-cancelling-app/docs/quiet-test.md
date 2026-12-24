@@ -15,6 +15,9 @@ From `noise-cancelling-app/`, with the [one-time setup](runbook.md#once) done:
    pip install -r requirements.txt
    ```
 
+Add `--debug` to watch the levels of the MacBook and phone microphones and each speaker live in the
+browser.
+
 2. Connect the phone by USB and set everything up. It must end with `"ok": true`:
 
    ```bash

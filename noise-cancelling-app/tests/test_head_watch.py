@@ -17,6 +17,7 @@ from noise_cancelling.first_run.camera import HeadWatch  # noqa: E402
 from noise_cancelling.first_run.session_log import SessionLog, read_events  # noqa: E402
 from noise_cancelling.see import render  # noqa: E402
 from noise_cancelling.see.camera import Camera, Mount  # noqa: E402
+from noise_cancelling.see.debug_view import DebugView  # noqa: E402
 from noise_cancelling.see.detect import MODEL_PATH, fetch_model  # noqa: E402
 
 SEAT = np.array((0.0, -0.55, 0.34))  # ears' midpoint in the Mac frame
@@ -96,3 +97,21 @@ def test_a_measured_distance_sizes_the_face(tmp_path, monkeypatch):
     sized = next(event for event in read_events(log.folder) if event["kind"] == "face_sized")
     assert sized["face_scale"] > 1.05
     assert np.linalg.norm(offset) < 0.01  # measured with the new size from the start
+
+
+def test_the_watch_feeds_the_debug_view(tmp_path, monkeypatch):
+    mesh = render.load_mesh(fetch_model(MODEL_PATH))
+    picture = cv2.cvtColor(render.draw(mesh, np.eye(3), SEAT, Camera(), Mount())[0], cv2.COLOR_RGB2BGR)
+    monkeypatch.setattr(cv2, "VideoCapture", lambda index: DrawnCamera({"seat": picture}))
+    log = SessionLog.new(tmp_path)
+    view = DebugView(open_page=False)
+    watch = HeadWatch(log, view=view)
+    try:
+        wait_for(watch.offset)
+        shown = wait_for(lambda: view.next_picture(b"") or None)
+    finally:
+        watch.close()
+        view.close()
+        log.close()
+
+    assert shown.startswith(b"\xff\xd8")  # a JPEG

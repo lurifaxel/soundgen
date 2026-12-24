@@ -15,6 +15,7 @@ import numpy as np
 from noise_cancelling.first_run.session_log import SessionLog
 from noise_cancelling.see.calibrate import calibrate
 from noise_cancelling.see.camera import Camera, Mount
+from noise_cancelling.see.debug_view import DebugView
 from noise_cancelling.see.detect import FaceFinder
 from noise_cancelling.see.pose import Viewer, find_ears
 from noise_cancelling.see.track import MAX_MISFIT_PX, START_FRAMES
@@ -58,7 +59,7 @@ class HeadPosition:
 
 class HeadWatch:
     def __init__(self, log: SessionLog, *, index: int = 0, lid_deg: float = 110.0, hfov_deg: float = 65.0,
-                 video: Path | None = None) -> None:
+                 video: Path | None = None, view: DebugView | None = None) -> None:
         import cv2
 
         self._cv2 = cv2
@@ -73,6 +74,7 @@ class HeadWatch:
         if video is not None:
             self._video = cv2.VideoWriter(str(video), cv2.VideoWriter_fourcc(*"mp4v"), 15.0, size)
         self._log = log
+        self._view = view  # shows what is seen, if asked for
         self._finder = FaceFinder()
         self._uncalibrated = self._viewer
         self._distance_m: float | None = None
@@ -127,6 +129,14 @@ class HeadWatch:
                 self._video.write(frame)
             pixels = self._finder.find(self._cv2.cvtColor(frame, self._cv2.COLOR_BGR2RGB), int(elapsed * 1000))
             self._note(elapsed, pixels)
+            if self._view is not None:
+                self._show(frame, pixels)
+
+    def _show(self, frame: np.ndarray, pixels: np.ndarray | None) -> None:
+        with self._lock:
+            moved = self._position.offset(time.monotonic())
+            sizing = self._calibrating is not None
+        self._view.update(frame, pixels, self._viewer, moved, "sizing the face" if sizing else "")
 
     def _size_face(self, pixels: np.ndarray) -> None:
         with self._lock:
