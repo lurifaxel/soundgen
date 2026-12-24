@@ -97,3 +97,6 @@ which is what milestone 5 (following the head) is for.
   above; reflections from the hand and phone are not modelled
   ([ADR 0006](../adrs/0006-simulate-the-ears.md)).
 - Only one correction method was tried. The ceiling row does not depend on it.
+- A review found that each visit to an ear started the half-of-the-anti-tone limit afresh. With the
+  limit now counted from the calibrated aim, the base case rerun moves no median gain by more than
+  0.4 dB, so the tables above (from before) and the conclusion stand.

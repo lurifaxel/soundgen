@@ -6,7 +6,14 @@ import numpy as np
 import pytest
 
 from noise_cancelling.solve.ear_aim import EarResponse
-from noise_cancelling.solve.ear_positions import MeasuredPosition, aim_for, blend_weights, ears_at
+from noise_cancelling.solve.ear_positions import (
+    UNSEEN_CORRECTIONS,
+    HeadAim,
+    MeasuredPosition,
+    aim_for,
+    blend_weights,
+    ears_at,
+)
 
 CROSS = np.array([(0, 0, 0), (-0.08, 0, 0), (0.08, 0, 0), (0, -0.08, 0), (0, 0.08, 0)])
 
@@ -65,3 +72,41 @@ def test_a_camera_with_the_wrong_lid_angle_or_size_blends_the_same(tilt_deg, siz
     wrong = size * np.array([(1, 0, 0), (0, np.cos(angle), -np.sin(angle)), (0, np.sin(angle), np.cos(angle))])
 
     assert blend_weights(places @ wrong.T, wrong @ moved) == pytest.approx(blend_weights(places, moved))
+
+
+class Follower:
+    def __init__(self) -> None:
+        self.level, self.limit, self.aim = 1.0, 1.0, None
+
+
+def head_aim(seen: list):
+    """Run a `HeadAim` over what the camera says, one entry per correction; None is a lost face."""
+    followers, told = [Follower()], []
+    positions = [position((-0.08, 0, 0), 0.02), position((0.08, 0, 0), 0.04)]
+    readings = iter(seen)
+    again = HeadAim(positions, lambda: next(readings), told.append)
+    aims = []
+    for _ in seen:
+        again(followers)
+        aims.append(None if followers[0].aim is None else float(np.abs(followers[0].aim).sum()))
+    return aims, told
+
+
+def test_a_face_lost_for_a_moment_keeps_the_aim_and_for_longer_silences_it():
+    here = np.zeros(3)
+
+    aims, told = head_aim([here] + [None] * (UNSEEN_CORRECTIONS + 2) + [here])
+
+    assert all(a == aims[0] for a in aims[:UNSEEN_CORRECTIONS])
+    assert aims[UNSEEN_CORRECTIONS] == aims[-2] == 0.0
+    assert aims[-1] == pytest.approx(aims[0])
+    assert len(told) == 2 and "cannot see your face" in told[0]
+
+
+def test_a_quick_move_past_the_measured_places_silences_it_until_the_head_is_back():
+    far, near = np.array([0.2, 0.0, 0.0]), np.array([0.09, 0.0, 0.0])
+
+    aims, told = head_aim([np.zeros(3), far, None, near])
+
+    assert aims[1] == aims[2] == 0.0 and aims[3] > 0.0  # a face lost out there does not turn it on again
+    assert "outside" in told[0]

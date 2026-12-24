@@ -30,7 +30,7 @@ from noise_cancelling.ear_session import (
 from noise_cancelling.first_run.checks import PATH_CHANGE, Runaway, RunawayGuard, louder_test, path_change
 from noise_cancelling.first_run.recording import Spoiled
 from noise_cancelling.first_run.session_log import SessionLog
-from noise_cancelling.solve.ear_positions import MeasuredPosition, reaim
+from noise_cancelling.solve.ear_positions import HeadAim, MeasuredPosition, ears_at
 
 AT_CAP = 0.94  # the follower stops at 0.95 of the cap, to leave room for its ripple: there it is held back
 SIDES = ("left", "right")
@@ -162,7 +162,9 @@ def _steps(session: Session, report: dict) -> None:
 
     session.prompt("Put the phone down, sit as before and press Enter to start cancelling. The anti-tones are "
                    f"quiet: what you should notice is the hum getting weaker, not a new sound. {KEEP_VOLUME}")
-    followers = start_following(args, rig, references, list(zip(*ears, strict=True)))
+    # With several positions, begin with what they say about the seat, which need not be one of them.
+    seated = ears_at(positions, np.zeros(3)) if len(positions) > 1 else positions[0].tones
+    followers = start_following(args, rig, references, seated)
     report["spill"] = session.attempt("the distortion test", lambda: back_off_if_distorting(rig, followers))
     aimed = [f.aim for f in followers]
     again = RunawayGuard(rig, _reaiming(session, positions))
@@ -191,8 +193,7 @@ def _calibrate(session: Session, report: dict, noise: np.ndarray) -> tuple[list,
         try:
             session.rig.watch()
             references = _test_speakers(session, report, noise)
-            ears = _hold_both(session, references, noise)
-            return references, ears, _measure_places(session, references, noise, ears)
+            return references, *_measure_places(session, references, noise)
         except Spoiled as problem:
             session.rig.play(np.zeros((len(session.rig.frequencies), 2), dtype=complex))
             session.log.event("problem", step="the calibration", problem=str(problem))
@@ -213,7 +214,8 @@ def _test_speakers(session: Session, report: dict, noise: np.ndarray) -> list:
 
     references = session.attempt("the speaker test", speaker_test,
                                  lambda found: _unheard_speaker(found, args.probe_amplitude, np.abs(noise)),
-                                 before="Keep still and press Enter: each speaker plays a short test tone. It is "
+                                 before=("Sit as before. " if session.positions > 1 else "")
+                                 + "Keep still and press Enter: each speaker plays a short test tone. It is "
                                  f"meant to be faint, and at a low pitch you may not hear it. {KEEP_VOLUME}")
     session.head_moved("seated")
     report["speakers"] = [{"paths": r.paths, "drift": r.drift} for r in references]
@@ -237,33 +239,36 @@ def _hold_both(session: Session, references: list, noise: np.ndarray) -> list:
     return ears
 
 
-def _measure_places(session: Session, references: list, noise: np.ndarray, first: list) -> list[MeasuredPosition]:
-    """The ears at the seat, and at the other places asked for."""
-    seat = session.offset()
-    positions = [MeasuredPosition(np.zeros(3) if seat is None else seat, list(zip(*first, strict=True)))]
+def _measure_places(session: Session, references: list, noise: np.ndarray) -> tuple[list, list[MeasuredPosition]]:
+    """The ears at each place asked for: the first one's readings, and every place with where it was.
+
+    Places are where the user sits and around it. Four leave out the seat itself: in simulation the
+    four around it do as well as all five.
+    """
+    places = [("", (0.0, 0.0, 0.0)), *PLACES[: session.positions - 1]]
+    if session.positions == 4:
+        places = list(PLACES)
     if session.positions > 1 and not session.has_camera():
         session.tell("without the camera the head cannot be followed, so only this position is measured")
-        return positions
-    for words, asked in PLACES[: session.positions - 1]:
-        session.prompt(f"Move your head {words}, keep it there and press Enter.")
+        places = [("", (0.0, 0.0, 0.0))]
+    first, positions = None, []
+    for words, asked in places:
+        if words:
+            session.prompt(f"Move your head {words}, keep it there and press Enter.")
         ears = _hold_both(session, references, noise)
+        first = first or ears
         seen = session.offset()
-        if seen is None:
+        if seen is None and words:
             session.tell("the camera did not see your face, so the position is taken to be as asked")
         positions.append(MeasuredPosition(np.array(asked) if seen is None else seen, list(zip(*ears, strict=True))))
-    return positions
+    return first, positions
 
 
 def _reaiming(session: Session, positions: list[MeasuredPosition]) -> Callable[[list], None]:
     """What `follow` calls to keep the aim on the head. With one position there is nothing to do."""
-
-    def again(followers: list) -> None:
-        if len(positions) > 1:
-            offset = session.offset()
-            if offset is not None:
-                reaim(followers, positions, offset)
-
-    return again
+    if len(positions) < 2:
+        return lambda followers: None
+    return HeadAim(positions, session.offset, session.tell)
 
 
 def _check_moved(session: Session, followers: list, again: Callable, aimed: list) -> list[dict]:
