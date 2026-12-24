@@ -74,7 +74,7 @@ class _Walk:
         self.play = None
         if _is_speaker_test(self.speakers):
             probe = _probe_level(self.speakers)
-            if self.references is None or probe <= self.references[1] * 1.5:  # not the test at twice the level
+            if self.references is None or 2 / 3 < probe / self.references[1] < 1.5:  # not the test at another level
                 self.references = (_references(self.speakers), probe)
             self.speakers, self.mine = [], []
 

@@ -276,7 +276,7 @@ def _test_speakers(session: Session, report: dict, noise: np.ndarray) -> list:
     references = tune_in(rig, references)
     report["speaker_level_change"] = louder_test(args, rig, references)
     if report["speaker_level_change"] > PATH_CHANGE:
-        session.tell(f"warning: played twice as loud, the speakers sound {report['speaker_level_change']:.0%} "
+        session.tell(f"warning: played at another level, the speakers sound {report['speaker_level_change']:.0%} "
                      "different from expected. Lower the Mac's volume or --max-anti-amplitude.")
     return references
 
