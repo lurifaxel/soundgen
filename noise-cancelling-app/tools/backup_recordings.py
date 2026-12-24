@@ -35,7 +35,8 @@ NOTES = "noise-cancelling-app/docs/experiments"
 CAMERA_TYPES = {".mp4", ".mov", ".avi", ".mkv", ".webm", ".jpg", ".jpeg", ".png", ".heic", ".webp"}
 STILL_RECORDING_SECONDS = 600
 RUN_FOLDER = re.compile(r"^\d{8}-\d{6}([-_].*)?$")
-RUN_FIELDS = ["run", "date", "room", "noise_source", "settings", "experiment_note", "files", "bytes", "checksum"]
+RUN_FIELDS = ["run", "date", "status", "room", "noise_source", "settings", "experiment_note", "files", "bytes",
+              "checksum"]
 FILE_FIELDS = ["path", "stored_as", "bytes", "sha256", "git_sha1"]
 
 
@@ -128,6 +129,15 @@ def describe(folder):
     return "; ".join(notes) or "unknown", compact(source), compact(settings)
 
 
+def run_status(folder):
+    """Whether a guided session got to its results. Unknown for other kinds of run."""
+    if not (folder / "events.jsonl").exists():
+        return "unknown"
+    report = read_json(folder / "report.json")
+    finished = (report.get("ears") or report.get("test") == "quiet") and not report.get("stopped")
+    return "complete" if finished else "partial"
+
+
 def experiment_notes(root):
     """Note texts from origin/main, which can be ahead of the local checkout."""
     def git(*args):
@@ -152,7 +162,8 @@ def index_runs(root, files):
         room, source, settings = describe(root / run)
         mentions = [Path(n).name for n, text in notes.items() if stamp and name in text]
         digest = "".join(f"{files[p]['sha256']}  {p}\n" for p in sorted(paths))
-        rows.append({"run": run, "date": date, "room": room, "noise_source": source, "settings": settings,
+        rows.append({"run": run, "date": date, "status": run_status(root / run),
+                     "room": room, "noise_source": source, "settings": settings,
                      "experiment_note": " ".join(mentions) or "unknown", "files": len(paths),
                      "bytes": sum(files[p]["bytes"] for p in paths),
                      "checksum": hashlib.sha256(digest.encode()).hexdigest()})
@@ -270,7 +281,8 @@ def main():
     print(f"{len(files)} files, {sum(e['bytes'] for e in files.values()) / 1e9:.2f} GB; "
           f"{len(unique)} distinct, {sum(e['bytes'] for e in unique.values()) / 1e9:.2f} GB to store")
     print(f"Only in a worktree: {sum(not p.startswith(MAIN_RUNS) for p in unique)} files")
-    print(f"Camera files left out: {len(camera)}")
+    print(f"Camera files left out (never uploaded, they can show a face): {len(camera)}")
+    print("".join(f"  {path}\n" for path in camera), end="")
     print(f"Files left for next time because they changed in the last 10 minutes: {busy}")
     if args.command == "backup":
         return backup(root, files)

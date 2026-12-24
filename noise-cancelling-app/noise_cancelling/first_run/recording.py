@@ -10,6 +10,7 @@ from __future__ import annotations
 import queue
 import shutil
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +26,10 @@ PHONE_RECORDING_SEC = 3.0  # covers one reading: settling and one window
 AUDIO_FILE = "mac_audio.f32"  # float32, interleaved: microphone, left speaker, right speaker
 
 
+class Spoiled(Exception):
+    """Something changed that makes the calibration wrong. Not one of the errors a single step can retry."""
+
+
 class RecordingRig:
     """Has the methods of `ear_rig.Rig` that a session uses."""
 
@@ -32,6 +37,7 @@ class RecordingRig:
         self.rig = rig
         self.log = log
         self.slips = 0  # as of the latest MacBook reading, so that a replay sees the same
+        self.watching = False
 
     @property
     def frequencies(self) -> list[float]:
@@ -78,8 +84,24 @@ class RecordingRig:
             self.log.event(kind, error=str(problem))
             raise
 
+    def watch(self) -> None:
+        """From now on, `sleep` raises `Spoiled` as soon as the calibration no longer holds."""
+        getattr(self.rig, "watch", lambda: None)()  # a made-up room has nothing to watch
+        self.slips = 0
+        self.watching = True
+
+    def turn_up(self, decibels: float, ceiling: int) -> tuple[int, int] | None:
+        turned = getattr(self.rig, "turn_up", lambda *_: None)(decibels, ceiling)
+        self.log.event("turn_up", decibels=decibels, ceiling=ceiling, turned=turned)
+        return tuple(turned) if turned else None
+
     def sleep(self, seconds: float) -> None:
-        self.rig.sleep(seconds)
+        began = time.monotonic()
+        problem = getattr(self.rig, "spoiled", lambda: "")() if self.watching else ""
+        if problem:
+            self.log.event("spoiled", problem=problem)
+            raise Spoiled(problem)
+        self.rig.sleep(max(0.0, seconds - (time.monotonic() - began)))  # the check is part of the wait
 
 
 class RecordingMacAudio(MacAudio):

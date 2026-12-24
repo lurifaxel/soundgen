@@ -44,12 +44,14 @@ class Errors:
 
     reading: float = 0.0  # each level and phase, as a share of its size
     place_m: float = 0.0  # where the head was at a measurement, against where it was meant to be
+    camera_m: float | None = None  # typical error of the movement seen; None takes `simulate_tracking`'s
 
 
 def main() -> None:
     args = parse_args()
     moves = [cm / 100.0 for cm in args.moved_cm]
-    errors = Errors(args.reading_error, args.place_error_cm / 100.0)
+    camera_m = None if args.camera_error_cm is None else args.camera_error_cm / 100.0
+    errors = Errors(args.reading_error, args.place_error_cm / 100.0, camera_m)
     results = reaim(Scene(), args.frequencies, moves, args.cases, args.seed, errors)
     print(json.dumps(results, indent=2) if args.json else as_table(results))
 
@@ -60,7 +62,8 @@ def reaim(scene: Scene, frequencies: list[float], moves_m: list[float], cases: i
     errors = errors or Errors()
     results = []
     for move_m in moves_m:
-        movements = [_movement(scene, move_m, np.random.default_rng((seed, i))) for i in range(cases)]
+        movements = [_movement(scene, move_m, np.random.default_rng((seed, i)), errors.camera_m)
+                     for i in range(cases)]
         for frequency_hz in frequencies:
             rng = np.random.default_rng(seed)  # the same rooms and noises for every row
             rows = [_reductions(scene, *movement, frequency_hz, rng, errors, np.random.default_rng((seed, i, 1)))
@@ -71,13 +74,16 @@ def reaim(scene: Scene, frequencies: list[float], moves_m: list[float], cases: i
     return results
 
 
-def _movement(scene: Scene, move_m: float, rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
+def _movement(scene: Scene, move_m: float, rng: np.random.Generator,
+              camera_m: float | None = None) -> tuple[np.ndarray, np.ndarray]:
     """How far the head moves, and how far the camera says it moved.
 
     Mostly sideways and back and forth, as at a desk: a third as much up and down.
     """
     direction = rng.normal(size=3) * (1.0, 1.0, 1.0 / 3.0)
     move = move_m * direction / np.linalg.norm(direction)
+    if camera_m is not None:  # off by this far, root mean square, in any direction
+        return move, move + rng.normal(scale=camera_m / np.sqrt(3.0), size=3)
     start = np.asarray(scene.head.center) - np.mean(scene.speakers, axis=0)
     at_start, at_now = errors_at([(np.eye(3), start), (np.eye(3), start + move)], *CALIBRATION, rng)
     return move, move + (at_now - at_start).mean(axis=0)
@@ -151,6 +157,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--cases", type=int, default=100)
     parser.add_argument("--reading-error", type=float, default=0.0, help="share by which each reading is off")
     parser.add_argument("--place-error-cm", type=float, default=0.0, help="how far off each measured position is")
+    parser.add_argument("--camera-error-cm", type=float, help="how far off the movement seen typically is")
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--json", action="store_true")
     return parser.parse_args()

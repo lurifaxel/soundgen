@@ -50,6 +50,7 @@ Start at [`session.py`](../noise_cancelling/session.py): `cancel_noise` is the w
 | `simulate_tracking.py` | How far off those ear positions are, for people unlike the model face. |
 | `simulate_following.py` | What following the ears gains when the head moves. |
 | `simulate_reaim.py` | The same when the ears were only measured where a phone was held. |
+| `simulate_finetune.py` | What a second visit to each ear, to correct the anti-tone, would gain. Not used by a session. |
 
 ## Two ideas to hold on to
 

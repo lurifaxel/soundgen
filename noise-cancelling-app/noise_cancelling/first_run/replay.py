@@ -19,12 +19,12 @@ import numpy as np
 
 from noise_cancelling.ear_session import parse_args as ear_args
 from noise_cancelling.first_run.guide import Session, Stopped, run_session
-from noise_cancelling.first_run.recording import AUDIO_FILE, read_audio
+from noise_cancelling.first_run.recording import AUDIO_FILE, Spoiled, read_audio
 from noise_cancelling.first_run.session_log import read_events
 from noise_cancelling.listen.readings import demodulate
 from noise_cancelling.play.mac_audio import SAMPLE_RATE
 
-CALLS = ("find_tones", "retune", "play", "mac_tones", "phone_tones")
+CALLS = ("find_tones", "retune", "play", "mac_tones", "phone_tones", "spoiled", "turn_up")
 
 
 class Diverged(Exception):
@@ -78,8 +78,17 @@ class ReplayRig:
         event = self._next("phone_tones")
         return event["phasors"], event["time_sec"], event["seconds"]
 
+    def turn_up(self, decibels: float, ceiling: int) -> tuple[int, int] | None:
+        turned = self._next("turn_up")["turned"]
+        return tuple(turned) if turned else None
+
+    def watch(self) -> None:
+        self.slips = 0
+
     def sleep(self, seconds: float) -> None:
-        pass
+        """A recorded session was interrupted in a wait, so the replay is too."""
+        if self.at < len(self.events) and self.events[self.at]["kind"] == "spoiled":
+            raise Spoiled(self._next("spoiled")["problem"])
 
 
 def _turning(drifts, tones: int) -> np.ndarray:
