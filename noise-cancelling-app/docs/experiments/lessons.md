@@ -5,6 +5,7 @@ Some items below are from older LG_H870 phone-tone or phone-reference experiment
 
 ## Current Learnings
 
+- 2026-12-24: before a live run, run `scripts/practice_run.py`: the whole `first_run.py` in made-up time on a desk built from real measurements. Add each new live failure as a scenario.
 - 2026-12-24, simulated: at the ears, the limit is where the head is, not how exact the aim was at the phone. Even a faultless reading at each ear again gains only about 1 dB.
 - 2026-12-22: lock time was mostly waiting for readings. Short readings on their own endpoint cut a new noise from about 50 s to 7 to 10 s. Time the reading path before tuning the controller.
 - 2026-12-22: `run_quiet.py` finds and cancels steady tones without being told them: 25 to 28 dB over 50 to 2000 Hz for a moderate hum, held for ten minutes (Pixel 10 / JBL Flip 6 / MacBook, one mic position).

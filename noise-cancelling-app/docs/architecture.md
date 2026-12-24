@@ -45,6 +45,7 @@ Start at [`session.py`](../noise_cancelling/session.py): `cancel_noise` is the w
 | `ear_session.py`, `ear_rig.py`, `play/mac_audio.py` | The session that does that on hardware; `scripts/run_ears.py` starts it. |
 | `simulate_calibration.py` | That calibration and what follows, in the made-up room. |
 | `first_run/` | The session above, guided and recorded, and its replay. See [first-test.md](first-test.md). |
+| `practice/` | That whole run in made-up time, on a desk built from real measurements, with things going wrong. `scripts/practice_run.py`. |
 | `quiet_test/` | Measures speakers, delay and microphone gain without a noise. See [quiet-test.md](quiet-test.md). |
 | `see/` | Where the listener's ears are, from the camera. `see/track.py` runs it on a video. The guided run records it, and re-aims from it with `--positions`. |
 | `simulate_tracking.py` | How far off those ear positions are, for people unlike the model face. |
