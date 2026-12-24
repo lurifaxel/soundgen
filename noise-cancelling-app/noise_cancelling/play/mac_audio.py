@@ -10,6 +10,7 @@ from typing import Any
 import numpy as np
 import sounddevice as sd
 
+from noise_cancelling.listen.levels import level_dbfs
 from noise_cancelling.listen.readings import demodulate
 from noise_cancelling.play.players import ToneSet
 
@@ -24,10 +25,12 @@ class MacAudio:
         self.player = player
         self.blocks: collections.deque = collections.deque()  # (first sample, samples)
         self.heard_samples = 0
+        self.level_dbfs = (-120.0, -120.0, -120.0)  # microphone, left and right speaker, latest block
         self._lock = threading.Lock()
 
     def __call__(self, indata: np.ndarray, outdata: np.ndarray, frames: int, _time: Any, status: Any) -> None:
         self.player(outdata, frames, _time, status)
+        self.level_dbfs = tuple(level_dbfs(signal) for signal in (indata[:, 0], outdata[:, 0], outdata[:, 1]))
         with self._lock:
             self.blocks.append((self.heard_samples, indata[:, 0].astype(float)))
             self.heard_samples += frames

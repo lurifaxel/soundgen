@@ -48,6 +48,14 @@ def test_the_slides_themselves_show_the_lid_angle_and_the_size():
     assert "at most 0.0 cm" in told[-1] or "at most 0.1 cm" in told[-1]
 
 
+def test_a_mac_that_was_not_moved_is_reported_without_a_crash():
+    told = []
+
+    check(lambda: START, ask=lambda words: None, tell=told.append)
+
+    assert "hardly any movement" in told[-1]
+
+
 def test_no_face_ends_with_a_plain_message():
     with pytest.raises(SystemExit, match="no face"):
         look(iter([None] * (FRAMES * 20)), Viewer())

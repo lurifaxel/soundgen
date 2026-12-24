@@ -84,7 +84,8 @@ python -m noise_cancelling.see.ruler_check
 ```
 
 It asks you to slide the Mac 10 cm each way on the desk while your head stays still, and reports
-how far off the camera was.
+how far off the camera was. Add `--debug` to see the picture, the face points, the ears and the
+numbers live in the browser.
 
 Nothing has to be measured first. A wrong lid angle tilts what the camera reports, and an unknown
 face size stretches it, but the guided run measures the ears and follows the head with the same

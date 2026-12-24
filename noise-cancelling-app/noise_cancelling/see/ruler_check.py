@@ -20,15 +20,19 @@ for both is what counts. It saves only these numbers, in `runs/ruler/`.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import math
+import threading
 from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 
 import numpy as np
 
+from noise_cancelling.listen.levels import level_dbfs
 from noise_cancelling.paths import APP_ROOT
 from noise_cancelling.see.camera import Camera, Mount
+from noise_cancelling.see.debug_view import DebugView
 from noise_cancelling.see.detect import FaceFinder
 from noise_cancelling.see.pose import Viewer, find_ears
 from noise_cancelling.see.track import MAX_MISFIT_PX
@@ -44,6 +48,7 @@ STEPS = (
     ("10 cm AWAY from you, counted from the start", (0.0, -0.10, 0.0)),
     ("back to the start", (0.0, 0.0, 0.0)),
 )
+LEAST_SIZE = 0.3  # moves seen at less than this share of the slides mean the check went wrong
 HELD_STILL_CM = 2.0  # seen back at the start: more than this and the head moved during the check
 
 
@@ -57,29 +62,99 @@ def main() -> None:
     size = (int(video.get(cv2.CAP_PROP_FRAME_WIDTH)), int(video.get(cv2.CAP_PROP_FRAME_HEIGHT)))
     viewer = Viewer(Camera.from_field_of_view(*size, args.hfov_deg), Mount(args.lid_deg))
     finder = FaceFinder()
-    clock = iter(range(0, 10**9, 33))
-
-    def frames() -> Iterable[np.ndarray | None]:
-        for _ in range(5):
-            video.grab()  # drop frames that waited while the user moved
-        while True:
-            ok, frame = video.read()
-            if not ok:
-                return
-            yield finder.find(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB), next(clock))
-
+    view = DebugView() if args.debug else None
     try:
-        results = check(lambda: look(frames(), viewer))
+        with _mic_level(view):
+            results = _check_with_camera(video, finder, viewer, view)
         tilt_deg, size = fit_tilt_and_size(results)
     finally:
         finder.close()
         video.release()
+        if view is not None:
+            view.close()
     path = APP_ROOT / "runs" / "ruler" / f"{datetime.now(UTC):%Y%m%d-%H%M%S}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     setup = {"camera": args.camera, "frame": size, "hfov_deg": args.hfov_deg, "lid_deg": args.lid_deg}
     found = {"lid_seen_deg": round(args.lid_deg + tilt_deg, 1), "size_seen": round(size, 3)}
     path.write_text(json.dumps({**setup, **found, "steps": results}, indent=2))
     print("report:", path)
+
+
+def _check_with_camera(video, finder: FaceFinder, viewer: Viewer, view: DebugView | None) -> list[dict]:
+    start: list[np.ndarray] = []  # where the ears were first, for the debug view
+    see = _seeing(video, finder, viewer, view, start)
+
+    def frames() -> Iterable[np.ndarray | None]:
+        for _ in range(5):
+            video.grab()  # drop frames that waited while the user moved
+        while True:
+            ok, pixels = see()
+            if not ok:
+                return
+            yield pixels
+
+    def look_now() -> np.ndarray:
+        ears = look(frames(), viewer)
+        if not start:
+            start.append(ears)
+        return ears
+
+    return check(look_now, ask=input if view is None else lambda words: ask_while_showing(words, see))
+
+
+def _seeing(video, finder: FaceFinder, viewer: Viewer, view: DebugView | None,
+            start: list[np.ndarray]) -> Callable[[], tuple[bool, np.ndarray | None]]:
+    """Read one frame, find the face in it and show it in the debug view."""
+    import cv2
+
+    clock = iter(range(0, 10**9, 33))
+
+    def see() -> tuple[bool, np.ndarray | None]:
+        ok, frame = video.read()
+        if not ok:
+            return False, None
+        pixels = finder.find(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB), next(clock))
+        if view is not None:
+            moved = None
+            if start and pixels is not None:
+                moved = find_ears(pixels, viewer).center() - start[0].mean(axis=0)
+            view.update(frame, pixels, viewer, moved)
+        return True, pixels
+
+    return see
+
+
+@contextlib.contextmanager
+def _mic_level(view: DebugView | None):
+    """Show the MacBook microphone's level in the debug view, when there is one and it can be opened."""
+    stream = None
+    if view is not None:
+        latest = {"MacBook microphone": None}
+
+        def heard(samples: np.ndarray, *_: object) -> None:
+            latest["MacBook microphone"] = level_dbfs(samples[:, 0])
+
+        try:
+            import sounddevice as sd
+
+            stream = sd.InputStream(channels=1, callback=heard)
+            stream.start()
+            view.sound = lambda: dict(latest)
+        except (OSError, RuntimeError, ValueError, ImportError, sd.PortAudioError) as problem:
+            print(f"no sound level in the debug view ({problem})", flush=True)
+    try:
+        yield
+    finally:
+        if stream is not None:
+            stream.close()
+
+
+def ask_while_showing(words: str, see: Callable[[], object], ask: Callable[[str], object] = input) -> None:
+    """Wait for Enter, and keep looking meanwhile so that the debug view stays live."""
+    waiting = threading.Thread(target=ask, args=(words,), daemon=True)
+    waiting.start()
+    while waiting.is_alive():
+        see()
 
 
 def check(look_now: Callable[[], np.ndarray], ask: Callable[[str], object] = input,
@@ -97,6 +172,10 @@ def check(look_now: Callable[[], np.ndarray], ask: Callable[[str], object] = inp
         results.append({"asked": words, "asked_m": list(wanted), "seen_m": np.round(moved, 4).tolist(),
                         "off_cm": round(off_cm, 1)})
     tilt_deg, size = fit_tilt_and_size(results)
+    if size < LEAST_SIZE:
+        tell("The camera saw hardly any movement, or movement the wrong way, so nothing can be worked out. Slide "
+             "the Mac to the marks and run the check again.")
+        return results
     worst = 0.0
     for result in results:
         left_over = np.array(result["seen_m"]) - size * _tilted(result["asked_m"], tilt_deg)
@@ -150,6 +229,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--camera", type=int, default=0)
     parser.add_argument("--lid-deg", type=float, default=110.0, help="how far the lid is open; 90 is upright")
+    parser.add_argument("--debug", action="store_true", help="show in the browser what the camera sees")
     parser.add_argument("--hfov-deg", type=float, default=65.0, help="the camera's horizontal field of view")
     return parser.parse_args()
 

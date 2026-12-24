@@ -28,6 +28,7 @@ from noise_cancelling.play.devices import resolve_input_device, resolve_output_d
 from noise_cancelling.play.mac_audio import SAMPLE_RATE
 from noise_cancelling.play.players import ToneSet
 from noise_cancelling.play.test_noise import TestNoise
+from noise_cancelling.see.debug_view import DebugView, sound_levels
 
 QUESTIONS = ("Roughly where is the noise speaker (Enter to skip)?",
              "Anything else worth noting about the desk or room (Enter to skip)?")
@@ -132,16 +133,20 @@ def _hardware(args, settings, log: SessionLog, closing: contextlib.ExitStack):
         closing.callback(noise.stream.close)
         closing.callback(noise.stream.stop)
         noise.stream.start()
-    head = _camera(args, log, closing)
+    view = None
+    if args.debug:
+        view = DebugView(sound=lambda: sound_levels(mac, phone))
+        closing.callback(view.close)  # registered before the camera watch, so closed after it
+    head = _camera(args, log, closing, view)
     return Rig(mac, phone), head
 
 
-def _camera(args, log: SessionLog, closing: contextlib.ExitStack):
+def _camera(args, log: SessionLog, closing: contextlib.ExitStack, view: DebugView | None = None):
     if args.no_camera:
         return lambda: None
     try:
         watch = HeadWatch(log, index=args.camera, lid_deg=args.lid_deg,
-                          video=log.folder / "video.mp4" if args.save_video else None)
+                          video=log.folder / "video.mp4" if args.save_video else None, view=view)
     except (RuntimeError, ImportError, OSError) as problem:
         print(f"No camera ({problem}). Going on without it: keep your head still.", flush=True)
         log.event("camera_missing", problem=str(problem))
@@ -169,6 +174,7 @@ def parse_args(argv: list[str] | None = None) -> tuple[argparse.Namespace, list[
     parser.add_argument("--lid-deg", type=float, default=110.0, help="how far the lid is open; 90 is upright")
     parser.add_argument("--distance-cm", default="", help="camera to the bridge of your nose, if you know it; "
                         "only makes the saved positions truer in size")
+    parser.add_argument("--debug", action="store_true", help="show the camera and sound levels in the browser")
     parser.add_argument("--save-video", action="store_true", help="also keep the camera's video, which shows you")
     parser.add_argument("--source-wav", type=Path, help="play this noise on a second speaker")
     parser.add_argument("--source-peak", type=float, default=0.07)
