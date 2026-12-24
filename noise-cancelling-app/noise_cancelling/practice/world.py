@@ -15,6 +15,8 @@ import numpy as np
 from scipy.io import wavfile
 
 from noise_cancelling.practice import measured
+from noise_cancelling.room.head import SPEED_OF_SOUND
+from noise_cancelling.simulate_ears import Scene
 
 RATE = 48_000
 BLOCK = 480
@@ -22,6 +24,7 @@ RING = 1 << 20  # samples kept of what was played and heard, about 22 s
 MIC_HISS = 2e-5
 UNSTEADY = 0.03  # how much the noise at an ear differs from second to second, beyond the MacBook's share
 ENVELOPE_SEC = 0.25
+NOISE_FROM = np.array((0.8, 0.5, 1.1))  # where a moving head takes the noise to come from
 EPOCH = 1_798_000_000.0
 
 
@@ -78,6 +81,8 @@ class World:
         self.volume = 40
         self.delay_sec = measured.LOOP_DELAY_SEC
         self.phone_at = "desk"
+        self.head = np.zeros(3)  # how far it is from the seat: right, towards the screen, up
+        self.face_hidden = False  # from the camera
         self.gain = {"left": 1.0 + 0j, "right": 1.0 + 0j}  # changes to what an ear hears of the speakers
         self.noise_gain = {"left": 1.0 + 0j, "right": 1.0 + 0j}  # and of the noise
         self.left_override: tuple | None = None  # speaker paths the left ear has now instead
@@ -127,7 +132,13 @@ class World:
             paths = _at_volume(measured.EARS_TONIGHT[side], volume)
         if side == "left" and self.left_override is not None:
             paths = np.array([_polar(p) for p in self.left_override])
-        return paths * self.gain[side]
+        return paths * self.gain[side] * [self._moved(side, speaker) for speaker in Scene().speakers]
+
+    def _moved(self, side: str, source) -> complex:
+        """How a head away from the seat changes what an ear hears from `source`: only the distance, so the angle."""
+        ear = Scene().head.ears()[0 if side == "left" else 1]
+        further = np.linalg.norm(source - (ear + self.head)) - np.linalg.norm(source - ear)
+        return cmath.exp(-2j * math.pi * measured.HUM_HZ * float(further) / SPEED_OF_SOUND)
 
     def noise_at(self, place: str, t: np.ndarray) -> np.ndarray:
         heard = sum(noise.analytic(t) for noise in self.noises)
@@ -138,7 +149,8 @@ class World:
         if int(t[0]) != second:
             drawn = complex(*self.rng.standard_normal(2)) * self.unsteady
             self._drawn[side] = drawn, int(t[0])
-        return np.real(heard * _polar(measured.EAR_NOISE[side]) * self.noise_gain[side] * (1 + drawn))
+        return np.real(heard * _polar(measured.EAR_NOISE[side]) * self.noise_gain[side]
+                       * self._moved(side, NOISE_FROM) * (1 + drawn))
 
     def speakers_at(self, place: str, start: int, count: int) -> np.ndarray:
         """Our speakers as `place` hears them: each delayed so that its angle at the hum's pitch is as measured."""

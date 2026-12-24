@@ -66,3 +66,27 @@ def test_when_the_camera_cannot_vouch_for_the_head_the_ears_are_left_as_they_wer
 
     for ear in report["ears"]:
         assert abs(ear["reduction_db"]) < 1.0  # silent: neither quieter nor louder
+
+
+def test_a_phone_that_hides_your_face_during_the_check_does_not_turn_the_anti_tones_off(tmp_path, monkeypatch):
+    true, ask = Session.offset, Session.prompt
+    checking = []
+
+    def prompt(session, words):
+        checking.extend(["yes"] if "again and press Enter" in words else [])
+        return ask(session, words)
+
+    monkeypatch.setattr(Session, "prompt", prompt)
+    monkeypatch.setattr(Session, "offset", lambda session: None if checking else true(session))
+
+    _, report = run(tmp_path)
+
+    assert min(ear["reduction_db"] for ear in report["ears"]) > 6.0
+
+
+def test_a_camera_that_never_sees_you_stops_the_run_before_the_ear_holds(tmp_path, monkeypatch):
+    monkeypatch.setattr(Session, "offset", lambda session: None)
+
+    _, report = run(tmp_path)
+
+    assert report["stopped"] == "the camera" and "ear_responses" not in report

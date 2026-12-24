@@ -105,19 +105,22 @@ class Session:
                 return value
             self.log.event("problem", step=name, problem=problem)
             failures += 1
-            if failures >= MAX_FAILURES and value is None:
-                raise Stopped(f"{name} failed {failures} times: {problem}")
-            if failures >= MAX_FAILURES:
-                if self.prompt(f"Problem with {name}: {problem}\nIt has failed {failures} times, so more tries are "
-                               "unlikely to help. Type c to go on anyway, or press Enter to stop.") == "c":
-                    return value
-                raise Stopped(f"{name} failed {failures} times: {problem}")
-            keep = "" if value is None else ", c to go on anyway"
-            answer = self.prompt(f"Problem with {name}: {problem}\nPress Enter to try again{keep}, or q to stop.")
-            if answer == "q":
-                raise Stopped(name)
-            if answer == "c" and value is not None:
+            if self._go_on_anyway(name, problem, value, failures):
                 return value
+
+    def _go_on_anyway(self, name: str, problem: str, value: object, failures: int) -> bool:
+        """Ask what to do about a failed step: True to go on with what it gave, False to try again."""
+        if failures >= MAX_FAILURES:
+            if value is not None and self.prompt(
+                    f"Problem with {name}: {problem}\nIt has failed {failures} times, so more tries are unlikely "
+                    "to help. Type c to go on anyway, or press Enter to stop.") == "c":
+                return True
+            raise Stopped(f"{name} failed {failures} times: {problem}")
+        keep = "" if value is None else ", c to go on anyway"
+        answer = self.prompt(f"Problem with {name}: {problem}\nPress Enter to try again{keep}, or q to stop.")
+        if answer == "q":
+            raise Stopped(name)
+        return answer == "c" and value is not None
 
 
 def _try(action: Callable[[], object], check: Callable[[object], str] | None) -> tuple[object, str]:
@@ -174,12 +177,19 @@ def _cancel(session: Session, report: dict, noise: np.ndarray, references: list,
     cancelling = Cancelling(session, references, positions, lambda: _calibrate(session, report, noise),
                             distortion_test)
     report["recoveries"] = cancelling.recoveries
+    kept = {"holding": False}  # the head's aim and the runaway guard, until a recovery makes new followers
 
     def guard() -> RunawayGuard:
-        return RunawayGuard(rig, _reaiming(session, cancelling.positions))
+        if kept.get("after") != len(cancelling.recoveries):
+            head = _reaiming(session, cancelling.positions)
+            kept.update(after=len(cancelling.recoveries), head=head, guard=RunawayGuard(rig, head))
+        if isinstance(kept["head"], HeadAim):
+            kept["head"].holding = kept["holding"]
+        return kept["guard"]
 
     aimed = cancelling.run(lambda followers: [f.aim for f in followers])
     cancelling.run(lambda followers: follow(rig, followers, args.hold_sec, guard()))
+    kept["holding"] = True  # from here the phone is at an ear, in front of the face
     report["ears"] = [cancelling.run(lambda followers, side=side: _check_ear(session, followers, side, guard()))
                       for side in SIDES]
     report["head_moved_check_m"] = session.head_moved("after the check")
@@ -216,6 +226,7 @@ def _calibrate(session: Session, report: dict, noise: np.ndarray) -> tuple[list,
         try:
             session.rig.watch()
             references = _test_speakers(session, report, noise)
+            _find_face(session)
             return references, *_measure_places(session, references, noise)
         except Spoiled as problem:
             session.rig.play(np.zeros((len(session.rig.frequencies), 2), dtype=complex))
@@ -225,6 +236,13 @@ def _calibrate(session: Session, report: dict, noise: np.ndarray) -> tuple[list,
                 raise Stopped(str(problem)) from problem
             session.tell(f"{problem}. What was measured no longer holds, so the speaker test and ear holds start "
                          "again. Leave the volume keys alone and close other busy programs.")
+
+
+def _find_face(session: Session) -> None:
+    """Better to hear of a camera that cannot see you now than after all the holds."""
+    if session.positions > 1 and session.has_camera():
+        session.attempt("the camera", session.offset, lambda seen: "" if seen is not None else
+                        "the camera cannot see your face. Face the screen with light on your face, then keep still")
 
 
 def _test_speakers(session: Session, report: dict, noise: np.ndarray) -> list:

@@ -86,12 +86,13 @@ class HeadAim:
         self.positions, self.offset, self.tell = positions, offset, tell
         self.unseen = 0
         self.quiet = ""  # why the anti-tones are off, if they are
+        self.holding = False  # keep on through a lost face: the phone at an ear can hide it for a check
 
     def __call__(self, followers: list) -> None:
         moved = self.offset()
         self.unseen = self.unseen + 1 if moved is None else 0
         if moved is None:
-            if self.unseen >= UNSEEN_CORRECTIONS:
+            if self.unseen >= UNSEEN_CORRECTIONS and not self.holding:
                 self._hush(followers, "the camera cannot see your face")
             elif self.quiet:
                 self._hush(followers, self.quiet)
