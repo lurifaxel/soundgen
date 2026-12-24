@@ -283,6 +283,7 @@ def _judge_saved(session: Session, report: dict) -> None:
     worse = [check["side"] for check in report["ears"]
              if not ear_still_fits(session.saved.ears_db[check["side"]], check["reduction_db"])]
     report["saved_calibration_fits"] = not worse
+    report["calibration"]["ears_db"] = session.saved.ears_db
     session.tell(f"The saved calibration no longer fits at the {' and '.join(worse)} ear: something has moved. "
                  "Run again without --reuse." if worse else "The saved calibration still fits.")
 

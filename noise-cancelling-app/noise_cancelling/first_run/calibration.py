@@ -34,16 +34,20 @@ class Calibration:
     ears_db: dict[str, float]  # what the ear check found then
 
 
-def load(folder: Path) -> Calibration:
+def load(folder: Path, rehearsal: bool = False) -> Calibration:
     try:
         report = decode(json.loads((folder / "report.json").read_text(encoding="utf-8")))
         saved = report["calibration"]
+        if report["rehearsal"] != rehearsal or not report.get("saved_calibration_fits", True):
+            raise ValueError("a rehearsal, or a calibration found not to fit")  # rehearsals reuse only rehearsals
         places = [MeasuredPosition(np.array(place["offset_m"]),
                                    [[EarResponse(e["noise"], np.asarray(e["paths"])) for e in ears]
                                     for ears in place["ears"]])
                   for place in saved["places"]]
+        checked = {check["side"]: check["reduction_db"] for check in report["ears"]}
+        # A reused run keeps what the holds' own run found, so that the bar does not sink run by run.
         return Calibration(saved["tones_hz"], [np.asarray(paths) for paths in saved["speakers"]], places,
-                           {check["side"]: check["reduction_db"] for check in report["ears"]})
+                           saved.get("ears_db", checked))
     except (OSError, KeyError, ValueError) as problem:
         raise SystemExit(f"{folder} holds no finished calibration ({problem!r}): run without --reuse") from problem
 
@@ -56,11 +60,11 @@ def kept(tones_hz: list[float], references: list, places: list[MeasuredPosition]
                        for p in places]}
 
 
-def last(sessions: Path) -> Path:
+def last(sessions: Path, rehearsal: bool = False) -> Path:
     """The newest session that can be reused."""
     for folder in sorted(sessions.glob("*"), reverse=True):
         try:
-            load(folder)
+            load(folder, rehearsal)
         except SystemExit:
             continue
         return folder
