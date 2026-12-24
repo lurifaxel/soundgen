@@ -2,7 +2,7 @@
 
 Measures the MacBook speakers and the phone's microphone. It needs the MacBook, the phone and its USB
 cable: **no separate speaker and no noise**. It needs about a minute of quiet in all, in four parts of 10 to 25 seconds. It cancels nothing, so it does not say
-how much quieter a noise would get. Checked on a made-up desk only, not yet on hardware.
+how much quieter a noise would get. It has been [run on the MacBook and phone](experiments/2026-12-24_09-45_quiet_room_test.md).
 
 ## Run
 
