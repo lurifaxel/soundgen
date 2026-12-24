@@ -3,17 +3,30 @@
 Run commands from `noise-cancelling-app/`. For what the code does, see
 [architecture.md](architecture.md).
 
+## Which script to run
+
+| You have | Run |
+| --- | --- |
+| MacBook and phone, quiet room | `python scripts/quiet_test.py`: measures speakers and phone, cancels nothing. [Guide](quiet-test.md) |
+| MacBook and phone, and a steady hum in the room (fan, fridge) | `python scripts/first_run.py`, without `--source-wav`. [Guide](first-test.md) |
+| Also a separate speaker to play the noise | `python scripts/first_run.py --source-wav hum.wav`. [Guide](first-test.md) |
+| Only the MacBook and a ruler | the [camera check](experiments/2026-12-23_07-35_ruler_check.md) |
+
+All but the camera check need [the setup](#before-every-run) first. If a file named here is missing, your
+checkout is old: run `git pull`.
+
 ## Once
 
 - Python: `python -m venv .venv`, `source .venv/bin/activate`,
-  `pip install -r requirements.txt -r requirements-dev.txt`
+  `pip install -r requirements.txt -r requirements-dev.txt`. For the camera, also
+  `pip install -r requirements-camera.txt`
 - Mac tools: `brew install switchaudio-osx`, and the Android SDK platform tools (`adb`)
 - Phone: Node `22.13.0` or another supported version, USB debugging on, and the app installed
   as a development build. See [the app's README](../mobile/phone-noise-source/README.md).
 
 ## Before every run
 
-1. Connect the phone by USB and pair the noise speaker (JBL Flip 6) over Bluetooth.
+1. Connect the phone by USB. Only if a separate speaker plays the noise, pair it over Bluetooth (JBL Flip 6).
 2. Run the setup. It sets the Mac's output and volume, opens the cable ports, starts the
    phone server and Metro, opens the app and checks the microphone:
 
@@ -22,6 +35,10 @@ python scripts/prepare_phone_testbed.py
 ```
 
 Do not start a run unless it ends with `"ok": true`.
+
+It sets the Mac's volume to 100. That is right for the quiet-room test and `run_quiet.py`. Before cancelling at
+the ears (`first_run.py`, `run_ears.py`) start lower, by adding `--mac-output-volume 40`, and set it up again
+to go louder. 40 is a cautious guess, not a measured value.
 
 ## Cancel a noise
 

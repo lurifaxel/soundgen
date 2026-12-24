@@ -8,11 +8,15 @@ afterwards without the hardware. About ten minutes. Not yet tried on hardware.
 > `scripts/first_run.py` and `scripts/run_ears.py`; use `first_run.py` first, as it saves what
 > happened. Both were checked in [simulation only](experiments/2026-12-23_14-00_check_after_fixes.md).
 
+No separate speaker? A steady hum already in the room will do, such as a fan. In a quiet room, run the
+[quiet-room test](quiet-test.md) instead: it answers questions 2 and 3 [below](#what-the-first-session-should-find-out).
+
 ## Before
 
-1. Set up as in the [runbook](runbook.md#before-every-run). It must end with `"ok": true`.
+1. Set up as in the [runbook](runbook.md#before-every-run), with a low volume, as the setup otherwise sets it to
+   100: `python scripts/prepare_phone_testbed.py --mac-output-volume 40`. It must end with `"ok": true`.
 2. `pip install -r requirements-camera.txt`, and allow the terminal to use the camera and microphone.
-3. Put the noise speaker where it will stay, and sit where you will stay. Keep the noise quiet:
+3. Put the noise speaker, if you use one, where it will stay, and sit where you will stay. Keep the noise quiet:
    the MacBook speakers seem to compress when driven hard.
 4. In Control Centre, set the microphone mode to Standard if it is offered. Do not touch the lid,
    the volume or anything on the desk during a run.

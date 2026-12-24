@@ -128,6 +128,7 @@ class RecordingPhone(Phone):
         self.count = 0
         self.wanted = ""
         self.pending = False
+        self.recording_sec = PHONE_RECORDING_SEC
 
     def listen_for(self, frequencies: list[float]) -> None:
         self.frequencies = frequencies
@@ -137,7 +138,7 @@ class RecordingPhone(Phone):
         post_phone_command(self.server_url, build_mic_meter_command(
             True, target_tone_frequencies_hz=frequencies, mic_config=self.mic_config,
             raw_capture={"enabled": True, "capture_id": self.wanted, "label": "reading", "sample_rate": 48000,
-                         "target_duration_sec": PHONE_RECORDING_SEC}))
+                         "target_duration_sec": self.recording_sec}))
 
     def collect(self) -> None:
         """Copy the latest recording into the session. A lost one is noted, not fatal."""
@@ -147,7 +148,7 @@ class RecordingPhone(Phone):
         try:
             captures = self.server_root / self._get("/api/state", timeout=5)["run_dir_path"] / "phone_raw_audio"
             done = captures / f"{self.wanted}_reading.json"
-            _wait_for_file(done, PHONE_RECORDING_SEC + 15, self.wanted)
+            _wait_for_file(done, self.recording_sec + 15, self.wanted)
             folder = self.log.folder / "phone"
             folder.mkdir(exist_ok=True)
             for file in (done, done.with_suffix(".wav")):
