@@ -14,24 +14,27 @@ Nothing about the Mac or the person has to be measured first. The slides towards
 are level, so they show how the camera is tilted (how far the lid is open), and all the slides show
 how large the camera takes your movements to be. Neither needs to be right for the guided run to
 follow your head, as long as they stay the same within a run; how much is left over after allowing
-for both is what counts. It saves only these numbers, in `runs/ruler/`.
+for both is what counts.
+
+Each run is saved on this Mac in `runs/ruler/<time>/`, as it goes: the face points of every frame
+and each step's result. With `--save-video` the picture is kept too, which shows you.
+See `check_record.py`.
 """
 
 from __future__ import annotations
 
 import argparse
 import contextlib
-import json
 import math
 import threading
 from collections.abc import Callable, Iterable
-from datetime import UTC, datetime
 
 import numpy as np
 
 from noise_cancelling.listen.levels import level_dbfs
 from noise_cancelling.paths import APP_ROOT
 from noise_cancelling.see.camera import Camera, Mount
+from noise_cancelling.see.check_record import CheckRecord
 from noise_cancelling.see.debug_view import DebugView
 from noise_cancelling.see.detect import FaceFinder
 from noise_cancelling.see.pose import Viewer, find_ears
@@ -63,26 +66,27 @@ def main() -> None:
     viewer = Viewer(Camera.from_field_of_view(*size, args.hfov_deg), Mount(args.lid_deg))
     finder = FaceFinder()
     view = DebugView() if args.debug else None
+    setup = {"camera": args.camera, "frame": size, "hfov_deg": args.hfov_deg, "lid_deg": args.lid_deg}
+    record = CheckRecord(APP_ROOT / "runs" / "ruler", setup, video=args.save_video)
+    print("saving in", record.folder, flush=True)
     try:
         with _mic_level(view):
-            results = _check_with_camera(video, finder, viewer, view)
+            results = _check_with_camera(video, finder, viewer, view, record)
         tilt_deg, size = fit_tilt_and_size(results)
+        record.report(steps=results, lid_seen_deg=round(args.lid_deg + tilt_deg, 1), size_seen=round(size, 3))
     finally:
+        record.close()
         finder.close()
         video.release()
         if view is not None:
             view.close()
-    path = APP_ROOT / "runs" / "ruler" / f"{datetime.now(UTC):%Y%m%d-%H%M%S}.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    setup = {"camera": args.camera, "frame": size, "hfov_deg": args.hfov_deg, "lid_deg": args.lid_deg}
-    found = {"lid_seen_deg": round(args.lid_deg + tilt_deg, 1), "size_seen": round(size, 3)}
-    path.write_text(json.dumps({**setup, **found, "steps": results}, indent=2))
-    print("report:", path)
+    print("saved in", record.folder)
 
 
-def _check_with_camera(video, finder: FaceFinder, viewer: Viewer, view: DebugView | None) -> list[dict]:
+def _check_with_camera(video, finder: FaceFinder, viewer: Viewer, view: DebugView | None,
+                       record: CheckRecord) -> list[dict]:
     start: list[np.ndarray] = []  # where the ears were first, for the debug view
-    see = _seeing(video, finder, viewer, view, start)
+    see = _seeing(video, finder, viewer, view, start, record)
 
     def frames() -> Iterable[np.ndarray | None]:
         for _ in range(5):
@@ -97,14 +101,19 @@ def _check_with_camera(video, finder: FaceFinder, viewer: Viewer, view: DebugVie
         ears = look(frames(), viewer)
         if not start:
             start.append(ears)
+            record.report(start_m=np.round(ears, 4).tolist())
         return ears
 
-    return check(look_now, ask=input if view is None else lambda words: ask_while_showing(words, see))
+    def ask(words: str) -> None:
+        record.doing = words
+        ask_while_showing(words, see)  # frames are taken all along, not only when a step is measured
+
+    return check(look_now, ask=ask, save=lambda results: record.report(steps=results))
 
 
 def _seeing(video, finder: FaceFinder, viewer: Viewer, view: DebugView | None,
-            start: list[np.ndarray]) -> Callable[[], tuple[bool, np.ndarray | None]]:
-    """Read one frame, find the face in it and show it in the debug view."""
+            start: list[np.ndarray], record: CheckRecord) -> Callable[[], tuple[bool, np.ndarray | None]]:
+    """Read one frame, find the face in it, save it and show it in the debug view."""
     import cv2
 
     clock = iter(range(0, 10**9, 33))
@@ -114,6 +123,7 @@ def _seeing(video, finder: FaceFinder, viewer: Viewer, view: DebugView | None,
         if not ok:
             return False, None
         pixels = finder.find(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB), next(clock))
+        record.frame(frame, pixels)
         if view is not None:
             moved = None
             if start and pixels is not None:
@@ -150,7 +160,7 @@ def _mic_level(view: DebugView | None):
 
 
 def ask_while_showing(words: str, see: Callable[[], object], ask: Callable[[str], object] = input) -> None:
-    """Wait for Enter, and keep looking meanwhile so that the debug view stays live."""
+    """Wait for Enter, and keep looking meanwhile, for the record and the debug view."""
     waiting = threading.Thread(target=ask, args=(words,), daemon=True)
     waiting.start()
     while waiting.is_alive():
@@ -158,7 +168,8 @@ def ask_while_showing(words: str, see: Callable[[], object], ask: Callable[[str]
 
 
 def check(look_now: Callable[[], np.ndarray], ask: Callable[[str], object] = input,
-          tell: Callable[[str], object] = print) -> list[dict[str, object]]:
+          tell: Callable[[str], object] = print,
+          save: Callable[[list], object] = lambda results: None) -> list[dict[str, object]]:
     """Walk through the steps. `look_now` gives where the ears are (2x3, metres)."""
     ask("Sit as you normally do, face the screen and press Enter. Then keep your head still to the end "
         "(rest your chin on your hands).")
@@ -171,6 +182,7 @@ def check(look_now: Callable[[], np.ndarray], ask: Callable[[str], object] = inp
         tell(f"  camera saw {_words(moved)}; off by {off_cm:.1f} cm")
         results.append({"asked": words, "asked_m": list(wanted), "seen_m": np.round(moved, 4).tolist(),
                         "off_cm": round(off_cm, 1)})
+        save(results)
     tilt_deg, size = fit_tilt_and_size(results)
     if size < LEAST_SIZE:
         tell("The camera saw hardly any movement, or movement the wrong way, so nothing can be worked out. Slide "
@@ -229,6 +241,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--camera", type=int, default=0)
     parser.add_argument("--lid-deg", type=float, default=110.0, help="how far the lid is open; 90 is upright")
+    parser.add_argument("--save-video", action="store_true", help="also keep the camera's video, which shows you")
     parser.add_argument("--debug", action="store_true", help="show in the browser what the camera sees")
     parser.add_argument("--hfov-deg", type=float, default=65.0, help="the camera's horizontal field of view")
     return parser.parse_args()

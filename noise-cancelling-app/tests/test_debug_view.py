@@ -10,13 +10,14 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from scipy.spatial.transform import Rotation
 
 cv2 = pytest.importorskip("cv2")
 
 from noise_cancelling.play.mac_audio import SAMPLE_RATE, MacAudio  # noqa: E402
 from noise_cancelling.play.players import ToneSet  # noqa: E402
 from noise_cancelling.see import face  # noqa: E402
-from noise_cancelling.see.debug_view import DebugView, draw, sound_levels  # noqa: E402
+from noise_cancelling.see.debug_view import DebugView, draw, hidden_ears, sound_levels  # noqa: E402
 from noise_cancelling.see.pose import FACING_THE_CAMERA, Viewer  # noqa: E402
 from noise_cancelling.see.ruler_check import ask_while_showing  # noqa: E402
 
@@ -80,3 +81,12 @@ def test_a_phone_that_does_not_answer_has_no_reading():
         raise OSError("no server")
 
     assert sound_levels(phone=SimpleNamespace(mic_meter=silent)) == {"phone microphone": None}
+
+
+@pytest.mark.parametrize("yaw_deg, hidden", [(0, [False, False]), (40, [False, True]), (-40, [True, False])])
+def test_the_ear_turned_away_is_marked_as_unseen(yaw_deg, hidden):
+    viewer = Viewer()
+    turn = Rotation.from_euler("y", yaw_deg, degrees=True).as_matrix() @ FACING_THE_CAMERA
+    pixels = viewer.camera.pixels(face.POINTS @ turn.T + (0.0, 0.0, 0.6))
+
+    assert hidden_ears(pixels, viewer) == hidden

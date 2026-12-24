@@ -87,6 +87,9 @@ It asks you to slide the Mac 10 cm each way on the desk while your head stays st
 how far off the camera was. Add `--debug` to see the picture, the face points, the ears and the
 numbers live in the browser.
 
+Each run is kept in `runs/ruler/<time>/` on the Mac, out of git: the face points of every frame and
+each step, written as it goes. Add `--save-video` to keep the picture too.
+
 Nothing has to be measured first. A wrong lid angle tilts what the camera reports, and an unknown
 face size stretches it, but the guided run measures the ears and follows the head with the same
 camera, so both cancel. The check works both out from the slides and reports them.
