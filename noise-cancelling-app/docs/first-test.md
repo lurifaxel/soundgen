@@ -102,6 +102,20 @@ python scripts/first_run.py --rehearse --fault "phone not moved"
 fake desk in place of the sound devices and the phone app. Run it after changing the session, the
 audio or the phone server, and before a day on the hardware.
 
+## Using a calibration again
+
+```bash
+python scripts/first_run.py --source-wav hum.wav --reuse last
+```
+
+It skips the ear holds and uses those of the newest finished run (or give a session folder instead of
+`last`). Only for the same noise from the same place, with the Mac where it was and you sitting where you
+sat: about 1 cm matters at 200 to 500 Hz. It still does the speaker test, then has you hold the phone once
+at each ear with cancelling on, and says whether the saved calibration still fits. If it does not, run
+again without `--reuse`. A noise at another pitch is refused. Simulated only
+([note](experiments/2026-12-24_23-30_reusing_a_calibration.md)): the ear check catches most large moves
+but only about half of 2 cm ones.
+
 ## What the first session should find out
 
 In this order, because each depends on the ones before. Stop and fix at the first one that fails.

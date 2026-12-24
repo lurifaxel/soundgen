@@ -10,7 +10,7 @@ The milestones toward the [goal](../README.md#goal), in order. **The pass marks 
 | 3. Several tones at once, like a fan | 6 dB on each | |
 | 4. Camera accuracy check | within 3 cm of a [ruler](experiments/2026-12-23_07-35_ruler_check.md) | |
 | 5. Follow your head, with filters stored for several head positions | for a 5 cm move, 3 dB better than without the camera | |
-| 6. Reuse the calibration and stored noises after a restart | within 3 dB of a fresh calibration | |
+| 6. Reuse the calibration and stored noises after a restart | within 3 dB of a fresh calibration | [built, simulated only](experiments/2026-12-24_23-30_reusing_a_calibration.md): holds if the desk is within about 1 cm |
 | 7. You just sit and listen | you can hear when it is on | |
 | Later: quick mode for new low hums, phone near your head | to be set after a simulation | |
 

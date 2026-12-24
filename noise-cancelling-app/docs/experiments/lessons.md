@@ -198,6 +198,11 @@ These are rough, device-specific `tone_mag_delta_db` ballparks for the LG_H870 s
 - `50 dB+`: clearly working and usually strong enough to treat as a healthy run.
 - `80 dB+`: very strong clean-start diagnostic run.
 
+## Reusing A Calibration
+
+- A saved calibration only fits an unmoved desk: in simulation about 1 cm of the Mac, the noise or the head
+  costs more than 3 dB at 200 to 500 Hz. The speaker test cannot tell; only the phone at the ear can.
+
 ## When to Add More
 
 - Add a new bullet when the finding is repeatable or changes a default assumption.

@@ -27,6 +27,7 @@ from noise_cancelling.ear_session import (
     tune_in,
     warn_if_unsteady,
 )
+from noise_cancelling.first_run.calibration import Calibration, ear_still_fits, ears_today
 from noise_cancelling.first_run.checks import PATH_CHANGE, Runaway, RunawayGuard, louder_test, path_change
 from noise_cancelling.first_run.recording import Spoiled
 from noise_cancelling.first_run.session_log import SessionLog
@@ -61,6 +62,7 @@ class Session:
     head: Callable[[], float | None]  # how far the head is from where it started, metres
     tell: Callable[[str], object] = print
     positions: int = 1  # how many head positions to measure
+    saved: Calibration | None = None  # from an earlier run, instead of ear holds
 
     def prompt(self, words: str) -> str:
         self.log.event("prompt", words=words)  # before the answer, so that a run stopped here shows it
@@ -157,6 +159,9 @@ def _steps(session: Session, report: dict) -> None:
     report["ear_responses"] = {side: [{"noise": e.noise, "paths": e.paths, "misfit": e.misfit} for e in ear]
                                for side, ear in zip(SIDES, ears, strict=True)}
     report["positions_m"] = [p.offset.tolist() for p in positions]
+    report["places"] = [{"offset_m": p.offset.tolist(),  # what a later run can reuse
+                         "ears": [[{"noise": e.noise, "paths": e.paths} for e in tone] for tone in p.tones]}
+                        for p in positions]
     report["head_moved_holds_m"] = session.head_moved("after the holds")
 
     session.prompt("Put the phone down, sit as before and press Enter to start cancelling. The anti-tones are "
@@ -168,13 +173,16 @@ def _steps(session: Session, report: dict) -> None:
     aimed = [f.aim for f in followers]
     head = _reaiming(session, positions)
     again = RunawayGuard(rig, head)
-    follow(rig, followers, args.hold_sec, again)
+    # A saved calibration that no longer fits can make the ears louder, so it is checked before playing on.
+    follow(rig, followers, 0.0 if session.saved else args.hold_sec, again)
     if isinstance(head, HeadAim):
         head.holding = True  # from here the phone is at an ear, in front of the face
     report["ears"] = [_check_ear(session, followers, side, again) for side in SIDES]
     report["head_moved_check_m"] = session.head_moved("after the check")
     if len(positions) > 1:
         report["ears_moved"] = _check_moved(session, followers, again, aimed)
+    if session.saved:
+        _judge_saved(session, report)
     checks = report["ears"] + report.get("ears_moved", [])
     report["command_share_of_limit"] = max(check["command_share"] for check in checks)
     if report["command_share_of_limit"] >= AT_CAP:
@@ -196,6 +204,8 @@ def _calibrate(session: Session, report: dict, noise: np.ndarray) -> tuple[list,
             session.rig.watch()
             references = _test_speakers(session, report, noise)
             _find_face(session)
+            if session.saved:
+                return references, *_reuse(session, report, references)
             return references, *_measure_places(session, references, noise)
         except Spoiled as problem:
             session.rig.play(np.zeros((len(session.rig.frequencies), 2), dtype=complex))
@@ -205,6 +215,29 @@ def _calibrate(session: Session, report: dict, noise: np.ndarray) -> tuple[list,
                 raise Stopped(str(problem)) from problem
             session.tell(f"{problem}. What was measured no longer holds, so the speaker test and ear holds start "
                          "again. Leave the volume keys alone and close other busy programs.")
+
+
+def _reuse(session: Session, report: dict, references: list) -> tuple[list, list[MeasuredPosition]]:
+    """The saved ears in place of the holds, carried over to today's speaker test."""
+    try:
+        positions, unlike = ears_today(session.saved, list(session.rig.frequencies), references)
+    except ValueError as problem:
+        session.tell(f"The saved calibration does not fit: {problem}. Run without --reuse.")
+        raise Stopped(str(problem)) from problem
+    report["reused_speaker_unlikeness"] = unlike
+    if unlike > PATH_CHANGE:
+        session.tell("warning: the speakers no longer sound as they did at the MacBook microphone, so something "
+                     "has moved. Expect the saved calibration not to fit.")
+    seat = ears_at(positions, np.zeros(3)) if len(positions) > 1 else positions[0].tones
+    return [list(side) for side in zip(*seat, strict=True)], positions
+
+
+def _judge_saved(session: Session, report: dict) -> None:
+    worse = [check["side"] for check in report["ears"]
+             if not ear_still_fits(session.saved.ears_db[check["side"]], check["reduction_db"])]
+    report["saved_calibration_fits"] = not worse
+    session.tell(f"The saved calibration no longer fits at the {' and '.join(worse)} ear: something has moved. "
+                 "Run again without --reuse." if worse else "The saved calibration still fits.")
 
 
 def _find_face(session: Session) -> None:
@@ -276,7 +309,7 @@ def _measure_places(session: Session, references: list, noise: np.ndarray) -> tu
 
 def _reaiming(session: Session, positions: list[MeasuredPosition]) -> Callable[[list], None]:
     """What `follow` calls to keep the aim on the head. With one position there is nothing to do."""
-    if len(positions) < 2:
+    if len(positions) < 2 or not session.has_camera():
         return lambda followers: None
     return HeadAim(positions, session.offset, session.tell)
 

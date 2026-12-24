@@ -18,6 +18,7 @@ import numpy as np
 
 from noise_cancelling.ear_rig import Rig
 from noise_cancelling.ear_session import parse_args as ear_args
+from noise_cancelling.first_run import calibration
 from noise_cancelling.first_run.camera import HeadWatch
 from noise_cancelling.first_run.checks import mac_volume, note_stream
 from noise_cancelling.first_run.compare import as_table, compare_with_simulator
@@ -49,6 +50,7 @@ QUESTIONS = (ROOM_QUESTION,
 def main(argv: list[str] | None = None, ask: Callable[[str], str] | None = None) -> Path:
     args, rest = parse_args(argv)
     settings = ear_args(rest)
+    saved = _saved(args)  # before anything opens, so that a wrong folder stops here
     log = SessionLog.new(args.sessions)
     print("This records sound, which may hold speech. It stays in", log.folder, flush=True)
     report: dict = {"rehearsal": args.rehearse}
@@ -64,7 +66,7 @@ def main(argv: list[str] | None = None, ask: Callable[[str], str] | None = None)
         recorded = RecordingRig(rig, log)
         closing.callback(recorded.finish)  # the phone's last recording, however the run ends
         try:
-            _run(args, rest, settings, log, recorded, head, answer, report)
+            _run(args, rest, settings, log, recorded, head, answer, report, saved)
         except BaseException as problem:  # whatever ends a run is worth knowing afterwards
             report.setdefault("stopped", str(problem) or type(problem).__name__)
             raise
@@ -72,8 +74,9 @@ def main(argv: list[str] | None = None, ask: Callable[[str], str] | None = None)
     return log.folder
 
 
-def _run(args, rest, settings, log, rig, head, ask, report) -> None:
-    session = Session(settings, rig, log, ask, head, positions=args.positions, tell=_telling(log))
+def _run(args, rest, settings, log, rig, head, ask, report, saved) -> None:
+    session = Session(settings, rig, log, ask, head, positions=len(saved.places) if saved else args.positions,
+                      saved=saved, tell=_telling(log))
     log.write("session.json", {"code": code_version(), "options": vars(args), "ear_settings": vars(settings),
                                "sample_rate": SAMPLE_RATE})  # already, in case the run ends at a question
     notes = {question: session.prompt(question) for question in QUESTIONS}
@@ -95,6 +98,14 @@ def _run(args, rest, settings, log, rig, head, ask, report) -> None:
               "from the room would be reduced.", flush=True)
     report["against_simulator"] = compare_with_simulator(report)
     print(as_table(report["against_simulator"]))
+
+
+def _saved(args) -> calibration.Calibration | None:
+    if not args.reuse:
+        return None
+    folder = calibration.last(args.sessions) if args.reuse == "last" else Path(args.reuse)
+    print("reusing the ear measurements in", folder, flush=True)
+    return calibration.load(folder)
 
 
 def _telling(log: SessionLog) -> Callable[[str], None]:
@@ -219,6 +230,8 @@ def parse_args(argv: list[str] | None = None) -> tuple[argparse.Namespace, list[
     parser.add_argument("--sessions", type=Path, default=SESSIONS)
     parser.add_argument("--positions", type=int, default=1, choices=(1, 3, 4, 5),
                         help="head positions to measure; more than one re-aims as you move (needs the camera)")
+    parser.add_argument("--reuse", metavar="FOLDER", help="skip the ear holds: use those of an earlier session, or "
+                        "'last'. Only for the same noise with the Mac and noise unmoved")
     parser.add_argument("--no-camera", action="store_true")
     parser.add_argument("--camera", type=int, default=0)
     parser.add_argument("--lid-deg", type=float, default=110.0, help="how far the lid is open; 90 is upright")
