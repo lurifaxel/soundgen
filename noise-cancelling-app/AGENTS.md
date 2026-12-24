@@ -41,6 +41,14 @@ YYYY-MM-DD_HH-MM_<readable-slug>.md
 
 Use UTC for the timestamp.
 
+Every run on real hardware gets a note: also one the person starts themselves, a quick check, a
+diagnostic or a throwaway measurement. If the note was not written beforehand, write it from the saved
+results as part of reading them, and say in it that it was written afterwards. Report a run's results
+only together with its note.
+
+Follow `.codex/skills/experiment-runner/SKILL.md` for what goes in the note, when to add to
+`docs/experiments/lessons.md` and when a new current-understanding summary is due.
+
 When the active goal changes, completes, aborts, or becomes impossible, update a dated goal snapshot.
 
 ## Git Workflow

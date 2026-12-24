@@ -1,11 +1,43 @@
 # Experiment: the delay from speakers to microphone on the real Mac
 
 ## Status
-- `done`. Measured on the MacBook. Date: 2026-12-24.
+- `done`. Measured on the MacBook.
+- Start time: about 2026-12-24:19-15 UTC (delay); about 19-30 UTC (stall counting)
+- End time:   about 2026-12-24:19-25 UTC; about 19-40 UTC
+
+Written after the measurements. Times are approximate.
 
 ## Purpose
 The first real quiet test reported 192 ms, called it too slow, and found the delay 30 ms longer at
 the end.
+
+## Hypothesis
+The jump in the quiet test came from a stall of the audio stream, and stalls can be told from flags or
+timestamps.
+
+## Control
+The same Mac, speakers, volume 100 and sweep.
+
+## Variable
+The sound system's latency setting.
+
+## Primary Metric
+Changes of the delay by more than 1 sample.
+
+## Stop Condition
+3 minutes per setting; 5 and 3 minutes for stall counting.
+
+## Setup
+- Device(s): MacBook speakers and microphone only.
+- Signal type: the quiet test's short sweeps, left speaker, one every 2 s.
+- Commit hash: `11a1dbc` for the delay, `1581f8b` for stall counting.
+- Run command: a throwaway script, not kept, so these runs cannot be repeated exactly.
+
+## Expected Failure Mode
+No jump happens, and the cause stays unknown.
+
+## Artifacts
+None kept: the sweeps' recordings were not saved.
 
 ## Method
 The saved audio of that session, and short sweeps every 2 s from the left speaker for 3 minutes each
