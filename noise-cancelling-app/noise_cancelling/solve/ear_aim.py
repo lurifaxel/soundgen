@@ -72,10 +72,18 @@ def measure_reference(readings: Readings) -> Reference:
     return Reference(paths, drift)
 
 
-def measure_ear(phone: Readings, mac: np.ndarray, reference: Reference) -> EarResponse:
-    """Learn one ear. `mac` is what the MacBook microphone heard in the same windows."""
+def clock_drift(phone: Readings, mac: np.ndarray, reference: Reference) -> float:
+    """How fast the phone's clock turns against the Mac's at this tone, in rad/s."""
+    return _drift(phone, reference.noise(mac, phone.commands))
+
+
+def measure_ear(phone: Readings, mac: np.ndarray, reference: Reference, clocks: float | None = None) -> EarResponse:
+    """Learn one ear. `mac` is what the MacBook microphone heard in the same windows.
+
+    Give `clocks` to use a drift between the clocks that was found on a stronger tone.
+    """
     noise = reference.noise(mac, phone.commands)
-    clocks = _drift(phone, noise)
+    clocks = _drift(phone, noise) if clocks is None else clocks
     columns = np.column_stack([noise, phone.commands]) * np.exp(1j * clocks * phone.times)[:, None]
     solved = np.linalg.lstsq(columns, phone.heard, rcond=None)[0]
     silent = ~np.any(phone.commands != 0, axis=1)

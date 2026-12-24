@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import os
 from collections.abc import Callable
 from pathlib import Path
 
@@ -31,6 +32,7 @@ from noise_cancelling.first_run.session_log import (
     code_version,
     read_events,
 )
+from noise_cancelling.first_run.summary import write_summary
 from noise_cancelling.play.devices import resolve_input_device, resolve_output_device
 from noise_cancelling.play.mac_audio import SAMPLE_RATE
 from noise_cancelling.play.players import ToneSet
@@ -52,6 +54,7 @@ def main(argv: list[str] | None = None, ask: Callable[[str], str] | None = None)
     report: dict = {"rehearsal": args.rehearse}
     with contextlib.ExitStack() as closing:
         closing.callback(log.close)
+        closing.callback(lambda: write_summary(log.folder, report))  # runs after the report is written
         closing.callback(lambda: log.write("report.json", report))  # also after a failure
         answer = ask or (lambda prompt: input(prompt + " "))
         if args.rehearse:
@@ -60,13 +63,19 @@ def main(argv: list[str] | None = None, ask: Callable[[str], str] | None = None)
             rig, head = _hardware(args, settings, log, closing)
         recorded = RecordingRig(rig, log)
         closing.callback(recorded.finish)  # the phone's last recording, however the run ends
-        _run(args, rest, settings, log, recorded, head, answer, report)
+        try:
+            _run(args, rest, settings, log, recorded, head, answer, report)
+        except BaseException as problem:  # whatever ends a run is worth knowing afterwards
+            report.setdefault("stopped", str(problem) or type(problem).__name__)
+            raise
     print("saved in", log.folder)
     return log.folder
 
 
 def _run(args, rest, settings, log, rig, head, ask, report) -> None:
-    session = Session(settings, rig, log, ask, head, positions=args.positions)
+    session = Session(settings, rig, log, ask, head, positions=args.positions, tell=_telling(log))
+    log.write("session.json", {"code": code_version(), "options": vars(args), "ear_settings": vars(settings),
+                               "sample_rate": SAMPLE_RATE})  # already, in case the run ends at a question
     notes = {question: session.prompt(question) for question in QUESTIONS}
     _use_distance(head, args.distance_cm)
     log.event("settings", ear_args=rest, positions=args.positions)
@@ -86,6 +95,27 @@ def _run(args, rest, settings, log, rig, head, ask, report) -> None:
               "from the room would be reduced.", flush=True)
     report["against_simulator"] = compare_with_simulator(report)
     print(as_table(report["against_simulator"]))
+
+
+def _telling(log: SessionLog) -> Callable[[str], None]:
+    """Show a message and keep it with the run."""
+
+    def tell(words: str) -> None:
+        log.event("say", words=words)
+        print(words, flush=True)
+
+    return tell
+
+
+def warn_if_busy() -> None:
+    """Other heavy work makes the sound stall, which spoils a run."""
+    try:
+        load = os.getloadavg()[0]
+    except (AttributeError, OSError):
+        return
+    if load > 0.6 * (os.cpu_count() or 1):
+        print(f"warning: the computer is busy (load {load:.0f}), which can make the sound stall. Close other "
+              "programs, tests and uploads first.", flush=True)
 
 
 def note_trouble(log: SessionLog, volume: int | None, report: dict) -> None:
@@ -131,6 +161,7 @@ def _rehearsal(args, answer: Callable[[str], str]):
 
 def _hardware(args, settings, log: SessionLog, closing: contextlib.ExitStack):
     """Open the sound, the noise, the phone and the camera, and note how to close each."""
+    warn_if_busy()
     phone = RecordingPhone(settings.server_url, settings.server_root, log)
     mac = RecordingMacAudio(ToneSet(SAMPLE_RATE, settings.max_tones), log)
     closing.callback(mac.close)
