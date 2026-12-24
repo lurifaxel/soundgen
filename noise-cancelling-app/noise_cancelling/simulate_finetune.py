@@ -204,7 +204,8 @@ class _Session:
         calibrated = aims
         for side in sides:
             aims = tune_ear(aims, self.noise[None, :], self.paths[None, :, :], side,
-                            lambda tried, side=side: self.measure(side, tried), caps, self.tuning.rounds, spare, calibrated)
+                            lambda tried, side=side: self.measure(side, tried), caps,
+                                              self.tuning.rounds, spare, calibrated)
         self.follower.aim = aims[0]
 
     def aim_perfectly(self) -> None:
