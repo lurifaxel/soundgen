@@ -41,6 +41,17 @@ desk, then walks through these steps. Each says what to do and waits for Enter.
 | Cancel | put the phone down | |
 | Check | hold the phone at each ear again | how much quieter, with the anti-tones on and off |
 
+**If the hum gives little, use a tone from a TV or tablet.** A higher tone is much easier for the MacBook
+speakers to cancel than a 100 Hz hum.
+
+1. On the tablet, or a browser on the TV, search for "online tone generator" and set it to **400 Hz**, sine.
+2. Put it 2 to 3 m from you, not on the MacBook's desk, and leave it there.
+3. Play it clearly louder than the hum, but comfortable. Turn off the TV's or tablet's sound effects and
+   notifications.
+4. Start the run with the same command as for the hum. The line "the MacBook hears ..." should say about
+   400 Hz. If it says about 100 Hz, stop with Ctrl+C, turn the tone up a little and start again.
+5. Leave the tone on until the run ends, and keep your head still: at 400 Hz the quiet spot is small.
+
 No second speaker and no steady hum? The Mac can play the noise itself:
 
 ```bash
