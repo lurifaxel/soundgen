@@ -1,0 +1,115 @@
+"""What is tried: tonight's two runs as they went, then one thing going wrong at a time."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from noise_cancelling.practice import measured
+from noise_cancelling.practice.person import Event
+
+SPEAKER_TEST = "each speaker plays"
+LEFT = "LEFT ear, microphone"
+RIGHT = "RIGHT ear, microphone"
+CANCEL = "Put the phone down"
+
+
+@dataclass(frozen=True)
+class Scenario:
+    about: str
+    events: Callable[[], list[Event]] = list
+    ears: str = "quarter"  # see `World`
+    noise: str = "hum"  # or "fan"
+    options: tuple[str, ...] = ("--max-tones", "1")  # as typed after first_run.py tonight
+    retries: int = 2
+    quits: bool = False  # see `Person`
+    right_ear_db: float = 0.0
+    speakers_db: float = 0.0  # how much weaker or stronger both ears hear the speakers
+
+
+def stall(world, phone):
+    world.stall_due = True
+
+
+def volume(percent: int):
+    def turn(world, phone):
+        world.volume = percent
+
+    return turn
+
+
+def phone_moves(side: str):
+    def move(world, phone):
+        world.gain[side] *= 0.6 + 0.4j
+        world.noise_gain[side] *= 1.1 - 0.2j
+
+    return move
+
+
+def faint_right(factor: float):
+    """The right ear's first reading tonight came out fainter and unsteadier than the desk alone explains."""
+
+    def change(world, phone):
+        world.gain["right"] *= factor
+        world.unsteady = 0.1 if factor < 1 else 0.03
+
+    return change
+
+
+def lock(world, phone):
+    phone.locked = True
+
+
+def unlock(world, phone):
+    phone.locked = False
+
+
+def left_retry(world, phone):
+    world.left_override = measured.LEFT_RETRY
+
+
+def unsteady(share: float):
+    """The noise at the ears differs this much from one second to the next, as some of tonight's holds did."""
+
+    def shake(world, phone):
+        world.unsteady = share
+
+    return shake
+
+
+SCENARIOS = {
+    "hum-run-22-05": Scenario(
+        "tonight's first hum run: a stall in the left hold, then the volume turned up with the keys", ears="tonight",
+        events=lambda: [Event(LEFT, stall, 20.0, words="the sound stalls"),
+                        Event("Problem with", volume(100), words="you turn the volume up with the keys")],
+        retries=3),
+    "bathroom-run-22-36": Scenario(
+        "tonight's second hum run: a stall in the speaker test, a quiet left ear, turned up, still quiet",
+        ears="tonight", retries=2, quits=True, options=("--max-tones", "1", "--max-volume", "75"),
+        events=lambda: [Event(SPEAKER_TEST, stall, 5.0, words="the sound stalls"), Event(RIGHT, faint_right(0.6)),
+                        Event(RIGHT, faint_right(1 / 0.6), nth=2), Event(LEFT, unsteady(0.12), nth=2),
+                        Event(LEFT, left_retry, nth=3)]),
+    "baseline": Scenario("nothing goes wrong, ears that hear the speakers well enough"),
+    "speakers-as-tonight": Scenario("nothing goes wrong, the speakers as tonight's ears heard them", ears="tonight",
+                                    retries=3),
+    "stall-in-hold": Scenario("the sound stalls in the middle of the left hold",
+                              events=lambda: [Event(LEFT, stall, 20.0, words="the sound stalls")]),
+    "stall-while-cancelling": Scenario("the sound stalls while cancelling",
+                                       events=lambda: [Event(CANCEL, stall, 20.0, words="the sound stalls")]),
+    "volume-up-in-hold": Scenario("you turn the volume up during the right hold",
+                                  events=lambda: [Event(RIGHT, volume(70), 15.0, words="you press volume up")]),
+    "volume-up-while-cancelling": Scenario(
+        "you turn the volume up while cancelling",
+        events=lambda: [Event(CANCEL, volume(55), 20.0, words="you press volume up")]),
+    "phone-moves-in-hold": Scenario("the phone moves in the middle of the left hold",
+                                    events=lambda: [Event(LEFT, phone_moves("left"), 18.0, words="the phone moves")]),
+    "phone-locked": Scenario(
+        "the phone locks during the right hold and is unlocked half a minute later",
+        events=lambda: [Event(RIGHT, lock, 15.0, words="the phone locks"),
+                        Event(RIGHT, unlock, 45.0, words="you unlock the phone")]),
+    "phone-stays-locked": Scenario("the phone is locked from the left hold on",
+                                   events=lambda: [Event(LEFT, lock, 1.0, words="the phone locks")]),
+    "right-ear-weaker": Scenario("the right ear hears the speakers 14 dB weaker than the left", right_ear_db=-14.0),
+    "quiet-speakers": Scenario("both ears hear the speakers 10 dB weaker", speakers_db=-10.0, retries=3),
+    "fan": Scenario("the fan instead of the hum, with its own tones, up to five", noise="fan", options=()),
+}
