@@ -52,6 +52,9 @@ What to expect, from the model with errors in the readings and positions, 200 to
 | 5 cm | 10 to 12 dB | 10 to 13 dB | 14 to 16 dB |
 | 10 cm | 7 to 9 dB | 7 to 10 dB | 11 to 13 dB |
 
+The head moves only need to be rough: the camera records where you actually went, so long as it
+can see your face.
+
 Three positions only help with sideways movement, so measure five
 ([why](experiments/2026-12-23_08-20_reaiming_in_the_guided_run.md)).
 
