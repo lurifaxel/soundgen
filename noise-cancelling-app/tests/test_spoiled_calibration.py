@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from noise_cancelling import ear_rig
+from noise_cancelling.first_run import guide
 from noise_cancelling.first_run.rehearsal import SimulatedRig
 from noise_cancelling.first_run.replay import replay
 from noise_cancelling.first_run.run import main
@@ -96,26 +97,15 @@ def test_a_stopped_run_still_says_how_far_it_got(tmp_path, monkeypatch) -> None:
     assert "Put the phone down" in summary and "spoiled" in summary
 
 
-def test_quiet_test_tones_turn_the_volume_up_and_calibrate_again(tmp_path, monkeypatch) -> None:
-    volume, heard = [40], SimulatedRig._hear
+def test_it_stops_by_itself_when_a_hold_keeps_failing(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(guide, "MAX_MISFIT", -1.0)  # every hold reads as unsteady
+    asked = []
 
-    def quiet_speakers(rig, frequency_hz):
-        sound = heard(rig, frequency_hz)
-        sound[1:, 1:] *= 0.1 if volume[0] == 40 else 1.0
-        return sound
+    def ask(prompt: str) -> str:
+        asked.append(prompt)
+        return ""  # Enter, every time
 
-    def turn_up(rig, _decibels, ceiling):
-        before, volume[0] = volume[0], ceiling
-        rig._paths = [rig._hear(f) for f in rig.frequencies]
-        return before, ceiling
+    folder = main(["--rehearse", "--hold-sec", "10", "--sessions", str(tmp_path)], ask=ask)
 
-    monkeypatch.setattr(SimulatedRig, "_hear", quiet_speakers)
-    monkeypatch.setattr(SimulatedRig, "turn_up", turn_up, raising=False)
-
-    folder = main(["--rehearse", "--hold-sec", "10", "--max-volume", "75", "--sessions", str(tmp_path)],
-                  ask=lambda prompt: "q" if prompt.startswith("Problem") else "")
-
-    report = json.loads((folder / "report.json").read_text())
-    assert volume[0] == 75 and len(report["ears"]) == 2
-    assert "from 40 to 75" in (folder / "summary.txt").read_text()
-    assert replay(folder)["different_plays"] == 0
+    assert "failed 3 times" in json.loads((folder / "report.json").read_text())["stopped"]
+    assert count(asked, "LEFT ear, microphone") == 3 and count(asked, "RIGHT ear") == 0

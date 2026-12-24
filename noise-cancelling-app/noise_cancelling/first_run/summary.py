@@ -10,7 +10,7 @@ from pathlib import Path
 
 from noise_cancelling.first_run.session_log import read_events
 
-SHOWN = ("prompt", "answer", "say", "problem", "spoiled", "turn_up", "volume", "audio_slip", "audio_status",
+SHOWN = ("prompt", "answer", "say", "problem", "spoiled", "volume", "audio_slip", "audio_status",
          "find_tones", "runaway")
 
 
