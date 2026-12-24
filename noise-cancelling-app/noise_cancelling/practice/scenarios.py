@@ -41,22 +41,18 @@ def volume(percent: int):
     return turn
 
 
-def phone_moves(side: str):
+def phone_moves(side: str, speakers: complex = 0.6 + 0.4j, noise: complex = 1.1 - 0.2j):
+    """The phone slides away from the ear: what it hears of the speakers and the noise changes."""
+
     def move(world, phone):
-        world.gain[side] *= 0.6 + 0.4j
-        world.noise_gain[side] *= 1.1 - 0.2j
+        world.gain[side] *= speakers
+        world.noise_gain[side] *= noise
 
     return move
 
 
-def faint_right(factor: float):
-    """The right ear's first reading tonight came out fainter and unsteadier than the desk alone explains."""
-
-    def change(world, phone):
-        world.gain["right"] *= factor
-        world.unsteady = 0.1 if factor < 1 else 0.03
-
-    return change
+def phone_back(side: str, speakers: complex = 0.6 + 0.4j, noise: complex = 1.1 - 0.2j):
+    return phone_moves(side, 1 / speakers, 1 / noise)
 
 
 def lock(world, phone):
@@ -122,7 +118,13 @@ SCENARIOS = {
         "you turn the volume up while cancelling",
         events=lambda: [Event(CANCEL, volume(55), 20.0, words="you press volume up")]),
     "phone-moves-in-hold": Scenario("the phone moves in the middle of the left hold",
-                                    events=lambda: [Event(LEFT, phone_moves("left"), 18.0, words="the phone moves")]),
+                                    events=lambda: [Event(LEFT, phone_moves("left"), 18.0, words="the phone moves"),
+                                                    Event(LEFT, phone_back("left"), nth=2)]),
+    "phone-slips-a-little": Scenario(
+        "the phone slips a little in the left hold: the speakers sound a quarter different to it",
+        events=lambda: [Event(LEFT, phone_moves("left", 0.85 + 0.2j, 1.0), 18.0, words="the phone slips"),
+                        Event(LEFT, phone_back("left", 0.85 + 0.2j, 1.0), nth=2),
+                        Event(RIGHT, phone_back("left", 0.85 + 0.2j, 1.0))]),
     "phone-locked": Scenario(
         "the phone locks during the right hold and is unlocked half a minute later",
         events=lambda: [Event(RIGHT, lock, 15.0, words="the phone locks"),
