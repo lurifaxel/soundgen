@@ -44,6 +44,8 @@ SIDES = ("left", "right")
 QUIET_READINGS = 4
 CALIBRATION_TRIES = 3
 MAX_FAILURES = 3  # of one step, before more tries are a waste of the person's time
+PHONE_SILENT = "no calibration reading from the phone"
+PHONE_WAIT_SEC = 180.0  # to find the phone locked and unlock it
 KEEP_VOLUME = "Leave the Mac's volume alone: the app sets it and stops if it changes."
 # The head positions measured after the first, as asked and as (right, towards the screen, up) in metres.
 PLACES = (("about 8 cm to your right", (0.08, 0.0, 0.0)),
@@ -104,9 +106,20 @@ class Session:
             if not problem:
                 return value
             self.log.event("problem", step=name, problem=problem)
+            if problem == PHONE_SILENT and self._phone_returns():
+                continue  # not the step's fault, so not counted against it
             failures += 1
             if self._go_on_anyway(name, problem, value, failures):
                 return value
+
+    def _phone_returns(self) -> bool:
+        """Say that the phone has gone quiet, and why it might have, and wait for it."""
+        self.tell("The phone has stopped answering. Unlock it, open the Noise app and keep it on the screen. "
+                  "This goes on by itself when the phone answers.")
+        back = self.rig.wait_for_phone(PHONE_WAIT_SEC)
+        if back:
+            self.tell("the phone answers again")
+        return back
 
     def _go_on_anyway(self, name: str, problem: str, value: object, failures: int) -> bool:
         """Ask what to do about a failed step: True to go on with what it gave, False to try again."""
