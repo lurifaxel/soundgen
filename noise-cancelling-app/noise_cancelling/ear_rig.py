@@ -12,8 +12,16 @@ from noise_cancelling.listen.tones import find_tones
 from noise_cancelling.phone.client import Phone
 from noise_cancelling.play.mac_audio import SAMPLE_RATE, MacAudio
 from noise_cancelling.solve.calibrate import wait_for_reading
+from noise_cancelling.testbed.mac_audio import (
+    ensure_macos_output_volume,
+    get_macos_output_volume,
+    lower_output_volume,
+)
 
 SETTLE_SEC = 0.8
+VOLUME_CHECK_SEC = 1.0  # asking for the Mac's volume starts a program, so not at every reading
+DB_PER_VOLUME_STEP = 0.25  # about what one percent of the Mac's volume did on the MacBook
+STALLED = "the Mac's sound stalled, which shifts the timing that everything was measured with"
 
 
 class Rig:
@@ -23,11 +31,47 @@ class Rig:
         self.frequencies: list[float] = []
         self.phone_clock = ""
         self._slips_before = 0
+        self._volume: int | None = None  # as `watch` found it
+        self._volume_checked = 0.0
 
     @property
     def slips(self) -> int:
         """Stalls of the sound system since `find_tones`, which is where a calibration starts."""
         return self.mac.slips - self._slips_before
+
+    def watch(self) -> None:
+        """Start a calibration: whatever `spoiled` reports is a change from now on.
+
+        A volume that was turned up since the last calibration is turned down again. It is never turned up.
+        """
+        if self._volume is not None:
+            lower_output_volume(self._volume)
+        self._volume = get_macos_output_volume().get("volume")
+        self._slips_before = self.mac.slips
+
+    def spoiled(self) -> str:
+        """Why what was measured since `watch` no longer holds, or "" if it still does."""
+        if self.slips:
+            return STALLED
+        if time.monotonic() - self._volume_checked < VOLUME_CHECK_SEC:
+            return ""
+        self._volume_checked = time.monotonic()
+        now = get_macos_output_volume().get("volume")
+        if None in (now, self._volume) or abs(now - self._volume) <= 1:  # macOS rounds what it is told
+            return ""
+        return f"the Mac's volume changed from {self._volume} to {now}"
+
+    def turn_up(self, decibels: float, ceiling: int) -> tuple[int, int] | None:
+        """Turn the Mac up by about this much, never above `ceiling`. Returns (from, to), or None if it cannot."""
+        now = get_macos_output_volume().get("volume")
+        if now is None or now >= ceiling:
+            return None
+        wanted = min(ceiling, now + math.ceil(decibels / DB_PER_VOLUME_STEP))
+        done = ensure_macos_output_volume(wanted)
+        if not done.get("ok"):
+            return None
+        self._volume = done.get("current_volume", wanted)
+        return now, wanted
 
     def find_tones(self, listen_sec: float, max_tones: int) -> list[float]:
         """The strongest steady tones the MacBook hears. Everything after works on these."""

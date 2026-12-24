@@ -17,6 +17,13 @@ Use `docs/runbook.md` as the source of truth for milestones, prerequisites, and 
 - Create an ADR in `docs/adrs/` for larger design changes.
 - Commit and push implementation, experiment, and documentation changes.
 
+## Speed
+
+Optimise for progress in calendar time, and keep looking for ways to move the project faster. Nothing is in
+production, so an occasional error matters less than waiting: ship the smallest version that unblocks the next
+run, run the tests that matter for a change, and merge without waiting. The volume limit and the runaway stop
+are not part of this trade: they protect the listener's ears.
+
 ## Before Runs
 
 Before starting the GUI, phone app, or experiments, verify prerequisites from `docs/runbook.md`.
@@ -28,6 +35,9 @@ For phone/Mac runs, use:
 ```
 
 If prerequisites cannot be confirmed, stop and ask.
+
+While someone is running an experiment on the Mac, start no tests, uploads or other heavy work there: it can
+stall the sound and spoil the run.
 
 ## Experiment Notes
 
@@ -41,13 +51,18 @@ YYYY-MM-DD_HH-MM_<readable-slug>.md
 
 Use UTC for the timestamp.
 
-Every run on real hardware gets a note: also one the person starts themselves, a quick check, a
+Every experiment gets a note, simulated or on real hardware: also one the person starts themselves, a quick check, a
 diagnostic or a throwaway measurement. If the note was not written beforehand, write it from the saved
 results as part of reading them, and say in it that it was written afterwards. Report a run's results
 only together with its note.
 
 Follow `.codex/skills/experiment-runner/SKILL.md` for what goes in the note, when to add to
 `docs/experiments/lessons.md` and when a new current-understanding summary is due.
+
+Read the related earlier notes first. The rest of the documentation: what is being worked toward is in
+`docs/roadmap.md`, durable findings in `docs/experiments/lessons.md`, design decisions in `docs/adrs/`.
+
+Every run of `first_run.py`, finished or not, leaves `summary.txt` in its session folder: read that first.
 
 When the active goal changes, completes, aborts, or becomes impossible, update a dated goal snapshot.
 

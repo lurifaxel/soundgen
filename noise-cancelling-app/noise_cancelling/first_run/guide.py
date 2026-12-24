@@ -28,12 +28,18 @@ from noise_cancelling.ear_session import (
     warn_if_unsteady,
 )
 from noise_cancelling.first_run.checks import PATH_CHANGE, Runaway, RunawayGuard, louder_test, path_change
+from noise_cancelling.first_run.recording import Spoiled
 from noise_cancelling.first_run.session_log import SessionLog
 from noise_cancelling.solve.ear_positions import MeasuredPosition, reaim
 
 AT_CAP = 0.94  # the follower stops at 0.95 of the cap, to leave room for its ripple: there it is held back
 SIDES = ("left", "right")
 QUIET_READINGS = 4
+CALIBRATION_TRIES = 3
+# The speakers at their cap must at least match the noise at the ear. Readings that disagree while
+# they reach less than this many times it are most likely just too faint to read.
+HEADROOM = 3.0
+KEEP_VOLUME = "Leave the Mac's volume alone: the app sets it and stops if it changes."
 # The head positions measured after the first, as asked and as (right, towards the screen, up) in metres.
 PLACES = (("about 8 cm to your right", (0.08, 0.0, 0.0)),
           ("about 8 cm to your left of where you started", (-0.08, 0.0, 0.0)),
@@ -59,6 +65,7 @@ class Session:
     positions: int = 1  # how many head positions to measure
 
     def prompt(self, words: str) -> str:
+        self.log.event("prompt", words=words)  # before the answer, so that a run stopped here shows it
         answer = str(self.ask(words)).strip().lower()
         self.log.event("answer", prompt=words, answer=answer)
         return answer
@@ -117,6 +124,10 @@ def run_session(session: Session, report: dict) -> None:
         session.log.event("runaway", problem=str(problem))
         session.tell(str(problem))
         raise Stopped(str(problem)) from problem
+    except Spoiled as problem:  # while cancelling: calibrating again would be the whole run over
+        session.rig.play(np.zeros((len(session.rig.frequencies), 2), dtype=complex))
+        session.tell(f"Stopped, and the anti-tones are off: {problem}. Run again.")
+        raise Stopped(str(problem)) from problem
 
 
 def _steps(session: Session, report: dict) -> None:
@@ -128,30 +139,15 @@ def _steps(session: Session, report: dict) -> None:
     noise, report["mac_scatter"] = _quiet_noise(session)
     report["mac_noise"], report["probe_amplitude"] = noise, args.probe_amplitude
 
-    def speaker_test() -> list:
-        session.sit_here()  # asked to keep still: this is where later movement is measured from
-        return learn_speakers(args, rig, len(frequencies))
-
-    references = session.attempt("the speaker test", speaker_test,
-                                 lambda found: _unheard_speaker(found, args.probe_amplitude, np.abs(noise)),
-                                 before="Keep still and press Enter: each speaker plays a short test tone.")
-    session.head_moved("seated")
-    report["speakers"] = [{"paths": r.paths, "drift": r.drift} for r in references]
-    references = tune_in(rig, references)
-    report["speaker_level_change"] = louder_test(args, rig, references)
-    if report["speaker_level_change"] > PATH_CHANGE:
-        session.tell(f"warning: played twice as loud, the speakers sound {report['speaker_level_change']:.0%} "
-                     "different from expected. Lower the Mac's volume or --max-anti-amplitude.")
-
-    ears = _hold_both(session, references, noise)
+    references, ears, positions = _calibrate(session, report, noise)
     warn_if_unsteady(frequencies, ears, report)
     report["ear_responses"] = {side: [{"noise": e.noise, "paths": e.paths, "misfit": e.misfit} for e in ear]
                                for side, ear in zip(SIDES, ears, strict=True)}
-    positions = _measure_places(session, references, noise, ears)
     report["positions_m"] = [p.offset.tolist() for p in positions]
     report["head_moved_holds_m"] = session.head_moved("after the holds")
 
-    session.prompt("Put the phone down, sit as before and press Enter to start cancelling.")
+    session.prompt("Put the phone down, sit as before and press Enter to start cancelling. The anti-tones are "
+                   f"quiet: what you should notice is the hum getting weaker, not a new sound. {KEEP_VOLUME}")
     followers = start_following(args, rig, references, list(zip(*ears, strict=True)))
     report["spill"] = session.attempt("the distortion test", lambda: back_off_if_distorting(rig, followers))
     aimed = [f.aim for f in followers]
@@ -175,14 +171,56 @@ def _steps(session: Session, report: dict) -> None:
     report["noise_change"] = float(np.linalg.norm(_quiet_noise(session)[0]) / np.linalg.norm(noise)) - 1.0
 
 
+def _calibrate(session: Session, report: dict, noise: np.ndarray) -> tuple[list, list, list[MeasuredPosition]]:
+    """The speaker test and the ear holds. A stall or a volume change spoils both, so they are done over."""
+    for attempt in range(1, CALIBRATION_TRIES + 1):
+        try:
+            session.rig.watch()
+            references = _test_speakers(session, report, noise)
+            ears = _hold_both(session, references, noise)
+            return references, ears, _measure_places(session, references, noise, ears)
+        except Spoiled as problem:
+            session.rig.play(np.zeros((len(session.rig.frequencies), 2), dtype=complex))
+            session.log.event("problem", step="the calibration", problem=str(problem))
+            if attempt == CALIBRATION_TRIES:
+                session.tell(f"Stopped: {problem}. That was try {attempt} of {CALIBRATION_TRIES}.")
+                raise Stopped(str(problem)) from problem
+            session.tell(f"{problem}. What was measured no longer holds, so the speaker test and ear holds start "
+                         "again. Leave the volume keys alone and close other busy programs.")
+
+
+def _test_speakers(session: Session, report: dict, noise: np.ndarray) -> list:
+    args, rig = session.args, session.rig
+    tones = len(rig.frequencies)
+
+    def speaker_test() -> list:
+        session.sit_here()  # asked to keep still: this is where later movement is measured from
+        return learn_speakers(args, rig, tones)
+
+    references = session.attempt("the speaker test", speaker_test,
+                                 lambda found: _unheard_speaker(found, args.probe_amplitude, np.abs(noise)),
+                                 before="Keep still and press Enter: each speaker plays a short test tone. It is "
+                                 f"meant to be faint, and at a low pitch you may not hear it. {KEEP_VOLUME}")
+    session.head_moved("seated")
+    report["speakers"] = [{"paths": r.paths, "drift": r.drift} for r in references]
+    references = tune_in(rig, references)
+    report["speaker_level_change"] = louder_test(args, rig, references)
+    if report["speaker_level_change"] > PATH_CHANGE:
+        session.tell(f"warning: played twice as loud, the speakers sound {report['speaker_level_change']:.0%} "
+                     "different from expected. Lower the Mac's volume or --max-anti-amplitude.")
+    return references
+
+
 def _hold_both(session: Session, references: list, noise: np.ndarray) -> list:
     """The phone at each ear in turn: for each side, what that ear hears of each tone."""
     ears = []
     for side in SIDES:
         ears.append(session.attempt(
             f"the {side.upper()} ear hold", lambda: learn_ear(session.args, session.rig, references),
-            lambda found: _bad_hold(found, ears, session.args.probe_amplitude, np.abs(noise)),
-            before=f"Hold the phone at your {side.upper()} ear, microphone by the ear, and press Enter."))
+            lambda found: _too_quiet(session, found, noise) or _bad_hold(found, ears, session.args.probe_amplitude,
+                                                                        np.abs(noise)),
+            before=f"Hold the phone at your {side.upper()} ear, microphone by the ear, and press Enter. "
+                   f"You will hear faint test tones, or hardly any at a low pitch. {KEEP_VOLUME}"))
     return ears
 
 
@@ -244,6 +282,28 @@ def _unheard_speaker(references: list, probe: float, noise: np.ndarray) -> str:
     for column, side in enumerate(SIDES):
         if np.all(heard[:, column] < 0.05 * noise):
             return f"the {side} speaker was not heard. Check the Mac's output device and volume."
+    return ""
+
+
+def _too_quiet(session: Session, found: list, noise: np.ndarray) -> str:
+    """Can the speakers get as loud as the noise at this ear? If not, turn the Mac up and calibrate again."""
+    args = session.args
+    heard = np.array([np.abs(e.paths).sum() for e in found]) * args.max_anti_amplitude
+    at_ear = np.array([abs(e.noise) for e in found]) * np.abs(noise)
+    reach = float(np.min(heard / np.maximum(at_ear, 1e-12)))  # for the tone the speakers are weakest at
+    unsteady = max(e.misfit for e in found) > MAX_MISFIT
+    if reach >= HEADROOM or (reach >= 1.0 and not unsteady) or reach <= 0.0:
+        return ""  # nothing heard at all is for `_bad_hold` to explain
+    short = 20.0 * math.log10(HEADROOM / reach)
+    turned = session.rig.turn_up(short, args.max_volume)
+    if turned:
+        raise Spoiled(f"the test tones were too quiet at your ear, so the app turned the volume up from "
+                      f"{turned[0]} to {turned[1]}")
+    advice = (f"the speakers are about {short:.0f} dB too quiet at your ear for this noise. For more, run again "
+              "with a higher --max-volume, such as 75.")
+    if unsteady:
+        return advice
+    session.tell(f"warning: {advice}")  # the readings are good, so cancelling can still be tried
     return ""
 
 

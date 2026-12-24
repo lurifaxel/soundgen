@@ -1,0 +1,33 @@
+"""One short file per run that says how far it got and why it ended: `summary.txt`.
+
+Start at `write_summary`. Everything in it comes from `events.jsonl` and `report.json`.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from pathlib import Path
+
+from noise_cancelling.first_run.session_log import read_events
+
+SHOWN = ("prompt", "answer", "say", "problem", "spoiled", "turn_up", "volume", "audio_slip", "audio_status",
+         "find_tones", "runaway")
+
+
+def write_summary(folder: Path, report: dict) -> None:
+    lines = [f"status: {status(report)}", f"ended because: {report.get('stopped') or 'it finished'}"]
+    for side in report.get("ears", []):
+        lines.append(f"{side['side']} ear: {side['reduction_db']:.1f} dB quieter")
+    lines.append("")
+    lines += [_line(event) for event in read_events(folder) if event["kind"] in SHOWN]
+    (folder / "summary.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def status(report: dict) -> str:
+    return "complete" if report.get("ears") and not report.get("stopped") else "partial"
+
+
+def _line(event: dict) -> str:
+    at = datetime.fromtimestamp(event["wall_sec"], UTC).strftime("%H:%M:%S")
+    values = ", ".join(f"{k}={v}" for k, v in event.items() if k not in ("kind", "wall_sec"))
+    return f"{at} {event['kind']}: {values}"

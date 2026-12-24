@@ -30,6 +30,7 @@ from noise_cancelling.solve.ear_aim import (
     Readings,
     Reference,
     aim,
+    clock_drift,
     level_spread,
     measure_ear,
     measure_reference,
@@ -159,8 +160,23 @@ def learn_ear(args, rig, references: list[Reference]) -> list[EarResponse]:
         commands.append(command)
     rig.play(_probe(args, (0, 0), tones))
     at_phone, at_mac, commands = np.array(at_phone), np.array(at_mac), np.array(commands)
-    return [measure_ear(Readings(np.array(times), at_phone[:, i], commands[:, i]), at_mac[:, i], reference)
-            for i, reference in enumerate(references)]
+    heard = [Readings(np.array(times), at_phone[:, i], commands[:, i]) for i in range(tones)]
+    clocks = _clock_drifts(rig, heard, at_mac, references)
+    return [measure_ear(one, at_mac[:, i], reference, clocks[i])
+            for i, (one, reference) in enumerate(zip(heard, references, strict=True))]
+
+
+def _clock_drifts(rig, heard: list[Readings], at_mac: np.ndarray, references: list[Reference]) -> list[float | None]:
+    """The drift between the clocks at each tone, from the loudest one: it grows with the pitch.
+
+    A faint tone gives a poor estimate by itself, which looks like an unsteady ear.
+    """
+    frequencies = list(getattr(rig, "frequencies", []))
+    if len(heard) < 2 or len(frequencies) != len(heard):
+        return [None] * len(heard)
+    best = int(np.argmax([np.median(np.abs(at_mac[:, i])) for i in range(len(heard))]))
+    drift = clock_drift(heard[best], at_mac[:, best], references[best])
+    return [drift * frequency / frequencies[best] for frequency in frequencies]
 
 
 def start_following(args, rig, references: list[Reference], tones: list) -> list[EarFollower]:
