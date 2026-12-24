@@ -102,19 +102,23 @@ class Session:
                 return value
             self.log.event("problem", step=name, problem=problem)
             failures += 1
-            if failures >= MAX_FAILURES and value is None:
-                raise Stopped(f"{name} failed {failures} times: {problem}")
-            if failures >= MAX_FAILURES:
-                if self.prompt(f"Problem with {name}: {problem}\nIt has failed {failures} times, so more tries are "
-                               "unlikely to help. Type c to go on anyway, or press Enter to stop.") == "c":
-                    return value
-                raise Stopped(f"{name} failed {failures} times: {problem}")
-            keep = "" if value is None else ", c to go on anyway"
-            answer = self.prompt(f"Problem with {name}: {problem}\nPress Enter to try again{keep}, or q to stop.")
-            if answer == "q":
-                raise Stopped(name)
-            if answer == "c" and value is not None:
+            if not self._go_on(name, problem, failures, value is not None):
                 return value
+
+    def _go_on(self, name: str, problem: str, failures: int, usable: bool) -> bool:
+        """True to try the step again, False to go on with what it gave. Raises `Stopped` to end the run."""
+        keep = usable and failures >= MAX_FAILURES
+        if failures >= MAX_FAILURES:
+            question = (f"Problem with {name}: {problem}\nIt has failed {failures} times, so more tries are unlikely "
+                        "to help. Type c to go on anyway, or press Enter to stop.")
+            if keep and self.prompt(question) == "c":
+                return False
+            raise Stopped(f"{name} failed {failures} times: {problem}")
+        offer = ", c to go on anyway" if usable else ""
+        answer = self.prompt(f"Problem with {name}: {problem}\nPress Enter to try again{offer}, or q to stop.")
+        if answer == "q":
+            raise Stopped(name)
+        return not (answer == "c" and usable)
 
 
 def _try(action: Callable[[], object], check: Callable[[object], str] | None) -> tuple[object, str]:
@@ -216,7 +220,7 @@ def _test_speakers(session: Session, report: dict, noise: np.ndarray) -> list:
     references = tune_in(rig, references)
     report["speaker_level_change"] = louder_test(args, rig, references)
     if report["speaker_level_change"] > PATH_CHANGE:
-        session.tell(f"warning: played twice as loud, the speakers sound {report['speaker_level_change']:.0%} "
+        session.tell(f"warning: played at another level, the speakers sound {report['speaker_level_change']:.0%} "
                      "different from expected. Lower the Mac's volume or --max-anti-amplitude.")
     return references
 

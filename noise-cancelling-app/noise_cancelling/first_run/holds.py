@@ -25,36 +25,55 @@ CAP = 0.06  # per speaker and tone, as `--max-anti-amplitude`
 
 
 def holds(folder: Path) -> list[dict]:
-    found, references, speakers, mine = [], None, [], []
-    side, volume, play = "?", None, None
+    reader = _Reader()
     events = list(read_events(folder))
     for index, event in enumerate(events):
+        if event["kind"] in ("phone_tones", "mac_tones") and reader.play is not None and "error" not in event:
+            if event["kind"] == "phone_tones":
+                reader.ear_window(event, next(e for e in events[index + 1 :] if e["kind"] == "mac_tones"))
+            else:
+                reader.mac_window(event)
+        else:
+            reader.note(event)
+    return reader.found
+
+
+class _Reader:
+    """What has been read of a run so far."""
+
+    def __init__(self) -> None:
+        self.found, self.references, self.speakers, self.mine = [], None, [], []
+        self.side, self.volume, self.play = "?", None, None
+
+    def note(self, event: dict) -> None:
         kind = event["kind"]
-        if kind == "prompt" or kind == "answer":
+        if kind in ("prompt", "answer"):
             words = event.get("words") or event.get("prompt") or ""
-            side = "left" if "LEFT" in words else "right" if "RIGHT" in words else side
+            self.side = "left" if "LEFT" in words else "right" if "RIGHT" in words else self.side
         elif kind == "volume":
-            volume = event.get("percent")
+            self.volume = event.get("percent")
         elif kind == "turn_up" and event.get("turned"):
-            volume = event["turned"][1]
+            self.volume = event["turned"][1]
         elif kind == "play":
-            play = event
-        elif kind == "phone_tones" and play is not None and "error" not in event:
-            mac = next(e for e in events[index + 1 :] if e["kind"] == "mac_tones")
-            mine.append((play, event, mac))
-            play, speakers = None, []
-            if len(mine) == len(TURNS) and references is not None:
-                found.append({"side": side, "volume": volume, "at": _clock(event), **_hold(mine, references)})
-                mine = []
-        elif kind == "mac_tones" and play is not None and "error" not in event:
-            speakers = [*speakers, (play, event)][-len(REFERENCE_TURNS) :]
-            play = None
-            if _is_speaker_test(speakers):
-                probe = _probe_level(speakers)
-                if references is None or probe <= references[1] * 1.5:  # not the test at twice the level
-                    references = (_references(speakers), probe)
-                speakers, mine = [], []
-    return found
+            self.play = event
+
+    def ear_window(self, phone: dict, mac: dict) -> None:
+        self.mine.append((self.play, phone, mac))
+        self.play, self.speakers = None, []
+        if len(self.mine) == len(TURNS) and self.references is not None:
+            hold = _hold(self.mine, self.references)
+            self.found.append({"side": self.side, "volume": self.volume, "at": _clock(phone), **hold})
+            self.mine = []
+
+    def mac_window(self, mac: dict) -> None:
+        self.speakers = [*self.speakers, (self.play, mac)][-len(REFERENCE_TURNS) :]
+        self.play = None
+        if not _is_speaker_test(self.speakers):
+            return
+        probe = _probe_level(self.speakers)
+        if self.references is None or 2 / 3 < probe / self.references[1] < 1.5:  # not the test at another level
+            self.references = (_references(self.speakers), probe)
+        self.speakers, self.mine = [], []
 
 
 def _is_speaker_test(windows: list) -> bool:

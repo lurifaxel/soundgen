@@ -321,7 +321,7 @@ def check_ear(rig, followers: list[EarFollower], side: str, ask: Callable[[str],
 
 def _probe(args, turn: tuple[int, int], tones: int) -> np.ndarray:
     """Test tones for one window: a row per tone, left and right."""
-    return args.probe_amplitude * np.tile(np.array(turn, dtype=complex), (tones, 1))
+    return min(args.probe_amplitude, args.max_anti_amplitude) * np.tile(np.array(turn, dtype=complex), (tones, 1))
 
 
 def _resume(rig, followers: list[EarFollower]) -> None:
@@ -332,7 +332,8 @@ def _resume(rig, followers: list[EarFollower]) -> None:
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--max-tones", type=int, default=5, choices=range(1, MAX_PHONE_TONES + 1))
-    parser.add_argument("--probe-amplitude", type=float, default=0.02, help="level of each test tone")
+    parser.add_argument("--probe-amplitude", type=float, default=0.06,
+                        help="level of each test tone; fainter tones drown in the noise at the ear")
     parser.add_argument("--max-anti-amplitude", type=float, default=0.06,
                         help="per tone; the MacBook speakers seem to compress above this")
     parser.add_argument("--max-volume", type=int, default=40, choices=range(101), metavar="0-100",
