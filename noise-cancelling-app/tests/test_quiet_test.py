@@ -15,6 +15,7 @@ from noise_cancelling.phone.server.app import PhoneNoiseLabServer
 from noise_cancelling.phone.server.handler import PhoneNoiseLabHandler
 from noise_cancelling.phone.server.state import PhoneNoiseLabState
 from noise_cancelling.play import devices, mac_audio
+from noise_cancelling.quiet_test import made_up_desk
 from noise_cancelling.quiet_test.analyse import analyse
 from noise_cancelling.quiet_test.made_up_desk import PLACES
 from noise_cancelling.quiet_test.results import in_words
@@ -70,6 +71,22 @@ def test_faults_are_told_apart(tmp_path):
     assert max(s["harmonics"] for s in report["speakers"]) > 0.1
     assert max(s["change"] for s in report["speakers"]) < 0.02
     assert not report["delay"]["steady"] and report["delay"]["change_samples"] == pytest.approx(480, abs=2)
+
+
+def test_a_slow_upload_does_not_blur_the_gain(tmp_path, monkeypatch):
+    collect = made_up_desk._DeskPhone.collect
+
+    def slowly(self):
+        waiting = self.pending
+        collect(self)
+        if waiting:
+            self.desk.wait(6.0)
+
+    monkeypatch.setattr(made_up_desk._DeskPhone, "collect", slowly)
+
+    _, report, _ = rehearse(tmp_path)
+
+    assert report["gain"]["verdict"] == "steady"
 
 
 def test_speakers_that_hold_back_are_not_taken_for_the_phone(tmp_path):

@@ -112,8 +112,9 @@ def step_the_level(session: Session, bench: Bench, recording_sec: float) -> None
             session.log.event("gain_stage", stage=stage, start_sample=bench.mac.heard_samples)
             for _ in range(recordings):
                 _watch_the_phone(session, bench, stage, recording_sec)
+                end = bench.mac.heard_samples  # the upload may take long, and nothing is read meanwhile
                 bench.rig.finish()
-            session.log.event("gain_stage_end", stage=stage, start_sample=bench.mac.heard_samples)
+            session.log.event("gain_stage_end", stage=stage, start_sample=end)
     finally:
         bench.phone.recording_sec = usual
         bench.use(())
