@@ -27,7 +27,7 @@ from noise_cancelling.first_run.session_log import SESSIONS, SessionLog, code_ve
 from noise_cancelling.play.devices import resolve_input_device, resolve_output_device
 from noise_cancelling.play.mac_audio import SAMPLE_RATE
 from noise_cancelling.play.players import ToneSet
-from noise_cancelling.play.test_noise import TestNoise
+from noise_cancelling.play.test_noise import TestNoise, mac_tone
 from noise_cancelling.see.debug_view import DebugView, sound_levels
 from noise_cancelling.testbed.mac_audio import lower_output_volume
 
@@ -72,6 +72,9 @@ def _run(args, rest, settings, log, rig, head, ask, report) -> None:
         return
     finally:
         note_trouble(log, volume, report)
+    if args.mac_tone:
+        print("The noise came from the Mac's own speaker: this shows the run works, not how much a noise "
+              "from the room would be reduced.", flush=True)
     report["against_simulator"] = compare_with_simulator(report)
     print(as_table(report["against_simulator"]))
 
@@ -135,6 +138,11 @@ def _hardware(args, settings, log: SessionLog, closing: contextlib.ExitStack):
         closing.callback(noise.stream.close)
         closing.callback(noise.stream.stop)
         noise.stream.start()
+    if args.mac_tone:
+        tone = mac_tone(anti, args.mac_tone)
+        closing.callback(tone.close)
+        closing.callback(tone.stop)
+        tone.start()
     view = None
     if args.debug:
         view = DebugView(sound=lambda: sound_levels(mac, phone))
@@ -178,7 +186,11 @@ def parse_args(argv: list[str] | None = None) -> tuple[argparse.Namespace, list[
                         "only makes the saved positions truer in size")
     parser.add_argument("--debug", action="store_true", help="show the camera and sound levels in the browser")
     parser.add_argument("--save-video", action="store_true", help="also keep the camera's video, which shows you")
-    parser.add_argument("--source-wav", type=Path, help="play this noise on a second speaker")
+    noise = parser.add_mutually_exclusive_group()
+    noise.add_argument("--source-wav", type=Path, help="play this noise on a second speaker")
+    noise.add_argument("--mac-tone", type=float, metavar="HZ",
+                       help="without a second speaker: the Mac's left speaker plays this tone as the noise. "
+                       "An easy case that only shows the run works")
     parser.add_argument("--source-peak", type=float, default=0.07)
     parser.add_argument("--source-output-device", default="Huset JBL Flip 6")
     args, rest = parser.parse_known_args(argv)

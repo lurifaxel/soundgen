@@ -11,6 +11,7 @@ from noise_cancelling.play.devices import open_output, resolve_output_device
 from noise_cancelling.play.players import LoopSource, ToneSet
 
 TONE_SAMPLE_RATE = 44_100
+MAC_TONE_AMPLITUDE = 0.02  # as loud as a test tone, well under the cap on the anti-tones that answer it
 
 
 class TestNoise:
@@ -41,6 +42,18 @@ class TestNoise:
         for i, (f, a) in enumerate(self.later):
             self.player.set(len(self.tones) + i, f, a, i * 2.0)
         return [f for f, _ in self.later]
+
+
+def mac_tone(anti_device: int, frequency_hz: float):
+    """A stream that plays one tone on the left one of the speakers that cancel.
+
+    For trying the whole run without a second speaker. It is much easier to cancel than a noise
+    from across the room, as the right answer is to play its opposite from the same speaker.
+    """
+    player = ToneSet(TONE_SAMPLE_RATE, 1)
+    player.set_balance(0, 1.0, 0.0)
+    player.set(0, frequency_hz, MAC_TONE_AMPLITUDE, 0.0)
+    return open_output(anti_device, TONE_SAMPLE_RATE, player)
 
 
 def parse_tones(text: str) -> list[tuple[float, float]]:
