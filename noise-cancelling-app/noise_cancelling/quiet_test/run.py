@@ -64,7 +64,7 @@ def _run(args, rest, settings, session: Session, bench: Bench) -> None:
                                "ear_settings": vars(settings), "notes": notes, "sample_rate": SAMPLE_RATE})
     log.event("volume", when="start", percent=(volume := mac_volume()))
     try:
-        run_steps(session, bench)
+        run_steps(session, bench, long_gain=args.long_gain)
     except (Stopped, KeyboardInterrupt) as stop:
         report["stopped"] = str(stop) or "interrupted"
         print("stopped; what was measured is saved", flush=True)
@@ -104,6 +104,8 @@ def parse_args(argv: list[str] | None = None) -> tuple[argparse.Namespace, list[
     parser.add_argument("--rehearse", action="store_true", help="use a made-up desk instead of the hardware")
     parser.add_argument("--fault", action="append", default=[], choices=FAULTS, help="rehearse something going wrong")
     parser.add_argument("--debug", action="store_true", help="show the sound levels live in the browser")
+    parser.add_argument("--long-gain", action="store_true",
+                        help="20 more seconds of quiet, to catch a phone gain that adjusts slowly")
     parser.add_argument("--sessions", type=Path, default=SESSIONS)
     return parser.parse_known_args(argv)
 

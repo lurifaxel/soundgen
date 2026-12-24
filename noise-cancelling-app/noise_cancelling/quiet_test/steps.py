@@ -31,6 +31,7 @@ STEP_WINDOW_SEC = 0.4
 
 # Name, loud tone on, seconds. The loud one lasts twice as long as a slow gain control takes (5 s).
 GAIN_STAGES = (("before", False, 6.0), ("loud", True, 10.0), ("after", False, 5.0))
+LONG_GAIN_STAGES = (("before", False, 10.0), ("loud", True, 20.0), ("after", False, 10.0))  # for a slow gain
 GAIN_RECORDING_SEC = 4.0  # shorter than any stage, so that it uploads while the readings go on
 READ_EVERY_SEC = 0.1
 
@@ -59,14 +60,16 @@ class Bench:
         self.rig.rig.frequencies = list(frequencies)
 
 
-def run_steps(session: Session, bench: Bench) -> None:
+def run_steps(session: Session, bench: Bench, *, long_gain: bool = False) -> None:
     """Four parts. It only needs to be quiet during each, and one that was disturbed can be done again."""
     session.attempt("the speaker test", lambda: test_the_speakers(session, bench),
                     lambda _: _unheard_sweeps(session) or _disturbed(session),
                     before="Part 1 of 4: put the phone flat on the desk in front of the keyboard and press Enter. "
                            "About 10 seconds of quiet.")
-    session.attempt("the phone gain test", lambda: test_the_gain(session, bench), lambda _: _unclear_gain(session),
-                    before="Part 2 of 4: leave the phone where it is and press Enter. About 25 seconds of quiet.")
+    stages, quiet = (LONG_GAIN_STAGES, 45) if long_gain else (GAIN_STAGES, 25)
+    session.attempt("the phone gain test", lambda: test_the_gain(session, bench, stages),
+                    lambda _: _unclear_gain(session),
+                    before=f"Part 2 of 4: leave the phone where it is and press Enter. About {quiet} seconds of quiet.")
     for part, side in enumerate(SIDES, start=3):
         session.attempt(f"the {side.upper()} ear hold",
                         lambda side=side: hold(session, bench, side, last=side == SIDES[-1]),
@@ -82,8 +85,8 @@ def test_the_speakers(session: Session, bench: Bench) -> bool:
     return True  # done, so that the user may go on if the check finds fault with it
 
 
-def test_the_gain(session: Session, bench: Bench) -> bool:
-    step_the_level(session, bench)
+def test_the_gain(session: Session, bench: Bench, stages: tuple) -> bool:
+    step_the_level(session, bench, stages)
     time_the_sound(session, bench, "middle")
     session.tell(DONE)
     return True
@@ -131,12 +134,12 @@ def _window(bench: Bench) -> dict[str, int]:
     return {"start_sample": start, "samples": int(STEP_WINDOW_SEC * SAMPLE_RATE)}
 
 
-def step_the_level(session: Session, bench: Bench) -> None:
+def step_the_level(session: Session, bench: Bench, stages: tuple) -> None:
     """Does the phone turn its microphone down when it gets louder, and up again after?"""
     bench.use((WEAK_HZ, LOUD_HZ))
     session.log.event("gain_start")  # when tried again, the readings before this do not count
     try:
-        for stage, loud, seconds in GAIN_STAGES:
+        for stage, loud, seconds in stages:
             level = session.args.max_anti_amplitude if loud else 0.0
             bench.rig.play(np.array([[WEAK_AMPLITUDE] * 2, [level] * 2], dtype=complex))
             session.log.event("gain_stage", stage=stage, start_sample=bench.mac.heard_samples)

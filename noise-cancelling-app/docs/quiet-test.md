@@ -48,6 +48,13 @@ the speakers and gain controls behave differently at other levels. The tones are
 scale, and nothing reacts to the microphone, so they cannot run away. For a softer first listen, set up
 with `--mac-output-volume 40`, then repeat at 100. Do not touch the volume during a run.
 
+**A slow phone gain.** The short gain check shows only part of a gain that takes much longer than 10 s to
+adjust. When there is time, run the longer one, with 45 s of quiet in part 2 instead of 25:
+
+```bash
+python scripts/quiet_test.py --long-gain
+```
+
 To practise without hardware, with something going wrong if you like:
 
 ```bash

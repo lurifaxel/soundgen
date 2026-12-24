@@ -16,6 +16,7 @@ from noise_cancelling.phone.server.app import PhoneNoiseLabServer
 from noise_cancelling.phone.server.handler import PhoneNoiseLabHandler
 from noise_cancelling.phone.server.state import PhoneNoiseLabState
 from noise_cancelling.play import devices, mac_audio
+from noise_cancelling.quiet_test import made_up_desk
 from noise_cancelling.quiet_test.analyse import _verdict, analyse
 from noise_cancelling.quiet_test.made_up_desk import PLACES
 from noise_cancelling.quiet_test.results import in_words
@@ -82,6 +83,16 @@ def test_someone_talking_is_noticed_and_only_that_part_is_done_again(tmp_path):
     assert "stopped" not in report and report["gain"]["verdict"] == "steady"
     assert not any(s["disturbed"] for s in report["speakers"])
     assert sum(e["kind"] == "ear_start" for e in read_events(folder)) == 2  # no other part was repeated
+
+
+def test_the_longer_gain_check_shows_more_of_a_slow_gain(tmp_path, monkeypatch):
+    monkeypatch.setattr(made_up_desk.MadeUpDesk, "_phone_gain", lambda self: made_up_desk.MicrophoneGain(15.0))
+    held = {}
+    for name, extra in (("short", []), ("long", ["--long-gain"])):
+        folder = main(["--rehearse", "--sessions", str(tmp_path / name), *extra], ask=lambda prompt: "c")
+        held[name] = json.loads((folder / "report.json").read_text())["gain"]["phone"]["held_db"]
+
+    assert held["long"] < held["short"] - 1.0 < -1.0
 
 
 def test_a_phone_that_goes_quiet_halfway_is_not_called_steady():
