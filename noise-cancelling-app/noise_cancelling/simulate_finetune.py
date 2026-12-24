@@ -60,17 +60,18 @@ PLANS = {"left only": ((0,), True), "left, right": ((0, 1), True), "left, right,
 
 def tune_ear(aims: np.ndarray, noise: np.ndarray, paths: np.ndarray, side: int,
              measure: Callable[[np.ndarray], np.ndarray], caps: np.ndarray, rounds: int = ROUNDS,
-             spare_other_ear: bool = True) -> np.ndarray:
+             spare_other_ear: bool = True, calibrated: np.ndarray | None = None) -> np.ndarray:
     """Correct the aims for the ear at `side` (0 left, 1 right). Returns the new aims.
 
     `aims` and the result have a row per tone: left and right speaker. `noise` (tone, ear) and
     `paths` (tone, ear, speaker) are from the calibration. `caps` is the most each tone's aim may
     ask of one speaker. `measure(aims)` plays those aims and returns each tone's level at the phone,
-    per unit of noise at the MacBook microphone.
+    per unit of noise at the MacBook microphone. `calibrated` is the aim the limit on the total change
+    is measured from, when an earlier visit has already moved `aims`.
     """
     toward = np.array([_toward(tone, side, spare_other_ear) for tone in paths])
     size = np.abs(noise[:, side])
-    first, best = aims, aims
+    first, best = aims if calibrated is None else calibrated, aims
     heard = measure(best)
     for _ in range(rounds):
         most = LARGEST_PROBE_CHANGE * np.linalg.norm(first, axis=1) / np.linalg.norm(toward, axis=1)
@@ -200,9 +201,10 @@ class _Session:
     def tune(self, sides: tuple[int, ...], spare: bool) -> None:
         aims = self.follower.aim[None, :]
         caps = np.array([self.limit / (1.0 + RIPPLE) / abs(self.follower.previous[1])])
+        calibrated = aims
         for side in sides:
             aims = tune_ear(aims, self.noise[None, :], self.paths[None, :, :], side,
-                            lambda tried, side=side: self.measure(side, tried), caps, self.tuning.rounds, spare)
+                            lambda tried, side=side: self.measure(side, tried), caps, self.tuning.rounds, spare, calibrated)
         self.follower.aim = aims[0]
 
     def aim_perfectly(self) -> None:
