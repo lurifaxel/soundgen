@@ -20,7 +20,9 @@ from noise_cancelling.first_run.session_log import SessionLog
 RUNAWAY_RATIO = 1.6  # the noise seems this much louder than when following began
 RUNAWAY_UPDATES = 3
 PATH_CHANGE = 0.1  # of a speaker path: more than readings of a quiet desk differ by
-MAX_LATENCY_SEC = 0.12  # the follower waits about this long for what it played to be heard
+# The follower reads a window that starts `FOLLOW_SETTLE_SEC` (0.3 s) after a command, so the sound must
+# be out and back by then. The rest of that wait is margin.
+MAX_LATENCY_SEC = 0.25
 
 
 class Runaway(Exception):

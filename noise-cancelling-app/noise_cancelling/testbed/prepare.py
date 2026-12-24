@@ -26,6 +26,7 @@ from noise_cancelling.testbed.services import (
     METRO_URL,
     is_phone_metro_healthy,
     phone_metro_health_url,
+    server_saves_here,
     start_phone_metro,
     start_phone_server,
     stop_processes_on_port,
@@ -100,10 +101,13 @@ def ensure_phone_server(args, setup: Setup) -> None:
     if args.restart_phone_server:
         setup.record("phone_server", stop_processes_on_port(args.server_port))
         _start_server(args, setup, "restarting in background")
-    elif wait_for_http_health(args.server_url, path="/api/health", timeout_sec=1.5):
+    elif not wait_for_http_health(args.server_url, path="/api/health", timeout_sec=1.5):
+        _start_server(args, setup, "starting in background")
+    elif server_saves_here(args.server_url):
         setup.record("phone_server", {"ok": True, "detail": "already healthy"})
     else:
-        _start_server(args, setup, "starting in background")
+        setup.record("phone_server", stop_processes_on_port(args.server_port))
+        _start_server(args, setup, "restarting: the running one was started from another copy of the code")
 
 
 def ensure_metro(args, setup: Setup) -> None:

@@ -42,6 +42,7 @@ from noise_cancelling.solve.spill import spill_shares
 REFERENCE_SETTLE_SEC = 0.3
 FOLLOW_SETTLE_SEC = 0.3  # covers a sound round trip of up to about a quarter second
 FOLLOW_WINDOW_SEC = 0.3
+SLIPPED = "the sound stalled, so the speaker paths measured earlier no longer hold: run again"
 FOLLOW_LATE_SEC = 0.1  # the end of that window, to see how fast the noise turns within it
 LATE_APART_HZ = 25.0  # tones closer than this run into each other in so short a window
 MAX_MISFIT = 0.3  # clean simulated readings stay under this nine times in ten
@@ -250,6 +251,9 @@ def follow(rig, followers: list[EarFollower], seconds: float,
             return
         rig.sleep(FOLLOW_SETTLE_SEC + FOLLOW_WINDOW_SEC)
         heard, at = rig.mac_tones(FOLLOW_WINDOW_SEC)
+        if getattr(rig, "slips", 0):
+            for follower in followers:
+                follower.stop(SLIPPED)
         for follower, phasor, late in zip(followers, heard, _late_readings(rig, len(followers)), strict=True):
             follower.update(at, phasor, late)
         _stop_all_if_lost(followers)

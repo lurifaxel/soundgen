@@ -65,7 +65,7 @@ python scripts/quiet_test.py --rehearse --fault "slow phone gain"
 
 | Line | Good | If not |
 | --- | --- | --- |
-| Delay | under 120 ms, and changes by at most 1 sample | audio is lost, or the microphone and speakers run on separate clocks: cancelling would drift off |
+| Delay | under 250 ms, and changes by at most 1 sample | the sound stalled, or the microphone and speakers run on separate clocks: close other programs and run again |
 | Speakers | sound the same (within 10%) from the test tone level to the loudest anti-tone, harmonics under 3% | cancel at a lower level (`--max-anti-amplitude`) |
 | Phone microphone | the weak tone stays the same when the loud one comes | the phone turns its gain up and down, which would mis-aim the anti-tones |
 | Ears | few readings unexplained | the phone moved, or the room was noisy |

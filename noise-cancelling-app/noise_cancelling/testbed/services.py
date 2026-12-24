@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import signal
 import subprocess
@@ -25,6 +26,19 @@ def wait_for_http_health(url: str, path: str = "/api/health", timeout_sec: float
             return True
         time.sleep(float(poll_sec))
     return False
+
+
+def server_saves_here(url: str) -> bool:
+    """Whether the running phone server was started from this copy of the code.
+
+    One left running from another copy saves the phone's recordings where a session does not look.
+    """
+    try:
+        with urllib.request.urlopen(f"{url.rstrip('/')}/api/state", timeout=5) as response:
+            run_dir = (APP_ROOT / json.loads(response.read())["run_dir_path"]).resolve()
+    except (OSError, ValueError, KeyError):
+        return False
+    return run_dir.is_dir() and run_dir.is_relative_to(APP_ROOT.resolve())
 
 
 def start_phone_server(run_dir: Path, host: str, port: int, public_base_url: str) -> subprocess.Popen[str]:

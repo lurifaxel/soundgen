@@ -16,6 +16,12 @@ from noise_cancelling.play.players import ToneSet
 
 SAMPLE_RATE = 48_000
 KEPT_SEC = 10
+# A stall leaves the delay from speakers to microphone permanently different. It shows as audio the
+# sound system says it dropped, or as a gap in its timestamps.
+SLIP_SEC = 0.01
+START_SEC = 1.0  # a stream may stumble while it starts, before anything is measured
+DROPPED = ("input_underflow", "input_overflow", "output_underflow", "output_overflow")
+STAMPS = ("inputBufferAdcTime", "outputBufferDacTime")
 
 
 class MacAudio:
@@ -26,16 +32,27 @@ class MacAudio:
         self.blocks: collections.deque = collections.deque()  # (first sample, samples)
         self.heard_samples = 0
         self.level_dbfs = (-120.0, -120.0, -120.0)  # microphone, left and right speaker, latest block
+        self.slips = 0  # stalls since the stream started
+        self._due = (0.0, 0.0)  # when the next block's timestamps should be; 0 is unknown
         self._lock = threading.Lock()
 
     def __call__(self, indata: np.ndarray, outdata: np.ndarray, frames: int, _time: Any, status: Any) -> None:
         self.player(outdata, frames, _time, status)
+        if self._slipped(frames, _time, status):
+            self.slips += 1
         self.level_dbfs = tuple(level_dbfs(signal) for signal in (indata[:, 0], outdata[:, 0], outdata[:, 1]))
         with self._lock:
             self.blocks.append((self.heard_samples, indata[:, 0].astype(float)))
             self.heard_samples += frames
             while self.blocks[0][0] < self.heard_samples - KEPT_SEC * SAMPLE_RATE:
                 self.blocks.popleft()
+
+    def _slipped(self, frames: int, stamps: Any, status: Any) -> bool:
+        now = [getattr(stamps, name, 0.0) for name in STAMPS]
+        jumped = any(due and at and abs(at - due) > SLIP_SEC for at, due in zip(now, self._due, strict=True))
+        self._due = tuple(at + frames / SAMPLE_RATE if at else 0.0 for at in now)
+        dropped = any(getattr(status, name, False) for name in DROPPED)
+        return self.heard_samples >= START_SEC * SAMPLE_RATE and (jumped or dropped)
 
     def open(self, input_device: int, output_device: int) -> sd.Stream:
         return sd.Stream(device=(input_device, output_device), channels=(1, 2), samplerate=SAMPLE_RATE,
