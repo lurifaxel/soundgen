@@ -36,6 +36,10 @@ class RecordingRig:
     def frequencies(self) -> list[float]:
         return self.rig.frequencies
 
+    @property
+    def slips(self) -> int:
+        return getattr(self.rig, "slips", 0)
+
     def find_tones(self, listen_sec: float, max_tones: int) -> list[float]:
         found = self._call("find_tones", lambda: self.rig.find_tones(listen_sec, max_tones))
         self.log.event("find_tones", listen_sec=listen_sec, max_tones=max_tones, found=list(found))
@@ -91,7 +95,10 @@ class RecordingMacAudio(MacAudio):
         self._writer.start()
 
     def __call__(self, indata: np.ndarray, outdata: np.ndarray, frames: int, _time: Any, status: Any) -> None:
+        slips = self.slips
         super().__call__(indata, outdata, frames, _time, status)
+        if self.slips > slips:
+            self.log.event("audio_slip", sample=self.heard_samples)
         self._blocks.put(np.column_stack([indata[:, 0], outdata[:, :2]]).astype(np.float32))
         if status:
             self.log.event("audio_status", sample=self.heard_samples, status=str(status))

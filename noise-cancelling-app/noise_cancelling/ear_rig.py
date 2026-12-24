@@ -22,9 +22,16 @@ class Rig:
         self.phone = phone
         self.frequencies: list[float] = []
         self.phone_clock = ""
+        self._slips_before = 0
+
+    @property
+    def slips(self) -> int:
+        """Stalls of the sound system since `find_tones`, which is where a calibration starts."""
+        return self.mac.slips - self._slips_before
 
     def find_tones(self, listen_sec: float, max_tones: int) -> list[float]:
         """The strongest steady tones the MacBook hears. Everything after works on these."""
+        self._slips_before = self.mac.slips
         time.sleep(listen_sec)
         found = find_tones(self.mac.recent(listen_sec)[0], SAMPLE_RATE, max_tones=max_tones)
         if not found:

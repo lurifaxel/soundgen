@@ -45,7 +45,7 @@ class PhoneNoiseLabState:
                 "command_count": int(self.command_count),
                 "base_url": self.base_url,
                 "run_dir": self.run_dir.name,
-                "run_dir_path": str(self.run_dir),
+                "run_dir_path": str(self.run_dir.resolve()),
                 "sample_rate": int(self.sample_rate),
                 "current_command": self.current_command,
                 "phone_client_status": self.phone_client_status,

@@ -90,7 +90,7 @@ def delay(audio: np.ndarray, events: list[dict]) -> dict | None:
     seconds = float(np.median([s["delay_samples"] for s in found])) / SAMPLE_RATE
     return {"seconds": seconds, "change_samples": float(np.ptp(changes)), "steady": np.ptp(changes) <= STEADY_SAMPLES,
             "quick_enough": seconds <= MAX_LATENCY_SEC, "slope_ppm": float(turns * 1e6), "sweeps": found,
-            "audio_problems": sum(e["kind"] == "audio_status" for e in events)}
+            "audio_problems": len({e["sample"] for e in events if e["kind"] in ("audio_status", "audio_slip")})}
 
 
 # Speakers

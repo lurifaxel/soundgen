@@ -1,9 +1,15 @@
 from __future__ import annotations
 
+import io
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
-from noise_cancelling.testbed import prepare
+import pytest
+
+from noise_cancelling.ear_session import FOLLOW_SETTLE_SEC
+from noise_cancelling.first_run.checks import MAX_LATENCY_SEC
+from noise_cancelling.testbed import prepare, services
 
 
 def test_restart_phone_server_starts_a_fresh_server(tmp_path: Path, monkeypatch) -> None:
@@ -154,3 +160,25 @@ def test_phone_media_volume_calibration_runs_after_phone_ready(tmp_path: Path, m
     label, payload = calls[0]
     assert label == "media"
     assert payload[1]["steps_from_min"] == 10
+
+
+@pytest.mark.parametrize(("run_dir", "here"), [("runs/a", True), ("runs/gone", False)])
+def test_a_server_from_another_copy_of_the_code_is_noticed(tmp_path: Path, monkeypatch, run_dir, here) -> None:
+    (tmp_path / "runs" / "a").mkdir(parents=True)
+    answer = json.dumps({"run_dir_path": run_dir}).encode()
+    monkeypatch.setattr(services, "APP_ROOT", tmp_path)
+    monkeypatch.setattr(services.urllib.request, "urlopen", lambda *_a, **_k: io.BytesIO(answer))
+    assert services.server_saves_here("http://127.0.0.1:8765") is here
+
+
+def test_a_server_in_another_folder_is_not_ours(tmp_path: Path, monkeypatch) -> None:
+    (tmp_path / "old").mkdir()
+    (tmp_path / "new").mkdir()
+    answer = json.dumps({"run_dir_path": str(tmp_path / "old")}).encode()
+    monkeypatch.setattr(services, "APP_ROOT", tmp_path / "new")
+    monkeypatch.setattr(services.urllib.request, "urlopen", lambda *_a, **_k: io.BytesIO(answer))
+    assert not services.server_saves_here("http://127.0.0.1:8765")
+
+
+def test_the_delay_limit_fits_within_the_followers_wait() -> None:
+    assert MAX_LATENCY_SEC < FOLLOW_SETTLE_SEC
