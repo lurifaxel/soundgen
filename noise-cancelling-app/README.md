@@ -73,6 +73,9 @@ steady noise from one source that stays put. What to measure first is listed in
 
 ## Try it on the rig
 
+No separate speaker? Start with the [quiet-room test](docs/quiet-test.md), or see
+[which script to run](docs/runbook.md#which-script-to-run). The rest of this section plays the noise on one.
+
 With the phone connected over USB:
 
 ```bash

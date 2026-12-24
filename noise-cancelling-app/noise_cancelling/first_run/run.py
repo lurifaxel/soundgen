@@ -69,12 +69,12 @@ def _run(args, rest, settings, log, rig, head, ask, report) -> None:
         print("stopped; what was measured is saved", flush=True)
         return
     finally:
-        _note_trouble(log, volume, report)
+        note_trouble(log, volume, report)
     report["against_simulator"] = compare_with_simulator(report)
     print(as_table(report["against_simulator"]))
 
 
-def _note_trouble(log: SessionLog, volume: int | None, report: dict) -> None:
+def note_trouble(log: SessionLog, volume: int | None, report: dict) -> None:
     """Say whether the volume was changed or audio was lost during the run."""
     after = mac_volume()
     log.event("volume", when="end", percent=after)
