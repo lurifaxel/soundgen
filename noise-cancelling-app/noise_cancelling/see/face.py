@@ -5,7 +5,9 @@ Axes of the face: x to the person's left, y up, z out of the face. The points ar
 index in its face mesh. That model is Copyright 2020 The MediaPipe Authors, Apache License 2.0.
 
 The ears are not part of that model, and a camera often cannot see them. Their place behind the
-face is an estimate from typical adult head measures. It has not been measured against people.
+face is an estimate from typical adult head measures. It has not been measured against people:
+one screen recording of one person, judged by eye, had them about 1.5 cm in front of the ear canal
+and a little high.
 """
 
 from __future__ import annotations

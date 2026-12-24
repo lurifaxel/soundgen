@@ -93,7 +93,7 @@ def draw(frame: np.ndarray, pixels: np.ndarray | None, viewer: Viewer, moved: np
     import cv2
 
     picture = frame.copy()
-    lines, places = (["no face seen"], []) if pixels is None else _mark_face(picture, pixels, viewer)
+    lines, places = (["no face seen: keep all of it in the picture, not too close or turned"], []) if pixels is None else _mark_face(picture, pixels, viewer)
     if moved is not None:
         x, y, z = np.asarray(moved) * 100.0
         lines.append(f"moved since start: {x:+.1f} right, {y:+.1f} to screen, {z:+.1f} up (cm)")
@@ -152,8 +152,11 @@ def hidden_ears(pixels: np.ndarray, viewer: Viewer) -> list[bool]:
 def _write(picture: np.ndarray, words: str, at: tuple[int, int]) -> None:
     import cv2
 
-    for colour, thickness in (((0, 0, 0), 4), ((255, 255, 255), 1)):  # a dark edge, readable on anything
-        cv2.putText(picture, words, at, cv2.FONT_HERSHEY_SIMPLEX, 0.7, colour, thickness, cv2.LINE_AA)
+    # A dark edge, readable on anything. Made by shifting the same letters: some OpenCV versions
+    # space thicker letters wider, so a thicker copy underneath does not line up.
+    for dx, dy in ((-2, 0), (2, 0), (0, -2), (0, 2), (-1, -1), (1, 1), (-1, 1), (1, -1), (0, 0)):
+        colour = (255, 255, 255) if (dx, dy) == (0, 0) else (0, 0, 0)
+        cv2.putText(picture, words, (at[0] + dx, at[1] + dy), cv2.FONT_HERSHEY_SIMPLEX, 0.7, colour, 1, cv2.LINE_AA)
 
 
 def _handler(view: DebugView) -> type[BaseHTTPRequestHandler]:
