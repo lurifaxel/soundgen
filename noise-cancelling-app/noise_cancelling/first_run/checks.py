@@ -72,8 +72,9 @@ def louder_test(args: argparse.Namespace, rig, references: list) -> float:
 
     Twice as loud as the test, or half as loud where twice would go past the most an anti-tone may play.
     """
-    factor = 2.0 if 2.0 * args.probe_amplitude <= args.max_anti_amplitude else 0.5
-    other = argparse.Namespace(**{**vars(args), "probe_amplitude": factor * args.probe_amplitude})
+    played = min(args.probe_amplitude, args.max_anti_amplitude)  # as `_probe` plays it
+    factor = 2.0 if 2.0 * played <= args.max_anti_amplitude else 0.5
+    other = argparse.Namespace(**{**vars(args), "probe_amplitude": factor * played})
     return path_change(references, learn_speakers(other, rig, len(references)))
 
 
