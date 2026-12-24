@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -48,13 +49,22 @@ def test_a_change_during_an_ear_hold_redoes_the_calibration_and_not_the_whole_ru
     assert again["different_plays"] == 0 and again["calls_left"] == 0 and again["ears"]
 
 
-def test_a_change_while_cancelling_stops_the_run_and_says_why(tmp_path, monkeypatch, capsys) -> None:
+def test_a_change_while_cancelling_is_mended_without_the_phone(tmp_path, monkeypatch, capsys) -> None:
     asked, report, again = run(tmp_path, monkeypatch, "Put the phone down")
 
-    assert report["stopped"] == PROBLEM and "ears" not in report
+    assert "stopped" not in report and len(report["ears"]) == 2 and report["recoveries"] == [PROBLEM]
     assert PROBLEM in capsys.readouterr().out
-    assert count(asked, "ear again") == 0
-    assert again["stopped"] == PROBLEM and again["calls_left"] == 0
+    assert count(asked, "LEFT ear, microphone") == 1 and count(asked, "each speaker plays") == 1
+    assert again["different_plays"] == 0 and again["calls_left"] == 0 and again["ears"]
+
+
+def test_a_volume_turned_down_is_the_users_to_put_back(tmp_path, monkeypatch) -> None:
+    down = "the Mac's volume changed from 40 to 25"
+    monkeypatch.setattr(sys.modules[__name__], "PROBLEM", down)
+
+    asked, report, _ = run(tmp_path, monkeypatch, "Put the phone down")
+
+    assert count(asked, "Set it back to 40") == 1 and report["recoveries"] == [down] and report["ears"]
 
 
 def test_it_gives_up_when_the_calibration_is_spoiled_every_time(tmp_path, monkeypatch) -> None:
@@ -89,12 +99,12 @@ def test_tests_cannot_change_the_machine(program: str) -> None:
 
 
 def test_a_stopped_run_still_says_how_far_it_got(tmp_path, monkeypatch) -> None:
-    run(tmp_path, monkeypatch, "Put the phone down")
+    run(tmp_path, monkeypatch, "each speaker plays", times=9)
 
     summary = next(tmp_path.glob("*/summary.txt")).read_text()
 
     assert summary.startswith(f"status: partial\nended because: {PROBLEM}\n")
-    assert "Put the phone down" in summary and "spoiled" in summary
+    assert "each speaker plays" in summary and "spoiled" in summary
 
 
 def test_it_stops_by_itself_when_a_hold_keeps_failing(tmp_path, monkeypatch) -> None:

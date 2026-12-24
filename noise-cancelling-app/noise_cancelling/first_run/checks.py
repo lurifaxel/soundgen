@@ -14,7 +14,9 @@ from collections.abc import Callable
 
 import numpy as np
 
-from noise_cancelling.ear_session import learn_speakers
+from noise_cancelling.ear_rig import STALLED
+from noise_cancelling.ear_session import SLIPPED, learn_speakers
+from noise_cancelling.first_run.recording import Spoiled
 from noise_cancelling.first_run.session_log import SessionLog
 
 RUNAWAY_RATIO = 1.6  # the noise seems this much louder than when following began
@@ -23,6 +25,10 @@ PATH_CHANGE = 0.1  # of a speaker path: more than readings of a quiet desk diffe
 # The follower reads a window that starts `FOLLOW_SETTLE_SEC` (0.3 s) after a command, so the sound must
 # be out and back by then. The rest of that wait is margin.
 MAX_LATENCY_SEC = 0.25
+
+
+class Stopped(Exception):
+    """The run ends here, by the user's choice or because it cannot go on."""
 
 
 class Runaway(Exception):
@@ -40,6 +46,8 @@ class RunawayGuard:
     def __call__(self, followers: list) -> None:
         self.again(followers)
         lost = next((f.lost for f in followers if f.lost), "")
+        if lost == SLIPPED:  # known and mendable, unlike speakers that are no longer heard as calibrated
+            raise Spoiled(STALLED)
         if lost:
             self.rig.play(np.zeros((len(followers), 2), dtype=complex))
             raise Runaway("the anti-tones are off: something changed since the speaker test, so everything was "
