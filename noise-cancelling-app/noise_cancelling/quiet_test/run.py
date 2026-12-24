@@ -20,7 +20,13 @@ from noise_cancelling.first_run.checks import mac_volume, note_stream
 from noise_cancelling.first_run.guide import Session, Stopped
 from noise_cancelling.first_run.recording import RecordingMacAudio, RecordingPhone, RecordingRig
 from noise_cancelling.first_run.run import note_trouble
-from noise_cancelling.first_run.session_log import SESSIONS, SessionLog, code_version
+from noise_cancelling.first_run.session_log import (
+    NOISE_QUESTION,
+    ROOM_QUESTION,
+    SESSIONS,
+    SessionLog,
+    code_version,
+)
 from noise_cancelling.play.devices import resolve_input_device, resolve_output_device
 from noise_cancelling.play.mac_audio import SAMPLE_RATE
 from noise_cancelling.quiet_test.analyse import analyse
@@ -58,7 +64,7 @@ def main(argv: list[str] | None = None, ask: Callable[[str], str] | None = None)
 
 def _run(args, rest, settings, session: Session, bench: Bench) -> None:
     log, report = session.log, {"test": "quiet", "rehearsal": args.rehearse}
-    notes = {QUESTION: session.prompt(QUESTION)}
+    notes = {question: session.prompt(question) for question in (ROOM_QUESTION, NOISE_QUESTION, QUESTION)}
     log.event("settings", ear_args=rest)
     log.write("session.json", {"test": "quiet", "code": code_version(), "options": vars(args),
                                "ear_settings": vars(settings), "notes": notes, "sample_rate": SAMPLE_RATE})

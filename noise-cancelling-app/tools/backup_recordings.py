@@ -108,7 +108,11 @@ def describe(folder):
     options = session.get("options") or {}
     ears = session.get("ear_settings") or {}
     config = read_json(folder / "report.json").get("config") or read_json(folder / "config.json")
-    notes = [f"{q.split(' (')[0]}: {a}" for q, a in (session.get("notes") or {}).items() if a]
+    asked = {q.split(" (")[0]: a for q, a in (session.get("notes") or {}).items() if a}
+    room = asked.pop("Which room is this", "")
+    noise = asked.pop("What is making the noise", "")
+    notes = [room] if room else []
+    notes += [f"{question}: {answer}" for question, answer in asked.items()]
 
     source_keys = ["mac_tone", "source_tones", "add_tones", "source_wav", "source_output_device", "source_peak"]
     source = {k: options[k] for k in source_keys if options.get(k)}
@@ -119,6 +123,8 @@ def describe(folder):
                     "anti_amplitude", "anti_phase_deg", "speakers", "microphone", "max_tones"]
     merged = {**(config if isinstance(config, dict) else {}), **ears}
     settings = {k: merged[k] for k in setting_keys if merged.get(k) not in (None, "")}
+    if noise:
+        source = {"described": noise, **source}
     return "; ".join(notes) or "unknown", compact(source), compact(settings)
 
 

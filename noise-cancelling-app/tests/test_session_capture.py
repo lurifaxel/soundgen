@@ -80,7 +80,7 @@ def test_the_folder_holds_the_setup_and_the_comparison_with_the_simulator(tmp_pa
     setup = json.loads((folder / "session.json").read_text())
 
     assert setup["code"]["commit"] and setup["ear_settings"]["hold_sec"] == 10
-    assert len(setup["notes"]) == 2
+    assert len(setup["notes"]) == 4
     rows = {row["what"]: row for row in report["against_simulator"]}
     assert rows["noise between two MacBook readings (share)"]["agrees"] is True
     assert "left ear reduction, simulated median (dB)" in rows

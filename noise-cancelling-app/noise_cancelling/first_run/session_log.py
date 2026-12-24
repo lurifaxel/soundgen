@@ -26,6 +26,9 @@ import numpy as np
 
 from noise_cancelling.paths import APP_ROOT
 
+# Asked at the start of every run; the recordings index reads the answers.
+ROOM_QUESTION = "Which room is this (Enter to skip)?"
+NOISE_QUESTION = "What is making the noise (Enter to skip)?"
 SESSIONS = APP_ROOT / "runs" / "sessions"
 PACKAGES = ("numpy", "scipy", "sounddevice", "mediapipe", "opencv-contrib-python")
 

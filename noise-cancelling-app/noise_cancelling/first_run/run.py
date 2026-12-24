@@ -23,7 +23,14 @@ from noise_cancelling.first_run.compare import as_table, compare_with_simulator
 from noise_cancelling.first_run.guide import Session, Stopped, run_session
 from noise_cancelling.first_run.recording import RecordingMacAudio, RecordingPhone, RecordingRig
 from noise_cancelling.first_run.rehearsal import FAULTS, SimulatedRig
-from noise_cancelling.first_run.session_log import SESSIONS, SessionLog, code_version, read_events
+from noise_cancelling.first_run.session_log import (
+    NOISE_QUESTION,
+    ROOM_QUESTION,
+    SESSIONS,
+    SessionLog,
+    code_version,
+    read_events,
+)
 from noise_cancelling.play.devices import resolve_input_device, resolve_output_device
 from noise_cancelling.play.mac_audio import SAMPLE_RATE
 from noise_cancelling.play.players import ToneSet
@@ -31,7 +38,9 @@ from noise_cancelling.play.test_noise import TestNoise, mac_tone
 from noise_cancelling.see.debug_view import DebugView, sound_levels
 from noise_cancelling.testbed.mac_audio import lower_output_volume
 
-QUESTIONS = ("Roughly where is the noise speaker (Enter to skip)?",
+QUESTIONS = (ROOM_QUESTION,
+             NOISE_QUESTION,
+             "Roughly where is the noise speaker (Enter to skip)?",
              "Anything else worth noting about the desk or room (Enter to skip)?")
 
 
