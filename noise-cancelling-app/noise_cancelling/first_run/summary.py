@@ -18,6 +18,11 @@ def write_summary(folder: Path, report: dict) -> None:
     lines = [f"status: {status(report)}", f"ended because: {report.get('stopped') or 'it finished'}"]
     for side in report.get("ears", []):
         lines.append(f"{side['side']} ear: {side['reduction_db']:.1f} dB quieter")
+    heard = report.get("listening")
+    if heard and heard["of"]:
+        lines.append(f"listening test: {heard['right']} of {heard['of']} right (guessing does as well "
+                     f"{heard['chance_of_guessing_as_well']:.0%} of the time)")
+        lines += [f"  round {i}: {r['played']}, you said {r['said']}" for i, r in enumerate(heard["rounds"], 1)]
     lines.append("")
     lines += [_line(event) for event in read_events(folder) if event["kind"] in SHOWN]
     (folder / "summary.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")

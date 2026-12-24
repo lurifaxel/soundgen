@@ -108,6 +108,11 @@ class World:
             for listen in self.listeners:
                 listen()
 
+    def played_within(self, seconds: float) -> bool:
+        """Whether the speakers made any sound in the last `seconds`."""
+        count = min(round(seconds * RATE), self.samples)
+        return bool(np.any(self.played[(self.samples - count + np.arange(count)) % RING]))
+
     def score(self, on: bool) -> None:
         self.scoring = on
         if on and self.energy is None:
