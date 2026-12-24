@@ -1,7 +1,7 @@
 # The quiet-room test
 
 Measures the MacBook speakers and the phone's microphone. It needs the MacBook, the phone and its USB
-cable: **no separate speaker and no noise**. About four minutes. It cancels nothing, so it does not say
+cable: **no separate speaker and no noise**. It needs about a minute of quiet in all, in four parts of 10 to 25 seconds. It cancels nothing, so it does not say
 how much quieter a noise would get. Checked on a made-up desk only, not yet on hardware.
 
 ## Run
@@ -14,9 +14,6 @@ From `noise-cancelling-app/`, with the [one-time setup](runbook.md#once) done:
    git pull
    pip install -r requirements.txt
    ```
-
-Add `--debug` to watch the levels of the MacBook and phone microphones and each speaker live in the
-browser.
 
 2. Connect the phone by USB and set everything up. It must end with `"ok": true`:
 
@@ -31,20 +28,32 @@ browser.
    python scripts/quiet_test.py
    ```
 
-| Step | You do | It plays |
-| --- | --- | --- |
-| Delay | lay the phone on the desk in front of the keyboard | short chirps from each speaker |
-| Speakers | leave everything alone | low tones, each louder than the last |
-| Phone gain | leave everything alone, about 40 s | a weak tone, with a louder one coming and going |
-| Left ear, right ear | hold the phone at each ear, about half a minute | eight weak tones at once |
+Each part waits for Enter, so talk and move as you like in between.
 
-When a step fails it says why. Press Enter to try again, `c` to go on anyway, or `q` to stop. What was
-measured up to then is kept.
+| Part | Quiet for | You do | It plays |
+| --- | --- | --- | --- |
+| 1. Speakers | 10 s | lay the phone on the desk in front of the keyboard, then leave everything alone | short chirps, then low tones |
+| 2. Phone gain | 25 s | leave everything alone | a weak tone, with a louder one coming and going |
+| 3. Left ear | 10 s | hold the phone at your left ear | eight weak tones at once |
+| 4. Right ear | 10 s | hold the phone at your right ear | the same, then chirps |
+
+A part that was disturbed says so, and only that part is done again: press Enter when it is quiet. `c` goes
+on anyway and `q` stops. What was measured up to then is kept.
+
+Add `--debug` to watch the levels of the MacBook and phone microphones and each speaker live in the
+browser.
 
 **Volume.** The setup puts the Mac at 100, and that is right here: the earlier hardware runs used 100, and
 the speakers and gain controls behave differently at other levels. The tones are at most 8% of full
 scale, and nothing reacts to the microphone, so they cannot run away. For a softer first listen, set up
 with `--mac-output-volume 40`, then repeat at 100. Do not touch the volume during a run.
+
+**A slow phone gain.** The short gain check shows only part of a gain that takes much longer than 10 s to
+adjust. When there is time, run the longer one, with 45 s of quiet in part 2 instead of 25:
+
+```bash
+python scripts/quiet_test.py --long-gain
+```
 
 To practise without hardware, with something going wrong if you like:
 
@@ -64,7 +73,7 @@ python scripts/quiet_test.py --rehearse --fault "slow phone gain"
 Both microphones hear the same speakers. A weak tone that changes at the phone only is the phone's
 gain, at the Mac only the Mac's, and at both by the same amount the speakers.
 
-"Not clear" about the gain means that the loud tone made too little difference at the phone, or the
+"Disturbed" means that a sound came and went while the speakers played. "Not clear" about the gain means that the loud tone made too little difference at the phone, or the
 readings were too noisy.
 
 ## What is saved
