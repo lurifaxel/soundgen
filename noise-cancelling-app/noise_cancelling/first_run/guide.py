@@ -34,6 +34,7 @@ from noise_cancelling.first_run.checks import (
     louder_test,
     path_change,
 )
+from noise_cancelling.first_run.outlook import expected_db, outlook, verdict
 from noise_cancelling.first_run.recording import Spoiled
 from noise_cancelling.first_run.recover import Cancelling
 from noise_cancelling.first_run.session_log import SessionLog
@@ -161,6 +162,8 @@ def _steps(session: Session, report: dict) -> None:
                                for side, ear in zip(SIDES, ears, strict=True)}
     report["positions_m"] = [p.offset.tolist() for p in positions]
     report["head_moved_holds_m"] = session.head_moved("after the holds")
+    report["expected_db"] = expected_db(ears, noise, args.max_anti_amplitude)
+    session.tell(outlook(report["expected_db"]))
 
     session.prompt("Put the phone down, sit as before and press Enter to start cancelling. The anti-tones are "
                    f"quiet: what you should notice is the hum getting weaker, not a new sound. {KEEP_VOLUME}")
@@ -192,6 +195,8 @@ def _cancel(session: Session, report: dict, noise: np.ndarray, references: list,
     kept["holding"] = True  # from here the phone is at an ear, in front of the face
     report["ears"] = [cancelling.run(lambda followers, side=side: _check_ear(session, followers, side, guard()))
                       for side in SIDES]
+    for side, expected, check in zip(SIDES, report["expected_db"], report["ears"], strict=True):
+        session.tell(verdict(side, expected, check["reduction_db"]))
     report["head_moved_check_m"] = session.head_moved("after the check")
     if len(positions) > 1:
         report["ears_moved"] = cancelling.run(lambda followers: _check_moved(session, followers, guard(), aimed))
