@@ -1,10 +1,15 @@
-"""Check the camera against a ruler: move your head a known distance and compare.
+"""Check the camera against a ruler: keep your head still, slide the Mac a known distance, compare.
 
     python -m noise_cancelling.see.ruler_check --lid-deg 110
 
-Sit still and press Enter. Then, for each step, move your head as asked (measure with a ruler or a
-tape on the desk), keep still and press Enter. It prints how far the camera saw the ears move and
-how far off that is, and saves only those numbers in `runs/ruler/`.
+Judging how far your own head moved is guesswork, so the Mac moves instead. To the camera that is
+the same thing, and a distance on the desk is easy to measure.
+
+Before you start, put a long strip of tape on the desk along the Mac's front edge, and mark it
+10 cm to each side of the Mac's left corner. Mark 10 cm towards you and 10 cm away from you too.
+Slide the Mac by its base, keep its front edge parallel to the tape so that it does not turn, and
+do not touch the lid. It prints how far the camera saw your ears move and how far off that is, and
+saves only those numbers in `runs/ruler/`.
 """
 
 from __future__ import annotations
@@ -24,14 +29,16 @@ from noise_cancelling.see.track import MAX_MISFIT_PX
 
 FRAMES = 15
 TRIES = 150  # frames to look at before giving up on a face
-# What to ask for, and the movement asked, in the Mac frame: x right, y towards the screen, z up.
+# Where to slide the Mac, and how the head then has moved as the Mac sees it: x right, y towards the
+# screen, z up. The Mac going left is the head going right.
 STEPS = (
-    ("10 cm to your RIGHT", (0.10, 0.0, 0.0)),
-    ("10 cm to your LEFT of where you started", (-0.10, 0.0, 0.0)),
-    ("back to the start, then 10 cm TOWARDS the screen", (0.0, 0.10, 0.0)),
-    ("10 cm AWAY from the screen, counted from the start", (0.0, -0.10, 0.0)),
+    ("10 cm to your LEFT", (0.10, 0.0, 0.0)),
+    ("10 cm to your RIGHT of where it started", (-0.10, 0.0, 0.0)),
+    ("back to the start, then 10 cm TOWARDS you", (0.0, 0.10, 0.0)),
+    ("10 cm AWAY from you, counted from the start", (0.0, -0.10, 0.0)),
     ("back to the start", (0.0, 0.0, 0.0)),
 )
+HELD_STILL_CM = 2.0  # seen back at the start: more than this and the head moved during the check
 
 
 def main() -> None:
@@ -70,16 +77,20 @@ def main() -> None:
 def check(look_now: Callable[[], np.ndarray], ask: Callable[[str], object] = input,
           tell: Callable[[str], object] = print) -> list[dict[str, object]]:
     """Walk through the steps. `look_now` gives where the ears are (2x3, metres)."""
-    ask("Sit as you normally do, face the screen, keep still and press Enter.")
+    ask("Sit as you normally do, face the screen and press Enter. Then keep your head still to the end "
+        "(rest your chin on your hands).")
     start = look_now()
     results = []
     for words, wanted in STEPS:
-        ask(f"Move your head {words}, keep still and press Enter.")
+        ask(f"Slide the Mac {words}. Keep your head still and press Enter.")
         moved = (look_now() - start).mean(axis=0)
         off_cm = float(np.linalg.norm(moved - wanted)) * 100.0
         tell(f"  camera saw {_words(moved)}; off by {off_cm:.1f} cm")
         results.append({"asked": words, "asked_m": list(wanted), "seen_m": np.round(moved, 4).tolist(),
                         "off_cm": round(off_cm, 1)})
+    if results[-1]["off_cm"] > HELD_STILL_CM:  # the last step is back at the start
+        tell("The Mac is back where it started but the camera does not see you there, so your head moved "
+             "(or the Mac turned). Run the check again.")
     return results
 
 

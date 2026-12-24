@@ -83,7 +83,8 @@ pip install -r requirements-camera.txt
 python -m noise_cancelling.see.ruler_check --lid-deg 110
 ```
 
-It asks you to move your head 10 cm in turn and reports how far off the camera was. Public
+It asks you to slide the Mac 10 cm each way on the desk while your head stays still, and reports
+how far off the camera was. Public
 footage with known head positions, such as the
 [UPNA database](https://www.unavarra.es/gi4e/databases/hpdb), is for non-commercial research only and
 sits behind a download form, so none has been used.
