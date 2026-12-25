@@ -340,7 +340,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="the Mac's volume is turned down to this before anything plays")
     parser.add_argument("--window-sec", type=float, default=0.4, help="length of each MacBook test reading")
     parser.add_argument("--listen-sec", type=float, default=3.0, help="used to find the tone")
-    parser.add_argument("--hold-sec", type=float, default=30.0, help="how long to cancel, before and after the check")
+    parser.add_argument("--hold-sec", type=float, default=20.0, help="how long to cancel before checking the ears")
     parser.add_argument("--no-check", action="store_true", help="skip measuring the result at each ear")
     parser.add_argument("--speakers", default="MacBook Pro Speakers")
     parser.add_argument("--microphone", default="MacBook Pro Microphone")

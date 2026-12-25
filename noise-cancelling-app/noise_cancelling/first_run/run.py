@@ -43,8 +43,7 @@ from noise_cancelling.testbed.mac_audio import lower_output_volume
 
 QUESTIONS = (ROOM_QUESTION,
              NOISE_QUESTION,
-             "Roughly where is the noise speaker (Enter to skip)?",
-             "Anything else worth noting about the desk or room (Enter to skip)?")
+             "Anything else to note, such as where the noise comes from (Enter to skip)?")
 
 
 def main(argv: list[str] | None = None, ask: Callable[[str], str] | None = None) -> Path:
