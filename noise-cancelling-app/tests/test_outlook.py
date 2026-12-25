@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from noise_cancelling.first_run.outlook import expected_db, verdict
+from noise_cancelling.first_run.outlook import call, expected_db, verdict
 from noise_cancelling.solve.ear_aim import EarResponse
 
 
@@ -20,3 +20,9 @@ def test_an_ear_the_speakers_barely_reach_is_expected_to_gain_little() -> None:
     assert "speakers, too weak" in verdict("right", right, 1.0)
     assert "something else" in verdict("left", left, 3.0)
     assert "about what" in verdict("left", left, 15.0)
+
+
+def test_a_pass_needs_every_reading_at_the_goal() -> None:
+    assert call(9.0, [8.0, 9.0, 11.0]).startswith("passes")
+    assert call(9.0, [5.0, 9.0, 14.0]).startswith("too close")
+    assert call(3.0, [2.0, 3.0, 7.0]).startswith("below")

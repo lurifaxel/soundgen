@@ -55,6 +55,8 @@ class _Walk:
         if kind == "volume":
             self.volume = event.get("percent")
         elif kind != "turn_up":
+            if kind == "prompt":
+                self.mine = []  # a hold is read under one prompt: readings left from an ear check are not one
             words = event.get("words") or event.get("prompt") or ""
             self.side = "left" if "LEFT" in words else "right" if "RIGHT" in words else self.side
         elif event.get("turned"):
