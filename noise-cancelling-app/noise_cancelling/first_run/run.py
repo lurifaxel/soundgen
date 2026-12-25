@@ -42,8 +42,10 @@ from noise_cancelling.play.mac_audio import SAMPLE_RATE
 from noise_cancelling.play.players import ToneSet
 from noise_cancelling.play.test_noise import TestNoise, mac_tone
 from noise_cancelling.see.debug_view import DebugView, sound_levels
-from noise_cancelling.testbed.mac_audio import lower_output_volume
+from noise_cancelling.testbed.mac_audio import lower_output_volume, route_macos_output
 
+MAC_SPEAKERS = "MacBook Pro Speakers"
+WIRED_PROBE = 0.01  # the first test tones on speakers whose own volume is not known
 QUESTIONS = (ROOM_QUESTION,
              NOISE_QUESTION,
              "Anything else to note, such as where the noise comes from (Enter to skip)?")
@@ -185,6 +187,19 @@ def _rehearsal(args, answer: Callable[[str], str]):
     return rig, head, ask
 
 
+def _use_wired_speakers(settings) -> None:
+    """Make them the Mac's output, so that the volume limit is on them, and start quietly.
+
+    Their own volume knob is beyond that limit.
+    """
+    if not route_macos_output(settings.speakers)["ok"]:
+        raise SystemExit(f"set the Mac's sound output to {settings.speakers} and run again")
+    settings.probe_amplitude = min(settings.probe_amplitude, WIRED_PROBE)
+    print(f"\nPlaying through {settings.speakers}. FIRST turn their own volume knob nearly all the way down: the "
+          "app's limit does not cover it. If a speaker is then not heard, turn it up a little and try again.\n",
+          flush=True)
+
+
 def _hardware(args, settings, log: SessionLog, closing: contextlib.ExitStack):
     """Open the sound, the noise, the phone and the camera, and note how to close each."""
     warn_if_busy()
@@ -192,6 +207,8 @@ def _hardware(args, settings, log: SessionLog, closing: contextlib.ExitStack):
     mac = RecordingMacAudio(ToneSet(SAMPLE_RATE, settings.max_tones), log)
     closing.callback(mac.close)
     anti = resolve_output_device(settings.speakers, role="anti")[0]
+    if settings.speakers != MAC_SPEAKERS:
+        _use_wired_speakers(settings)
     lower_output_volume(settings.max_volume)
     stream = mac.open(resolve_input_device(settings.microphone), anti)
     closing.callback(stream.close)

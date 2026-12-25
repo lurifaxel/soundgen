@@ -2,7 +2,8 @@
 """One command for a live run: update the code, get the phone ready, start first_run.py.
 
     python3 scripts/live_run.py                      # --no-camera --debug --max-tones 1
-    python3 scripts/live_run.py --mac-tone 800       # any first_run.py options, instead of those
+    python3 scripts/live_run.py --listen             # any first_run.py options, on top of those
+    python3 scripts/live_run.py --speakers "External Headphones"    # wired speakers on the headphone jack
 
 `main` pulls main (only a clean checkout on main), installs changed requirements, sets up the phone
 with the Mac at volume 40, stops with a plain sentence if something is not ready, runs first_run.py,
@@ -44,10 +45,10 @@ def main(options: list[str]) -> int:
         update()
         os.environ[UPDATED] = "1"
         os.execv(VENV_PYTHON, [str(VENV_PYTHON), str(Path(__file__).resolve()), *options])  # the new code
-    options = options or DEFAULT_OPTIONS
+    options = with_defaults(options)
     if not rehearsal:
         install(camera="--no-camera" not in options)
-        problem = set_up_phone()
+        problem = set_up_phone(value_of(options, "--speakers"))
         if problem:
             return stop(problem)
     started = time.time()
@@ -56,6 +57,23 @@ def main(options: list[str]) -> int:
     if session:
         review(session)
     return code
+
+
+def with_defaults(options: list[str]) -> list[str]:
+    """The usual options, then yours, which win where both say something."""
+    needs_camera = value_of(options, "--positions") not in (None, "1")
+    return [*(word for word in DEFAULT_OPTIONS if not (needs_camera and word == "--no-camera")), *options]
+
+
+def value_of(options: list[str], name: str) -> str | None:
+    """What `name` is set to, the last time it is given."""
+    value = None
+    for i, word in enumerate(options):
+        if word == name and i + 1 < len(options):
+            value = options[i + 1]
+        elif word.startswith(f"{name}="):
+            value = word.split("=", 1)[1]
+    return value
 
 
 def first_run(options: list[str]) -> int:
@@ -106,11 +124,13 @@ def install(camera: bool) -> None:
         stamp.write_text(wanted)
 
 
-def set_up_phone() -> str:
+def set_up_phone(speakers: str | None = None) -> str:
     """Run the phone setup quietly. What is wrong, in a sentence, or "" when ready."""
     print("getting the phone ready (up to a minute)...", flush=True)
+    output = ["--mac-output", speakers] if speakers else []  # or the setup switches to the MacBook's own
     done = subprocess.run([str(VENV_PYTHON), str(APP / "scripts" / "prepare_phone_testbed.py"),
-                           "--mac-output-volume", str(VOLUME)], cwd=APP, capture_output=True, text=True, check=False)
+                           "--mac-output-volume", str(VOLUME), *output],
+                          cwd=APP, capture_output=True, text=True, check=False)
     if done.returncode == 0:
         return ""
     log = APP / "runs" / "live_run_setup.log"
@@ -130,12 +150,8 @@ def advice(output: str) -> str:
 
 
 def sessions_folder(options: list[str]) -> Path:
-    for i, word in enumerate(options):
-        if word == "--sessions" and i + 1 < len(options):
-            return Path(options[i + 1]).resolve()
-        if word.startswith("--sessions="):
-            return Path(word.split("=", 1)[1]).resolve()
-    return APP / "runs" / "sessions"
+    given = value_of(options, "--sessions")
+    return Path(given).resolve() if given else APP / "runs" / "sessions"
 
 
 def say_where(sessions: Path, started: float) -> Path | None:

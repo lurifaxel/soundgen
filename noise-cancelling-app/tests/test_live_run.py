@@ -23,7 +23,7 @@ def test_a_setup_that_fails_stops_before_the_run(monkeypatch, capsys) -> None:
     monkeypatch.setenv(live_run.UPDATED, "1")
     monkeypatch.setattr(live_run, "VENV_PYTHON", Path(__file__))
     monkeypatch.setattr(live_run, "install", lambda camera: None)
-    monkeypatch.setattr(live_run, "set_up_phone", lambda: "The phone is locked.")
+    monkeypatch.setattr(live_run, "set_up_phone", lambda speakers=None: "The phone is locked.")
     monkeypatch.setattr(live_run.subprocess, "run", lambda *a, **k: ran.append(a))
 
     assert live_run.main([]) == 1
@@ -91,3 +91,9 @@ def test_after_ctrl_c_the_run_is_waited_for(monkeypatch) -> None:
     monkeypatch.setattr(live_run.subprocess, "Popen", lambda *a, **k: Interrupted())
 
     assert live_run.first_run([]) == 0 and len(waits) == 2
+
+
+def test_your_options_add_to_the_usual_ones() -> None:
+    assert live_run.with_defaults(["--listen"]) == [*live_run.DEFAULT_OPTIONS, "--listen"]
+    assert "--no-camera" not in live_run.with_defaults(["--positions", "4"])
+    assert live_run.value_of(["--speakers", "External Headphones"], "--speakers") == "External Headphones"
