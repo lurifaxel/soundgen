@@ -49,7 +49,7 @@ def followed(rig, corrections: int) -> tuple[Follower, PhoneSpot]:
 
 def test_the_aim_follows_the_noise_at_the_shoulder():
     follower, spot = followed(Rig(lambda t: 0.8 * cmath.exp(0.2j)), 20)
-    assert follower.aim == pytest.approx(Follower().aim * 0.8 * cmath.exp(0.2j))
+    assert follower.aim == pytest.approx(Follower().aim * 0.8)
     assert spot.report()["corrections_with_the_phone"] > 10
 
 

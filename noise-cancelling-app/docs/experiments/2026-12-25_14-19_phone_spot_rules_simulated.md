@@ -35,7 +35,8 @@ Median dB quieter, mean of both ears, head still, second minute: Mac alone, then
 - At 200 Hz the gain under drift is about +2 dB, and without drift it can cost up to 2 dB.
 - The fallback rules do not catch a slow clock error early: it shows only as less quiet.
 - Level only is steadier against the clock, but the simulated drift is a pure level change, which flatters it.
-  Not changed: whether the real drift also turns in phase is not yet known.
+  Whether the real drift also turns in phase was checked next
+  ([mostly level](2026-12-25_14-20_drift_is_mostly_level.md)), and the app now uses the level only.
 
 ## Next step
-A real run at 100-200 Hz. Before changing the rules, read from it whether the drift is level only.
+A real run at 100-200 Hz.
