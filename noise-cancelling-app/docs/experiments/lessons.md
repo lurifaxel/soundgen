@@ -219,6 +219,8 @@ These are rough, device-specific `tone_mag_delta_db` ballparks for the LG_H870 s
 
 - A 100 Hz hum as loud as the room's fails with the Mac's speakers mostly because they reach the level limit, not because the measurement is off: sit close. At 400 Hz it is the measurement. (Simulated, 2026-12-25.)
 
+- A hum gets clearly quieter to a listener only if its steady tones are most of the sound: 3 dB(A) needs about 55% (`hum_check.py` prints it). Fans and most fridges do not. (Simulated, 2026-12-25.)
+
 ## When to Add More
 
 - Add a new bullet when the finding is repeatable or changes a default assumption.
