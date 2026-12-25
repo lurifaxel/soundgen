@@ -69,3 +69,11 @@ def test_hardware_does_not_reuse_a_rehearsal(tmp_path):
 
     with pytest.raises(SystemExit, match="no finished calibration"):
         calibration.last(tmp_path, rehearsal=False)
+
+
+def test_a_reused_run_is_not_asked_about_the_room_again(tmp_path):
+    run(tmp_path)
+    _, asked = run(tmp_path, "--reuse", "last")
+
+    notes = [json.loads((folder / "session.json").read_text())["notes"] for folder in sorted(tmp_path.iterdir())]
+    assert notes[0] == notes[1] and not any("Which room" in words for words in asked)

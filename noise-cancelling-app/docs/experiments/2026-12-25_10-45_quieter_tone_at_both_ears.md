@@ -48,8 +48,8 @@ The Mac at half the distance from the head, the tone at the 10:35 level. Predict
 about 8 dB left and 18 dB right with perfect measurements, anti-tones about 5 times the tone at the Mac.
 
 ## Afterwards
-- The anti-tones reached .0566 and the Mac heard them at 2.2e-3, against a tone of 1e-4. Per unit of signal
-  the Mac heard .033 at amplitude .019 and .040 at .035, so the speaker path depends on the level.
+- The anti-tones reached .0566 and the Mac heard them at 2.2e-3, against a tone of 1e-4. An earlier reading of
+  this as the speaker path depending on the level did not hold up: see the analysis of 13:12 on the same day.
 - The app now warns before cancelling when the anti-tones will be over 8 times the noise at the Mac (the 10:35
   run: 3, ran; this run: about 20, fell silent).
 - Stalls: the callback missed its deadline (macOS logged "skipping cycle due to overload" for the run's own
