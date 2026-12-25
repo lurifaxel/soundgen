@@ -5,14 +5,16 @@
     python3 scripts/live_run.py --mac-tone 800       # any first_run.py options, instead of those
 
 `main` pulls main (only a clean checkout on main), installs changed requirements, sets up the phone
-with the Mac at volume 40, stops with a plain sentence if something is not ready, runs first_run.py
-and says where the summary is. It runs itself again with the project's own Python.
+with the Mac at volume 40, stops with a plain sentence if something is not ready, runs first_run.py,
+says where the summary is and, with review_run.py, what limited the run and what to try next. It runs
+itself again with the project's own Python.
 """
 
 from __future__ import annotations  # also started by whatever python3 the Mac has
 
 import hashlib
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -22,6 +24,7 @@ APP = Path(__file__).resolve().parents[1]
 VENV_PYTHON = APP / ".venv" / "bin" / "python"
 DEFAULT_OPTIONS = ["--no-camera", "--debug", "--max-tones", "1"]
 VOLUME = 40
+REVIEW_SEC = 150  # it takes under a minute; longer than this and it is given up
 UPDATED = "LIVE_RUN_UPDATED"  # set once the code has been pulled, so that it is not pulled again
 # What the setup says when it fails, and what to do about it.
 ADVICE = (
@@ -50,7 +53,9 @@ def main(options: list[str]) -> int:
     started = time.time()
     code = subprocess.run([str(VENV_PYTHON), str(APP / "scripts" / "first_run.py"), *options], cwd=APP,
                           check=False).returncode
-    say_where(sessions_folder(options), started)
+    session = say_where(sessions_folder(options), started)
+    if session:
+        review(session)
     return code
 
 
@@ -121,10 +126,33 @@ def sessions_folder(options: list[str]) -> Path:
     return APP / "runs" / "sessions"
 
 
-def say_where(sessions: Path, started: float) -> None:
+def say_where(sessions: Path, started: float) -> Path | None:
+    """The folder of the run just made, if it got as far as a summary."""
     new = [f for f in sessions.glob("*/summary.txt") if f.stat().st_mtime >= started - 1]
-    if new:
-        print(f"\nthe summary is in {max(new, key=lambda f: f.stat().st_mtime)}", flush=True)
+    if not new:
+        return None
+    latest = max(new, key=lambda f: f.stat().st_mtime)
+    print(f"\nthe summary is in {latest}", flush=True)
+    return latest.parent
+
+
+def review(session: Path) -> None:
+    """Print what limited the run and what to try next. The run is over and saved, so nothing here may fail it."""
+    again = f"./.venv/bin/python scripts/review_run.py '{session}'"
+    print("\nlooking at what limited it (about a minute, no sound; Ctrl-C skips)...", flush=True)
+    child = None
+    try:
+        # A group of its own, so that the practice runs it starts can be stopped along with it.
+        child = subprocess.Popen([str(VENV_PYTHON), str(APP / "scripts" / "review_run.py"), str(session)], cwd=APP,
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+        said = child.communicate(timeout=REVIEW_SEC)[0]
+        if child.returncode or "What limited it:" not in said:
+            raise RuntimeError("the review failed")
+        print(said[said.index("What limited it:"):].rstrip(), flush=True)
+    except (Exception, KeyboardInterrupt):
+        if child and child.poll() is None:
+            os.killpg(child.pid, signal.SIGKILL)
+        print(f"no review this time. To try again: {again}", flush=True)
 
 
 if __name__ == "__main__":
