@@ -28,7 +28,7 @@ def main() -> None:
     args = parser.parse_args()
     wanted = [(mode, seed, args.out, args.references) for mode in MODES for seed in range(1, args.runs + 1)]
     with multiprocessing.get_context("spawn").Pool(args.jobs, maxtasksperchild=1) as pool:
-        results = pool.starmap(run_trial, wanted)
+        results = pool.starmap(run_trial, wanted, chunksize=1)  # a process each: a trial changes the module
     (args.out / "trials.json").write_text(json.dumps(results, indent=1))
     for mode in MODES:
         mine = [r for r in results if r["mode"] == mode]
