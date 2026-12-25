@@ -4,6 +4,8 @@ The anti-tones are sized from the noise at the MacBook microphone, and how that 
 ears drifts. The phone at a fixed spot is measured there once, and from then on says how much the noise at the
 spot has changed against the Mac's, which scales the aim for both ears:
 `share = (phone - its speaker paths x commands) / (calibrated ratio x Mac noise)`.
+Only the share's level is used: with the phone still, the measured ratio drifted mostly in level, and a clock
+that is slightly off turns the share's angle (docs/experiments/2026-12-25_14-20_drift_is_mostly_level.md).
 
 Main class: `PhoneSpot`, called after each correction. Whenever the phone cannot be trusted (silent, readings
 that disagree or keep turning, a share far from 1) the aim goes back to the MacBook microphone's alone.
@@ -124,7 +126,7 @@ class PhoneSpot:
         spread = np.sqrt(np.mean(np.abs(shares - mean) ** 2, axis=0)) / np.maximum(np.abs(mean), 1e-12)
         odd = ((spread > SPREAD) | (np.abs(mean) < SMALLEST) | (np.abs(mean) > LARGEST)
                | (np.abs(np.angle(mean)) > MOST_TURNED) | self._turning())
-        return np.where(odd, ones, mean)
+        return np.where(odd, ones, np.abs(mean))
 
     def _turning(self) -> np.ndarray:
         """For each tone, whether its share keeps turning."""
