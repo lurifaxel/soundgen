@@ -12,7 +12,7 @@ The milestones toward the [goal](../README.md#goal), in order. **The pass marks 
 | 5. Follow your head, with filters stored for several head positions | for a 5 cm move, 3 dB better than without the camera | |
 | 6. Reuse the calibration and stored noises after a restart | within 3 dB of a fresh calibration | [built, simulated only](experiments/2026-12-24_23-30_reusing_a_calibration.md): holds if the desk is within about 1 cm |
 | 7. You just sit and listen | you can hear when it is on | [built (`--listen`)](experiments/2026-12-24_23-55_listening_mode_on_the_practice_desk.md), not tried on hardware |
-| Later: quick mode for new low hums, phone near your head | to be set after a simulation | |
+| Later: quick mode for new low hums, phone near one ear | 6 dB at both ears for a hum up to 150 Hz | [simulated](experiments/2026-12-25_00-20_quick_mode_simulated.md): holds in most rooms |
 
 After milestone 1, the next work is following your head (milestones 4 and 5), and milestone 2 is skipped.
 
