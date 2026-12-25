@@ -47,6 +47,8 @@ the checks switches cancelling off and on. STOP (or Esc, or closing the window) 
 --no-camera --max-tones 1 --listen --listen-rounds 0`; options you give replace the first three.
 `--practice` tries the window without sound or phone.
 
+Runs that need nobody, with the phone propped in one place: [unattended.md](unattended.md).
+
 ## Before every run
 
 1. Connect the phone by USB. Only if a separate speaker plays the noise, pair it over Bluetooth (JBL Flip 6).
