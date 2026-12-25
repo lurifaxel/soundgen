@@ -25,7 +25,7 @@ from noise_cancelling.first_run.session_log import read_events
 from noise_cancelling.listen.readings import demodulate
 from noise_cancelling.play.mac_audio import SAMPLE_RATE
 
-CALLS = ("find_tones", "retune", "play", "mac_tones", "phone_tones", "spoiled", "wait_for_phone")
+CALLS = ("find_tones", "retune", "play", "mac_tones", "phone_tones", "phone_latest", "spoiled", "wait_for_phone")
 
 
 class Diverged(Exception):
@@ -79,6 +79,10 @@ class ReplayRig:
         event = self._next("phone_tones")
         return event["phasors"], event["time_sec"], event["seconds"]
 
+    def phone_latest(self) -> tuple[np.ndarray, float] | None:
+        event = self._next("phone_latest")
+        return None if event["phasors"] is None else (np.asarray(event["phasors"]), event["time_sec"])
+
     def wait_for_phone(self, timeout_sec: float) -> bool:
         return self._next("wait_for_phone")["back"]
 
@@ -106,7 +110,8 @@ def replay(folder: Path) -> dict[str, object]:
     session = Session(ear_args(settings["ear_args"]), rig, _Silent(), lambda prompt: next(answers, "q"),
                       _head(events, moves), tell=lambda words: None, positions=settings.get("positions", 1),
                       listen_rounds=settings.get("listen_rounds"), key=_recorded(events, "key_poll", "line", "q"),
-                      pick=_recorded(events, "listening_pick", "played", "off"), quick=settings.get("quick"))
+                      pick=_recorded(events, "listening_pick", "played", "off"), quick=settings.get("quick"),
+                      phone_clock_ppm=settings.get("phone_clock_ppm"))
     stopped = ""
     try:
         run_session(session, report, quick_steps if session.quick else None)

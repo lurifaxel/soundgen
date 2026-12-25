@@ -36,6 +36,7 @@ from noise_cancelling.first_run.checks import (
 from noise_cancelling.first_run.ear_check import check_ear
 from noise_cancelling.first_run.listen import listen_after_checks, random_pick, typed
 from noise_cancelling.first_run.outlook import expected_db, outlook, self_over_noise, self_warning, verdict
+from noise_cancelling.first_run.phone_spot import PhoneSpot, clock_rates
 from noise_cancelling.first_run.recording import Spoiled
 from noise_cancelling.first_run.recover import Cancelling
 from noise_cancelling.first_run.session_log import SessionLog
@@ -74,6 +75,7 @@ class Session:
     key: Callable[[], str | None] = typed
     checks: int = 1  # how many an unattended run does, for `one_ear.py`
     pick: Callable[[], str] = random_pick  # whether a blind round plays
+    phone_clock_ppm: float | None = None  # given: while listening, the phone on a shoulder helps (`phone_spot.py`)
 
     def prompt(self, words: str) -> str:
         self.log.event("prompt", words=words)  # before the answer, so that a run stopped here shows it
@@ -228,8 +230,42 @@ def _cancel(session: Session, report: dict, noise: np.ndarray, references: list,
         _judge_saved(session, report)
     if session.listen_rounds is not None:
         kept["holding"] = False  # the phone is down again, so a face out of sight is a reason to fall silent
-        listen_after_checks(session, report, cancelling, guard)
+        _listen(session, report, cancelling, guard, kept)
     _finish(session, report, noise, cancelling)
+
+
+def _phone_on_shoulder(session: Session, cancelling: Cancelling) -> PhoneSpot | None:
+    """Measure the phone where it now rests, to help while listening. None if the Mac has to do alone."""
+    args, rig = session.args, session.rig
+    session.prompt("Rest the phone on your shoulder, where it can stay without moving, and press Enter. You will "
+                   f"hear faint test tones once more. Sit still until they end. {KEEP_VOLUME}")
+    rates = clock_rates(rig.frequencies, session.phone_clock_ppm)
+
+    def measure(followers: list) -> list:
+        hush(rig, followers)
+        return learn_ear(args, rig, cancelling.references, rates)
+
+    try:
+        spot = cancelling.run(measure)
+    except (RuntimeError, OSError) as problem:
+        session.tell(f"The phone's help is off: {problem}. The Mac's microphone does it alone.")
+        return None
+    if max(tone.misfit for tone in spot) > MAX_MISFIT:
+        session.tell("The phone's help is off: its readings on your shoulder were unsteady. The Mac's microphone "
+                     "does it alone.")
+        return None
+    session.log.event("phone_spot", noise=[t.noise for t in spot], paths=[t.paths for t in spot], rates=rates)
+    return PhoneSpot(rig, spot, rates)
+
+
+def _listen(session: Session, report: dict, cancelling: Cancelling, guard: Callable, kept: dict) -> None:
+    """The listening mode, with the phone on a shoulder as a second reference if asked for."""
+    spot = _phone_on_shoulder(session, cancelling) if session.phone_clock_ppm is not None else None
+    if spot:  # in the place of the head's aim, until a recovery makes new followers
+        kept.update(after=len(cancelling.recoveries), head=spot, guard=RunawayGuard(session.rig, spot))
+    listen_after_checks(session, report, cancelling, guard)
+    if spot:
+        report["phone_spot"] = spot.report()
 
 
 def _finish(session: Session, report: dict, noise: np.ndarray, cancelling: Cancelling) -> None:
