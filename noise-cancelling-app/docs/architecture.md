@@ -43,6 +43,7 @@ Start at [`session.py`](../noise_cancelling/session.py): `cancel_noise` is the w
 | `solve/ear_aim.py`, `solve/ear_follow.py` | Aim at the ears after a calibration. |
 | `solve/speaker_paths.py` | Notice when the MacBook microphone comes to hear the speakers differently. |
 | `ear_session.py`, `ear_rig.py`, `play/mac_audio.py` | The session that does that on hardware; `scripts/run_ears.py` starts it. |
+| `simulate_bands.py` | How much of a band of noise can be cancelled, by delay. |
 | `simulate_reuse.py` | A saved calibration used again, with the Mac or noise moved. |
 | `simulate_calibration.py` | That calibration and what follows, in the made-up room. |
 | `first_run/` | The session above, guided and recorded, and its replay. See [first-test.md](first-test.md). |
