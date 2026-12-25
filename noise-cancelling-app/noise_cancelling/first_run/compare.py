@@ -27,13 +27,14 @@ def compare_with_simulator(report: dict, rooms: int = ROOMS) -> list[dict[str, o
               report["mac_scatter"] <= 2.0 * trial.mic_noise),
         _line("noise between two phone readings (share)", trial.mic_noise, scatter, scatter <= 2.0 * trial.mic_noise),
         _line("noise frequency against the Mac's clock (Hz)", trial.offset_hz, drift_hz, drift_hz < 0.25),
-        _line("noise level change over the session (share)", 0.0, report["noise_change"],
-              abs(report["noise_change"]) < 0.1),
         _line("test tone at the phone, against the noise", trial.probe, _probe_share(report), None),
         _line("largest command, share of the speaker limit", "below 1", limit_share, limit_share < 0.99),
         _line("head movement from start to check (m)", trial.moved_m, moved,
               None if moved is None else moved <= 2.0 * trial.moved_m),
     ]
+    if "noise_change" in report:  # missing if a stall or a volume change spoiled the last measurement
+        change = report["noise_change"]
+        lines.insert(3, _line("noise level change over the session (share)", 0.0, change, abs(change) < 0.1))
     return lines + _reductions(report, trial if moved is None else Trial(moved_m=moved), rooms)
 
 

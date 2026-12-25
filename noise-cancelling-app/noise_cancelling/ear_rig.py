@@ -107,6 +107,8 @@ class Rig:
                 return True
             except RuntimeError:
                 pass
+            except OSError:  # the phone server is out of reach, which fails at once: no busy loop
+                time.sleep(1.0)
         return False
 
     def sleep(self, seconds: float) -> None:
