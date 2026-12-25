@@ -10,7 +10,9 @@ import numpy as np
 
 from noise_cancelling.solve.ear_aim import aim
 
-MUCH = 20.0  # above this the calibration is not what limits an ear
+# Above this the calibration is not what limits an ear: following the noise by the MacBook microphone alone got
+# 15 dB on recorded quiet stretches, even with faultless speaker paths.
+MUCH = 15.0
 GOAL_DB = 6.0
 # How many times louder than the noise the MacBook may hear its own anti-tones. The noise is what is left after
 # taking them away, so a speaker path that is a few percent off swamps it. 3 ran, 20 fell silent.
