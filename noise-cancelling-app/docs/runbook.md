@@ -43,6 +43,14 @@ questions about the room.
 python3 scripts/live_run.py --listen --reuse last
 ```
 
+**The phone on your shoulder while listening** (experimental, off unless asked for): after the checks it is
+measured once where you rest it, then helps the Mac's microphone follow the noise, so that the aim holds longer.
+The Mac does it alone again whenever the phone cannot be believed. One head position only.
+
+```bash
+python3 scripts/live_run.py --listen --phone-spot
+```
+
 **Wired speakers** on the headphone jack, one beside each ear (left one on the left):
 
 ```bash

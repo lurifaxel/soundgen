@@ -10,7 +10,7 @@ second at 100 Hz, which turns the correction further and further wrong.
 
     python -m noise_cancelling.simulate_phone_spot
 
-See docs/experiments/2026-12-25_13-45_phone_as_a_second_reference_simulated.md.
+See docs/experiments/2026-12-25_13-38_phone_as_a_second_reference_simulated.md.
 """
 
 from __future__ import annotations

@@ -69,6 +69,12 @@ class RecordingRig:
         self.log.event("phone_tones", phasors=np.asarray(phasors), time_sec=at, seconds=seconds)
         return phasors, at, seconds
 
+    def phone_latest(self) -> tuple[np.ndarray, float] | None:
+        latest = self._call("phone_latest", self.rig.phone_latest)
+        self.log.event("phone_latest", phasors=None if latest is None else np.asarray(latest[0]),
+                       time_sec=None if latest is None else latest[1])
+        return latest
+
     def finish(self) -> None:
         """Save the phone's latest recording. Not done right after its reading: the session then
         reads the MacBook microphone for the same moment, and must not be kept waiting."""

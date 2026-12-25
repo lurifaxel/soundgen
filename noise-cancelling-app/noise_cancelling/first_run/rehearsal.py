@@ -110,6 +110,11 @@ class SimulatedRig:
         clock = cmath.exp(1j * (0.003 * self.now + 2.0))  # the phone's clock is its own
         return self._heard(1 + self.side) * clock, self.now, 1.0
 
+    def phone_latest(self) -> tuple[np.ndarray, float]:
+        """The phone where it was last put, without waiting."""
+        clock = cmath.exp(1j * (0.003 * self.now + 2.0))
+        return self._heard(1 + self.side) * clock, self.now
+
     def sleep(self, seconds: float) -> None:
         self.now += seconds
 

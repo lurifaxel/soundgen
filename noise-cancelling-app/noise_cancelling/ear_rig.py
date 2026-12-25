@@ -97,6 +97,21 @@ class Rig:
         self.phone_clock = readings[0].clock_id
         return np.array([r.phasor for r in readings]), readings[0].time_sec, float(bank["window_sec"])
 
+    def phone_latest(self) -> tuple[np.ndarray, float] | None:
+        """The phone's latest reading of the tones without waiting for a new one, or None if it has none."""
+        try:
+            bank = self.phone.tone_bank()
+        except OSError:
+            return None
+        if not bank or [t["target_frequency_hz"] for t in bank["tones"]] != self.frequencies:
+            return None
+        read = bank_measurements(bank, len(self.frequencies))
+        if read is None:
+            return None
+        if self.phone_clock and read[0][0].clock_id != self.phone_clock:
+            raise RuntimeError("the phone microphone restarted")
+        return np.array([r.phasor for r in read[0]]), read[0][0].time_sec
+
     def wait_for_phone(self, timeout_sec: float) -> bool:
         """Ask for readings until the phone answers again. Its app may have started its microphone anew."""
         deadline = time.monotonic() + timeout_sec

@@ -145,8 +145,11 @@ def tune_in(rig, references: list[Reference]) -> list[Reference]:
     return [replace(reference, drift=0.0) for reference in references]
 
 
-def learn_ear(args, rig, references: list[Reference]) -> list[EarResponse]:
-    """How the noise and each speaker sound at the ear the phone is held at, at each tone."""
+def learn_ear(args, rig, references: list[Reference], rates: list[float] | None = None) -> list[EarResponse]:
+    """How the noise and each speaker sound at the ear the phone is held at, at each tone.
+
+    `rates` is how fast the phone's clock turns against the Mac's, if already known.
+    """
     tones = len(references)
     times, at_phone, at_mac, commands = [], [], [], []
     for turn in TURNS:
@@ -161,7 +164,7 @@ def learn_ear(args, rig, references: list[Reference]) -> list[EarResponse]:
     rig.play(_probe(args, (0, 0), tones))
     at_phone, at_mac, commands = np.array(at_phone), np.array(at_mac), np.array(commands)
     heard = [Readings(np.array(times), at_phone[:, i], commands[:, i]) for i in range(tones)]
-    clocks = _clock_drifts(rig, heard, at_mac, references)
+    clocks = rates or _clock_drifts(rig, heard, at_mac, references)
     return [measure_ear(one, at_mac[:, i], reference, clocks[i])
             for i, (one, reference) in enumerate(zip(heard, references, strict=True))]
 

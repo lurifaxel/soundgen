@@ -26,6 +26,7 @@ from noise_cancelling.first_run.compare import as_table, compare_with_simulator
 from noise_cancelling.first_run.guide import Session, Stopped, run_session
 from noise_cancelling.first_run.listen import typed
 from noise_cancelling.first_run.one_ear import one_ear_steps
+from noise_cancelling.first_run.phone_spot import CLOCK_PPM
 from noise_cancelling.first_run.quick import quick_steps
 from noise_cancelling.first_run.recording import RecordingMacAudio, RecordingPhone, RecordingRig
 from noise_cancelling.first_run.rehearsal import FAULTS, SimulatedRig
@@ -85,14 +86,15 @@ def main(argv: list[str] | None = None, ask: Callable[[str], str] | None = None,
 def _run(args, rest, settings, log, rig, head, ask, report, saved, key) -> None:
     session = Session(settings, rig, log, ask, head, positions=len(saved.places) if saved else args.positions,
                       saved=saved, tell=_telling(log), quick=(args.quick, args.near_only) if args.quick else None,
-                      listen_rounds=args.listen_rounds if args.listen else None, key=key, checks=args.checks)
+                      listen_rounds=args.listen_rounds if args.listen else None, key=key, checks=args.checks,
+                      phone_clock_ppm=args.phone_clock_ppm if args.phone_spot else None)
     log.write("session.json", {"code": code_version(), "options": vars(args), "ear_settings": vars(settings),
                                "sample_rate": SAMPLE_RATE})  # already, in case the run ends at a question
     # A reused calibration means the same room and noise, so what was said of them still holds.
     notes = _notes_of(args) if saved else {question: session.prompt(question) for question in QUESTIONS}
     _use_distance(head, args.distance_cm)
     log.event("settings", ear_args=rest, positions=args.positions, listen_rounds=session.listen_rounds,
-              quick=session.quick)
+              quick=session.quick, phone_clock_ppm=session.phone_clock_ppm)
     log.write("session.json", {"code": code_version(), "options": vars(args), "ear_settings": vars(settings),
                                "notes": notes, "sample_rate": SAMPLE_RATE, "camera": getattr(head, "setup", None)})
     log.event("volume", when="start", percent=(volume := mac_volume()))
@@ -279,6 +281,10 @@ def parse_args(argv: list[str] | None = None) -> tuple[argparse.Namespace, list[
     parser.add_argument("--listen", action="store_true", help="after the checks, keep cancelling while you sit: Enter "
                         "switches it off and on, then a blind test")
     parser.add_argument("--listen-rounds", type=int, default=8, help="rounds of the blind test with --listen")
+    parser.add_argument("--phone-spot", action="store_true", help="with --listen: the phone rests on your "
+                        "shoulder and helps the Mac's microphone follow the noise (experimental)")
+    parser.add_argument("--phone-clock-ppm", type=float, default=CLOCK_PPM,
+                        help="with --phone-spot: the phone's sample clock against the Mac's, as measured")
     parser.add_argument("--quick", choices=("left", "right"), help="a new low hum: one short hold of the phone beside "
                         "this ear instead of the ear holds, up to 150 Hz")
     parser.add_argument("--near-only", action="store_true", help="with --quick: only that ear counts, at any pitch")
@@ -304,6 +310,8 @@ def parse_args(argv: list[str] | None = None) -> tuple[argparse.Namespace, list[
     args.source_tones, args.add_tones, args.replace = "", "", False  # what TestNoise also reads
     if args.quick and (args.reuse or args.positions > 1):
         parser.error("--quick takes no --reuse or --positions")
+    if args.phone_spot and (not args.listen or args.quick or args.positions > 1):
+        parser.error("--phone-spot needs --listen, and takes no --quick or --positions")
     if args.one_ear:
         if args.quick or args.reuse or args.listen or args.positions > 1:
             parser.error("--one-ear takes no --quick, --reuse, --listen or --positions")
