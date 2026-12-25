@@ -1,0 +1,22 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phone microphone</title>
+<style>
+  body { font: 18px system-ui, sans-serif; margin: 24px; max-width: 32em; }
+  button { font: inherit; width: 100%; padding: 20px; }
+  dt { color: #666; margin-top: 12px; }
+  dd { margin: 0; }
+  #problem { color: #b00; }
+</style>
+<h1>Phone microphone</h1>
+<p>Keep this page open and the screen on. The Mac decides what to measure.</p>
+<button id="start">Start the microphone</button>
+<p id="problem"></p>
+<dl>
+  <dt>Mac</dt><dd id="link">not connected</dd>
+  <dt>Microphone</dt><dd id="mic">off</dd>
+  <dt>Sound processing by the phone</dt><dd id="processing">unknown</dd>
+  <dt>Listening for</dt><dd id="tones">nothing yet</dd>
+</dl>
+<script type="module" src="app.js"></script>

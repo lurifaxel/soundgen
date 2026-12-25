@@ -124,7 +124,7 @@ class PhoneNoiseLabHandler(BaseHTTPRequestHandler):
             snapshot = state.snapshot()
             if snapshot["revision"] != last_revision:
                 last_revision = snapshot["revision"]
-                payload = json.dumps(snapshot, indent=2).encode("utf-8")
+                payload = json.dumps(snapshot).encode("utf-8")  # one line: each line of an event needs its own "data:"
                 if not self._write_event(b"event: snapshot\ndata: " + payload + b"\n\n"):
                     return
             with state.lock:
