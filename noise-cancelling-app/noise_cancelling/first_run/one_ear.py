@@ -11,8 +11,8 @@ from __future__ import annotations
 
 from noise_cancelling.ear_session import back_off_if_distorting, follow, learn_ear, warn_if_unsteady
 from noise_cancelling.first_run.checks import RunawayGuard, Stopped
+from noise_cancelling.first_run.ear_check import check_ear
 from noise_cancelling.first_run.guide import (
-    _check_ear,
     _finish,
     _judge_hold,
     _quiet_noise,
@@ -62,7 +62,7 @@ def one_ear_steps(session, report: dict) -> None:
     report["ears"] = []
     for number in range(1, session.checks + 1):
         cancelling.run(lambda followers: follow(rig, followers, args.hold_sec, guard()))
-        check = cancelling.run(lambda followers: _check_ear(session, followers, SPOT, guard()))
+        check = cancelling.run(lambda followers: check_ear(session, followers, SPOT, guard()))
         report["ears"].append(check)
         session.log.event("check", number=number, of=session.checks, reduction_db=check["reduction_db"])
         if check["reduction_db"] < -LOUDER_DB:
