@@ -23,6 +23,7 @@ from noise_cancelling.first_run.camera import HeadWatch
 from noise_cancelling.first_run.checks import mac_volume, note_stream
 from noise_cancelling.first_run.compare import as_table, compare_with_simulator
 from noise_cancelling.first_run.guide import Session, Stopped, run_session
+from noise_cancelling.first_run.listen import typed
 from noise_cancelling.first_run.recording import RecordingMacAudio, RecordingPhone, RecordingRig
 from noise_cancelling.first_run.rehearsal import FAULTS, SimulatedRig
 from noise_cancelling.first_run.session_log import (
@@ -47,7 +48,8 @@ QUESTIONS = (ROOM_QUESTION,
              "Anything else worth noting about the desk or room (Enter to skip)?")
 
 
-def main(argv: list[str] | None = None, ask: Callable[[str], str] | None = None) -> Path:
+def main(argv: list[str] | None = None, ask: Callable[[str], str] | None = None,
+         key: Callable[[], str | None] = typed) -> Path:
     args, rest = parse_args(argv)
     settings = ear_args(rest)
     saved = _saved(args)  # before anything opens, so that a wrong folder stops here
@@ -66,7 +68,7 @@ def main(argv: list[str] | None = None, ask: Callable[[str], str] | None = None)
         recorded = RecordingRig(rig, log)
         closing.callback(recorded.finish)  # the phone's last recording, however the run ends
         try:
-            _run(args, rest, settings, log, recorded, head, answer, report, saved)
+            _run(args, rest, settings, log, recorded, head, answer, report, saved, key)
         except BaseException as problem:  # whatever ends a run is worth knowing afterwards
             report.setdefault("stopped", str(problem) or type(problem).__name__)
             raise
@@ -74,14 +76,15 @@ def main(argv: list[str] | None = None, ask: Callable[[str], str] | None = None)
     return log.folder
 
 
-def _run(args, rest, settings, log, rig, head, ask, report, saved) -> None:
+def _run(args, rest, settings, log, rig, head, ask, report, saved, key) -> None:
     session = Session(settings, rig, log, ask, head, positions=len(saved.places) if saved else args.positions,
-                      saved=saved, tell=_telling(log))
+                      saved=saved, tell=_telling(log),
+                      listen_rounds=args.listen_rounds if args.listen else None, key=key)
     log.write("session.json", {"code": code_version(), "options": vars(args), "ear_settings": vars(settings),
                                "sample_rate": SAMPLE_RATE})  # already, in case the run ends at a question
     notes = {question: session.prompt(question) for question in QUESTIONS}
     _use_distance(head, args.distance_cm)
-    log.event("settings", ear_args=rest, positions=args.positions)
+    log.event("settings", ear_args=rest, positions=args.positions, listen_rounds=session.listen_rounds)
     log.write("session.json", {"code": code_version(), "options": vars(args), "ear_settings": vars(settings),
                                "notes": notes, "sample_rate": SAMPLE_RATE, "camera": getattr(head, "setup", None)})
     log.event("volume", when="start", percent=(volume := mac_volume()))
@@ -232,6 +235,9 @@ def parse_args(argv: list[str] | None = None) -> tuple[argparse.Namespace, list[
                         help="head positions to measure; more than one re-aims as you move (needs the camera)")
     parser.add_argument("--reuse", metavar="FOLDER", help="skip the ear holds: use those of an earlier session, or "
                         "'last'. Only for the same noise with the Mac and noise unmoved")
+    parser.add_argument("--listen", action="store_true", help="after the checks, keep cancelling while you sit: Enter "
+                        "switches it off and on, then a blind test")
+    parser.add_argument("--listen-rounds", type=int, default=8, help="rounds of the blind test with --listen")
     parser.add_argument("--no-camera", action="store_true")
     parser.add_argument("--camera", type=int, default=0)
     parser.add_argument("--lid-deg", type=float, default=110.0, help="how far the lid is open; 90 is upright")
