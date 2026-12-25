@@ -34,6 +34,7 @@ class State:
     cancelling: bool | None = None  # None until the on and off switch is there
     messages: list[str] = field(default_factory=list)
     finished: bool = False
+    by_hand: bool | None = None  # how the switch was last set, once it is there
 
     def take(self, event: dict) -> None:
         kind = event.get("kind")
@@ -43,6 +44,8 @@ class State:
             self._answered(event["prompt"])
         elif kind == "say":
             self.say(event["words"])
+        elif kind == "key_poll" and self.cancelling is None and self.by_hand is not None:
+            self._switched(self.by_hand)  # playing again after a question, such as about the volume
 
     def say(self, words: str) -> None:
         if words.startswith("warning:") and words in self.messages:
@@ -64,7 +67,7 @@ class State:
         self.cancelling, self.finished = None, True
 
     def _switched(self, on: bool) -> None:
-        self.cancelling = on
+        self.cancelling = self.by_hand = on
         self.title = "Cancelling is ON" if on else "Cancelling is OFF"
         self.detail = "Sit and listen. Switch it off and on to hear the difference."
         self.choices = [Choice("Turn cancelling off" if on else "Turn cancelling on", ""),
