@@ -15,7 +15,7 @@ def test_an_ear_the_speakers_barely_reach_is_expected_to_gain_little() -> None:
 
     left, right = expected_db([strong, weak], noise, limit=25.0 / 2.0)  # the right ear needs 100
 
-    assert left == 20.0
+    assert left == MUCH
     assert right == pytest.approx(-20.0 * np.log10(1 - 0.01 * 12.5))
     assert "speakers, too weak" in verdict("right", right, 1.0)
     assert "something else" in verdict("left", left, 3.0)
