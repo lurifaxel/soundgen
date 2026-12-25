@@ -58,3 +58,28 @@ def test_a_quieter_phone_that_helps_points_at_rough_readings(tmp_path) -> None:
     verdict = diagnose(run, {"left": 20.0}, desk)
 
     assert "rough readings at the phone" in verdict.limited[0]
+
+
+def test_a_run_stopped_after_passing_checks_is_not_called_a_success(tmp_path) -> None:
+    run = Run(tmp_path, {**checked(left=12.0, right=12.0), "stopped": "runaway: the noise grew"}, [])
+
+    verdict = diagnose(run, {}, {})
+
+    assert "stopped after the ear checks" in verdict.limited[0] and "--listen" not in verdict.command
+
+
+def test_with_several_tones_the_desk_is_compared_with_the_same_tone(tmp_path) -> None:
+    ears = [{"side": "left", "reduction_db": 3.0, "tones_db": [20.0, 0.0]}]
+    run = Run(tmp_path, {"ears": ears}, [], tones=2)
+
+    verdict = diagnose(run, {"left": 20.0}, {"as measured": at(20.0)})
+
+    assert "the other tones hold it back" in verdict.limited[0]
+
+
+def test_the_listening_command_fits_the_run(tmp_path) -> None:
+    two_tones = Run(tmp_path, {**checked(left=12.0), "calibration": {"places": [{}]}}, [], tones=2)
+    quick = Run(tmp_path, {**checked(left=12.0), "quick": {}}, [], tones=1)
+
+    assert f"--max-tones 2 --listen --reuse '{tmp_path.resolve()}'" in diagnose(two_tones, {}, {}).command
+    assert "--reuse" not in diagnose(quick, {}, {}).command

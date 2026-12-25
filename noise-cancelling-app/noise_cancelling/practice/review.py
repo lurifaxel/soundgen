@@ -15,7 +15,6 @@ from noise_cancelling.first_run.outlook import GOAL_DB, MUCH, expected_db
 from noise_cancelling.practice.from_run import PASSING, SIDES, Run, desk_values, predict
 
 LIVE_RUN = "python3 scripts/live_run.py"
-LISTEN = f"{LIVE_RUN} --no-camera --debug --max-tones 1 --listen --reuse last"
 ROUGH = "Faint test tones, a moving phone and other sounds in the room all leave the same kind of rough reading."
 FAR_BELOW = 6.0  # dB under the desk that the measurements cannot explain
 PATHS_CHANGED, NOISE_CHANGED, HEAD_MOVED_M = 0.1, 0.2, 0.03
@@ -65,17 +64,29 @@ def diagnose(run: Run, ceiling: dict, desk: dict) -> Verdict:
     measured = run.measured_db
     if not measured:
         return _stopped_short(run)
+    if run.report.get("stopped"):
+        return Verdict([f"The run was stopped after the ear checks: {run.report['stopped']}.",
+                        *([f"Also seen: {'; '.join(_changes(run))}."] if _changes(run) else [])],
+                       "Sort out what stopped it before going further, and run again.")
     failing = [side for side, db in measured.items() if db < GOAL_DB]
     if not failing:
         fine = [f"Nothing: each ear checked got at least {GOAL_DB:.0f} dB."]
         if _changes(run):
             fine.append(f"Also seen, and got over: {'; '.join(_changes(run))}.")
         return Verdict(fine, "Keep the phone and yourself where they are, and listen whether you can hear it.",
-                       LISTEN)
+                       _listen(run))
     causes = [_why(run, side, measured[side], ceiling, desk) for side in failing]
     first = causes[0]
     return Verdict([c.limited[0] for c in causes], first.next_step, first.command,
                    [word for c in causes for word in c.unsure])
+
+
+def _listen(run: Run) -> str:
+    """The listening run that fits this one: the same tones, and its ears again where it saved them."""
+    saved = run.report.get("calibration")
+    camera = "" if saved and len(saved.get("places", [])) > 1 else "--no-camera "
+    command = f"{LIVE_RUN} {camera}--debug --max-tones {max(run.tones, 1)} --listen"
+    return f"{command} --reuse '{run.folder.resolve()}'" if saved and "quick" not in run.report else command
 
 
 def _why(run: Run, side: str, got: float, ceiling: dict, desk: dict) -> Verdict:
@@ -92,6 +103,13 @@ def _why(run: Run, side: str, got: float, ceiling: dict, desk: dict) -> Verdict:
                        "Run again, and at this ear hold the phone still until a hold passes instead of going on.",
                        unsure=[ROUGH])
     usual = desk.get("as measured", {}).get(side)
+    tone = run.desk_tone_db[side]
+    if usual and run.tones > 1 and tone >= GOAL_DB:
+        return Verdict([f"{name}: the loudest tone got {tone:.0f} dB, but all the tones together {got:.1f} dB, so "
+                        "the other tones hold it back."], "Run again with only the loudest tone.",
+                       f"{LIVE_RUN} --no-camera --debug --max-tones 1",
+                       unsure=["The desk has only the loudest tone, so it cannot say why the others did worse."])
+    got = tone
     if usual and got > usual[0] - FAR_BELOW:
         return _desk_agrees(name, side, usual[0], desk, closer)
     if not usual:
