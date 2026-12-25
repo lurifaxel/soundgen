@@ -51,12 +51,24 @@ def main(options: list[str]) -> int:
         if problem:
             return stop(problem)
     started = time.time()
-    code = subprocess.run([str(VENV_PYTHON), str(APP / "scripts" / "first_run.py"), *options], cwd=APP,
-                          check=False).returncode
+    code = first_run(options)
     session = say_where(sessions_folder(options), started)
     if session:
         review(session)
     return code
+
+
+def first_run(options: list[str]) -> int:
+    """Run it to its end. Ctrl-C reaches it too, and it is left to fall silent and save what it has."""
+    child = subprocess.Popen([str(VENV_PYTHON), str(APP / "scripts" / "first_run.py"), *options], cwd=APP)
+    try:
+        return child.wait()
+    except KeyboardInterrupt:
+        try:
+            return child.wait()
+        except KeyboardInterrupt:  # pressed again: it is stuck
+            child.kill()
+            raise
 
 
 def stop(problem: str) -> int:

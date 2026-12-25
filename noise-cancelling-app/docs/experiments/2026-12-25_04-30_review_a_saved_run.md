@@ -84,3 +84,8 @@ ended that way.
 (`python scripts/live_run.py --rehearse --no-camera --hold-sec 10`, made-up room, no sound): both ears passed
 (21.8 and 23.0 dB in the made-up room) and the review printed what limited it and the next command. A
 failing review and one over 150 s are covered by unit tests. Not tried on the Mac.
+
+## Added 05:48 UTC: Ctrl-C during a run
+Ctrl-C used to end `live_run.py` before the review, and could cut off `first_run.py` while it was saving. It
+now waits for the run to finish. Checked with a rehearsed run sent SIGINT at a prompt: it saved, showed the
+summary and reviewed it ("ended before an ear was checked: interrupted"). Made-up room, no sound.
