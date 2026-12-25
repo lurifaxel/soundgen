@@ -34,7 +34,16 @@ python3 scripts/live_run.py
 
 It pulls `main` (a clean checkout on `main` only), installs changed requirements, sets up the phone at
 volume 40, and starts `first_run.py --no-camera --debug --max-tones 1`. Options you give are passed to
-`first_run.py` instead of those. It says in one sentence what is not ready, and where the summary is.
+`first_run.py` on top of those, so `--listen` is enough to listen afterwards. It says in one sentence what is not ready, and where the summary is.
+
+**Wired speakers** on the headphone jack, one beside each ear (left one on the left):
+
+```bash
+python3 scripts/live_run.py --speakers "External Headphones"
+```
+
+Turn the speakers' own knob nearly all the way down first: the 40 limit is on the Mac and does not cover it.
+The test tones start quieter; if a speaker is not heard, turn the knob up a little and try again.
 
 It then says what limited the run and what to try next. For an earlier run, or another way of running,
 this does the same (about a minute, no sound; it keeps the Mac busy, so not while a run is going):

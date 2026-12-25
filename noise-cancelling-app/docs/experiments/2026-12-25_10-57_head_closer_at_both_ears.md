@@ -51,3 +51,8 @@ sure). It was not the half-distance case predicted from the 10:35 paths: the pat
 
 ## Next Step
 The same position with the tone about a third quieter.
+
+## Afterwards
+The person decided to treat milestone 1 as good enough and move on to listening. It is not a pass of the
+criterion (6 dB at both ears, twice). Not shown: a real low hum, and a normal sitting distance (here the chin
+was about above the Mac's front edge).
