@@ -41,8 +41,8 @@ from noise_cancelling.testbed.mac_audio import lower_output_volume
 
 # The MacBook hears its own speakers at once, so it switches and corrects quickly. A short wait
 # lets a changed test tone's echoes settle; a correction changes the sound only a little.
-REFERENCE_SETTLE_SEC = 0.3
-FOLLOW_SETTLE_SEC = 0.3  # covers a sound round trip of up to about a quarter second
+REFERENCE_SETTLE_SEC = 0.5
+FOLLOW_SETTLE_SEC = 0.5  # covers a sound round trip of up to 0.45 s
 FOLLOW_WINDOW_SEC = 0.3
 SLIPPED = "the sound stalled, so the speaker paths measured earlier no longer hold"
 FOLLOW_LATE_SEC = 0.1  # the end of that window, to see how fast the noise turns within it

@@ -20,6 +20,9 @@ KEPT_SEC = 10
 # sound system says it dropped, or as a gap in its timestamps.
 SLIP_SEC = 0.01
 START_SEC = 1.0  # a stream may stumble while it starts, before anything is measured
+# Samples per callback, 43 ms. At the sound system's own choice (681) the callback missed its deadline when the
+# Mac was busy, and every miss is a stall. The round trip grows from 0.26 to 0.34 s; 4096 would make it 0.64 s.
+BLOCK_SAMPLES = 2048
 DROPPED = ("input_underflow", "input_overflow", "output_underflow", "output_overflow")
 STAMPS = ("inputBufferAdcTime", "outputBufferDacTime")
 
@@ -56,7 +59,7 @@ class MacAudio:
 
     def open(self, input_device: int, output_device: int) -> sd.Stream:
         return sd.Stream(device=(input_device, output_device), channels=(1, 2), samplerate=SAMPLE_RATE,
-                         dtype="float32", callback=self)
+                         dtype="float32", blocksize=BLOCK_SAMPLES, callback=self)
 
     def recent(self, seconds: float) -> tuple[np.ndarray, int]:
         """The latest samples, and the number of the first one on the stream's clock."""

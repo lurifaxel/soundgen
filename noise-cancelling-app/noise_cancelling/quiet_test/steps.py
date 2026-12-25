@@ -26,7 +26,7 @@ SWEEP_EVERY_SEC = 0.7  # longer than a sweep and the longest delay together
 SPEAKER_HZ = (110.0, 160.0, 210.0, 310.0)
 # Tones played together, one from each speaker, whose harmonics stay clear of each other.
 SPEAKER_PAIRS = ((110.0, 310.0), (310.0, 110.0), (160.0, 210.0), (210.0, 160.0))
-STEP_SETTLE_SEC = 0.3
+STEP_SETTLE_SEC = 0.5
 STEP_WINDOW_SEC = 0.4
 
 # Name, loud tone on, seconds. The loud one lasts twice as long as a slow gain control takes (5 s).

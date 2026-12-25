@@ -35,7 +35,7 @@ from noise_cancelling.first_run.checks import (
 )
 from noise_cancelling.first_run.ear_check import check_ear
 from noise_cancelling.first_run.listen import listen_after_checks, random_pick, typed
-from noise_cancelling.first_run.outlook import expected_db, outlook, verdict
+from noise_cancelling.first_run.outlook import expected_db, outlook, self_over_noise, self_warning, verdict
 from noise_cancelling.first_run.recording import Spoiled
 from noise_cancelling.first_run.recover import Cancelling
 from noise_cancelling.first_run.session_log import SessionLog
@@ -184,6 +184,9 @@ def _steps(session: Session, report: dict) -> None:
     report["head_moved_holds_m"] = session.head_moved("after the holds")
     report["expected_db"] = expected_db(ears, noise, args.max_anti_amplitude)
     session.tell(outlook(report["expected_db"]))
+    report["self_over_noise"] = self_over_noise(ears, references, noise, args.max_anti_amplitude)
+    if warning := self_warning(report["self_over_noise"]):
+        session.tell(warning)
 
     session.prompt("Put the phone down, sit as before and press Enter to start cancelling. The anti-tones are "
                    f"quiet: what you should notice is the hum getting weaker, not a new sound. {KEEP_VOLUME}")
