@@ -25,6 +25,8 @@ from noise_cancelling.room.speaker import best_commands
 TURNS = ((0, 0), (0, 0), (1, 0), (0, 1), (1j, 0), (0, 1j), (0, 0))
 # The MacBook alone can switch quickly, so each of its test windows sits between two silent ones.
 REFERENCE_TURNS = ((0, 0), (1, 0), (0, 0), (0, 1)) * 3 + ((0, 0),)
+# An ear with less noise than this share of the louder ear's counts no more than one with this share.
+QUIET_EAR = 0.3
 
 
 @dataclass
@@ -150,11 +152,15 @@ def _levelling(readings: Readings, columns: np.ndarray, solved: np.ndarray) -> f
 def aim(ears: list[EarResponse], noise: complex, limit: float) -> np.ndarray:
     """What each speaker should play per unit of noise at the MacBook microphone.
 
-    `noise` is its present level, which decides how close the speakers come to `limit`.
+    `noise` is its present level, which decides how close the speakers come to `limit`. Speakers held at
+    it cannot quiet both ears fully; each ear then counts by how much quieter it gets, not by how loud its
+    noise is, so that the quieter ear is not given up for the louder one. Without that limit this changes
+    nothing.
     """
     paths = np.array([ear.paths for ear in ears])
     at_ears = np.array([ear.noise for ear in ears]) * noise
-    return best_commands(paths, at_ears, limit) / noise
+    weights = 1.0 / np.maximum(np.abs(at_ears), QUIET_EAR * np.abs(at_ears).max() + 1e-30)
+    return best_commands(paths * weights[:, None], at_ears * weights, limit) / noise
 
 
 def _drift(readings: Readings, expected: np.ndarray) -> float:

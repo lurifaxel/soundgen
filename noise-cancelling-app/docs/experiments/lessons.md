@@ -217,6 +217,8 @@ These are rough, device-specific `tone_mag_delta_db` ballparks for the LG_H870 s
 - Speaker-to-ear paths can be saved; the hum at the ears cannot. A hum that was not calibrated needs a
   microphone near the ears, so saving paths at every pitch removes no hold. It was not built.
 
+- A 100 Hz hum as loud as the room's fails with the Mac's speakers mostly because they reach the level limit, not because the measurement is off: sit close. At 400 Hz it is the measurement. (Simulated, 2026-12-25.)
+
 ## When to Add More
 
 - Add a new bullet when the finding is repeatable or changes a default assumption.
