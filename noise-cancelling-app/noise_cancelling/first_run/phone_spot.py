@@ -72,6 +72,11 @@ class PhoneSpot:
         return {"corrections_with_the_phone": self.helped, "corrections_on_the_mac_alone": self.alone,
                 "off": self.off}
 
+    def in_words(self) -> str:
+        share = self.helped / max(self.helped + self.alone, 1)
+        said = f"The phone on your shoulder helped {share:.0%} of the time the anti-tones played"
+        return f"{said}, until {self.off}." if self.off else f"{said}."
+
     def _take_reading(self, followers: list) -> None:
         if self.off:
             return
