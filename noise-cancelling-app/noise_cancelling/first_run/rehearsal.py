@@ -14,6 +14,7 @@ from dataclasses import replace
 
 import numpy as np
 
+from noise_cancelling.first_run.phone_spot import CLOCK_PPM, clock_rates
 from noise_cancelling.room.echoes import sound_at
 from noise_cancelling.room.head import Head
 from noise_cancelling.simulate_calibration import MAC_MICROPHONE
@@ -21,6 +22,7 @@ from noise_cancelling.simulate_ears import Scene
 
 TONES_HZ = (150.0, 300.0)
 NOISE_AT = (0.8, 0.5, 1.1)
+SHOULDER = (0.18, -0.02, -0.14)  # from the middle of the head, where the phone may rest
 HARMONIC = 0.3  # share of a tone that comes out an octave up, at HARMONIC_AT, when the speakers distort
 HARMONIC_AT = 0.02  # it grows with the level
 NOISE_LEVEL = 0.004  # as heard near the head: about as loud there as a test tone
@@ -58,6 +60,8 @@ class SimulatedRig:
             self.moved_object = 1.4 * cmath.exp(0.5j)  # the speakers now sound different at the MacBook
         if "phone not moved" not in self.faults and ("LEFT" in prompt or "RIGHT" in prompt):
             self.side = 0 if "LEFT" in prompt else 1
+        elif "on your shoulder" in prompt:
+            self.side = 2
         self.now += 5.0
         return ""
 
@@ -107,13 +111,16 @@ class SimulatedRig:
         if "phone silent once" in self.faults:
             self.faults.remove("phone silent once")
             raise RuntimeError("the phone did not report the tones")
-        clock = cmath.exp(1j * (0.003 * self.now + 2.0))  # the phone's clock is its own
-        return self._heard(1 + self.side) * clock, self.now, 1.0
+        return self._heard(1 + self.side) * self._clock(), self.now, 1.0
 
     def phone_latest(self) -> tuple[np.ndarray, float]:
         """The phone where it was last put, without waiting."""
-        clock = cmath.exp(1j * (0.003 * self.now + 2.0))
-        return self._heard(1 + self.side) * clock, self.now
+        return self._heard(1 + self.side) * self._clock(), self.now
+
+    def _clock(self) -> np.ndarray:
+        """The phone's clock is its own: it runs off the Mac's by what was measured on the desk."""
+        rates = np.array(clock_rates(self.frequencies, CLOCK_PPM))
+        return np.exp(1j * (rates * self.now + 2.0))
 
     def sleep(self, seconds: float) -> None:
         self.now += seconds
@@ -130,12 +137,12 @@ class SimulatedRig:
 
     def ears(self, frequency_index: int) -> np.ndarray:
         """The truth at both ears: rows are ears; columns noise, left speaker, right speaker."""
-        return self._paths[frequency_index][1:]
+        return self._paths[frequency_index][1:3]
 
     def _hear(self, frequency_hz: float) -> np.ndarray:
-        """Rows: Mac microphone, left ear, right ear. Columns: noise, left speaker, right speaker."""
+        """Rows: Mac microphone, left ear, right ear, shoulder. Columns: noise, left speaker, right speaker."""
         scene = self.scene
-        places = np.vstack([MAC_MICROPHONE, scene.head.ears()])
+        places = np.vstack([MAC_MICROPHONE, scene.head.ears(), np.array(scene.head.center) + SHOULDER])
         sources = np.vstack([NOISE_AT, scene.speakers])
         sound = sound_at(sources, places, scene.head, scene.room, frequency_hz)
         center = self.seat  # levels are set for the seat, and do not follow the head

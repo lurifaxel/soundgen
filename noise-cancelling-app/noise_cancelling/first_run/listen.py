@@ -101,7 +101,8 @@ def _pressed(session) -> str | None:
 def listen(session, cancelling, guard: Callable[[], Callable], rounds: int) -> dict:
     """Switching by hand, then `rounds` blind rounds. Returns what was answered."""
     rig = Faded(session.rig)
-    session.prompt("Now listen. Sit as you like and press Enter: the anti-tones start. After that, Enter switches "
+    sit = "Sit as you like" if session.phone_spot is None else "Keep the phone still on your shoulder, sit as you like"
+    session.prompt(f"Now listen. {sit} and press Enter: the anti-tones start. After that, Enter switches "
                    "them off and on, and q then Enter goes on to the blind test.")
     switches = _by_hand(session, cancelling, guard, rig)
     said = _blind(session, cancelling, guard, rig, rounds)

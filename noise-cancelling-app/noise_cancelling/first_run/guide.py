@@ -36,7 +36,7 @@ from noise_cancelling.first_run.checks import (
 from noise_cancelling.first_run.ear_check import check_ear
 from noise_cancelling.first_run.listen import listen_after_checks, random_pick, typed
 from noise_cancelling.first_run.outlook import expected_db, outlook, ratio_note, self_over_noise, self_warning, verdict
-from noise_cancelling.first_run.phone_spot import PhoneSpot, clock_rates
+from noise_cancelling.first_run.phone_spot import PhoneSpot, phone_on_shoulder
 from noise_cancelling.first_run.recording import Spoiled
 from noise_cancelling.first_run.recover import Cancelling
 from noise_cancelling.first_run.session_log import SessionLog
@@ -45,6 +45,8 @@ from noise_cancelling.solve.ear_positions import HeadAim, MeasuredPosition, ears
 AT_CAP = 0.94  # the follower stops at 0.95 of the cap, to leave room for its ripple: there it is held back
 SIDES = ("left", "right")
 QUIET_READINGS = 4
+LOW_HZ = 150.0
+ALIKE, ALIKE_LOW = 0.2, 0.03  # speaker paths differing less than this mean the phone did not move; low pitches
 CALIBRATION_TRIES = 3
 MAX_FAILURES = 3  # of one step, before more tries are a waste of the person's time
 PHONE_SILENT = "no calibration reading from the phone"
@@ -76,6 +78,7 @@ class Session:
     checks: int = 1  # how many an unattended run does, for `one_ear.py`
     pick: Callable[[], str] = random_pick  # whether a blind round plays
     phone_clock_ppm: float | None = None  # given: while listening, the phone on a shoulder helps (`phone_spot.py`)
+    phone_spot: PhoneSpot | None = None  # once it has been measured there
 
     def prompt(self, words: str) -> str:
         self.log.event("prompt", words=words)  # before the answer, so that a run stopped here shows it
@@ -236,38 +239,16 @@ def _cancel(session: Session, report: dict, noise: np.ndarray, references: list,
     _finish(session, report, noise, cancelling)
 
 
-def _phone_on_shoulder(session: Session, cancelling: Cancelling) -> PhoneSpot | None:
-    """Measure the phone where it now rests, to help while listening. None if the Mac has to do alone."""
-    args, rig = session.args, session.rig
-    session.prompt("Rest the phone on your shoulder, where it can stay without moving, and press Enter. You will "
-                   f"hear faint test tones once more. Sit still until they end. {KEEP_VOLUME}")
-    rates = clock_rates(rig.frequencies, session.phone_clock_ppm)
-
-    def measure(followers: list) -> list:
-        hush(rig, followers)
-        return learn_ear(args, rig, cancelling.references, rates)
-
-    try:
-        spot = cancelling.run(measure)
-    except (RuntimeError, OSError) as problem:
-        session.tell(f"The phone's help is off: {problem}. The Mac's microphone does it alone.")
-        return None
-    if max(tone.misfit for tone in spot) > MAX_MISFIT:
-        session.tell("The phone's help is off: its readings on your shoulder were unsteady. The Mac's microphone "
-                     "does it alone.")
-        return None
-    session.log.event("phone_spot", noise=[t.noise for t in spot], paths=[t.paths for t in spot], rates=rates)
-    return PhoneSpot(rig, spot, rates)
-
-
 def _listen(session: Session, report: dict, cancelling: Cancelling, guard: Callable, kept: dict) -> None:
     """The listening mode, with the phone on a shoulder as a second reference if asked for."""
-    spot = _phone_on_shoulder(session, cancelling) if session.phone_clock_ppm is not None else None
+    spot = session.phone_spot = (phone_on_shoulder(session, cancelling, KEEP_VOLUME)
+                                 if session.phone_clock_ppm is not None else None)
     if spot:  # in the place of the head's aim, until a recovery makes new followers
         kept.update(after=len(cancelling.recoveries), head=spot, guard=RunawayGuard(session.rig, spot))
     listen_after_checks(session, report, cancelling, guard)
     if spot:
         report["phone_spot"] = spot.report()
+        session.tell(spot.in_words())
 
 
 def _finish(session: Session, report: dict, noise: np.ndarray, cancelling: Cancelling) -> None:
@@ -462,7 +443,7 @@ def _judge_hold(session: Session, found: list, earlier: list, noise: np.ndarray)
     heard = np.array([np.abs(e.paths).sum() for e in found]) * args.max_anti_amplitude
     at_ear = np.array([abs(e.noise) for e in found]) * np.abs(noise)
     faint = 0.0 < float(np.min(heard / np.maximum(at_ear, 1e-12))) < 1.0  # for the weakest tone
-    problem = _bad_hold(found, earlier, args.probe_amplitude, np.abs(noise))
+    problem = _bad_hold(found, earlier, args.probe_amplitude, np.abs(noise), max(session.rig.frequencies))
     if not problem and faint:
         session.tell("warning: the speakers are quieter than the noise at this ear, so expect only a small "
                      "reduction there.")
@@ -472,14 +453,15 @@ def _judge_hold(session: Session, found: list, earlier: list, noise: np.ndarray)
     return problem
 
 
-def _bad_hold(found: list, earlier: list, probe: float, noise: np.ndarray) -> str:
+def _bad_hold(found: list, earlier: list, probe: float, noise: np.ndarray, highest_hz: float = LOW_HZ) -> str:
     worst = max(response.misfit for response in found)
     at_phone = np.array([abs(e.noise) for e in found]) * noise
     heard = np.array([np.abs(e.paths) * probe for e in found])
     for column, side in enumerate(SIDES):
         if np.all(heard[:, column] < 0.05 * np.maximum(at_phone, noise)):
             return f"the phone did not hear the {side} speaker. Is the phone's microphone uncovered?"
-    if earlier and _alike(found, earlier[0]):
+    alike = ALIKE_LOW if highest_hz < LOW_HZ else ALIKE
+    if earlier and _alike(found, earlier[0], alike):
         return "the readings are the same as for the other ear. Did the phone move to this ear?"
     if max(response.levelling for response in found) > MAX_LEVELLING:
         return f"{LEVELLED}. Do not go on anyway: cancelling could make your ears louder."
@@ -488,12 +470,14 @@ def _bad_hold(found: list, earlier: list, probe: float, noise: np.ndarray) -> st
     return ""
 
 
-def _alike(one: list, other: list) -> bool:
+def _alike(one: list, other: list, within: float) -> bool:
     """Was the phone at the same place both times? Then the speakers sound the same.
 
     Only the speakers are compared. A low hum sounds nearly the same at both ears and is far
     bigger than the test tones, so with it in the comparison two different ears look alike.
+    At a low pitch the speakers too sound nearly the same at both ears, as these are close
+    together for a wave of 3 m, and only readings that all but repeat say the phone stayed.
     """
     # A turn of the phone's clock between the holds turns noise and speakers alike, so take it out.
     first, second = (np.concatenate([e.paths * np.exp(-1j * np.angle(e.noise)) for e in ear]) for ear in (one, other))
-    return float(np.linalg.norm(first - second) / max(np.linalg.norm(second), 1e-12)) < 0.2
+    return float(np.linalg.norm(first - second) / max(np.linalg.norm(second), 1e-12)) < within

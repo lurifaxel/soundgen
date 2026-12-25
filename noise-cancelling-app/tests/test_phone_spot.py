@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import cmath
 import json
-import math
 
 import numpy as np
 import pytest
 
+from noise_cancelling.first_run import rehearsal
 from noise_cancelling.first_run.phone_spot import PhoneSpot
 from noise_cancelling.first_run.replay import replay
 from noise_cancelling.first_run.run import main
@@ -76,8 +76,7 @@ def test_a_restarted_phone_microphone_ends_its_help():
 
 
 def test_a_rehearsed_listening_run_uses_the_phone_and_replays(tmp_path):
-    ppm = 0.003 / (2.0 * math.pi * 150.0) * 1e6  # the made-up phone's clock, right at the lower tone
-    folder = main(["--rehearse", "--hold-sec", "5", "--listen", "--phone-spot", "--phone-clock-ppm", str(ppm),
+    folder = main(["--rehearse", "--hold-sec", "5", "--listen", "--phone-spot",
                    "--sessions", str(tmp_path)],
                   ask=lambda prompt: "o" if "on or off?" in prompt else "", key=iter(["q"]).__next__)
 
@@ -90,3 +89,15 @@ def test_a_rehearsed_listening_run_uses_the_phone_and_replays(tmp_path):
 def test_it_is_off_unless_asked_for(tmp_path):
     with pytest.raises(SystemExit):
         main(["--rehearse", "--phone-spot", "--sessions", str(tmp_path)])
+
+
+@pytest.mark.parametrize("fault, stopped", [((), False), (("--fault", "phone not moved"), True)])
+def test_the_ear_holds_at_a_low_pitch(tmp_path, monkeypatch, fault, stopped):
+    """Both ears hear the speakers nearly alike at 100 Hz, which alone does not mean the phone stayed."""
+    monkeypatch.setattr(rehearsal, "TONES_HZ", (100.0,))
+
+    folder = main(["--rehearse", "--hold-sec", "5", *fault, "--sessions", str(tmp_path)], ask=lambda prompt: "")
+
+    said = json.loads((folder / "report.json").read_text()).get("stopped", "")
+    assert ("same as for the other ear" in said) == stopped and ("ears" in json.loads(
+        (folder / "report.json").read_text())) != stopped
