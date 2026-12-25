@@ -5,6 +5,7 @@ Some items below are from older LG_H870 phone-tone or phone-reference experiment
 
 ## Current Learnings
 
+- 2026-12-25, simulated, steady tones: two speakers beside the head add 2 to 5 dB over the Mac's and need no code; microphones worn at the ears add about 20 dB; a third or fourth speaker or microphones that stay put add little.
 - 2026-12-25, simulated: a fan's rush needs a microphone by the noise whose lead exceeds the whole delay. About 3 ms electronics, 2 m of lead and speakers near the head give 22 dB (15 after a 2 cm move); with the Mac's own microphone at most 5 dB, with its speakers at most 11.
 - 2026-12-24: before a live run, run `scripts/practice_run.py`: the whole `first_run.py` in made-up time on a desk built from real measurements. Add each new live failure as a scenario.
 - 2026-12-24, simulated: at the ears, the limit is where the head is, not how exact the aim was at the phone. Even a faultless reading at each ear again gains only about 1 dB.
