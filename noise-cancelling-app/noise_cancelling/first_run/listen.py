@@ -117,36 +117,41 @@ def listen(session, cancelling, guard: Callable[[], Callable], rounds: int) -> d
     return result
 
 
+def _until_key(session, rig: Faded, followers: list, guard, on: bool, spent: float) -> tuple[str, float]:
+    """Play, or stay quiet, until a key is pressed or the time is up. Returns the key and the time used."""
+    again = guard()
+
+    def watch(followers: list) -> None:
+        nonlocal spent
+        again(followers)
+        spent += FOLLOW_SETTLE_SEC + FOLLOW_WINDOW_SEC
+        pressed = _pressed(session)
+        if pressed is not None:
+            raise _Switch(pressed)
+
+    try:
+        if on:
+            follow(rig, followers, max(0.0, LONGEST_SEC - spent), watch)
+            return "q", spent
+        while spent < LONGEST_SEC:
+            rig.sleep(FOLLOW_WINDOW_SEC)
+            spent += FOLLOW_WINDOW_SEC
+            pressed = _pressed(session)
+            if pressed is not None:
+                return pressed, spent
+        return "q", spent
+    except _Switch as switch:
+        return switch.pressed, spent
+
+
 def _by_hand(session, cancelling, guard, rig: Faded) -> int:
     on, switches, spent = True, 0, 0.0
     session.tell("anti-tones ON")
 
     def play(followers: list) -> str:
-        """Until a key is pressed or the time is up. Returns the key."""
         nonlocal spent
-        again = guard()
-
-        def watch(followers: list) -> None:
-            nonlocal spent
-            again(followers)
-            spent += FOLLOW_SETTLE_SEC + FOLLOW_WINDOW_SEC
-            pressed = _pressed(session)
-            if pressed is not None:
-                raise _Switch(pressed)
-
-        try:
-            if on:
-                follow(rig, followers, max(0.0, LONGEST_SEC - spent), watch)
-                return "q"
-            while spent < LONGEST_SEC:
-                rig.sleep(FOLLOW_WINDOW_SEC)
-                spent += FOLLOW_WINDOW_SEC
-                pressed = _pressed(session)
-                if pressed is not None:
-                    return pressed
-            return "q"
-        except _Switch as switch:
-            return switch.pressed
+        pressed, spent = _until_key(session, rig, followers, guard, on, spent)
+        return pressed
 
     while True:
         pressed = _run(cancelling, rig, play)
