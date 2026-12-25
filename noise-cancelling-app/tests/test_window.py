@@ -60,3 +60,13 @@ def test_a_failed_step_offers_what_the_terminal_does():
     state.take({"kind": "prompt", "words": "Problem with x: y\nIt has failed 3 times. Type c to go on anyway, "
                                           "or press Enter to stop."})
     assert [(c.label, c.line) for c in state.choices] == [("Go on anyway", "c"), ("Stop", "")]
+
+
+def test_the_switch_returns_after_a_question_while_listening():
+    state = State()
+    state.take({"kind": "say", "words": "anti-tones OFF"})
+    state.take({"kind": "prompt", "words": "The anti-tones are off: volume changed. Set it back to 40 with the "
+                                          "volume keys and press Enter, or q to stop."})
+    state.take({"kind": "answer", "prompt": "x", "answer": ""})
+    state.take({"kind": "key_poll", "line": None})
+    assert state.cancelling is False and state.choices[0].label == "Turn cancelling on"

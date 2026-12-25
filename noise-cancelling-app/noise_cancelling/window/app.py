@@ -1,4 +1,7 @@
-"""The window: one instruction at a time, the reduction at each ear, and a Stop that is always there."""
+"""The window: one instruction at a time, the reduction at each ear, and a Stop that is always there.
+
+It can also just listen and say whether there is a hum it could reduce (`listen/hum_check.py`).
+"""
 
 from __future__ import annotations
 
@@ -20,6 +23,10 @@ POLL_MS = 100
 def command(options: list[str], practice: bool) -> list[str]:
     module = "noise_cancelling.window.practice" if practice else "noise_cancelling.window.start"
     return [sys.executable, "-m", module, *(options or DEFAULT_OPTIONS), *LISTEN]
+
+
+def check_command(practice: bool) -> list[str]:
+    return [sys.executable, "-m", "noise_cancelling.listen.hum_check", *(["--demo"] if practice else [])]
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -45,6 +52,8 @@ class Window(tk.Tk):
         self.title("Noise canceller" + (" (practice, no sound)" if practice else ""))
         self.configure(bg=BACKGROUND, padx=20, pady=16)
         self.run_command = run_command
+        self.check_command = check_command(practice)
+        self.checking = False  # the run is a hum check, not a cancelling run
         self.run: Run | None = None
         self.state_ = State(title="Ready", detail="Turn the hum on, sit as you will sit, and have the phone "
                                                   "plugged in and unlocked.")
@@ -58,9 +67,12 @@ class Window(tk.Tk):
         self.lift()  # started from a terminal, which would otherwise stay in front
         self.focus_force()
 
-    def start(self) -> None:
-        self.state_, self.printed = State(), []
-        self.run = Run(self.run_command)
+    def start(self, checking: bool = False) -> None:
+        self.state_, self.printed, self.checking = State(), [], checking
+        if checking:
+            self.state_.title = "Listening"
+            self.state_.detail = "About 20 seconds. Nothing is played. Keep quiet and leave things as they are."
+        self.run = Run(self.check_command if checking else self.run_command)
         self.show()
         self.after(POLL_MS, self.poll)
 
@@ -92,6 +104,9 @@ class Window(tk.Tk):
     def poll(self) -> None:
         run = self.run
         ended = run.ended()  # before reading, so that nothing written last is missed
+        if self.checking:
+            self._poll_check(run, ended)
+            return
         self._take_output(run)
         for event in run.events():
             if run.stopping_since is None:  # after Stop, nothing more is asked
@@ -102,6 +117,26 @@ class Window(tk.Tk):
         self.show()
         if not ended:
             self.after(POLL_MS, self.poll)
+
+    def _poll_check(self, run: Run, ended: bool) -> None:
+        self.printed += run.output()
+        run.overdue()
+        if not ended:
+            self.after(POLL_MS, self.poll)
+        elif run.stopping_since is not None:
+            self.state_.title, self.state_.detail, self.state_.finished = "Stopped", "Stopped listening.", True
+        else:
+            self.state_.title, self.state_.finished = "Hum check done", True
+            self.state_.detail = "The result is in its own window."
+            self._report("\n".join(line for line in self.printed if not line.startswith("Listening for")))
+        self.show()
+
+    def _report(self, words: str) -> None:
+        report = tk.Toplevel(self, bg=BACKGROUND, padx=20, pady=16)
+        report.title("Hum check")
+        tk.Label(report, text=words, bg=BACKGROUND, fg=INK, font=("Helvetica", 14), justify="left",
+                 wraplength=WIDTH).pack(anchor="w")
+        self.report = report
 
     def _take_output(self, run: Run) -> None:
         """Warnings and the phone setup are only printed, not events."""
@@ -186,6 +221,8 @@ class Window(tk.Tk):
                    BLUE if i == 0 else FAINT).pack(side="left", padx=(0, 10))
         if not running:
             Button(self.buttons, "Start again" if self.state_.finished else "Start", self.start).pack(side="left")
+            Button(self.buttons, "Check for a hum", lambda: self.start(checking=True), FAINT).pack(side="left",
+                                                                                                padx=10)
 
     def _press_first(self) -> None:
         if self.state_.choices:

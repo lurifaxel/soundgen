@@ -56,6 +56,16 @@ the checks switches cancelling off and on. STOP (or Esc, or closing the window) 
 
 Runs that need nobody, with the phone propped in one place: [unattended.md](unattended.md).
 
+## Is there a hum it could reduce?
+
+```bash
+./.venv/bin/python scripts/hum_check.py
+```
+
+It listens for 20 seconds with the MacBook microphone, plays nothing and needs no phone, then says which tones
+the app could reduce and roughly by how much. `--wav FILE` checks a recording instead. The window has the same
+behind "Check for a hum".
+
 ## Before every run
 
 1. Connect the phone by USB. Only if a separate speaker plays the noise, pair it over Bluetooth (JBL Flip 6).
