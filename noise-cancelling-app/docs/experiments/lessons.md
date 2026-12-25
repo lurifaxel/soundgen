@@ -5,6 +5,7 @@ Some items below are from older LG_H870 phone-tone or phone-reference experiment
 
 ## Current Learnings
 
+- 2026-12-25, simulated: a fan's rush needs a microphone by the noise whose lead exceeds the whole delay. About 3 ms electronics, 2 m of lead and speakers near the head give 22 dB (15 after a 2 cm move); with the Mac's own microphone at most 5 dB, with its speakers at most 11.
 - 2026-12-24: before a live run, run `scripts/practice_run.py`: the whole `first_run.py` in made-up time on a desk built from real measurements. Add each new live failure as a scenario.
 - 2026-12-24, simulated: at the ears, the limit is where the head is, not how exact the aim was at the phone. Even a faultless reading at each ear again gains only about 1 dB.
 - 2026-12-22: lock time was mostly waiting for readings. Short readings on their own endpoint cut a new noise from about 50 s to 7 to 10 s. Time the reading path before tuning the controller.
