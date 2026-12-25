@@ -28,6 +28,7 @@ class Scenario:
     right_ear_db: float = 0.0
     speakers_db: float = 0.0  # how much weaker or stronger both ears hear the speakers
     camera: bool = False  # follows the head; without it the run has `--no-camera`
+    presses: tuple[tuple[float, str], ...] = ()  # keys typed while listening: seconds into it, and the line
 
 
 def stall(world, phone):
@@ -94,6 +95,10 @@ def head_goes(metres_right: float):
 FOLLOW = {"camera": True, "options": ("--max-tones", "1", "--positions", "4")}
 
 
+LISTEN = {"options": ("--max-tones", "1", "--listen")}
+LISTENING = ((15.0, ""), (25.0, ""), (35.0, "q"))  # off, on again, then on to the blind rounds
+
+
 def unsteady(share: float):
     """The noise at the ears differs this much from one second to the next, as some of tonight's holds did."""
 
@@ -143,6 +148,10 @@ SCENARIOS = {
                                    events=lambda: [Event(LEFT, lock, 1.0, words="the phone locks")]),
     "right-ear-weaker": Scenario("the right ear hears the speakers 14 dB weaker than the left", right_ear_db=-14.0),
     "quiet-speakers": Scenario("both ears hear the speakers 10 dB weaker", speakers_db=-10.0, retries=3),
+    "listen": Scenario("you listen, switch it off and on, and then guess blind", presses=LISTENING, **LISTEN),
+    "listen-stall": Scenario(
+        "the sound stalls in a blind round", presses=LISTENING, **LISTEN,
+        events=lambda: [Event("on or off?", stall, 6.0, nth=2, words="the sound stalls")]),
     "follow": Scenario("the camera follows your head from four places", **FOLLOW),
     "follow-face-hidden-at-check": Scenario(
         "the phone hides your face from the camera while you check an ear", **FOLLOW,

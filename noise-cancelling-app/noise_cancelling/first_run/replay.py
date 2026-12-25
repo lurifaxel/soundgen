@@ -103,7 +103,9 @@ def replay(folder: Path) -> dict[str, object]:
     moves = iter(e["moved_m"] for e in events if e["kind"] == "head")
     rig, report = ReplayRig(events), {}
     session = Session(ear_args(settings["ear_args"]), rig, _Silent(), lambda prompt: next(answers, "q"),
-                      _head(events, moves), tell=lambda words: None, positions=settings.get("positions", 1))
+                      _head(events, moves), tell=lambda words: None, positions=settings.get("positions", 1),
+                      listen_rounds=settings.get("listen_rounds"), key=_recorded(events, "key_poll", "line", "q"),
+                      pick=_recorded(events, "listening_pick", "played", "off"))
     stopped = ""
     try:
         run_session(session, report)
@@ -111,6 +113,12 @@ def replay(folder: Path) -> dict[str, object]:
         stopped = str(problem)
     return {"plays": rig.plays, "different_plays": rig.different_plays, "calls_left": len(rig.events) - rig.at,
             "stopped": stopped, "ears": report.get("ears"), **_check_audio(folder, events)}
+
+
+def _recorded(events: list[dict], kind: str, name: str, after: str | None):
+    """Gives back, call by call, what was logged as `kind`."""
+    values = iter([e[name] for e in events if e["kind"] == kind])
+    return lambda: next(values, after)
 
 
 def _head(events: list[dict], moves) -> object:

@@ -17,6 +17,7 @@ from noise_cancelling.practice.world import World
 
 MOVE_SEC = 6.0  # to move the phone and press Enter
 PRESS_SEC = 2.0
+ROUND_HEARD_SEC = 5.0  # how far back they remember whether the hum was weaker
 
 
 @dataclass
@@ -38,15 +39,26 @@ class Person:
     retries: int = 2  # times they press Enter at the same problem before giving up or going on
     quits: bool = False  # then stop, even where they could go on anyway
     screen: list[str] = field(default_factory=list)
+    presses: list[tuple[float, str]] = field(default_factory=list)  # seconds into the listening, and the key
+    hears: bool = True  # in the blind rounds, or else they guess "on" every time
 
     def __post_init__(self) -> None:
         self.seen: dict[int, int] = {}
         self.problems: dict[str, int] = {}
         self.due: list[tuple[float, Event]] = []
+        self.listening_from = 0.0
         self.world.listeners.append(self._happen)
 
     def show(self, words: str) -> None:
         self.screen.append(f"{self.world.now:6.1f}  {words}")
+
+    def key(self) -> str | None:
+        """What they typed while the anti-tones were played or not."""
+        if not self.presses or self.world.now < self.listening_from + self.presses[0][0]:
+            return None
+        pressed = self.presses.pop(0)[1]
+        self.show(f"> {pressed or 'Enter'}")
+        return pressed
 
     def ask(self, prompt: str) -> str:
         self.show(prompt)
@@ -73,6 +85,10 @@ class Person:
         if asked:
             self.world.head = int(asked[1]) / 100.0 * np.array(WAYS[asked[2]], dtype=float)
             return "", MOVE_SEC
+        if "Now listen" in prompt:
+            self.listening_from = self.world.now
+        if "on or off?" in prompt:  # they go by what is at their ears
+            return ("o" if not self.hears or self.world.played_within(ROUND_HEARD_SEC) else "f"), PRESS_SEC
         if "sit as before" in prompt.lower() or "Sit as before" in prompt:
             self.world.head = np.zeros(3)
         for side in ("LEFT", "RIGHT"):
