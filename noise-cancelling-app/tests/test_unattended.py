@@ -22,12 +22,12 @@ def test_one_ear_asks_nothing_and_hears_the_phone_several_times(tmp_path, monkey
     assert finished and not runaway and "dB at the phone" in line
 
 
-def test_the_series_ends_after_two_runs_that_did_not_finish(tmp_path, monkeypatch) -> None:
+def test_the_series_ends_after_two_tests_that_did_not_finish(tmp_path, monkeypatch) -> None:
     ran = []
     monkeypatch.setattr(unattended_run, "one_run", lambda *a: ran.append(a) or ("x", False, False))
 
     assert unattended_run.main(["--rehearse", "--out", str(tmp_path)]) == 1
-    assert len(ran) == 2
+    assert len(ran) == 3  # two runs of the first test, and the only one of the next
 
 
 def test_a_mac_low_on_battery_runs_nothing(tmp_path, monkeypatch) -> None:
