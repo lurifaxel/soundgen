@@ -8,6 +8,8 @@ import numpy as np
 import pytest
 
 from noise_cancelling.first_run.listen import Faded
+from noise_cancelling.first_run.rehearsal import SimulatedRig
+from noise_cancelling.first_run.replay import replay
 from noise_cancelling.first_run.run import main
 
 
@@ -21,6 +23,27 @@ def test_the_answers_are_counted_and_kept_in_the_summary(tmp_path):
     assert heard["switches"] == 2 and heard["of"] == 8
     assert heard["right"] == sum(one["played"] == "on" for one in heard["rounds"])  # they always say "on"
     assert f"listening test: {heard['right']} of 8 right" in (folder / "summary.txt").read_text()
+    again = replay(folder)
+    assert again["different_plays"] == 0 and again["calls_left"] == 0 and again["stopped"] == ""
+
+
+def test_a_blind_round_shows_nothing_about_the_camera(tmp_path, monkeypatch, capsys):
+    true = SimulatedRig.offset
+    lost = []
+
+    def ask(prompt: str) -> str:
+        lost.extend(["yes"] if "Blind test" in prompt else [])
+        return "o" if "on or off?" in prompt else ""
+
+    monkeypatch.setattr(SimulatedRig, "offset", lambda rig: None if lost else true(rig))
+
+    folder = main(["--rehearse", "--hold-sec", "5", "--positions", "4", "--listen", "--sessions", str(tmp_path)],
+                  ask=ask, key=lambda: "q")
+
+    shown = capsys.readouterr().out
+    assert "anti-tones off for now" not in shown.split("round 1 of 8")[1]
+    heard = json.loads((folder / "report.json").read_text())["listening"]
+    assert heard["of"] < 8 and f"{8 - heard['of']} rounds do not count" in shown
 
 
 class Plays:

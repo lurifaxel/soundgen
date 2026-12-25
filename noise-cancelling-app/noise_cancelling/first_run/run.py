@@ -84,7 +84,7 @@ def _run(args, rest, settings, log, rig, head, ask, report, saved, key) -> None:
                                "sample_rate": SAMPLE_RATE})  # already, in case the run ends at a question
     notes = {question: session.prompt(question) for question in QUESTIONS}
     _use_distance(head, args.distance_cm)
-    log.event("settings", ear_args=rest, positions=args.positions)
+    log.event("settings", ear_args=rest, positions=args.positions, listen_rounds=session.listen_rounds)
     log.write("session.json", {"code": code_version(), "options": vars(args), "ear_settings": vars(settings),
                                "notes": notes, "sample_rate": SAMPLE_RATE, "camera": getattr(head, "setup", None)})
     log.event("volume", when="start", percent=(volume := mac_volume()))

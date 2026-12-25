@@ -35,7 +35,7 @@ from noise_cancelling.first_run.checks import (
     louder_test,
     path_change,
 )
-from noise_cancelling.first_run.listen import listen, typed
+from noise_cancelling.first_run.listen import listen_after_checks, random_pick, typed
 from noise_cancelling.first_run.outlook import expected_db, outlook, verdict
 from noise_cancelling.first_run.recording import Spoiled
 from noise_cancelling.first_run.recover import Cancelling
@@ -72,6 +72,7 @@ class Session:
     saved: Calibration | None = None  # from an earlier run, instead of ear holds
     listen_rounds: int | None = None  # the listening mode after the checks, with this many blind rounds
     key: Callable[[], str | None] = typed
+    pick: Callable[[], str] = random_pick  # whether a blind round plays
 
     def prompt(self, words: str) -> str:
         self.log.event("prompt", words=words)  # before the answer, so that a run stopped here shows it
@@ -223,15 +224,8 @@ def _cancel(session: Session, report: dict, noise: np.ndarray, references: list,
         _judge_saved(session, report)
     if session.listen_rounds is not None:
         kept["holding"] = False  # the phone is down again, so a face out of sight is a reason to fall silent
-        _listen(session, report, cancelling, guard)
+        listen_after_checks(session, report, cancelling, guard)
     _finish(session, report, noise, cancelling)
-
-
-def _listen(session: Session, report: dict, cancelling: Cancelling, guard: Callable) -> None:
-    if not report.get("saved_calibration_fits", True) or min(ear["reduction_db"] for ear in report["ears"]) < 0.0:
-        session.tell("no listening test: the anti-tones do not fit, and could make your ears louder")
-        return
-    report["listening"] = listen(session, cancelling, guard, session.listen_rounds)
 
 
 def _finish(session: Session, report: dict, noise: np.ndarray, cancelling: Cancelling) -> None:
@@ -372,7 +366,7 @@ def _reaiming(session: Session, positions: list[MeasuredPosition]) -> Callable[[
     """What `follow` calls to keep the aim on the head. With one position there is nothing to do."""
     if len(positions) < 2 or not session.has_camera():
         return lambda followers: None
-    return HeadAim(positions, session.offset, session.tell)
+    return HeadAim(positions, session.offset, lambda words: session.tell(words))  # `tell` changes while listening
 
 
 def _check_moved(session: Session, followers: list, again: Callable, aimed: list) -> list[dict]:
