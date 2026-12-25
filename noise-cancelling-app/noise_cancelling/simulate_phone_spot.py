@@ -22,13 +22,24 @@ from dataclasses import replace
 
 import numpy as np
 
+from noise_cancelling.first_run.phone_spot import PhoneSpot
 from noise_cancelling.simulate_calibration import MOVE_SEC, WINDOW_SEC, Trial, _near
 from noise_cancelling.simulate_ear_feedback import DRIFTS, RUN_SEC
 from noise_cancelling.simulate_finetune import Tuning, _Session
 from noise_cancelling.solve.ear_aim import TURNS, Readings, Reference, measure_ear
 
 SPOT_M = np.array((0.18, -0.02, -0.14))  # from the middle of the head: out to the side and down, on a shoulder
-AVERAGED_READINGS = 8  # of the phone, about 5 s
+
+
+class _PhoneRig:
+    """What `PhoneSpot` asks of the hardware: the tone, and the phone's latest reading of it."""
+
+    def __init__(self, frequency_hz: float) -> None:
+        self.frequencies = [frequency_hz]
+        self.latest: tuple[np.ndarray, float] | None = None
+
+    def phone_latest(self) -> tuple[np.ndarray, float] | None:
+        return self.latest
 
 
 class _Spot(_Session):
@@ -57,8 +68,9 @@ class _Spot(_Session):
         """Decibels quieter at the ears over the second half: a row for the head still, one for it moved 2 cm."""
         room = self.room
         self.follow(8)
-        calibrated, began, mac_noise = self.follower.aim.copy(), self.time, room.mac[0]
-        shares: collections.deque = collections.deque(maxlen=AVERAGED_READINGS)
+        began, mac_noise = self.time, room.mac[0]
+        phone = _PhoneRig(room.frequency_hz)
+        helper = PhoneSpot(phone, [self.known], [0.0]) if use_phone else None  # the app's own rules
         on_the_way: collections.deque = collections.deque()
         energy = np.zeros((2, 2, 2))  # head still or moved; ear; noise alone and what is left
         while self.time - began < RUN_SEC:
@@ -66,17 +78,12 @@ class _Spot(_Session):
             self.follow(1)
             at = self.time + 0.05
             commands = self.follower.commands(at)
-            if use_phone and self.follower.previous and np.abs(commands).max() > 0:
-                noise = room.reading(room.mac, at, commands) - commands @ self.follower.reference.paths
+            if helper:
                 heard = room.reading(self.spot, at, commands) * np.exp(1j * self.clock * (self.time - began))
-                on_the_way.append((self.time + delay_sec,
-                                   (heard - commands @ self.known.paths) / (self.known.noise * noise)))
+                on_the_way.append((self.time + delay_sec, (np.array([heard]), at)))
                 while on_the_way and on_the_way[0][0] <= self.time:
-                    shares.append(on_the_way.popleft()[1])
-                if shares:
-                    share = np.mean(shares)
-                    share *= min(1.0, 2.0 / max(abs(share), 1e-12))  # a wild reading does not get far
-                    self.follower.aim = calibrated * share
+                    phone.latest = on_the_way.popleft()[1]
+                helper([self.follower])
             if self.time - began < RUN_SEC / 2:
                 continue
             for i, ears in enumerate((self.after[0], self.after[1])):
