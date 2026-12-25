@@ -12,6 +12,9 @@ from noise_cancelling.solve.ear_aim import aim
 
 MUCH = 20.0  # above this the calibration is not what limits an ear
 GOAL_DB = 6.0
+# How many times louder than the noise the MacBook may hear its own anti-tones. The noise is what is left after
+# taking them away, so a speaker path that is a few percent off swamps it. 3 ran, 20 fell silent.
+MUCH_SELF = 8.0
 
 
 def expected_db(ears: list[list], noise: np.ndarray, limit: float) -> list[float]:
@@ -25,6 +28,24 @@ def expected_db(ears: list[list], noise: np.ndarray, limit: float) -> list[float
             left[i] += abs(ear.noise * level + ear.paths @ commands) ** 2
             before[i] += abs(ear.noise * level) ** 2
     return [float(min(10.0 * np.log10(b / max(a, b * 1e-9)), MUCH)) for a, b in zip(left, before, strict=True)]
+
+
+def self_over_noise(ears: list[list], references: list, noise: np.ndarray, limit: float) -> float:
+    """How many times louder than the noise the MacBook will hear the anti-tones, for the worst tone."""
+    worst = 0.0
+    for tone, level in enumerate(noise):
+        commands = aim([ear[tone] for ear in ears], level, limit) * level
+        worst = max(worst, float(abs(commands @ references[tone].paths) / max(abs(level), 1e-12)))
+    return worst
+
+
+def self_warning(ratio: float) -> str:
+    """What to say before cancelling starts, or nothing."""
+    if ratio <= MUCH_SELF:
+        return ""
+    return (f"warning: the MacBook will hear its own anti-tones {ratio:.0f} times louder than the noise, so it may "
+            "lose the noise and fall silent. If it does, move the MacBook closer to your head, or the noise source "
+            "closer to the MacBook. A quieter noise does not help.")
 
 
 def outlook(expected: list[float]) -> str:
