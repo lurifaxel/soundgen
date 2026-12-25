@@ -14,16 +14,22 @@ better than the run's average: 2.3 dB more at the middle, over 10 dB in one case
 Change (PR 110): three readings per ear, each after following anew, levels averaged. Each ear is told as
 `passes 6 dB` (every reading at or over it), `too close to call`, or `below 6 dB`.
 
+**Corrected after the first merge.** PR 110 moved the ear check to its own file, and the practice desk stopped
+counting the truth during the checks. The numbers first written here (66 of 68 passes real, truth up from 72
+to 75) rested on that. With it repaired:
+
 On 100 runs, both ears together:
 
 | Shown as | Runs | Really 6 dB at both |
 | --- | --- | --- |
-| passes | 68 | 66 |
-| too close to call | 20 | 8 |
-| below | 12 | 1 |
+| passes | 67 | 61 |
+| too close to call | 22 | 5 |
+| below | 11 | 0 |
 
-The cost is about 20 s on a run of about 176 s. The truth itself rose from 72 to 75, which is likely the longer
-steady cancelling being counted, not better cancelling.
+So a shown pass is real about 9 times in 10, up from 8 in 10. The cost is about 20 s on a run of about 176 s.
+The truth count fell from 72 to 66 of 100: the desk now counts three short restarts per check where it counted
+one, and each starts at part strength. While only cancelling is counted the same runs give 75. The cancelling
+itself did not change.
 
 ## 2. Weak ears
 - **The anti-tone level is not the problem.** In 20 of 25 failing runs the calibration allowed 20 dB or more
@@ -31,7 +37,7 @@ steady cancelling being counted, not better cancelling.
 - **A warning to move the Mac was not shipped.** The desk cannot say how much moving would help, so no gain
   can be shown. As a predictor it is weak too: "speakers under 1.6 times the noise" warns in 24 runs, of
   which 13 fail, and misses 12 failures.
-- **Correction settings.** Against the same 25 failing and 25 passing runs: a full step (1.0) changed nothing,
+- **Correction settings** (truth counted during cancelling only, the same for every setting). Against the same 25 failing and 25 passing runs: a full step (1.0) changed nothing,
   a longer reading window (0.5 s) broke more than it fixed. On all 100 runs:
 
 | Setting | Seeds 1 to 100 | Seeds 101 to 200 |

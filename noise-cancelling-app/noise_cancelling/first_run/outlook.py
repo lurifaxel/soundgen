@@ -38,7 +38,7 @@ def outlook(expected: list[float]) -> str:
 def call(total: float, readings: list[float]) -> str:
     """Whether an ear reached the goal. One moment at or over it proves little, so every reading has to.
 
-    Over 100 practice runs: of the runs called passed, 66 of 68 really were; of those below, 1 of 12.
+    Over 100 practice runs: of the runs called passed, 61 of 67 really were; of those below, none of 11.
     """
     if min(readings) >= GOAL_DB:
         return f"passes {GOAL_DB:.0f} dB"

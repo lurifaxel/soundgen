@@ -62,3 +62,10 @@ def test_on_the_practice_desk(tmp_path, name, ended):
         result = pool.apply(run_scenario, (name, tmp_path))
 
     assert result["ended"] == ended
+
+
+def test_the_practice_desk_counts_the_truth_during_the_ear_checks(tmp_path):
+    with multiprocessing.get_context("spawn").Pool(1) as pool:
+        result = pool.apply(run_scenario, ("quick", tmp_path))
+
+    assert set(result["true_db"]) == {"left", "right"}
