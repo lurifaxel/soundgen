@@ -19,6 +19,7 @@ import numpy as np
 
 from noise_cancelling.ear_session import parse_args as ear_args
 from noise_cancelling.first_run.guide import Session, Stopped, run_session
+from noise_cancelling.first_run.quick import quick_steps
 from noise_cancelling.first_run.recording import AUDIO_FILE, Spoiled, read_audio
 from noise_cancelling.first_run.session_log import read_events
 from noise_cancelling.listen.readings import demodulate
@@ -105,10 +106,10 @@ def replay(folder: Path) -> dict[str, object]:
     session = Session(ear_args(settings["ear_args"]), rig, _Silent(), lambda prompt: next(answers, "q"),
                       _head(events, moves), tell=lambda words: None, positions=settings.get("positions", 1),
                       listen_rounds=settings.get("listen_rounds"), key=_recorded(events, "key_poll", "line", "q"),
-                      pick=_recorded(events, "listening_pick", "played", "off"))
+                      pick=_recorded(events, "listening_pick", "played", "off"), quick=settings.get("quick"))
     stopped = ""
     try:
-        run_session(session, report)
+        run_session(session, report, quick_steps if session.quick else None)
     except (Diverged, Stopped) as problem:
         stopped = str(problem)
     return {"plays": rig.plays, "different_plays": rig.different_plays, "calls_left": len(rig.events) - rig.at,

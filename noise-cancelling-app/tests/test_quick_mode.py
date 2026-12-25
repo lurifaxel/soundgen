@@ -8,8 +8,18 @@ import multiprocessing
 import pytest
 
 from noise_cancelling.first_run import calibration
+from noise_cancelling.first_run.replay import replay
 from noise_cancelling.first_run.run import main, parse_args
 from noise_cancelling.practice.run import run_scenario
+
+
+def test_a_recorded_quick_run_replays(tmp_path):
+    folder = main(["--rehearse", "--hold-sec", "5", "--max-tones", "1", "--quick", "left", "--sessions",
+                   str(tmp_path)], ask=lambda prompt: "")
+
+    again = replay(folder)
+
+    assert again["different_plays"] == 0 and again["calls_left"] == 0 and again["stopped"] == ""
 
 
 def rehearse(tmp_path, *options: str) -> tuple[dict, list[str]]:
