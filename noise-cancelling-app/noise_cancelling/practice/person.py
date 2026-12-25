@@ -75,12 +75,7 @@ class Person:
 
     def _answer(self, prompt: str) -> tuple[str, float]:
         if prompt.startswith("Problem"):
-            step = prompt.split(":")[0]
-            self.problems[step] = self.problems.get(step, 0) + 1
-            if self.problems[step] < self.retries:
-                return "", PRESS_SEC
-            can_go_on = "c to go on anyway" in prompt and not self.quits
-            return ("c" if can_go_on else "q"), PRESS_SEC
+            return self._problem(prompt), PRESS_SEC
         asked = re.search(r"Move your head about (\d+) cm (" + "|".join(WAYS) + ")", prompt)
         if asked:
             self.world.head = int(asked[1]) / 100.0 * np.array(WAYS[asked[2]], dtype=float)
@@ -99,6 +94,14 @@ class Person:
             self.world.phone_at = "desk"
             return "", MOVE_SEC
         return "", PRESS_SEC
+
+    def _problem(self, prompt: str) -> str:
+        """Try again, then go on anyway if the run lets them, else give up."""
+        step = prompt.split(":")[0]
+        self.problems[step] = self.problems.get(step, 0) + 1
+        if self.problems[step] < self.retries:
+            return ""
+        return "c" if "c to go on anyway" in prompt and not self.quits else "q"
 
     def _happen(self) -> None:
         while self.due and min(self.due, key=lambda d: d[0])[0] <= self.world.now:
