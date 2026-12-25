@@ -54,4 +54,5 @@ about 8 dB left and 18 dB right with perfect measurements, anti-tones about 5 ti
   run: 3, ran; this run: about 20, fell silent).
 - Stalls: the callback missed its deadline (macOS logged "skipping cycle due to overload" for the run's own
   process). Blocks of 2048 samples give it 43 ms instead of 14. Measured silently on the Mac, round trip:
-  681 frames .26 s, 1362 .30 s, 2048 .34 s, 4096 .64 s. Not yet shown to stall less.
+  681 frames .26 s, 1362 .30 s, 2048 .34 s, 4096 .64 s. Not yet shown to stall less, so left out of main: the run
+  of 10:57 cancelled well without stalls while measuring, and the change had not been tried in a live run.
