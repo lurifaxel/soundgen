@@ -35,7 +35,7 @@ from noise_cancelling.first_run.checks import (
 )
 from noise_cancelling.first_run.ear_check import check_ear
 from noise_cancelling.first_run.listen import listen_after_checks, random_pick, typed
-from noise_cancelling.first_run.outlook import expected_db, outlook, self_over_noise, self_warning, verdict
+from noise_cancelling.first_run.outlook import expected_db, outlook, ratio_note, self_over_noise, self_warning, verdict
 from noise_cancelling.first_run.recording import Spoiled
 from noise_cancelling.first_run.recover import Cancelling
 from noise_cancelling.first_run.session_log import SessionLog
@@ -221,6 +221,8 @@ def _cancel(session: Session, report: dict, noise: np.ndarray, references: list,
                       for side in SIDES]
     for side, expected, check in zip(SIDES, report["expected_db"], report["ears"], strict=True):
         session.tell(verdict(side, expected, check["reduction_db"]))
+    if len(positions) == 1:
+        _tell_ratios(session, report["ears"], cancelling.positions[0])
     report["head_moved_check_m"] = session.head_moved("after the check")
     if len(positions) > 1:
         report["ears_moved"] = cancelling.run(lambda followers: _check_moved(session, followers, guard(), aimed))
@@ -390,6 +392,13 @@ def _check_moved(session: Session, followers: list, again: Callable, aimed: list
     session.prompt(f"Move your head {CHECK_PLACE[0]}, keep it there and press Enter.")
     kept = RunawayGuard(session.rig, left_as_it_was)
     return [check_ear(session, followers, side, again, kept) for side in SIDES]
+
+
+def _tell_ratios(session: Session, checks: list[dict], position: MeasuredPosition) -> None:
+    for i, (side, check) in enumerate(zip(SIDES, checks, strict=True)):
+        ears = [tone[i] for tone in position.tones]
+        if note := ratio_note(side, ears, check["off_levels"], check["mac_levels"]):
+            session.tell(note)
 
 
 def _quiet_noise(session: Session) -> tuple[np.ndarray, float]:

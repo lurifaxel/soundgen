@@ -2,7 +2,7 @@
 
 ## Status
 - `done`. Offline, on saved recordings; nothing was played or recorded.
-- Date: 2026-12-25
+- Date: 2026-12-25, about 13:22 UTC
 
 ## Purpose
 The run of 11:09 got 11 and 10 dB at the ears where 20 or more was forecast. See how much of that the

@@ -2,7 +2,7 @@
 
 ## Status
 - `done`. Offline, on saved runs; nothing was played or recorded.
-- Date: 2026-12-25
+- Date: 2026-12-25, about 13:26 UTC
 
 ## Purpose
 Find what most limits the ears when the speakers have room to spare.
@@ -48,7 +48,7 @@ after the check.
 A ratio change explains the low results of the long run and of the right ear at 10:57, and most of the 11:09
 run. In the long run the MacBook heard the noise get quieter while the phone did not. Where the ratio held,
 the results were 8 to 15 dB unless the speakers were at their cap; the following of the noise then matters
-(see `2026-12-25_14-30_following_recorded_noise.md`).
+(see `2026-12-25_13-22_following_recorded_noise.md`).
 
 ## Next Step
 Say after a check how far the ratio had moved since the hold, then try what keeps it: a noise source and
