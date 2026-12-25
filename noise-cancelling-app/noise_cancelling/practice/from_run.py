@@ -45,6 +45,7 @@ class Run:
     hz: float | None = None
     noise: float | None = None  # amplitude of the loudest tone at the MacBook microphone
     tones: int = 0
+    tone: int = 0  # the loudest, the one on the desk
     speakers: np.ndarray | None = None  # MacBook microphone's paths of the loudest tone
     holds: dict[str, Hold] = field(default_factory=dict)
     probe: float | None = None  # the test tones' level in the holds
@@ -55,6 +56,13 @@ class Run:
     @property
     def measured_db(self) -> dict[str, float]:
         return {ear["side"]: ear["reduction_db"] for ear in self.report.get("ears", [])}
+
+    @property
+    def desk_tone_db(self) -> dict[str, float]:
+        """What the tone on the desk got: with several, the overall figure is not comparable."""
+        found = {ear["side"]: ear.get("tones_db") for ear in self.report.get("ears", [])}
+        return {side: found[side][self.tone] if self.tones > 1 and found[side] else db
+                for side, db in self.measured_db.items()}
 
     @property
     def settings(self):
@@ -69,8 +77,8 @@ def read_run(folder: Path) -> Run:
     run = Run(folder, report, list(logged.get("ear_args", [])))
     for event in events:
         _note(run, event)
-    tone = _loudest(run)
-    _read_holds(run, tone)
+    run.tone = _loudest(run)
+    _read_holds(run, run.tone)
     return run
 
 
