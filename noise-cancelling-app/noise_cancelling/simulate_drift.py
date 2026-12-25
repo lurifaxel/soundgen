@@ -1,9 +1,10 @@
-"""Compare microphones near the ears with speakers beside the head, when the Mac's microphone drifts.
+"""Compare microphones near the ears with speakers beside the head, at 100 to 200 Hz.
 
 Today the noise at the ears is worked out from the Mac's microphone, by a ratio measured once. In the
 10-minute run of 2026-12-25 the level there fell 30% while the phone's stayed, so the anti-tones came out
-too weak. A microphone left near each ear hears the noise where it matters and does not need that ratio.
-Levels, caps and errors are those of `simulate_next_try`.
+too weak. The drift was mostly in level, so it is modelled as level only. The phone on a shoulder
+(`--phone-spot`) follows that level, so at best it does as well as no drift. A microphone left near each
+ear hears the noise where it matters and needs no ratio. Caps and errors are those of `simulate_next_try`.
 
     python -m noise_cancelling.simulate_drift
 """
@@ -23,7 +24,11 @@ from noise_cancelling.simulate_ears import Scene, noise_position, random_room
 from noise_cancelling.simulate_setups import follow, hear, outwards, rough
 from noise_cancelling.solve.ear_aim import EarResponse, aim
 
-DRIFTS = (0.0, 0.15, 0.3)  # how far the ratio of noise at the ears to noise at the Mac has moved
+DRIFTS = (0.0, 0.3)  # how far the level of noise at the ears has moved against the level at the Mac
+HUM = 7e-4  # the room's hum at the ear, as `simulate_next_try` has it; the same at all three pitches
+# What the phone read at the ear per unit of command, Mac speakers. 100 Hz was measured; 150 and 200 Hz
+# follow the tone test of 2026-12-25, heard at the Mac: about 1.25 and 1.2 times 100 Hz.
+MAC_PATH = {100.0: 0.0047, 150.0: 0.0059, 200.0: 0.0056}
 MIC_M = 0.055  # a microphone left this far out from each ear, as on a headrest
 SPEAKERS = ("Mac, sitting back", "Mac, up close", "pair beside head")
 
@@ -61,7 +66,7 @@ def judge(noise: np.ndarray, paths: np.ndarray, rng: np.random.Generator) -> lis
     measured = rough(noise, next_try.ERROR, rng)
     ears = [EarResponse(noise=measured[i], paths=believed[i]) for i in (0, 1)]
     planned = aim(ears, 1.0, next_try.CAP)
-    way = np.exp(2j * np.pi * rng.random())  # a drift can go any way in size and timing
+    way = rng.choice((-1.0, 1.0))  # the level at the Mac can fall or rise
     gains = [left_over_db(noise[:2], paths[:2], planned * (1.0 + drift * way)) for drift in DRIFTS]
     # Following by the ear microphones ends where they hear least, if it settles at all.
     settles = np.any(follow(paths[2:], noise[2:], believed[2:], next_try.CAP))
@@ -72,7 +77,7 @@ def judge(noise: np.ndarray, paths: np.ndarray, rng: np.random.Generator) -> lis
 def predict(rooms: list[dict], frequency_hz: float, level: float) -> dict[str, np.ndarray]:
     """For each speaker setup: (room, way of following) the worse ear's dB."""
     mac = [np.abs(room[name][1][:2]) for room in rooms for name in SPEAKERS[:2]]
-    scale = next_try.MAC_PATH[frequency_hz] / np.median(mac)
+    scale = MAC_PATH[frequency_hz] / np.median(mac)
     found = {}
     for name in SPEAKERS:
         rows = []
@@ -84,9 +89,9 @@ def predict(rooms: list[dict], frequency_hz: float, level: float) -> dict[str, n
     return found
 
 
-def table(frequency_hz: float, noise_name: str, found: dict[str, np.ndarray]) -> str:
+def table(frequency_hz: float, found: dict[str, np.ndarray]) -> str:
     ways = [f"Mac mic, {drift:.0%} drift" for drift in DRIFTS] + ["ear mics"]
-    lines = [f"\n{frequency_hz:g} Hz, {noise_name}", f"{'':<20}" + "".join(f"{way:>22}" for way in ways)]
+    lines = [f"\n{frequency_hz:g} Hz", f"{'':<20}" + "".join(f"{way:>22}" for way in ways)]
     for name, gains in found.items():
         cells = [f"{np.mean(gains[:, i] >= 6):>6.0%} {np.median(gains[:, i]):>5.1f} dB" for i in range(len(ways))]
         lines.append(f"{name:<20}" + "".join(f"{cell:>22}" for cell in cells))
@@ -99,10 +104,9 @@ def main() -> None:
     args = parser.parse_args()
     print("share of runs with 6 dB at both ears, and the worse ear's median gain")
     with ProcessPoolExecutor() as pool:
-        for frequency_hz, noises in next_try.NOISES.items():
+        for frequency_hz in MAC_PATH:
             rooms = list(pool.map(room_paths, range(args.rooms), [frequency_hz] * args.rooms))
-            for noise_name, level in noises[:1]:
-                print(table(frequency_hz, noise_name, predict(rooms, frequency_hz, level)))
+            print(table(frequency_hz, predict(rooms, frequency_hz, HUM)))
 
 
 if __name__ == "__main__":
