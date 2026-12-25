@@ -50,6 +50,11 @@ The 100 Hz tone against the other noise within its critical band (about 100 Hz w
 In the project's private folder `hum-preview/` (never in git): 10 s from the Mac microphone, three versions per
 room, the same gain (+34 dB) for all six, high-passed at 20 Hz.
 
+## A listener's verdict (added 2026-12-25 09:24 UTC)
+One listener, on headphones, knowing which file was which: the hum with the 100 Hz tone 10 dB down
+(`hum-2`) is "slightly nicer", with a bass hum removed. Not blind, so it shows the difference can be noticed,
+not how much it matters. Nothing was reported about the fan files.
+
 ## Next Step
 The person listens. If the hum difference matters to them, milestone 1 on the hum room is worth it; the fan
 room is a poor showcase.
