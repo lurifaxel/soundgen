@@ -7,9 +7,9 @@ spot has changed against the Mac's, which scales the aim for both ears:
 Only the share's level is used: with the phone still, the measured ratio drifted mostly in level, and a clock
 that is slightly off turns the share's angle (docs/experiments/2026-12-25_14-20_drift_is_mostly_level.md).
 
-`phone_on_shoulder` measures the spot. Main class: `PhoneSpot`, called after each correction. Whenever the phone cannot be trusted (silent, readings
-that disagree
-or keep turning, a share far from 1) the aim goes back to the MacBook microphone's alone.
+`phone_on_shoulder` measures the spot. Main class: `PhoneSpot`, called after each correction. Whenever the
+phone cannot be trusted (silent, readings that disagree or keep turning, a share far from 1) the aim goes back to
+the MacBook microphone's alone.
 
 The phone's clock runs at its own rate, which was measured: -12.4 ppm, the same within 2 ppm over two days
 (docs/experiments/2026-12-25_14-00_phone_clock_against_the_mac.md). See
