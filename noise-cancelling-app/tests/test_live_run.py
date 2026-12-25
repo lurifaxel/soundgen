@@ -76,3 +76,18 @@ def test_a_slow_review_is_given_up_and_stopped(monkeypatch, capsys, tmp_path) ->
     live_run.review(tmp_path)
 
     assert stopped and "no review this time" in capsys.readouterr().out
+
+
+def test_after_ctrl_c_the_run_is_waited_for(monkeypatch) -> None:
+    waits = []
+
+    class Interrupted:
+        def wait(self) -> int:
+            waits.append(1)
+            if len(waits) == 1:
+                raise KeyboardInterrupt
+            return 0
+
+    monkeypatch.setattr(live_run.subprocess, "Popen", lambda *a, **k: Interrupted())
+
+    assert live_run.first_run([]) == 0 and len(waits) == 2
