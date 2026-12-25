@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import json
 import os
 from collections.abc import Callable
 from pathlib import Path
@@ -87,7 +88,8 @@ def _run(args, rest, settings, log, rig, head, ask, report, saved, key) -> None:
                       listen_rounds=args.listen_rounds if args.listen else None, key=key, checks=args.checks)
     log.write("session.json", {"code": code_version(), "options": vars(args), "ear_settings": vars(settings),
                                "sample_rate": SAMPLE_RATE})  # already, in case the run ends at a question
-    notes = {question: session.prompt(question) for question in QUESTIONS}
+    # A reused calibration means the same room and noise, so what was said of them still holds.
+    notes = _notes_of(args) if saved else {question: session.prompt(question) for question in QUESTIONS}
     _use_distance(head, args.distance_cm)
     log.event("settings", ear_args=rest, positions=args.positions, listen_rounds=session.listen_rounds,
               quick=session.quick)
@@ -117,10 +119,20 @@ def _steps_for(args):
     return quick_steps if args.quick else None
 
 
+def _notes_of(args) -> dict[str, str]:
+    """The answers given to the run whose calibration is reused."""
+    try:
+        return json.loads((Path(args.reuse) / "session.json").read_text(encoding="utf-8")).get("notes") or {}
+    except (OSError, ValueError):
+        return {}
+
+
 def _saved(args) -> calibration.Calibration | None:
     if not args.reuse:
         return None
-    folder = calibration.last(args.sessions, args.rehearse) if args.reuse == "last" else Path(args.reuse)
+    if args.reuse == "last":
+        args.reuse = str(calibration.last(args.sessions, args.rehearse))
+    folder = Path(args.reuse)
     print("reusing the ear measurements in", folder, flush=True)
     return calibration.load(folder, args.rehearse)
 
