@@ -24,6 +24,18 @@ checkout is old: run `git pull`.
 - Phone: Node `22.13.0` or another supported version, USB debugging on, and the app installed
   as a development build. See [the app's README](../mobile/phone-noise-source/README.md).
 
+## One command for a run at the ears
+
+Connect the phone, unlock it, and run:
+
+```bash
+python3 scripts/live_run.py
+```
+
+It pulls `main` (a clean checkout on `main` only), installs changed requirements, sets up the phone at
+volume 40, and starts `first_run.py --no-camera --debug --max-tones 1`. Options you give are passed to
+`first_run.py` instead of those. It says in one sentence what is not ready, and where the summary is.
+
 ## Before every run
 
 1. Connect the phone by USB. Only if a separate speaker plays the noise, pair it over Bluetooth (JBL Flip 6).

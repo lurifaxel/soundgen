@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""One command for a live run: update the code, get the phone ready, start first_run.py.
+
+    python3 scripts/live_run.py                      # --no-camera --debug --max-tones 1
+    python3 scripts/live_run.py --mac-tone 800       # any first_run.py options, instead of those
+
+`main` pulls main (only a clean checkout on main), installs changed requirements, sets up the phone
+with the Mac at volume 40, stops with a plain sentence if something is not ready, runs first_run.py
+and says where the summary is. It runs itself again with the project's own Python.
+"""
+
+from __future__ import annotations  # also started by whatever python3 the Mac has
+
+import hashlib
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+APP = Path(__file__).resolve().parents[1]
+VENV_PYTHON = APP / ".venv" / "bin" / "python"
+DEFAULT_OPTIONS = ["--no-camera", "--debug", "--max-tones", "1"]
+VOLUME = 40
+UPDATED = "LIVE_RUN_UPDATED"  # set once the code has been pulled, so that it is not pulled again
+# What the setup says when it fails, and what to do about it.
+ADVICE = (
+    ("adb not found", "adb is not installed. Install the Android platform tools."),
+    ("did not become foreground", "The phone app did not come to the front. Unlock the phone and keep it unlocked."),
+    ("did not become ready", "The phone app did not answer. Unlock the phone and keep the app on screen."),
+    ("Metro", "The phone app's development server did not start."),
+    ("phone server did not", "The server for the phone did not start."),
+)
+
+
+def main(options: list[str]) -> int:
+    if not VENV_PYTHON.exists():
+        return stop("There is no .venv here yet. Do the steps under 'Once' in docs/runbook.md first.")
+    rehearsal = "--rehearse" in options
+    if not rehearsal and not os.environ.get(UPDATED):
+        update()
+        os.environ[UPDATED] = "1"
+        os.execv(VENV_PYTHON, [str(VENV_PYTHON), str(Path(__file__).resolve()), *options])  # the new code
+    options = options or DEFAULT_OPTIONS
+    if not rehearsal:
+        install(camera="--no-camera" not in options)
+        problem = set_up_phone()
+        if problem:
+            return stop(problem)
+    started = time.time()
+    code = subprocess.run([str(VENV_PYTHON), str(APP / "scripts" / "first_run.py"), *options], cwd=APP,
+                          check=False).returncode
+    say_where(sessions_folder(options), started)
+    return code
+
+
+def stop(problem: str) -> int:
+    print(f"\nNot started: {problem}", flush=True)
+    return 1
+
+
+def update() -> None:
+    """Pull main, when that cannot touch any work of yours."""
+    branch = git("branch", "--show-current")
+    if branch != "main":
+        print(f"not updating the code: the checkout is on {branch or 'no branch'}, not main", flush=True)
+    elif git("status", "--porcelain", "--untracked-files=no"):
+        print("not updating the code: there are uncommitted changes", flush=True)
+    elif subprocess.run(["git", "pull", "--ff-only", "--quiet"], cwd=APP, check=False).returncode:
+        print("could not update the code, so running what is here", flush=True)
+
+
+def git(*words: str) -> str:
+    return subprocess.run(["git", *words], cwd=APP, capture_output=True, text=True, check=False).stdout.strip()
+
+
+def install(camera: bool) -> None:
+    """Install the requirements again only when the files have changed."""
+    files = [APP / "requirements.txt", *([APP / "requirements-camera.txt"] if camera else [])]
+    wanted = hashlib.sha256(b"".join(f.read_bytes() for f in files)).hexdigest()
+    stamp = APP / ".venv" / ("requirements-camera.sha" if camera else "requirements.sha")
+    if stamp.exists() and stamp.read_text() == wanted:
+        return
+    print("installing changed requirements...", flush=True)
+    asked = [word for f in files for word in ("-r", str(f))]
+    if subprocess.run([str(VENV_PYTHON), "-m", "pip", "install", "--quiet", *asked], check=False).returncode:
+        print("could not install them, so going on with what is installed", flush=True)
+    else:
+        stamp.write_text(wanted)
+
+
+def set_up_phone() -> str:
+    """Run the phone setup quietly. What is wrong, in a sentence, or "" when ready."""
+    print("getting the phone ready (up to a minute)...", flush=True)
+    done = subprocess.run([str(VENV_PYTHON), str(APP / "scripts" / "prepare_phone_testbed.py"),
+                           "--mac-output-volume", str(VOLUME)], cwd=APP, capture_output=True, text=True, check=False)
+    if done.returncode == 0:
+        return ""
+    log = APP / "runs" / "live_run_setup.log"
+    log.parent.mkdir(exist_ok=True)
+    log.write_text(done.stdout + done.stderr)
+    return f"{advice(done.stdout + done.stderr)} Then run this again. Details: {log}"
+
+
+def advice(output: str) -> str:
+    if "no authorized adb devices" in output or "no devices/emulators found" in output:
+        return "The Mac does not see the phone. Connect it by USB and allow USB debugging on it."
+    last = output.strip().splitlines()[-1] if output.strip() else ""
+    for found, sentence in ADVICE:
+        if found in last:
+            return sentence
+    return "The phone setup did not pass. Check that the phone is connected and unlocked."
+
+
+def sessions_folder(options: list[str]) -> Path:
+    for i, word in enumerate(options):
+        if word == "--sessions" and i + 1 < len(options):
+            return Path(options[i + 1]).resolve()
+        if word.startswith("--sessions="):
+            return Path(word.split("=", 1)[1]).resolve()
+    return APP / "runs" / "sessions"
+
+
+def say_where(sessions: Path, started: float) -> None:
+    new = [f for f in sessions.glob("*/summary.txt") if f.stat().st_mtime >= started - 1]
+    if new:
+        print(f"\nthe summary is in {max(new, key=lambda f: f.stat().st_mtime)}", flush=True)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
