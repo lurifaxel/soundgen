@@ -37,9 +37,9 @@ TESTS = (
     ("last", "one run cancelling for 10 minutes: does the reduction last, and does the sound stall (12 min)",
      "outside", [["--max-tones", "1", "--checks", "14", "--hold-sec", "30"]]),
     ("pitch", "tones the Mac plays itself, 150 to 600 Hz: how strong the speakers are by pitch (10 min, audible)",
-     "always", [["--mac-tone", str(hz)] for hz in (150, 200, 300, 400, 600)]),
+     "always", [["--max-tones", "1", "--mac-tone", str(hz)] for hz in (150, 200, 300, 400, 600)]),
     ("stalls", "no tone in the room, so 10 minutes on a tone the Mac plays: how often the sound stalls", "quiet",
-     [["--mac-tone", "200", "--checks", "14", "--hold-sec", "30"]]),
+     [["--max-tones", "1", "--mac-tone", "200", "--checks", "14", "--hold-sec", "30"]]),
 )
 FAILURES_IN_A_ROW = 2  # runs of one test before it is given up, and tests before the series is
 BATTERY_FLOOR = 20  # percent: an unplugged Mac stops here
