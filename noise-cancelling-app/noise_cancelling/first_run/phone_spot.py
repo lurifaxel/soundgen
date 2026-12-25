@@ -7,8 +7,9 @@ spot has changed against the Mac's, which scales the aim for both ears:
 Only the share's level is used: with the phone still, the measured ratio drifted mostly in level, and a clock
 that is slightly off turns the share's angle (docs/experiments/2026-12-25_14-20_drift_is_mostly_level.md).
 
-Main class: `PhoneSpot`, called after each correction. Whenever the phone cannot be trusted (silent, readings
-that disagree or keep turning, a share far from 1) the aim goes back to the MacBook microphone's alone.
+`phone_on_shoulder` measures the spot. Main class: `PhoneSpot`, called after each correction. Whenever the phone cannot be trusted (silent, readings
+that disagree
+or keep turning, a share far from 1) the aim goes back to the MacBook microphone's alone.
 
 The phone's clock runs at its own rate, which was measured: -12.4 ppm, the same within 2 ppm over two days
 (docs/experiments/2026-12-25_14-00_phone_clock_against_the_mac.md). See
@@ -23,6 +24,7 @@ from collections import deque
 
 import numpy as np
 
+from noise_cancelling.ear_session import MAX_MISFIT, hush, learn_ear
 from noise_cancelling.solve.ear_aim import EarResponse
 
 CLOCK_PPM = -12.4  # the phone's sample clock against the MacBook's
@@ -141,3 +143,27 @@ class PhoneSpot:
         angles = np.unwrap(np.angle(np.array([s for _, s in self.turns])), axis=0)
         slopes = np.abs(np.polyfit(times, angles, 1)[0])
         return slopes > MOST_TURNING * np.array(self.rig.frequencies) / 100.0
+
+
+def phone_on_shoulder(session, cancelling, keep_volume: str) -> PhoneSpot | None:
+    """Measure the phone where it now rests, to help while listening. None if the Mac has to do alone."""
+    args, rig = session.args, session.rig
+    session.prompt("Rest the phone on your shoulder, where it can stay without moving, and press Enter. You will "
+                   f"hear faint test tones once more. Sit still until they end. {keep_volume}")
+    rates = clock_rates(rig.frequencies, session.phone_clock_ppm)
+
+    def measure(followers: list) -> list:
+        hush(rig, followers)
+        return learn_ear(args, rig, cancelling.references, rates)
+
+    try:
+        spot = cancelling.run(measure)
+    except (RuntimeError, OSError) as problem:
+        session.tell(f"The phone's help is off: {problem}. The Mac's microphone does it alone.")
+        return None
+    if max(tone.misfit for tone in spot) > MAX_MISFIT:
+        session.tell("The phone's help is off: its readings on your shoulder were unsteady. The Mac's microphone "
+                     "does it alone.")
+        return None
+    session.log.event("phone_spot", noise=[t.noise for t in spot], paths=[t.paths for t in spot], rates=rates)
+    return PhoneSpot(rig, spot, rates)

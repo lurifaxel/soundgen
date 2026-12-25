@@ -36,7 +36,7 @@ from noise_cancelling.first_run.checks import (
 from noise_cancelling.first_run.ear_check import check_ear
 from noise_cancelling.first_run.listen import listen_after_checks, random_pick, typed
 from noise_cancelling.first_run.outlook import expected_db, outlook, ratio_note, self_over_noise, self_warning, verdict
-from noise_cancelling.first_run.phone_spot import PhoneSpot, clock_rates
+from noise_cancelling.first_run.phone_spot import PhoneSpot, phone_on_shoulder
 from noise_cancelling.first_run.recording import Spoiled
 from noise_cancelling.first_run.recover import Cancelling
 from noise_cancelling.first_run.session_log import SessionLog
@@ -239,33 +239,9 @@ def _cancel(session: Session, report: dict, noise: np.ndarray, references: list,
     _finish(session, report, noise, cancelling)
 
 
-def _phone_on_shoulder(session: Session, cancelling: Cancelling) -> PhoneSpot | None:
-    """Measure the phone where it now rests, to help while listening. None if the Mac has to do alone."""
-    args, rig = session.args, session.rig
-    session.prompt("Rest the phone on your shoulder, where it can stay without moving, and press Enter. You will "
-                   f"hear faint test tones once more. Sit still until they end. {KEEP_VOLUME}")
-    rates = clock_rates(rig.frequencies, session.phone_clock_ppm)
-
-    def measure(followers: list) -> list:
-        hush(rig, followers)
-        return learn_ear(args, rig, cancelling.references, rates)
-
-    try:
-        spot = cancelling.run(measure)
-    except (RuntimeError, OSError) as problem:
-        session.tell(f"The phone's help is off: {problem}. The Mac's microphone does it alone.")
-        return None
-    if max(tone.misfit for tone in spot) > MAX_MISFIT:
-        session.tell("The phone's help is off: its readings on your shoulder were unsteady. The Mac's microphone "
-                     "does it alone.")
-        return None
-    session.log.event("phone_spot", noise=[t.noise for t in spot], paths=[t.paths for t in spot], rates=rates)
-    return PhoneSpot(rig, spot, rates)
-
-
 def _listen(session: Session, report: dict, cancelling: Cancelling, guard: Callable, kept: dict) -> None:
     """The listening mode, with the phone on a shoulder as a second reference if asked for."""
-    spot = session.phone_spot = (_phone_on_shoulder(session, cancelling)
+    spot = session.phone_spot = (phone_on_shoulder(session, cancelling, KEEP_VOLUME)
                                  if session.phone_clock_ppm is not None else None)
     if spot:  # in the place of the head's aim, until a recovery makes new followers
         kept.update(after=len(cancelling.recoveries), head=spot, guard=RunawayGuard(session.rig, spot))
