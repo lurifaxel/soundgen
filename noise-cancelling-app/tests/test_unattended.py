@@ -28,3 +28,10 @@ def test_the_series_ends_after_two_runs_that_did_not_finish(tmp_path, monkeypatc
 
     assert unattended_run.main(["--rehearse", "--out", str(tmp_path)]) == 1
     assert len(ran) == 2
+
+
+def test_a_mac_low_on_battery_runs_nothing(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(unattended_run, "battery_left", lambda: 12)
+    monkeypatch.setattr(unattended_run, "one_run", lambda *a: (_ for _ in ()).throw(AssertionError("ran")))
+
+    assert unattended_run.main(["--rehearse", "--out", str(tmp_path)]) == 1

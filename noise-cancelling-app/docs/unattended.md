@@ -8,7 +8,8 @@ and the noise behave.
 
 ## Set it up
 
-1. MacBook where it normally stands, lid at its usual angle, on power.
+1. MacBook where it normally stands, lid open at its usual angle, on power if you can. On battery, the
+   series stops below 20%.
 2. Phone on USB, propped where one ear would be, microphone towards you, unlocked. In the phone's
    developer options, turn on "Stay awake" while charging.
 3. Leave the noise on if it has a source you control. Close other heavy programs.
@@ -16,7 +17,7 @@ and the noise behave.
 5. In `noise-cancelling-app`: `python3 scripts/unattended_run.py`, and leave.
 
 It gets the code and the phone ready first, and says in one sentence if something is not ready. It keeps
-the Mac awake, at volume 40 at most, with the usual speaker cap and runaway stop. It ends by itself after
+the Mac awake while the lid is open, at volume 40 at most, with the usual speaker cap and runaway stop. It ends by itself after
 a runaway or two runs in a row that did not finish. Ctrl+C stops it. About 30 minutes in all.
 
 ## The tests, most useful first

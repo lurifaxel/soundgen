@@ -16,6 +16,7 @@ from __future__ import annotations  # also started by whatever python3 the Mac h
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -37,6 +38,7 @@ TESTS = (
      [["--mac-tone", str(hz)] for hz in (150, 200, 300, 400, 600)]),
 )
 FAILURES_IN_A_ROW = 2
+BATTERY_FLOOR = 20  # percent: an unplugged Mac stops here
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -81,6 +83,10 @@ def run_series(args: argparse.Namespace) -> int:
     table = args.out / time.strftime("%Y%m%d-%H%M%S.txt", time.gmtime())
     failed = 0
     for name, options in chosen(args.only):
+        left = battery_left()
+        if left is not None and left < BATTERY_FLOOR:
+            return live_run.stop(f"the series ends here: the Mac is on battery with {left}% left. "
+                                 f"What was done is in {table}")
         line, finished, runaway = one_run(args, name, options)
         with table.open("a", encoding="utf-8") as out:
             out.write(line + "\n")
@@ -90,6 +96,15 @@ def run_series(args: argparse.Namespace) -> int:
             return live_run.stop(f"the series ends here, after {why}. What was done is in {table}")
     print(f"\nall done, the results are in {table}", flush=True)
     return 0
+
+
+def battery_left() -> int | None:
+    """Percent left when the Mac runs on its battery, or None on the cable or where it cannot be asked."""
+    if not shutil.which("pmset"):
+        return None
+    said = subprocess.run(["pmset", "-g", "batt"], capture_output=True, text=True, check=False).stdout
+    percent = re.search(r"(\d+)%", said)
+    return int(percent[1]) if percent and "'Battery Power'" in said else None
 
 
 def chosen(only: list[str] | None) -> Iterator[tuple[str, list[str]]]:
