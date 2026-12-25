@@ -28,3 +28,51 @@ def test_a_setup_that_fails_stops_before_the_run(monkeypatch, capsys) -> None:
 
     assert live_run.main([]) == 1
     assert not ran and "Not started: The phone is locked." in capsys.readouterr().out
+
+
+class Child:
+    def __init__(self, said: str, code: int = 0) -> None:
+        self.said, self.returncode, self.pid = said, code, 0
+
+    def communicate(self, timeout: float) -> tuple[str, str]:
+        return self.said, ""
+
+    def poll(self) -> int:
+        return self.returncode
+
+
+def test_the_review_is_printed_from_what_limited_the_run(monkeypatch, capsys, tmp_path) -> None:
+    said = "Run x\n\ntable\n\nWhat limited it:\n  the speakers\n\nNext: move closer\n"
+    monkeypatch.setattr(live_run.subprocess, "Popen", lambda *a, **k: Child(said))
+
+    live_run.review(tmp_path)
+
+    shown = capsys.readouterr().out
+    assert "the speakers" in shown and "Next: move closer" in shown and "table" not in shown
+
+
+def test_a_failing_review_is_one_plain_line(monkeypatch, capsys, tmp_path) -> None:
+    monkeypatch.setattr(live_run.subprocess, "Popen", lambda *a, **k: Child("Traceback", code=1))
+
+    live_run.review(tmp_path)
+
+    shown = capsys.readouterr().out
+    assert "no review this time" in shown and "Traceback" not in shown
+
+
+def test_a_slow_review_is_given_up_and_stopped(monkeypatch, capsys, tmp_path) -> None:
+    stopped = []
+
+    class Slow(Child):
+        def communicate(self, timeout: float) -> tuple[str, str]:
+            raise live_run.subprocess.TimeoutExpired("review", timeout)
+
+        def poll(self) -> None:
+            return None
+
+    monkeypatch.setattr(live_run.subprocess, "Popen", lambda *a, **k: Slow(""))
+    monkeypatch.setattr(live_run.os, "killpg", lambda pid, how: stopped.append(pid))
+
+    live_run.review(tmp_path)
+
+    assert stopped and "no review this time" in capsys.readouterr().out

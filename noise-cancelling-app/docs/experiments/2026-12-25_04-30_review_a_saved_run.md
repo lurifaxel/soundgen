@@ -78,3 +78,9 @@ Run it on the next live run, and on the two earlier sessions when the Mac is fre
 ## Notes
 The "rough readings" and "speakers twice as strong" answers are covered by unit tests only; no practice run
 ended that way.
+
+## Added 05:32 UTC: the review at the end of `live_run.py`
+`live_run.py` now runs the review after the run's summary is saved and shown. Checked with one rehearsed run
+(`python scripts/live_run.py --rehearse --no-camera --hold-sec 10`, made-up room, no sound): both ears passed
+(21.8 and 23.0 dB in the made-up room) and the review printed what limited it and the next command. A
+failing review and one over 150 s are covered by unit tests. Not tried on the Mac.

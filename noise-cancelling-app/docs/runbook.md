@@ -36,8 +36,8 @@ It pulls `main` (a clean checkout on `main` only), installs changed requirements
 volume 40, and starts `first_run.py --no-camera --debug --max-tones 1`. Options you give are passed to
 `first_run.py` instead of those. It says in one sentence what is not ready, and where the summary is.
 
-After a run, finished or not, this says what limited it and what to try next (about a minute, no sound;
-it keeps the Mac busy, so not while a run is going):
+It then says what limited the run and what to try next. For an earlier run, or another way of running,
+this does the same (about a minute, no sound; it keeps the Mac busy, so not while a run is going):
 
 ```bash
 ./.venv/bin/python scripts/review_run.py                  # the latest run, or give a session folder
