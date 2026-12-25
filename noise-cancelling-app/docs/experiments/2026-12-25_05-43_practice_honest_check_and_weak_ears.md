@@ -46,6 +46,13 @@ itself did not change.
 | pitch correction gain 0.15 instead of 0.3 | 79 (5 gained, 1 lost) | 75 (3 gained, 1 lost) |
 | step 0.45 instead of 0.7 | 77 (3 gained, 1 lost) | not run |
 
+### How the setting sweep was run
+A throwaway script, not kept, changed the setting (for `step_size` and `drift_gain`, the arguments of
+`EarFollower` in `noise_cancelling/solve/ear_follow.py`) and ran `practice.trials.run_trial("plain", seed, out,
+references)`, with a separate output folder per setting so that no setting read another's saved results. The code
+revision was not recorded and the per-run results were not kept, so the table cannot be reproduced exactly. Run
+the comparison again before shipping any of these settings.
+
 ## Decision
 - Ship the honest check. Ship nothing for weak ears: 2 to 4 more runs in 100 is not a clear gain, the best of
   four settings was picked on the first seeds, and the pitch gain also decides how a real drifting hum is
