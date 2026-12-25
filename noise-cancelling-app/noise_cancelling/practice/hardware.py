@@ -9,7 +9,7 @@ import re
 import time
 from types import SimpleNamespace
 
-from noise_cancelling.first_run import guide, recording
+from noise_cancelling.first_run import ear_check, guide, recording
 from noise_cancelling.first_run import run as first_run
 from noise_cancelling.phone import client
 from noise_cancelling.play import devices, mac_audio
@@ -98,4 +98,4 @@ def install(world: World, phone: PhoneApp) -> None:
         finally:
             world.score(False)
 
-    guide.follow = scored
+    guide.follow = ear_check.follow = scored
