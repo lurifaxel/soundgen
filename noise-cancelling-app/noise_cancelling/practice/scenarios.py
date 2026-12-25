@@ -99,6 +99,13 @@ LISTEN = {"options": ("--max-tones", "1", "--listen")}
 LISTENING = ((15.0, ""), (25.0, ""), (35.0, "q"))  # off, on again, then on to the blind rounds
 
 
+def noise_turned(side: str):
+    def turn(world, phone):
+        world.noise_gain[side] = -1.0 + 0j
+
+    return turn
+
+
 def unsteady(share: float):
     """The noise at the ears differs this much from one second to the next, as some of tonight's holds did."""
 
@@ -152,6 +159,14 @@ SCENARIOS = {
     "listen-stall": Scenario(
         "the sound stalls in a blind round", presses=LISTENING, **LISTEN,
         events=lambda: [Event("on or off?", stall, 6.0, nth=2, words="the sound stalls")]),
+    "quick": Scenario("the quick mode: one hold beside your left ear",
+                      options=("--max-tones", "1", "--quick", "left")),
+    "quick-near-only": Scenario("the quick mode, caring only about the left ear",
+                                options=("--max-tones", "1", "--quick", "left", "--near-only")),
+    "quick-far-ear-louder": Scenario(
+        "the quick mode, with the noise the other way round at your right ear",
+        options=("--max-tones", "1", "--quick", "left"),
+        events=lambda: [Event("cm out from your", noise_turned("right"), words="the right ear differs")]),
     "follow": Scenario("the camera follows your head from four places", **FOLLOW),
     "follow-face-hidden-at-check": Scenario(
         "the phone hides your face from the camera while you check an ear", **FOLLOW,

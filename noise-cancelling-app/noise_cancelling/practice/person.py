@@ -91,6 +91,9 @@ class Person:
             return ("o" if not self.hears or self.world.played_within(ROUND_HEARD_SEC) else "f"), PRESS_SEC
         if "sit as before" in prompt.lower() or "Sit as before" in prompt:
             self.world.head = np.zeros(3)
+        if "cm out from your" in prompt:
+            self.world.phone_at = "beside"
+            return "", MOVE_SEC
         for side in ("LEFT", "RIGHT"):
             if f"at your {side} ear" in prompt:
                 self.world.phone_at = side.lower()
