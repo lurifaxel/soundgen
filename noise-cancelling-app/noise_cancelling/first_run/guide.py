@@ -73,6 +73,7 @@ class Session:
     quick: tuple[str, bool] | None = None  # the near ear and whether only it counts, for `quick.py`
     listen_rounds: int | None = None  # the listening mode after the checks, with this many blind rounds
     key: Callable[[], str | None] = typed
+    checks: int = 1  # how many an unattended run does, for `one_ear.py`
     pick: Callable[[], str] = random_pick  # whether a blind round plays
 
     def prompt(self, words: str) -> str:
