@@ -8,6 +8,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from pathlib import Path
 
+from noise_cancelling.first_run.ear_check import tones_in_words
 from noise_cancelling.first_run.session_log import read_events
 
 SHOWN = ("prompt", "answer", "say", "problem", "spoiled", "volume", "audio_slip", "audio_status",
@@ -19,6 +20,8 @@ def write_summary(folder: Path, report: dict) -> None:
     for side in report.get("ears", []):
         goal = f", {side['goal']}" if "goal" in side else ""
         lines.append(f"{side['side']} ear: {side['reduction_db']:.1f} dB quieter{goal}")
+        if "weighted_db" in side:
+            lines.append(f"  {tones_in_words(side)}")
     heard = report.get("listening")
     if heard and heard["of"]:
         lines.append(f"listening test: {heard['right']} of {heard['of']} right (guessing does as well "

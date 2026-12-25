@@ -29,6 +29,7 @@ LEVEL_RANGE_DB = 6.0
 # to median, cut down where few hardware runs reached the median. Below 90 Hz the speakers are weak.
 EXPECTED = ((90.0, 0.0, 6.0), (130.0, 3.0, 10.0), (400.0, 6.0, 15.0), (700.0, 3.0, 12.0), (1000.0, 0.0, 10.0))
 SILENT = 1e-6
+LIVE_TONES = 3  # the most to suggest for a live run
 
 
 @dataclass
@@ -58,7 +59,7 @@ def check(samples: np.ndarray, sample_rate: int = SAMPLE_RATE) -> Result:
         raise ValueError("Nothing was heard. Give this Terminal access to the microphone and listen for longer.")
     tones = _tones(np.array_split(samples, PARTS), sample_rate)
     total = _weighted_power(samples, sample_rate)
-    steady = [(tone, _a_weight(tone.frequency_hz) * tone.amplitude**2 / 2.0) for tone in tones if tone.steady]
+    steady = [(tone, a_weight(tone.frequency_hz) * tone.amplitude**2 / 2.0) for tone in tones if tone.steady]
     share = min(1.0, sum(power for _, power in steady) / total)
     scale = share * total / max(sum(power for _, power in steady), 1e-30)  # tones never exceed the whole
     overall = []
@@ -91,7 +92,7 @@ def _tones(parts: list[np.ndarray], sample_rate: int) -> list[Tone]:
     return sorted(tones, key=lambda tone: -tone.amplitude)
 
 
-def _a_weight(hz):
+def a_weight(hz):
     """How much ears make of a pitch, as a factor on power (the A curve)."""
     f2 = np.square(np.asarray(hz, dtype=float))
     gain = 12194.0**2 * f2**2 / ((f2 + 20.6**2) * np.sqrt((f2 + 107.7**2) * (f2 + 737.9**2)) * (f2 + 12194.0**2))
@@ -100,7 +101,7 @@ def _a_weight(hz):
 
 def _weighted_power(samples: np.ndarray, sample_rate: int) -> float:
     spectrum = np.abs(np.fft.rfft(samples - samples.mean())) ** 2 * 2.0 / samples.size**2
-    return float(np.sum(spectrum * _a_weight(np.fft.rfftfreq(samples.size, 1.0 / sample_rate))))
+    return float(np.sum(spectrum * a_weight(np.fft.rfftfreq(samples.size, 1.0 / sample_rate))))
 
 
 def in_words(result: Result) -> str:
@@ -121,7 +122,9 @@ def in_words(result: Result) -> str:
                   "With all of them reduced, everything together would be "
                   + (f"about {low:.0f} to {high:.0f} dB" if high >= 1.0 else "less than 1 dB")
                   + " quieter. For scale, 10 dB sounds half as loud.",
-                  "The app's normal run works on the loudest tone only, for now."]
+                  "A live run works on the loudest tone only"
+                  + (f". For these {min(len(steady), LIVE_TONES)}, add --max-tones {min(len(steady), LIVE_TONES)}."
+                     if len(steady) > 1 else ".")]
     unsteady = [t for t in result.tones if not t.steady]
     if unsteady:
         lines += ["", "Tones that come and go or wander, which it cannot hold: "

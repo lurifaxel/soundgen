@@ -1,7 +1,9 @@
 import numpy as np
 import pytest
 
+from noise_cancelling.first_run import rehearsal
 from noise_cancelling.first_run.outlook import MUCH, call, expected_db, self_over_noise, self_warning, verdict
+from noise_cancelling.first_run.run import main
 from noise_cancelling.solve.ear_aim import EarResponse, Reference
 
 
@@ -38,3 +40,13 @@ def test_anti_tones_far_louder_than_the_noise_at_the_mac_are_warned_of() -> None
     free = self_over_noise(ears, mac, np.array([1.0e-4]), 0.06)
 
     assert self_warning(capped) == "" and "14 times louder" in self_warning(free)
+
+
+def test_with_several_tones_the_result_says_what_became_of_the_whole(tmp_path, monkeypatch):
+    monkeypatch.setattr(rehearsal, "TONES_HZ", (100.0, 200.0, 300.0))
+
+    folder = main(["--rehearse", "--hold-sec", "5", "--max-tones", "3", "--sessions", str(tmp_path)],
+                  ask=lambda prompt: "")
+
+    summary = (folder / "summary.txt").read_text()
+    assert "All 3 tones as ears weigh them:" in summary and "300 Hz" in summary
