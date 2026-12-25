@@ -209,6 +209,11 @@ These are rough, device-specific `tone_mag_delta_db` ballparks for the LG_H870 s
   resonance at most 0.5 Hz wide at 50 ms delay and 1 to 5 Hz at 10 ms. A lower delay does not change what
   the product can do.
 
+## Saved Paths Are Half Of What Aiming Needs
+
+- Speaker-to-ear paths can be saved; the hum at the ears cannot. A hum that was not calibrated needs a
+  microphone near the ears, so saving paths at every pitch removes no hold. It was not built.
+
 ## When to Add More
 
 - Add a new bullet when the finding is repeatable or changes a default assumption.
