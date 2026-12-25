@@ -47,6 +47,7 @@ Start at [`session.py`](../noise_cancelling/session.py): `cancel_noise` is the w
 | `ear_session.py`, `ear_rig.py`, `play/mac_audio.py` | The session that does that on hardware; `scripts/run_ears.py` starts it. |
 | `simulate_bands.py` | How much of a band of noise can be cancelled, by delay. |
 | `simulate_reference.py` | A fan's rush with a microphone next to the fan, by lead, delay and speakers. |
+| `simulate_setups.py` | Steady tones with more speakers, or microphones by the ears. |
 | `simulate_sweep.py` | Saving the speaker-to-ear paths at every pitch, and what that is worth. |
 | `simulate_reuse.py` | A saved calibration used again, with the Mac or noise moved. |
 | `simulate_calibration.py` | That calibration and what follows, in the made-up room. |
