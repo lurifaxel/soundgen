@@ -34,6 +34,7 @@ Start at [`session.py`](../noise_cancelling/session.py): `cancel_noise` is the w
 | --- | --- |
 | `phone/` | The phone app records and measures; `phone/client.py` is how a session asks it. |
 | `phone/server/` | A small web server on the Mac that the app talks to over the USB cable. |
+| `phone/web/` | The same job as a web page on the phone, over Wi-Fi; `scripts/web_phone.py` serves it. |
 | `gui/` | A small window over a session; `scripts/run_gui.py` opens it. |
 | `window/` | The app's window over the guided run: hold instructions, the reduction at each ear, on, off and Stop; `scripts/app_window.py` opens it. It types into `first_run.py` and reads its events. |
 | `testbed/` | Sets up volume, cable ports, server and app before a run. `testbed/prepare.py`. |
