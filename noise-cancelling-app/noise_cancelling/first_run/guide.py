@@ -256,14 +256,14 @@ def _calibrate(session: Session, report: dict, noise: np.ndarray) -> tuple[list,
     def test_and_hold() -> tuple[list, list, list[MeasuredPosition]]:
         references = _test_speakers(session, report, noise)
         _find_face(session)
-        measured = (_reuse(session, report, references) if session.saved else _measure_places(session, references, noise))
+        saved = session.saved
+        measured = _reuse(session, report, references) if saved else _measure_places(session, references, noise)
         report["calibration"] = kept(list(session.rig.frequencies), references, measured[1])
         return references, *measured
     return _redone_if_spoiled(session, "the speaker test and ear holds", test_and_hold)
 
 
-def _redone_if_spoiled(session: Session, what: str, calibrate: Callable[[], tuple]) -> tuple:
-    """Calibrate, and over again if a stall or a volume change spoiled it."""
+def _redone_if_spoiled(session: Session, what: str, calibrate: Callable[[], tuple]) -> tuple:  # stall or volume
     for attempt in range(1, CALIBRATION_TRIES + 1):
         try:
             session.rig.watch()
