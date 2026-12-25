@@ -17,7 +17,8 @@ SHOWN = ("prompt", "answer", "say", "problem", "spoiled", "volume", "audio_slip"
 def write_summary(folder: Path, report: dict) -> None:
     lines = [f"status: {status(report)}", f"ended because: {report.get('stopped') or 'it finished'}"]
     for side in report.get("ears", []):
-        lines.append(f"{side['side']} ear: {side['reduction_db']:.1f} dB quieter")
+        goal = f", {side['goal']}" if "goal" in side else ""
+        lines.append(f"{side['side']} ear: {side['reduction_db']:.1f} dB quieter{goal}")
     heard = report.get("listening")
     if heard and heard["of"]:
         lines.append(f"listening test: {heard['right']} of {heard['of']} right (guessing does as well "

@@ -13,10 +13,10 @@ import numpy as np
 
 from noise_cancelling.ear_session import back_off_if_distorting, follow, learn_ear, warn_if_unsteady
 from noise_cancelling.first_run.checks import RunawayGuard, Stopped
+from noise_cancelling.first_run.ear_check import check_ear
 from noise_cancelling.first_run.guide import (
     KEEP_VOLUME,
     SIDES,
-    _check_ear,
     _finish,
     _judge_hold,
     _quiet_noise,
@@ -74,7 +74,7 @@ def quick_steps(session, report: dict) -> None:
     allowed = -FAR_LOUDER_DB if near_only else 0.0
     report["ears"] = []
     for side, least in ((far, allowed), (near, 0.0)):
-        check = cancelling.run(lambda followers, side=side: _check_ear(session, followers, side, guard()))
+        check = cancelling.run(lambda followers, side=side: check_ear(session, followers, side, guard()))
         report["ears"].append(check)
         if check["reduction_db"] < least:
             session.tell(f"The {side} ear gets louder this way, so the anti-tones stay off. "

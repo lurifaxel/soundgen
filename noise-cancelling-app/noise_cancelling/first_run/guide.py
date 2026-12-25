@@ -7,13 +7,11 @@ and in a replay. A step that fails says what to do and can be tried again.
 
 from __future__ import annotations
 
-import math
 from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
 
-from noise_cancelling.ear_rig import SETTLE_SEC
 from noise_cancelling.ear_session import (
     LEVELLED,
     MAX_LEVELLING,
@@ -35,6 +33,7 @@ from noise_cancelling.first_run.checks import (
     louder_test,
     path_change,
 )
+from noise_cancelling.first_run.ear_check import check_ear
 from noise_cancelling.first_run.listen import listen_after_checks, random_pick, typed
 from noise_cancelling.first_run.outlook import expected_db, outlook, verdict
 from noise_cancelling.first_run.recording import Spoiled
@@ -215,7 +214,7 @@ def _cancel(session: Session, report: dict, noise: np.ndarray, references: list,
     # A saved calibration that no longer fits can make the ears louder, so it is checked before playing on.
     cancelling.run(lambda followers: follow(rig, followers, 0.0 if session.saved else args.hold_sec, guard()))
     kept["holding"] = True  # from here the phone is at an ear, in front of the face
-    report["ears"] = [cancelling.run(lambda followers, side=side: _check_ear(session, followers, side, guard()))
+    report["ears"] = [cancelling.run(lambda followers, side=side: check_ear(session, followers, side, guard()))
                       for side in SIDES]
     for side, expected, check in zip(SIDES, report["expected_db"], report["ears"], strict=True):
         session.tell(verdict(side, expected, check["reduction_db"]))
@@ -387,7 +386,7 @@ def _check_moved(session: Session, followers: list, again: Callable, aimed: list
     hush(session.rig, followers)
     session.prompt(f"Move your head {CHECK_PLACE[0]}, keep it there and press Enter.")
     kept = RunawayGuard(session.rig, left_as_it_was)
-    return [_check_ear(session, followers, side, again, kept) for side in SIDES]
+    return [check_ear(session, followers, side, again, kept) for side in SIDES]
 
 
 def _quiet_noise(session: Session) -> tuple[np.ndarray, float]:
@@ -450,52 +449,3 @@ def _alike(one: list, other: list) -> bool:
     # A turn of the phone's clock between the holds turns noise and speakers alike, so take it out.
     first, second = (np.concatenate([e.paths * np.exp(-1j * np.angle(e.noise)) for e in ear]) for ear in (one, other))
     return float(np.linalg.norm(first - second) / max(np.linalg.norm(second), 1e-12)) < 0.2
-
-
-def _check_ear(session: Session, followers: list, side: str, again: Callable,
-               also: Callable | None = None) -> dict:
-    """The level of each tone at one ear with the anti-tones on and off.
-
-    `again` keeps the aim up to date. `also`, if given, aims another way to compare with.
-    """
-    rig = session.rig
-
-    def measure():
-        try:
-            return _on_and_off()
-        finally:
-            hush(rig, followers)
-
-    def _on_and_off():
-        follow(rig, followers, 3.0, again)
-        on = np.abs(rig.phone_tones()[0])
-        share = max(float(np.abs(f.commands(0.0)).max()) / f.limit for f in followers)
-        other = None
-        if also:
-            follow(rig, followers, 3.0, also)
-            other = np.abs(rig.phone_tones()[0])
-        rig.play(np.zeros((len(followers), 2), dtype=complex))
-        rig.sleep(SETTLE_SEC)
-        off = [np.abs(rig.phone_tones()[0]) for _ in range(2)]
-        return on, other, off, share
-
-    hush(rig, followers)  # nothing corrects the anti-tones while the person moves the phone
-    on, other, off, share = session.attempt(f"the {side.upper()} ear check", measure,
-                                     before=f"Hold the phone at your {side.upper()} ear again and press Enter.")
-    mean_off = (off[0] + off[1]) / 2.0
-    total = _decibels(np.linalg.norm(mean_off), np.linalg.norm(on))
-    result = {"side": side, "reduction_db": total, "command_share": share,
-              "tones_db": [_decibels(a, b) for a, b in zip(mean_off, on, strict=True)],
-              "off_levels": mean_off,
-              "phone_scatter": float(np.median(np.abs(off[0] - off[1]) / np.maximum(mean_off, 1e-12))
-                                     / math.sqrt(2.0))}
-    told = f"{side} ear: {total:.1f} dB quieter with the anti-tones on"
-    if other is not None:
-        result["not_reaimed_db"] = _decibels(np.linalg.norm(mean_off), np.linalg.norm(other))
-        told += f" ({result['not_reaimed_db']:.1f} dB without re-aiming)"
-    session.tell(told)
-    return result
-
-
-def _decibels(off: float, on: float) -> float:
-    return 20.0 * math.log10(max(float(off), 1e-9) / max(float(on), 1e-9))
