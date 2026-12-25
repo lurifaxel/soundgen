@@ -36,6 +36,13 @@ It pulls `main` (a clean checkout on `main` only), installs changed requirements
 volume 40, and starts `first_run.py --no-camera --debug --max-tones 1`. Options you give are passed to
 `first_run.py` on top of those, so `--listen` is enough to listen afterwards. It says in one sentence what is not ready, and where the summary is.
 
+**The same desk and noise again** (Mac, speakers, noise and seat unmoved): skips the ear holds and the
+questions about the room.
+
+```bash
+python3 scripts/live_run.py --listen --reuse last
+```
+
 **Wired speakers** on the headphone jack, one beside each ear (left one on the left):
 
 ```bash
