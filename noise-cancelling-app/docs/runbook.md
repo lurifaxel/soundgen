@@ -36,6 +36,26 @@ It pulls `main` (a clean checkout on `main` only), installs changed requirements
 volume 40, and starts `first_run.py --no-camera --debug --max-tones 1`. Options you give are passed to
 `first_run.py` instead of those. It says in one sentence what is not ready, and where the summary is.
 
+After a run, finished or not, this says what limited it and what to try next (about a minute, no sound;
+it keeps the Mac busy, so not while a run is going):
+
+```bash
+./.venv/bin/python scripts/review_run.py                  # the latest run, or give a session folder
+```
+
+## The same run in a window
+
+```bash
+./.venv/bin/python scripts/app_window.py
+```
+
+It sets up the phone as above, says when to hold it at which ear, shows the reduction at each ear, and after
+the checks switches cancelling off and on. STOP (or Esc, or closing the window) ends it. It runs `first_run.py
+--no-camera --max-tones 1 --listen --listen-rounds 0`; options you give replace the first three.
+`--practice` tries the window without sound or phone.
+
+Runs that need nobody, with the phone propped in one place: [unattended.md](unattended.md).
+
 ## Before every run
 
 1. Connect the phone by USB. Only if a separate speaker plays the noise, pair it over Bluetooth (JBL Flip 6).

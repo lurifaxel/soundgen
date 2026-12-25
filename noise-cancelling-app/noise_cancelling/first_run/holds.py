@@ -63,7 +63,9 @@ class _Walk:
             self.volume = event["turned"][1]
 
     def _note_hold_window(self, index: int, event: dict) -> None:
-        mac = next(e for e in self.events[index + 1 :] if e["kind"] == "mac_tones")
+        mac = next((e for e in self.events[index + 1 :] if e["kind"] == "mac_tones"), None)
+        if mac is None:  # the run was cut off between the two readings
+            return
         self.mine.append((self.play, event, mac))
         self.play, self.speakers = None, []
         if len(self.mine) == len(TURNS) and self.references is not None:

@@ -24,6 +24,7 @@ from noise_cancelling.first_run.checks import mac_volume, note_stream
 from noise_cancelling.first_run.compare import as_table, compare_with_simulator
 from noise_cancelling.first_run.guide import Session, Stopped, run_session
 from noise_cancelling.first_run.listen import typed
+from noise_cancelling.first_run.one_ear import one_ear_steps
 from noise_cancelling.first_run.quick import quick_steps
 from noise_cancelling.first_run.recording import RecordingMacAudio, RecordingPhone, RecordingRig
 from noise_cancelling.first_run.rehearsal import FAULTS, SimulatedRig
@@ -61,6 +62,8 @@ def main(argv: list[str] | None = None, ask: Callable[[str], str] | None = None,
         closing.callback(lambda: write_summary(log.folder, report))  # runs after the report is written
         closing.callback(lambda: log.write("report.json", report))  # also after a failure
         answer = ask or (lambda prompt: input(prompt + " "))
+        if args.one_ear:
+            answer = ask or (lambda prompt: "")  # nobody is there
         if args.rehearse:
             rig, head, answer = _rehearsal(args, answer)
         else:
@@ -79,7 +82,7 @@ def main(argv: list[str] | None = None, ask: Callable[[str], str] | None = None,
 def _run(args, rest, settings, log, rig, head, ask, report, saved, key) -> None:
     session = Session(settings, rig, log, ask, head, positions=len(saved.places) if saved else args.positions,
                       saved=saved, tell=_telling(log), quick=(args.quick, args.near_only) if args.quick else None,
-                      listen_rounds=args.listen_rounds if args.listen else None, key=key)
+                      listen_rounds=args.listen_rounds if args.listen else None, key=key, checks=args.checks)
     log.write("session.json", {"code": code_version(), "options": vars(args), "ear_settings": vars(settings),
                                "sample_rate": SAMPLE_RATE})  # already, in case the run ends at a question
     notes = {question: session.prompt(question) for question in QUESTIONS}
@@ -90,7 +93,7 @@ def _run(args, rest, settings, log, rig, head, ask, report, saved, key) -> None:
                                "notes": notes, "sample_rate": SAMPLE_RATE, "camera": getattr(head, "setup", None)})
     log.event("volume", when="start", percent=(volume := mac_volume()))
     try:
-        run_session(session, report, quick_steps if args.quick else None)
+        run_session(session, report, _steps_for(args))
     except (Stopped, KeyboardInterrupt) as stop:
         report["stopped"] = str(stop) or "interrupted"
         print("stopped; what was measured is saved", flush=True)
@@ -100,9 +103,16 @@ def _run(args, rest, settings, log, rig, head, ask, report, saved, key) -> None:
     if args.mac_tone:
         print("The noise came from the Mac's own speaker: this shows the run works, not how much a noise "
               "from the room would be reduced.", flush=True)
-    if not args.quick:  # which measures no ears to compare
+    if not args.quick and not args.one_ear:  # which measure no two ears to compare
         report["against_simulator"] = compare_with_simulator(report)
         print(as_table(report["against_simulator"]))
+
+
+def _steps_for(args):
+    """The steps of this kind of run, or None for the plain one."""
+    if args.one_ear:
+        return one_ear_steps
+    return quick_steps if args.quick else None
 
 
 def _saved(args) -> calibration.Calibration | None:
@@ -243,6 +253,10 @@ def parse_args(argv: list[str] | None = None) -> tuple[argparse.Namespace, list[
     parser.add_argument("--quick", choices=("left", "right"), help="a new low hum: one short hold of the phone beside "
                         "this ear instead of the ear holds, up to 150 Hz")
     parser.add_argument("--near-only", action="store_true", help="with --quick: only that ear counts, at any pitch")
+    parser.add_argument("--one-ear", action="store_true", help="unattended: nothing is asked, and where the phone "
+                        "lies is the only ear")
+    parser.add_argument("--checks", type=int, default=1, help="with --one-ear: how many times to hear the phone with "
+                        "the anti-tones on and off, --hold-sec of cancelling apart")
     parser.add_argument("--no-camera", action="store_true")
     parser.add_argument("--camera", type=int, default=0)
     parser.add_argument("--lid-deg", type=float, default=110.0, help="how far the lid is open; 90 is upright")
@@ -261,6 +275,10 @@ def parse_args(argv: list[str] | None = None) -> tuple[argparse.Namespace, list[
     args.source_tones, args.add_tones, args.replace = "", "", False  # what TestNoise also reads
     if args.quick and (args.reuse or args.positions > 1):
         parser.error("--quick takes no --reuse or --positions")
+    if args.one_ear:
+        if args.quick or args.reuse or args.listen or args.positions > 1:
+            parser.error("--one-ear takes no --quick, --reuse, --listen or --positions")
+        args.no_camera = True
     return args, rest
 
 
