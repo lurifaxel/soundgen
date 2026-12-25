@@ -203,6 +203,12 @@ These are rough, device-specific `tone_mag_delta_db` ballparks for the LG_H870 s
 - A saved calibration only fits an unmoved desk: in simulation about 1 cm of the Mac, the noise or the head
   costs more than 3 dB at 200 to 500 Hz. The speaker test cannot tell; only the phone at the ear can.
 
+## Beyond Steady Tones
+
+- Predicting from the Mac's microphone cancels tones, not rushing noise: in simulation 6 dB needs a
+  resonance at most 0.5 Hz wide at 50 ms delay and 1 to 5 Hz at 10 ms. A lower delay does not change what
+  the product can do.
+
 ## When to Add More
 
 - Add a new bullet when the finding is repeatable or changes a default assumption.
