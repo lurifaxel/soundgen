@@ -20,6 +20,7 @@ from noise_cancelling.first_run.guide import (
     _finish,
     _judge_hold,
     _quiet_noise,
+    _redone_if_spoiled,
     _test_speakers,
 )
 from noise_cancelling.first_run.listen import listen_after_checks
@@ -46,8 +47,7 @@ def quick_steps(session, report: dict) -> None:
     noise, report["mac_scatter"] = _quiet_noise(session)
     report["mac_noise"], report["probe_amplitude"] = noise, args.probe_amplitude
 
-    def calibrate() -> tuple[list, list, list[MeasuredPosition]]:
-        rig.watch()
+    def test_and_hold() -> tuple[list, list, list[MeasuredPosition]]:
         references = _test_speakers(session, report, noise)
         spot = session.attempt(
             "the hold beside your ear", lambda: learn_ear(args, rig, references),
@@ -55,6 +55,9 @@ def quick_steps(session, report: dict) -> None:
             before=f"Hold the phone {SPOT.format(ear=near.upper())}, keep still and press Enter. {KEEP_VOLUME}")
         position = MeasuredPosition(np.zeros(3), [[one] for one in spot])
         return references, [spot], [position]
+
+    def calibrate() -> tuple[list, list, list[MeasuredPosition]]:
+        return _redone_if_spoiled(session, "the speaker test and the hold", test_and_hold)
 
     def distortion_test(cancelling: Cancelling, followers: list) -> None:
         report["spill"] = session.attempt("the distortion test", lambda: back_off_if_distorting(rig, followers))

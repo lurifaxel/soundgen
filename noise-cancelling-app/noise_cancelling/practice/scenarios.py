@@ -163,6 +163,10 @@ SCENARIOS = {
                       options=("--max-tones", "1", "--quick", "left")),
     "quick-near-only": Scenario("the quick mode, caring only about the left ear",
                                 options=("--max-tones", "1", "--quick", "left", "--near-only")),
+    "quick-stall": Scenario(
+        "the quick mode, with a sound stall during the hold",
+        options=("--max-tones", "1", "--quick", "left"),
+        events=lambda: [Event("cm out from your", stall, 15.0, words="the sound stalls")]),
     "quick-far-ear-louder": Scenario(
         "the quick mode, with the noise the other way round at your right ear",
         options=("--max-tones", "1", "--quick", "left"),

@@ -55,7 +55,8 @@ def test_quick_does_not_mix_with_reusing(capsys):
 
 
 @pytest.mark.parametrize("name,ended", [("quick", "ran to the end"), ("quick-near-only", "ran to the end"),
-                                        ("quick-far-ear-louder", "the right ear was made louder")])
+                                        ("quick-far-ear-louder", "the right ear was made louder"),
+                                        ("quick-stall", "ran to the end")])
 def test_on_the_practice_desk(tmp_path, name, ended):
     with multiprocessing.get_context("spawn").Pool(1) as pool:  # a practice run replaces the clock and hardware
         result = pool.apply(run_scenario, (name, tmp_path))

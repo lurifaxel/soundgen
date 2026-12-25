@@ -252,24 +252,30 @@ def _finish(session: Session, report: dict, noise: np.ndarray, cancelling: Cance
 
 
 def _calibrate(session: Session, report: dict, noise: np.ndarray) -> tuple[list, list, list[MeasuredPosition]]:
-    """The speaker test and the ear holds. A stall or a volume change spoils both, so they are done over."""
+    """The speaker test and the ear holds, redone if spoiled."""
+    def test_and_hold() -> tuple[list, list, list[MeasuredPosition]]:
+        references = _test_speakers(session, report, noise)
+        _find_face(session)
+        measured = (_reuse(session, report, references) if session.saved else _measure_places(session, references, noise))
+        report["calibration"] = kept(list(session.rig.frequencies), references, measured[1])
+        return references, *measured
+    return _redone_if_spoiled(session, "the speaker test and ear holds", test_and_hold)
+
+
+def _redone_if_spoiled(session: Session, what: str, calibrate: Callable[[], tuple]) -> tuple:
+    """Calibrate, and over again if a stall or a volume change spoiled it."""
     for attempt in range(1, CALIBRATION_TRIES + 1):
         try:
             session.rig.watch()
-            references = _test_speakers(session, report, noise)
-            _find_face(session)
-            measured = (_reuse(session, report, references) if session.saved
-                        else _measure_places(session, references, noise))
-            report["calibration"] = kept(list(session.rig.frequencies), references, measured[1])
-            return references, *measured
+            return calibrate()
         except Spoiled as problem:
             session.rig.play(np.zeros((len(session.rig.frequencies), 2), dtype=complex))
             session.log.event("problem", step="the calibration", problem=str(problem))
             if attempt == CALIBRATION_TRIES:
                 session.tell(f"Stopped: {problem}. That was try {attempt} of {CALIBRATION_TRIES}.")
                 raise Stopped(str(problem)) from problem
-            session.tell(f"{problem}. What was measured no longer holds, so the speaker test and ear holds start "
-                         "again. Leave the volume keys alone and close other busy programs.")
+            session.tell(f"{problem}. What was measured no longer holds, so {what} start again. "
+                         "Leave the volume keys alone and close other busy programs.")
 
 
 def _reuse(session: Session, report: dict, references: list) -> tuple[list, list[MeasuredPosition]]:
