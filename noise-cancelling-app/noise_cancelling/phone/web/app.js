@@ -1,0 +1,178 @@
+// The phone half of the canceller, as a web page. It follows the same commands as the app in
+// mobile/phone-noise-source and reports the same way: tone readings, raw recordings, a heartbeat.
+
+import { toneBank } from "./bank.js";
+
+const DECIMATION = 6;
+const WINDOW_SEC = 0.4;
+const REPORT_EVERY_MS = 80;
+const RAW = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, voiceIsolation: false, channelCount: 1 };
+
+const show = (id, words) => {
+  document.getElementById(id).textContent = words;
+};
+
+const mic = { context: null, rate: 48000, clock: "", total: 0, offset: 0, samples: [], reported: 0, level: null };
+let tones = [];
+let capture = null;
+let settings = {};
+let commandId = "";
+let revision = -1;
+
+async function post(path, body) {
+  try {
+    const response = await fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    return response.ok ? await response.json() : null;
+  } catch {
+    return null; // the next one comes in a moment
+  }
+}
+
+function hear(frames) {
+  const analysisRate = mic.rate / DECIMATION;
+  let index = mic.offset;
+  for (; index < frames.length; index += DECIMATION) {
+    mic.samples.push(frames[index]);
+    mic.total += 1;
+  }
+  mic.offset = index - frames.length;
+  const keep = Math.ceil(analysisRate);
+  if (mic.samples.length > keep) mic.samples.splice(0, mic.samples.length - keep);
+  let energy = 0;
+  let peak = 0;
+  for (const value of frames) {
+    energy += value * value;
+    peak = Math.max(peak, Math.abs(value));
+  }
+  mic.level = { rms: Math.sqrt(energy / frames.length), peak };
+  sendReading(analysisRate);
+  if (capture) record(frames);
+}
+
+function sendReading(analysisRate) {
+  const size = Math.floor(analysisRate * WINDOW_SEC);
+  if (!tones.length || mic.samples.length < size || performance.now() - mic.reported <= REPORT_EVERY_MS) return;
+  mic.reported = performance.now();
+  const start = mic.total - size;
+  void post("/api/tone-bank", {
+    sample_clock_id: mic.clock,
+    window_start_sample: start,
+    window_sample_rate_hz: analysisRate,
+    window_sec: size / analysisRate,
+    tones: toneBank(mic.samples.slice(-size), analysisRate, tones, start),
+    updated_at_ms: Date.now(),
+  });
+}
+
+function record(frames) {
+  const room = capture.wanted - capture.filled;
+  const part = frames.subarray(0, Math.min(room, frames.length));
+  capture.data.set(part, capture.filled);
+  capture.filled += part.length;
+  if (capture.filled >= capture.wanted) {
+    const { capture_id, label, data } = capture;
+    capture = null;
+    void post("/api/phone-raw-audio", { capture_id, label, sample_rate: mic.rate, samples: Array.from(data) });
+  }
+}
+
+function obey(command) {
+  if (!command || command.command_id === commandId) return;
+  commandId = command.command_id;
+  if (command.kind !== "enable_mic_meter") return;
+  tones = command.target_tone_frequencies_hz || [];
+  show("tones", tones.length ? tones.map((hz) => `${hz.toFixed(1)} Hz`).join(", ") : "nothing yet");
+  const wanted = command.raw_capture;
+  if (wanted) {
+    const count = Math.round(wanted.target_duration_sec * mic.rate);
+    capture = {
+      capture_id: wanted.capture_id,
+      label: wanted.label,
+      wanted: count,
+      filled: 0,
+      data: new Float32Array(count),
+    };
+  }
+}
+
+function follow() {
+  const stream = new EventSource("/api/state-stream");
+  stream.addEventListener("snapshot", (event) => {
+    const state = JSON.parse(event.data);
+    revision = state.revision;
+    show("link", "connected");
+    obey(state.current_command);
+  });
+  stream.onerror = () => show("link", "lost, trying again");
+}
+
+function heartbeat() {
+  const running = mic.context?.state === "running";
+  const decibels = (value) => 20 * Math.log10(Math.max(value, 1e-6));
+  void post("/api/phone-heartbeat", {
+    app_marker: "phone-web-page",
+    screen: "phone-noise-source",
+    connection_state: "connected",
+    audio_primed: true,
+    playing: false,
+    server_url: location.origin,
+    revision,
+    current_command_kind: "enable_mic_meter",
+    pcm_mic_runtime: { user_agent: navigator.userAgent, track_settings: settings },
+    mic_meter: {
+      ok: running && mic.level !== null,
+      is_streaming: running,
+      sample_rate: mic.rate,
+      rms_dbfs: decibels(mic.level?.rms || 0),
+      peak_dbfs: decibels(mic.level?.peak || 0),
+      detail: running ? "web page microphone" : "stopped: tap Start again",
+      updated_at_ms: Date.now(),
+      freshness_ok: running,
+    },
+  });
+}
+
+async function open() {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: RAW });
+  const [track] = stream.getAudioTracks();
+  settings = track.getSettings();
+  const context = new AudioContext();
+  await context.audioWorklet.addModule("mic-worklet.js");
+  const tap = new AudioWorkletNode(context, "tap");
+  // A new clock id tells the Mac that angles from before and after cannot be compared.
+  const restart = () => Object.assign(mic, { clock: `web-${Date.now()}`, total: 0, offset: 0, samples: [] });
+  restart();
+  context.onstatechange = () => context.state === "running" || restart();
+  tap.port.onmessage = (event) => hear(event.data);
+  context.createMediaStreamSource(stream).connect(tap);
+  tap.connect(context.destination); // silent: the worklet writes nothing, but it must be pulled
+  await context.resume();
+  Object.assign(mic, { context, rate: context.sampleRate });
+  show("mic", `on, ${context.sampleRate} Hz, ${track.label}`);
+  const on = ["echoCancellation", "noiseSuppression", "autoGainControl", "voiceIsolation"].filter((name) => settings[name]);
+  const unsaid = ["echoCancellation", "noiseSuppression", "autoGainControl"].filter((name) => !(name in settings));
+  show("processing", (on.length ? `still on: ${on.join(", ")}` : "off, as far as the browser says")
+    + (unsaid.length ? ` (it does not say for ${unsaid.join(", ")})` : ""));
+  try {
+    await navigator.wakeLock?.request("screen");
+  } catch {
+    show("problem", "Keep the screen from turning off.");
+  }
+}
+
+document.getElementById("start").addEventListener("click", async (event) => {
+  event.target.disabled = true;
+  try {
+    await open();
+    follow();
+    setInterval(heartbeat, 1000);
+    event.target.textContent = "Microphone on";
+  } catch (error) {
+    show("problem", `The microphone did not start: ${error.message || error}`);
+    event.target.disabled = false;
+  }
+});

@@ -52,6 +52,34 @@ It sets the Mac's volume to 100. That is right for the quiet-room test and `run_
 the ears (`first_run.py`, `run_ears.py`) start lower, by adding `--mac-output-volume 40`, and set it up again
 to go louder. 40 is a cautious guess, not a measured value.
 
+## Without the cable
+
+The phone's browser can be the microphone, over the same Wi-Fi as the Mac. Nothing to install on the phone.
+New, and not yet tried on a real phone. USB stays the default.
+
+```bash
+pip install -r requirements.txt
+```
+
+```bash
+python scripts/web_phone.py
+```
+
+Scan the code, accept the warning about the certificate, and tap **Start the microphone**. Keep the page open
+and the screen on. This much makes no sound; note what the phone says under "Sound processing".
+
+To compare with USB (this plays test tones): without moving the Mac or the noise, do one run with
+`python3 scripts/live_run.py` over the cable, then unplug, start `web_phone.py` again, and in another
+terminal run:
+
+```bash
+python scripts/first_run.py --no-camera --debug --max-tones 1
+```
+
+Compare the two `summary.txt`. `web_phone.py` stops the USB phone server; run the setup again to go back.
+What the cable is worth in simulation is in
+[the note](experiments/2026-12-25_04-20_wifi_instead_of_usb.md).
+
 ## Cancel a noise
 
 ```bash

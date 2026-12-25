@@ -1,0 +1,63 @@
+"""Use a phone's browser as the microphone, over Wi-Fi: no cable and nothing to install.
+
+    python scripts/web_phone.py          # leave it running, scan the code, tap Start
+    python scripts/first_run.py --no-camera --max-tones 1       # in another terminal
+
+It takes the place of the phone server that `prepare_phone_testbed.py` starts, so it stops that one.
+It makes no sound. Recordings stay on the Mac and travel only over the local network.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from noise_cancelling.paths import APP_ROOT  # noqa: E402
+from noise_cancelling.phone.address import guess_local_ip  # noqa: E402
+from noise_cancelling.phone.web.serve import serve  # noqa: E402
+from noise_cancelling.testbed.services import stop_processes_on_port  # noqa: E402
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--ip", default=None, help="this Mac's address on the local network, if guessed wrong")
+    parser.add_argument("--run-dir", type=Path, default=APP_ROOT / "runs" / "web_phone")
+    args = parser.parse_args()
+    ip = args.ip or guess_local_ip()
+    if ip.startswith("127."):
+        raise SystemExit("this Mac has no network address: join the Wi-Fi the phone is on")
+    stop_processes_on_port(8765)
+    plain, _, address = serve(args.run_dir, ip)
+    print(f"\nOn the phone, on the same Wi-Fi, open:\n\n    {address}\n")
+    _show_code(address)
+    print("The phone warns once that the certificate is its own: choose Advanced, then continue.\n"
+          "If macOS asks whether Python may accept connections, allow it. Ctrl-C stops.\n")
+    seen = ""
+    try:
+        while True:
+            time.sleep(1.0)
+            status = plain.state.read_phone_client_status()
+            meter = status.get("mic_meter") or {}
+            now = "the phone's microphone is on" if meter.get("is_streaming") else "waiting for the phone"
+            if now != seen:
+                seen = now
+                print(now, flush=True)
+    except KeyboardInterrupt:
+        pass
+
+
+def _show_code(address: str) -> None:
+    try:
+        import segno
+    except ImportError:
+        print("For a code to scan instead: pip install segno\n")
+        return
+    segno.make(address, error="l").terminal(compact=True)
+
+
+if __name__ == "__main__":
+    main()
