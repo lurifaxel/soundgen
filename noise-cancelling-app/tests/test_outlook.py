@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from noise_cancelling.first_run.outlook import call, expected_db, self_over_noise, self_warning, verdict
+from noise_cancelling.first_run.outlook import MUCH, call, expected_db, self_over_noise, self_warning, verdict
 from noise_cancelling.solve.ear_aim import EarResponse, Reference
 
 
@@ -11,7 +11,7 @@ def test_an_ear_the_speakers_barely_reach_is_expected_to_gain_little() -> None:
     weak = [EarResponse(1.0, np.array([0.0, 0.01]))]
 
     left, right = expected_db([strong, weak], noise, limit=200.0)
-    assert left == right == 20.0
+    assert left == right == MUCH
 
     left, right = expected_db([strong, weak], noise, limit=25.0 / 2.0)  # the right ear needs 100
 
