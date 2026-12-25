@@ -58,6 +58,7 @@ def check_ear(session, followers: list, side: str, again: Callable, also: Callab
               "command_share": share,
               "tones_db": [_decibels(a, b) for a, b in zip(mean_off, on, strict=True)],
               "off_levels": mean_off,
+              "mac_levels": [f.heard_level for f in followers],  # the noise the MacBook last heard by itself
               "phone_scatter": float(np.median(np.abs(off[0] - off[1]) / np.maximum(mean_off, 1e-12))
                                      / math.sqrt(2.0))}
     told = (f"{side} ear: {total:.1f} dB quieter with the anti-tones on "

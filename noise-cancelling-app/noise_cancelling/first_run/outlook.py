@@ -17,6 +17,7 @@ GOAL_DB = 6.0
 # How many times louder than the noise the MacBook may hear its own anti-tones. The noise is what is left after
 # taking them away, so a speaker path that is a few percent off swamps it. 3 ran, 20 fell silent.
 MUCH_SELF = 8.0
+RATIO_TOLD_UNDER = 15.0  # dB: a ratio change that allows more than this is not what limits a run
 
 
 def expected_db(ears: list[list], noise: np.ndarray, limit: float) -> list[float]:
@@ -78,6 +79,24 @@ def verdict(side: str, expected: float, measured: float) -> str:
         return f"{side} ear: about what the calibration allows."
     return (f"{side} ear: the speakers had room for {_about(expected)}, so something else limited it: rough "
             "readings at the ear, a head or phone that moved, or a noise that changed.")
+
+
+def ratio_note(side: str, ears: list, off_levels, mac_levels) -> str:
+    """How far the noise at an ear, compared with the MacBook's, moved since its hold, or nothing.
+
+    The anti-tones are aimed from that ratio: one that has grown by `q` leaves about `|1 - 1/q|` of the noise.
+    Only levels are compared, for the tone loudest at the ear.
+    """
+    tone = int(np.argmax(np.asarray(off_levels)))
+    if mac_levels[tone] <= 0.0 or off_levels[tone] <= 0.0:
+        return ""
+    change = float(off_levels[tone] / mac_levels[tone] / max(abs(ears[tone].noise), 1e-12))
+    limit = -20.0 * np.log10(max(abs(1.0 - 1.0 / change), 1e-3))
+    if limit >= RATIO_TOLD_UNDER:
+        return ""
+    return (f"{side} ear: since its hold, the noise there moved {20.0 * np.log10(change):+.1f} dB compared with the "
+            f"MacBook's, which allows at most about {limit:.0f} dB. Keep the noise source, the phone and things "
+            "near the MacBook where they are.")
 
 
 def _about(db: float) -> str:
