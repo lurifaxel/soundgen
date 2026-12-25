@@ -55,6 +55,7 @@ def test_the_aim_follows_the_noise_at_the_shoulder():
 
 @pytest.mark.parametrize("share", [
     lambda t: 3.0,  # far from what was measured
+    lambda t: cmath.exp(0.4j),  # turned, as when the phone has been moved
     lambda t: cmath.exp(0.02j * t),  # keeps turning, as with a clock that is off
     lambda t: 1.0 + 0.6 * (-1) ** round(t / 0.65),  # readings that disagree
 ])
