@@ -60,14 +60,15 @@ def run_scenario(name: str, out: Path, *, seed: int = 1, references: Path = REFE
     work = Path(tempfile.mkdtemp(prefix="practice-"))
     world = make_world(scenario, seed, references)
     phone = PhoneApp(world, work / "server")
-    person = Person(world, phone, scenario.events(), retries=scenario.retries, quits=scenario.quits)
+    person = Person(world, phone, scenario.events(), retries=scenario.retries, quits=scenario.quits,
+                    presses=list(scenario.presses))
     install(world, phone)
     crashed, folder = "", None
     camera = [] if scenario.camera else ["--no-camera"]
     argv = [*camera, "--sessions", str(work / "sessions"), "--server-root", str(work), *scenario.options]
     with contextlib.redirect_stdout(_Screen(person)):
         try:
-            folder = main(argv, ask=person.ask)
+            folder = main(argv, ask=person.ask, key=person.key)
         except (Exception, SystemExit) as problem:  # a crash is a finding
             crashed = f"{type(problem).__name__}: {problem}"
     folder = folder or next((work / "sessions").iterdir())
@@ -84,7 +85,9 @@ def run_scenario(name: str, out: Path, *, seed: int = 1, references: Path = REFE
 
 def summarize(name: str, scenario, world: World, report: dict, crashed: str) -> dict:
     ears = {ear["side"]: round(ear["reduction_db"], 1) for ear in report.get("ears", [])}
+    heard = report.get("listening")
     return {
+        **({"listening": f"{heard['right']}/{heard['of']}", "switches": heard["switches"]} if heard else {}),
         "scenario": name,
         "about": scenario.about,
         "reached_cancelling": bool(ears),

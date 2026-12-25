@@ -114,6 +114,19 @@ python scripts/first_run.py --rehearse --fault "phone not moved"
 fake desk in place of the sound devices and the phone app. Run it after changing the session, the
 audio or the phone server, and before a day on the hardware.
 
+## Listening
+
+```bash
+python scripts/first_run.py --listen
+```
+
+After the ear checks, put the phone down and sit as you like. Enter switches the anti-tones off and on; `q`
+then Enter goes on to a blind test of 8 rounds (`--listen-rounds`). In each round you hear 2 s without the
+anti-tones, then 6 s that may or may not have them, and type `o` or `f`. It says how many you got right and
+how often guessing would do as well: 7 of 8 happens by guessing 4% of the time. The answers are in
+`summary.txt`. It works with `--reuse last` too, and is skipped if the check says an ear got louder or a
+reused calibration does not fit. Add it to whatever options the run needs.
+
 ## Using a calibration again
 
 ```bash
