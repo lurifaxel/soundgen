@@ -32,7 +32,7 @@ def test_a_tone_in_the_room_keeps_the_macs_tones_off_it(tmp_path, monkeypatch) -
     ran = series(tmp_path, monkeypatch, lambda name: ("finished; room 200.1 Hz; x", True, False))
 
     assert [name for name, _ in ran] == ["repeat"] * 3 + ["last"] + ["pitch"] * 5
-    assert ["--mac-tone", "215"] in [options for _, options in ran]
+    assert ["--max-tones", "1", "--mac-tone", "215"] in [options for _, options in ran]
 
 
 def test_a_test_that_keeps_failing_is_given_up_and_the_next_one_runs(tmp_path, monkeypatch) -> None:
