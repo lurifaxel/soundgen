@@ -114,6 +114,19 @@ python scripts/first_run.py --rehearse --fault "phone not moved"
 fake desk in place of the sound devices and the phone app. Run it after changing the session, the
 audio or the phone server, and before a day on the hardware.
 
+## A new low hum, quickly
+
+```bash
+python scripts/first_run.py --quick left
+```
+
+For a steady hum up to 150 Hz. Instead of the ear holds, hold the phone once about 10 cm out from your left
+ear (or `right`) and a little forward. It then measures each ear once with cancelling on, the far one first,
+and stops with the anti-tones off if an ear gets louder. `--near-only` takes any pitch and cares about that
+ear only; the far one may then get up to 3 dB louder. `--listen` works with it. It uses no saved calibration
+and cannot be reused. Simulated only ([note](experiments/2026-12-25_00-40_quick_mode_built.md)): at 100 to
+150 Hz about 12 to 14 dB at the near ear and 7 to 8 dB at the far one.
+
 ## Listening
 
 ```bash

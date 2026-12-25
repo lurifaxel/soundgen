@@ -27,9 +27,16 @@ def main() -> None:
             for name, (median, low, louder) in run(freq, head_cm, phone_cm, error).items():
                 print(f"{freq:4} Hz  {name:18} left {median[0]:5.1f} right {median[1]:5.1f} dB | worst tenth "
                       f"{low[0]:5.1f} {low[1]:5.1f} | louder {louder[0]:.0%} {louder[1]:.0%}")
+    print("\nsaved ear paths from another pitch, head moved 2 cm (aim at the ears)")
+    for stale in (0.5, 2, 5, 20):
+        for freq in (100, 150):
+            median, _, louder = run(freq, 2, 1, 0.05, stale_hz=stale)["aim at the ears"]
+            print(f"{freq:4} Hz  {stale:4} Hz off  left {median[0]:5.1f} right {median[1]:5.1f} dB | "
+                  f"louder {louder[0]:.0%} {louder[1]:.0%}")
 
 
-def run(freq: float, head_cm: float, phone_cm: float, error: float, cases: int = 300, seed: int = 1) -> dict:
+def run(freq: float, head_cm: float, phone_cm: float, error: float, cases: int = 300, seed: int = 1,
+        stale_hz: float = 0.0) -> dict:
     """Median, worst tenth and share of rooms made louder, per ear, for each way of aiming."""
     rng = np.random.default_rng(seed)
     base = Scene()
@@ -39,7 +46,7 @@ def run(freq: float, head_cm: float, phone_cm: float, error: float, cases: int =
         room = replace(random_room(base, rng), phone=tuple(spot))
         noise = noise_position(room, rng)
         frequency = freq * 2 ** rng.uniform(-1 / 12, 1 / 12)
-        saved = hear(room, noise, room.head, frequency)  # the speaker calibration, from earlier
+        saved = hear(room, noise, room.head, frequency + stale_hz)  # the speaker calibration, from earlier
         shift = rng.normal(size=3)
         shift *= phone_cm / 100 / np.linalg.norm(shift)
         now = hear(replace(room, phone=tuple(spot + shift)), noise, moved(room.head, head_cm / 100, rng), frequency)

@@ -70,6 +70,7 @@ class Session:
     tell: Callable[[str], object] = print
     positions: int = 1  # how many head positions to measure
     saved: Calibration | None = None  # from an earlier run, instead of ear holds
+    quick: tuple[str, bool] | None = None  # the near ear and whether only it counts, for `quick.py`
     listen_rounds: int | None = None  # the listening mode after the checks, with this many blind rounds
     key: Callable[[], str | None] = typed
     pick: Callable[[], str] = random_pick  # whether a blind round plays
@@ -153,9 +154,9 @@ def _try(action: Callable[[], object], check: Callable[[object], str] | None) ->
         return value, str(error)
 
 
-def run_session(session: Session, report: dict) -> None:
+def run_session(session: Session, report: dict, steps: Callable[[Session, dict], None] | None = None) -> None:
     try:
-        _steps(session, report)
+        (steps or _steps)(session, report)
     except Runaway as problem:
         session.log.event("runaway", problem=str(problem))
         session.tell(str(problem))

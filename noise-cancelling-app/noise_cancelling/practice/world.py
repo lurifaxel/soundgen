@@ -26,6 +26,9 @@ UNSTEADY = 0.03  # how much the noise at an ear differs from second to second, b
 ENVELOPE_SEC = 0.25
 NOISE_FROM = np.array((0.8, 0.5, 1.1))  # where a moving head takes the noise to come from
 EPOCH = 1_798_000_000.0
+# A spot 10 cm out from the left ear, against what that ear hears: the noise, and the left and right speaker.
+BESIDE_NOISE = cmath.rect(1.02, math.radians(6))
+BESIDE_PATHS = (cmath.rect(1.15, math.radians(10)), cmath.rect(0.9, math.radians(-8)))
 
 
 class Noise:
@@ -129,6 +132,8 @@ class World:
         volume = float(np.clip(self.volume, 1, 100))
         if place == "mac":
             return _at_volume(measured.MAC_PATHS, volume)
+        if place == "beside":
+            return self.paths("left") * BESIDE_PATHS
         side = "left" if place == "desk" else place
         if self.ears == "quarter":
             turned = [_polar((measured.EAR_SHARE, angle)) for angle in measured.EAR_ANGLE[side]]
@@ -149,6 +154,8 @@ class World:
         heard = sum(noise.analytic(t) for noise in self.noises)
         if place == "mac":
             return np.real(heard)
+        if place == "beside":
+            return np.real(heard * _polar(measured.EAR_NOISE["left"]) * BESIDE_NOISE)
         side = "left" if place == "desk" else place
         drawn, second = self._drawn[side]
         if int(t[0]) != second:
