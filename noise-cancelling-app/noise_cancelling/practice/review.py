@@ -86,7 +86,9 @@ def _listen(run: Run) -> str:
     saved = run.report.get("calibration")
     camera = "" if saved and len(saved.get("places", [])) > 1 else "--no-camera "
     command = f"{LIVE_RUN} {camera}--debug --max-tones {max(run.tones, 1)} --listen"
-    return f"{command} --reuse '{run.folder.resolve()}'" if saved and "quick" not in run.report else command
+    fits = run.report.get("saved_calibration_fits", True)  # a rejected one cannot be loaded again
+    again = saved and fits and "quick" not in run.report
+    return f"{command} --reuse '{run.folder.resolve()}'" if again else command
 
 
 def _why(run: Run, side: str, got: float, ceiling: dict, desk: dict) -> Verdict:

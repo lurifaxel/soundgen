@@ -83,3 +83,5 @@ def test_the_listening_command_fits_the_run(tmp_path) -> None:
 
     assert f"--max-tones 2 --listen --reuse '{tmp_path.resolve()}'" in diagnose(two_tones, {}, {}).command
     assert "--reuse" not in diagnose(quick, {}, {}).command
+    two_tones.report["saved_calibration_fits"] = False
+    assert "--reuse" not in diagnose(two_tones, {}, {}).command
