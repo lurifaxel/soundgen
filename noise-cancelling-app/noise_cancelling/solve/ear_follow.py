@@ -84,6 +84,7 @@ class EarFollower:
         self.held = np.zeros(2, dtype=complex)
         self.previous: tuple[float, complex] | None = None  # time and noise, turned back by the drift
         self.lost = ""  # why it fell silent for good
+        self.muted = False  # left alone from here on, while other tones go on
         self.state = SILENT
         self.paths = SpeakerPaths(reference.paths)
         self.heard_level = 0.0  # of the noise, when last heard without the speakers' help
@@ -117,6 +118,11 @@ class EarFollower:
         """Fall silent for good."""
         self.lost = self.lost or reason
         self._fall_silent()
+
+    def mute(self) -> None:
+        """Play nothing on this tone from here on. Unlike `stop`, it says nothing is wrong with the desk."""
+        self.muted = True
+        self._play(np.zeros(2, dtype=complex))
 
     def update(self, time_sec: float, heard: complex, late: tuple[float, complex] | None = None) -> None:
         """`heard` is the tone over a window centred at `time_sec`, `late` the time and tone of its end.
@@ -290,6 +296,8 @@ class EarFollower:
 
     def _play(self, wanted: np.ndarray, share: float = 1.0) -> None:
         room = self.limit / (1.0 + RIPPLE)
+        if self.muted:
+            wanted = np.zeros(2, dtype=complex)
         self._wanted = wanted * np.minimum(1.0, room / np.maximum(np.abs(wanted), 1e-12))
         self.held = share * self._wanted
 

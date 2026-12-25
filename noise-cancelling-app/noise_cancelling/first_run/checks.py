@@ -21,6 +21,7 @@ from noise_cancelling.first_run.session_log import SessionLog
 
 RUNAWAY_RATIO = 1.6  # the noise seems this much louder than when following began
 RUNAWAY_UPDATES = 3
+WEAK_SHARE = 0.5  # of the loudest tone's level: below it, a tone that seems to grow is dropped by itself
 PATH_CHANGE = 0.1  # of a speaker path: more than readings of a quiet desk differ by
 # The follower reads a window that starts `FOLLOW_SETTLE_SEC` (0.3 s) after a command, so the sound must
 # be out and back by then. The rest of that wait is margin.
@@ -42,6 +43,7 @@ class RunawayGuard:
         self.rig = rig
         self.again = again
         self.loud = 0
+        self.loud_weak: dict[int, int] = {}
 
     def __call__(self, followers: list) -> None:
         self.again(followers)
@@ -52,13 +54,31 @@ class RunawayGuard:
             self.rig.play(np.zeros((len(followers), 2), dtype=complex))
             raise Runaway("the anti-tones are off: something changed since the speaker test, so everything was "
                           f"silenced. In short, {lost}")
-        louder = any(f.previous and f.level and abs(f.previous[1]) > RUNAWAY_RATIO * f.level for f in followers)
+        loudest = max(f.level for f in followers)
+        for i, follower in enumerate(followers):
+            if follower.level < WEAK_SHARE * loudest:
+                self._drop_if_growing(i, follower)
+        louder = any(_seems_louder(f) for f in followers if f.level >= WEAK_SHARE * loudest)
         self.loud = self.loud + 1 if louder else 0
         if self.loud >= RUNAWAY_UPDATES:
             self.rig.play(np.zeros((len(followers), 2), dtype=complex))
             raise Runaway("the noise seemed to grow while cancelling, so everything was silenced. Either it "
                           "did grow, or something changed since the speaker test: volume, lid, something on the "
                           "desk, or lost audio. Run again.")
+
+    def _drop_if_growing(self, index: int, follower) -> None:
+        """A faint tone's level wanders by itself. Silencing that one tone ends any runaway on it, and the
+        louder tones, which a change on the desk would show on too, go on."""
+        self.loud_weak[index] = self.loud_weak.get(index, 0) + 1 if _seems_louder(follower) else 0
+        if self.loud_weak[index] >= RUNAWAY_UPDATES and not follower.muted:
+            follower.mute()
+            print(f"the noise at {self.rig.frequencies[index]:.0f} Hz, one of the fainter tones, seemed to grow, so "
+                  "that tone is left alone from here on", flush=True)
+
+
+def _seems_louder(follower) -> bool:
+    return bool(not follower.muted and follower.previous and follower.level
+                and abs(follower.previous[1]) > RUNAWAY_RATIO * follower.level)
 
 
 def path_change(before: list, after: list) -> float:
