@@ -177,7 +177,8 @@ def _fitted_to_now(session, saved: dict) -> list[MeasuredPosition] | None:
     factors, apart = found
     louder = None
     if "noise_at_mac" in saved:  # not in what was saved before it was kept
-        louder = float(_noise_at_mac(session)[0] / max(float(np.asarray(saved["noise_at_mac"])[nearest[0]]), 1e-12))
+        heard = np.abs(session.rig.mac_tones(LEVEL_SEC)[0])  # the speaker test ends in silence: no new wait
+        louder = float(heard[0] / max(float(np.asarray(saved["noise_at_mac"])[nearest[0]]), 1e-12))
         if not 1 / OTHER_LEVEL <= louder <= OTHER_LEVEL:
             session.say(f"the noise is {louder:.1f} times as loud at the MacBook as when your ears were measured. "
                         "If it has moved, press m.")
