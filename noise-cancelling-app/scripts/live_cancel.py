@@ -39,14 +39,15 @@ from noise_cancelling.testbed.mac_audio import (  # noqa: E402
 )
 
 SAMPLE_RATE = 48_000
+PHONE_VOLUME = 40
 
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--max-tones", type=int, default=5, choices=range(1, 6),
                         help="the loudest tone, and others as far as they get quieter")
-    parser.add_argument("--volume", type=int, default=40, choices=range(0, 76), metavar="0-75",
-                        help="the Mac's volume; raise it if the speakers are at their limit")
+    parser.add_argument("--volume", type=int, choices=range(0, 76), metavar="0-75",
+                        help="the Mac's volume: 70 with --ears, else 40")
     parser.add_argument("--seconds", type=float, default=600.0)
     parser.add_argument("--speakers", default="MacBook Pro Speakers")
     parser.add_argument("--server-url", default="http://127.0.0.1:8765")
@@ -72,6 +73,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--microphone", default="MacBook Pro Microphone")
     args = parser.parse_args(argv)
     args.source_tones, args.add_tones, args.replace = "", "", False  # what TestNoise also reads
+    if args.volume is None:  # at 40 the speakers were often at their limit at the ears
+        args.volume = live_ears_run.EARS_VOLUME if args.ears else PHONE_VOLUME
 
     if not route_macos_output(args.speakers)["ok"]:  # the volume limit is on the Mac's current output
         print(f"warning: check that the Mac's sound output is {args.speakers}", flush=True)

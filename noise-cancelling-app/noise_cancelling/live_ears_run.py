@@ -38,6 +38,7 @@ CAMERA_EVERY_SEC = 1 / 12  # faces looked for this often at most
 SWITCH_SEC = 0.0005  # how long one thread may keep another waiting: the sound must not wait 5 ms at each turn
 FAINTEST_TONE_DB = 20.0
 VOLUME_EVERY_SEC = 10.0  # asking for the Mac's volume starts a program
+EARS_VOLUME = 70  # of the Mac, at the ears: at 40 the speakers were often at their limit
 
 
 class Unattended:

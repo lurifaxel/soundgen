@@ -106,7 +106,7 @@ it close to the ear: a low tone such as 100 Hz forgives much more distance than 
 
 ```bash
 pip install -r requirements-camera.txt
-python scripts/live_cancel.py --ears --volume 55
+python scripts/live_cancel.py --ears
 ```
 
 It starts at your ears. Keys need no Enter, space switches the anti-tone off and on, and `p` moves the quiet to the
@@ -122,7 +122,7 @@ five head positions with the camera (`--positions`).
 To check the gain on and off with the phone propped where an ear would be, and nobody there:
 
 ```bash
-python scripts/live_cancel.py --ears --unattended 30 --volume 55
+python scripts/live_cancel.py --ears --unattended 30
 ```
 
 It measures, cancels and prints how much quieter the phone hears it, within about two minutes.
@@ -156,7 +156,7 @@ update of this, start `web_phone.py --restart` and reload the page on the phone.
 works, a little slower.
 
 To see how long the quiet holds with nobody there, leave the phone where it is:
-`python scripts/live_cancel.py --ears --unattended 180 --volume 55`. It measures at that spot after 10 s and 180 s, aims again and measures once more.
+`python scripts/live_cancel.py --ears --unattended 180`. It measures at that spot after 10 s and 180 s, aims again and measures once more.
 
 ## Play the noise from another computer
 

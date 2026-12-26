@@ -110,3 +110,12 @@ def test_a_quick_move_past_the_measured_places_silences_it_until_the_head_is_bac
 
     assert aims[1] == aims[2] == 0.0 and aims[3] > 0.0  # a face lost out there does not turn it on again
     assert "outside" in told[0]
+
+
+def test_a_hold_with_another_common_phase_blends_the_same() -> None:
+    one = EarResponse(1.0 + 0.5j, np.array([0.5, 0.2j]))
+    turned = EarResponse(one.noise * np.exp(2.0j), one.paths * np.exp(2.0j))
+    places = [MeasuredPosition(np.array([0.0, 0.0, 0.0]), [[one]]),
+              MeasuredPosition(np.array([0.1, 0.0, 0.0]), [[turned]])]
+    halfway = ears_at(places, np.array([0.05, 0.0, 0.0]))[0][0]
+    assert halfway.noise == pytest.approx(one.noise) and np.allclose(halfway.paths, one.paths)
