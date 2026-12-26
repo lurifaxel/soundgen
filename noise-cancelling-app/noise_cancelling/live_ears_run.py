@@ -26,6 +26,7 @@ from noise_cancelling.live_ears import ASKED, NOW, LiveEars
 from noise_cancelling.paths import APP_ROOT
 from noise_cancelling.play.closing import close_or_exit
 from noise_cancelling.play.devices import resolve_input_device
+from noise_cancelling.play.keys import single_keys
 from noise_cancelling.play.mac_audio import SAMPLE_RATE, MacAudio
 from noise_cancelling.play.players import ToneSet
 from noise_cancelling.see.apart import WatchApart
@@ -104,12 +105,13 @@ def run(args: Namespace) -> None:
             typing = {"read": nobody.read, "tell": nobody.tell, "check_sides": ("left",)}  # there is one spot
         rig = Rig(mac, phone)
         rig.volume_check_sec = VOLUME_EVERY_SEC
-        session = LiveEars(RecordingRig(rig, log), phone, mac.player, args=settings,
-                           positions=1 if args.unattended else args.positions, head=head,
-                           max_tones=args.max_tones, sweep=args.sweep, **typing,
-                           store=None if args.unattended else APP_ROOT / "runs" / "ears_saved.json",
-                           **({"follower": LiveFollower} if args.adaptive else {}))
-        session.run()
+        with single_keys() as read:
+            session = LiveEars(RecordingRig(rig, log), phone, mac.player, args=settings,
+                               positions=1 if args.unattended else args.positions, head=head,
+                               max_tones=args.max_tones, sweep=args.sweep, **{"read": read, **typing},
+                               store=None if args.unattended else APP_ROOT / "runs" / "ears_saved.json",
+                               **({"follower": LiveFollower} if args.adaptive else {}))
+            session.run()
     except KeyboardInterrupt:
         pass
     finally:

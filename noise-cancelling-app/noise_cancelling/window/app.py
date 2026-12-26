@@ -79,6 +79,7 @@ class Window(tk.Tk):
         self._build()
         self.bind("<Escape>", lambda _: self.stop())
         self.bind("<Return>", lambda _: self._press_first())
+        self.bind("<space>", lambda _: self._toggle())
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.show()
         self.lift()  # started from a terminal, which would otherwise stay in front
@@ -295,6 +296,11 @@ class Window(tk.Tk):
             self.choose(self.state_.choices[0].line)
         elif not (self.run and self.run.running()):
             self.start()
+
+    def _toggle(self) -> None:
+        """Space in live mode: the anti-tones off and on, also while something is asked."""
+        if self.mode == "live" and self.run and self.run.running() and not self.state_.asks_text:
+            self.run.send("t")
 
     def _show_ears(self) -> None:
         for side, (number, words) in self.tiles.items():

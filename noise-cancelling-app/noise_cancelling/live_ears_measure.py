@@ -30,7 +30,7 @@ def check(session, rig, followers: list, side: str) -> None:
                 "and press Enter.")
     on, off, cycles = [], [], []
     for _ in range(CYCLES):
-        heard = _heard_on(rig, followers)
+        heard = _heard_on(session, rig, followers)
         stopped = any(f.noise_gone for f in followers)
         hush(rig, followers)
         rig.sleep(SETTLE_SEC)
@@ -49,13 +49,14 @@ def check(session, rig, followers: list, side: str) -> None:
                 f" in the two rounds, {len(on)} readings on)")
 
 
-def _heard_on(rig, followers: list) -> list[float]:
+def _heard_on(session, rig, followers: list) -> list[float]:
     """The level at the phone, reading after reading, while the anti-tones are followed."""
     rig.phone_tones()  # sets the phone to listen for these tones
     heard: dict[float, float] = {}
     steps = [0]
 
     def collect(_followers: list) -> None:
+        session.listen_for_off()
         steps[0] += 1
         if steps[0] > SKIP_STEPS and (latest := rig.phone_latest()) is not None:
             heard[latest[1]] = float(np.linalg.norm(latest[0]))

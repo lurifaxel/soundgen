@@ -5,13 +5,13 @@ time, the phone is held at each ear (and, with the camera, at a few head positio
 After that the phone can be put down: the MacBook microphone follows the noise, the camera moves the aim
 with your head, and switching between phone and ears takes a few seconds.
 
-Type a letter and Enter:
+Press a key, without Enter:
 
     e  quiet at your ears       p  quiet at the phone
     b  aim at both ears         l  left ear only      r  right ear only
     c  at the ears: measure what each ear gains, with the phone held there
     a  aim again, when the quiet has faded: the phone at one ear for a few seconds
-    m  measure the ears again   Enter  cancelling off and on    q  stop
+    m  measure the ears again   space  anti-tones off and on    q  stop
 
 What is measured is kept, and the next run uses it again if it still fits (`live_ears_saved.py`).
 The sound is made and heard in Python, so other Python work in this process can make it stall. So the aim
@@ -50,24 +50,23 @@ from noise_cancelling.first_run.recording import Spoiled
 from noise_cancelling.first_run.recover import _common_factor, _turned
 from noise_cancelling.first_run.session_log import encode
 from noise_cancelling.live import Live, live
+from noise_cancelling.live_ears_aim import Pointer
 from noise_cancelling.live_ears_measure import check, realign
 from noise_cancelling.live_ears_saved import reuse, save
 from noise_cancelling.live_ears_sweep import sweep_ears
-from noise_cancelling.solve.ear_aim import aim
-from noise_cancelling.solve.ear_positions import HeadAim, MeasuredPosition, ears_at
+from noise_cancelling.play.keys import TOGGLE
+from noise_cancelling.solve.ear_positions import MeasuredPosition, ears_at
 from noise_cancelling.solve.steady_follow import SteadyFollower
 
 AIMS = {"b": ("both ears", (0, 1)), "l": ("the left ear only", (0,)), "r": ("the right ear only", (1,))}
 SIDES = ("LEFT", "RIGHT")
 GO_TO = {"q": "q", "p": "phone", "e": "ears"}
-HELP = "e ears, p phone, b both, l left, r right, c check, a aim again, m measure again, Enter off and on, q stop"
+HELP = "e ears, p phone, b both, l left, r right, c check, a aim again, m measure again, space off and on, q stop"
 FOREVER_SEC = 8 * 3600.0
 MOST_STALLS, STALLS_WITHIN_SEC = 4, 120.0  # more than this, and the Mac is too busy to go on
 FAR_M = 0.08  # the phone's microphone this far from the ear is not at it; the camera is off by a few cm itself
-FADE_M = 0.08  # further out than the ears were measured, the anti-tones weaken over this far, then stop
 FIND_TRIES = 3
 AT_LIMIT, LIMIT_READINGS = 0.9, 15  # of a speaker's ceiling, for so many readings in a row
-MOVED_M = 0.005  # the aim is worked out again once the head has moved this far
 # Lines the app's window reads (`window/state.py`).
 NOW, ASKED = "now: ", "asked: "
 
@@ -82,51 +81,6 @@ class _Leave(Exception):
     def __init__(self, to: str) -> None:
         super().__init__(to)
         self.to = to
-
-
-class _Pointer:
-    """Keeps the aim on the chosen ears, where the head now is if the camera follows it.
-
-    Working out an aim can take a while, so it is done only when something has changed.
-    """
-
-    def __init__(self, session: LiveEars) -> None:
-        self.session = session
-        moving = session.head is not None and len(session.positions) > 1
-        self.head = HeadAim(session.positions, session.head.offset, session.say) if moving else None
-        if self.head:
-            self.head.fade_m = FADE_M
-        # Which ears the aim was last worked out for. Without the head followed, it starts out worked out.
-        self.aimed = "" if moving else session.aimed
-        self.offset: np.ndarray | None = None  # and where the head was then
-
-    def __call__(self, followers: list) -> None:
-        if self.head is None:
-            self._once(followers)
-        else:
-            self._on_the_head(followers)
-
-    def _once(self, followers: list) -> None:
-        if self.aimed == self.session.aimed or not all(follower.level for follower in followers):
-            return
-        ears = self.session._chosen(self.session.positions[0].tones)
-        for follower, pair in zip(followers, ears, strict=True):
-            follower.aim = aim(pair, follower.level, follower.limit, follower.caution)
-        self.aimed = self.session.aimed
-
-    def _on_the_head(self, followers: list) -> None:
-        offset = self.session.head.offset()
-        if self.aimed == self.session.aimed and self._still(offset):
-            return
-        self.head.positions = [MeasuredPosition(p.offset, self.session._chosen(p.tones))
-                               for p in self.session.positions]
-        self.head(followers)
-        self.aimed, self.offset = self.session.aimed, offset
-
-    def _still(self, offset: np.ndarray | None) -> bool:
-        if offset is None or self.offset is None or self.head.quiet:
-            return False
-        return float(np.linalg.norm(offset - self.offset)) < MOVED_M
 
 
 class LiveEars:
@@ -144,7 +98,9 @@ class LiveEars:
         self.aimed = "b"
         self.references: list = []
         self.positions: list[MeasuredPosition] = []  # where the ears were measured; empty until they are
-        self.last = "phone"  # what Enter goes back to after off
+        self.last = "phone"  # what space goes back to after off
+        self.muted = False  # space was pressed: no anti-tones until it is pressed again
+        self.typed_ahead: list[str] = []  # keys pressed during a check, taken after it
         self.history: list[dict] = []
         self.stalls: list[float] = []  # when each was mended
         self.check_due = False  # a check that a stall cut short
@@ -183,7 +139,7 @@ class LiveEars:
         elif line == "m":
             self.positions, self.use_saved = [], False
             return "remeasure" if at == "ears" else "ears"
-        elif line == "":
+        elif line in ("", TOGGLE):
             return self.last if at == "off" else "off"
         elif line in GO_TO:
             return "" if GO_TO[line] == at else GO_TO[line]
@@ -211,8 +167,8 @@ class LiveEars:
 
         def key() -> str | None:
             line = self.read()
-            if line in (None, ""):
-                return line  # Enter is live mode's own off and on
+            if line in (None, "", TOGGLE):
+                return None if line is None else ""  # live mode's own off and on
             to = self.command(line, "phone")
             if not to:
                 return None
@@ -239,7 +195,7 @@ class LiveEars:
     def off(self) -> str:
         self.silence()
         self.say(f"{NOW}off")
-        self.say("cancelling OFF. Enter switches it on again.")
+        self.say("cancelling OFF. Space switches it on again.")
         while True:
             line = self.read()
             if line is not None and (to := self.command(line, "off")):
@@ -250,7 +206,10 @@ class LiveEars:
 
     def ask(self, prompt: str) -> str:
         self.say(ASKED + prompt)
-        while (line := self.read()) is None:
+        while (line := self.read()) in (None, TOGGLE):
+            if line == TOGGLE:
+                self.muted = not self.muted
+                self.say("anti-tones OFF until you press space again" if self.muted else "anti-tones on again")
             self.sleep(0.1)
         if line in ("q", "p"):
             raise _Leave("q" if line == "q" else "phone")
@@ -280,7 +239,7 @@ class LiveEars:
                 self.calibrate()
             rig = Faded(self.rig)  # no clicks when the sound comes and goes
             seat = ears_at(self.positions, np.zeros(3)) if len(self.positions) > 1 else self.positions[0].tones
-            followers = start_following(self.args, rig, self.references, self._chosen(seat), self.follower)
+            followers = start_following(self.args, rig, self.references, self.chosen(seat), self.follower)
             if fresh:
                 back_off_if_distorting(rig, followers)
             return self._follow(rig, followers)
@@ -421,13 +380,13 @@ class LiveEars:
         if self.store:
             save(self.store, self)
 
-    def _chosen(self, tones: list) -> list:
+    def chosen(self, tones: list) -> list:
         """Of each tone's two ears, those aimed at."""
         return [[pair[side] for side in AIMS[self.aimed][1]] for pair in tones]
 
     def _steer(self) -> Callable[[list], None]:
         """What `follow` calls after each correction: take keys, and point the aim."""
-        point = _Pointer(self)
+        point = Pointer(self)
         told = [-1.0]
         gone = [False]
         at_limit = [0]
@@ -436,9 +395,7 @@ class LiveEars:
             if self.check_due:
                 self.check_due = False
                 raise _Leave("check")
-            line = self.read()
-            if line is not None and (to := self.command(line, "ears")):
-                raise _Leave(to)
+            self._take_key()
             point(followers)
             if all(f.noise_gone for f in followers) != gone[0]:
                 gone[0] = not gone[0]
@@ -454,6 +411,11 @@ class LiveEars:
 
         return steer
 
+    def _take_key(self) -> None:
+        line = self.typed_ahead.pop(0) if self.typed_ahead else self.read()
+        if line is not None and (to := self.command(line, "ears")):
+            raise _Leave(to)
+
     def _watch_the_limit(self, followers: list, count: list[int]) -> None:
         """Say once that the speakers cannot play as loud as the aim asks."""
         full = any(np.abs(f.commands(0.0)).max() >= AT_LIMIT * f.limit for f in followers)
@@ -466,19 +428,53 @@ class LiveEars:
     def _follow(self, rig, followers: list) -> str:
         self.say(f"{NOW}at the ears, {AIMS[self.aimed][0]}")
         self.say("Quiet at your ears. p moves it to the phone, b l r choose the ears, c checks, a aims again, q stops.")
-        guard = RunawayGuard(rig, self._steer())
+        guard, checking = RunawayGuard(rig, self._steer()), False
         while True:
             try:
+                if self.muted:
+                    raise _Leave("off")
+                if checking:
+                    checking = False
+                    self._check(rig, followers)
+                    self.say(f"{NOW}at the ears, {AIMS[self.aimed][0]}")
                 follow(rig, followers, FOREVER_SEC, guard)
                 return "off"  # the followers gave up, which the guard has already said
             except _Leave as leave:
                 hush(rig, followers)
-                if leave.to == "realign":
-                    return realign(self, rig, followers)
-                if leave.to != "check":
-                    return "ears" if leave.to == "remeasure" else leave.to
-            self._check(rig, followers)
+                if leave.to == "check":
+                    checking = True
+                elif (to := self._after(leave.to, rig, followers)) is None:
+                    guard = RunawayGuard(rig, self._steer())
+                else:
+                    return to
+
+    def _after(self, to: str, rig, followers: list) -> str | None:
+        """Where a key leads from cancelling at the ears: None to go on cancelling there."""
+        if to == "realign":
+            return realign(self, rig, followers)
+        if to == "off":
+            to = self._paused()
+            return None if to == "ears" and self.positions else to
+        return "ears" if to == "remeasure" else to
+
+    def _paused(self) -> str:
+        """Silent, with everything kept, until a key asks for something."""
+        self.note("mode", mode="off")
+        to = self.off()
+        self.muted = False
+        if to == "ears":
+            self.note("mode", mode="ears")
             self.say(f"{NOW}at the ears, {AIMS[self.aimed][0]}")
+        return to
+
+    def listen_for_off(self) -> None:
+        """While a check plays the anti-tones: space stops them."""
+        line = self.read()
+        if line == TOGGLE:
+            self.muted = True
+            raise _Leave("off")
+        if line is not None:
+            self.typed_ahead.append(line)
 
     def _check(self, rig, followers: list) -> None:
         self.rig.phone_clock = ""
