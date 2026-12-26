@@ -5,15 +5,21 @@ a short test tone shows how the Mac's speakers sound at the phone, and from then
 the anti-tone. Move the phone far enough and what was learned stops fitting: the anti-tone goes silent and
 it is learned again. Enter switches cancelling off and on, q and Enter stops.
 
+Several tones can be asked for. The loudest is always kept at. Each of the others is left alone when it does not
+get clearly quieter, as one that wanders or drowns in other sound would only be made louder. Switching off and
+on tries them all again.
+
 The quiet spot is at the phone. The ears gain as far as they are near it, which is farther for a low tone.
 """
 
 from __future__ import annotations
 
 import math
+import statistics
 import time
 from collections import deque
 from collections.abc import Callable
+from dataclasses import dataclass, field, replace
 
 from noise_cancelling.listen.readings import bank_measurements
 from noise_cancelling.listen.tones import find_tones
@@ -27,10 +33,50 @@ TOO_LOUD_STEPS = 2
 # A reading is poor under NEVER_DB, or under POOR_DB when it is also LOST_DB short of the tone's best.
 NEVER_DB, POOR_DB, LOST_DB = 3.0, 10.0, 8.0
 POOR_OF, POOR_AMONG = 5, 8  # this many of the latest readings being poor starts it over
+# An extra tone, after the loudest: it must hold steady to be tried, and earn its place.
+EXTRA_SCATTER = 0.15  # of its level, while listening to it before the test tone
+EXTRA_KEEP_DB, EXTRA_AMONG = 6.0, 6  # the middle of its latest readings must be this much quieter
+EXTRA_UNHEARD = 2  # test tones it may miss
+EXTRA_TRIES = 1  # times it is left alone before it stays so, until Enter switches off and on
 TELL_EVERY_SEC = 1.0
 AT_LIMIT = 0.98  # of the loudest command
 LISTEN_SEC = 1.5
 MARGIN_SEC = 0.7  # reading age and output delay, with room for Wi-Fi
+
+
+@dataclass
+class Heard:
+    """What has been seen of one tone since it was last learned."""
+
+    seen: dict = field(default_factory=dict)  # the latest reading, to count each only once
+    too_loud: int = 0
+    best: float = 0.0
+    poor: deque[bool] = field(default_factory=lambda: deque(maxlen=POOR_AMONG))
+    gains: deque[float] = field(default_factory=lambda: deque(maxlen=EXTRA_AMONG))
+    unheard: int = 0
+
+    def fresh(self) -> None:
+        self.too_loud, self.best, self.unheard = 0, 0.0, 0
+        self.poor.clear()
+        self.gains.clear()
+
+    def main_fails(self, gained: float | None) -> str:
+        """Why the loudest tone must be learned again, or ""."""
+        if gained is None:  # still being learned
+            return ""
+        self.best = max(self.best, gained)
+        self.too_loud = self.too_loud + 1 if gained < TOO_LOUD_DB else 0
+        self.poor.append(gained < max(NEVER_DB, min(POOR_DB, self.best - LOST_DB)))
+        if self.too_loud >= TOO_LOUD_STEPS:
+            return "got louder"
+        return "lost its quiet" if sum(self.poor) >= POOR_OF else ""
+
+    def extra_fails(self, gained: float | None, reason: str) -> bool:
+        self.unheard += reason == "probe_not_visible"
+        if gained is not None:
+            self.gains.append(gained)
+        poor = len(self.gains) == self.gains.maxlen and statistics.median(self.gains) < EXTRA_KEEP_DB
+        return poor or self.unheard >= EXTRA_UNHEARD or (gained is not None and gained < TOO_LOUD_DB)
 
 
 class Live:
@@ -51,9 +97,9 @@ class Live:
         self.on = True
         self.history: list[dict] = []  # one entry a second: time, on or off, each tone
         self.levels: dict[str, float | None] = {}  # for the debug page
-        self.too_loud: list[int] = []
-        self.poor: list[deque[bool]] = []
-        self.best: list[float] = []
+        self.heard: list[Heard] = []
+        self.left_alone: set[int] = set()
+        self.times_left: list[int] = []
         self.heard_on: list[float] = []  # each tone's latest level with cancelling on
         self.told = -math.inf
 
@@ -67,9 +113,10 @@ class Live:
             if not found:
                 self.tell("no steady tone at the phone yet, listening again")
         self.controllers = [PhasorController(self.config) for _ in self.frequencies]
-        self.too_loud = [0] * len(self.frequencies)
-        self.poor = [deque(maxlen=POOR_AMONG) for _ in self.frequencies]
-        self.best = [0.0] * len(self.frequencies)
+        for extra in self.controllers[1:]:
+            extra.config = replace(self.config, max_scatter=EXTRA_SCATTER)
+        self.heard = [Heard() for _ in self.frequencies]
+        self.times_left = [0] * len(self.frequencies)
         self.phone.listen_for(self.frequencies)
         self.tell("cancelling " + ", ".join(f"{f:.1f} Hz" for f in self.frequencies)
                   + ". Enter switches it off and on, q and Enter stops.")
@@ -105,7 +152,8 @@ class Live:
 
     def _apply(self, index: int, command) -> None:
         frequency = self.frequencies[index] + command.frequency_offset_hz
-        self.anti.set(index, frequency, command.amplitude, command.phase_rad)
+        amplitude = 0.0 if index in self.left_alone else command.amplitude
+        self.anti.set(index, frequency, amplitude, command.phase_rad)
 
     def _switch(self) -> None:
         self.on = not self.on
@@ -114,6 +162,9 @@ class Live:
             for i, controller in enumerate(self.controllers):
                 controller.step = 0j  # what changed while off says nothing about the speakers
                 self._apply(i, controller.command())
+            for i in list(self.left_alone):  # the phone may have moved: try them afresh
+                self.times_left[i] = 0
+                self._start_over(i, "switched on")
             self.tell("cancelling ON")
         else:
             self.silence()
@@ -122,25 +173,33 @@ class Live:
     def _corrected(self, tones: list[dict]) -> None:
         """After each correction: start over on what no longer works, and say how it goes."""
         for i, tone in enumerate(tones):
-            why = self._no_longer_works(i, tone["reduction_db"])
-            if why:
-                self.too_loud[i], self.best[i] = 0, 0.0
-                self.poor[i].clear()
-                self.controllers[i].reset(why)
-                self._apply(i, self.controllers[i].command())
-                self.tell(f"{self.frequencies[i]:.0f} Hz {why}, so it is learned again")
+            # Every tone is reported whenever one of them is corrected: only its own new readings count.
+            new, self.heard[i].seen = tone != self.heard[i].seen, dict(tone)
+            if new and i not in self.left_alone:
+                self._judge(i, tone)
+            if i in self.left_alone:
+                tone.update(reason="left alone", reduction_db=None, amplitude=0.0)
         self.heard_on = [tone["tone_dbfs"] for tone in tones]
         self._note(tones, [_said(f, tone, self.limit) for f, tone in zip(self.frequencies, tones, strict=True)])
 
-    def _no_longer_works(self, i: int, gained: float | None) -> str:
-        if gained is None:  # still being learned
-            return ""
-        self.best[i] = max(self.best[i], gained)
-        self.too_loud[i] = self.too_loud[i] + 1 if gained < TOO_LOUD_DB else 0
-        self.poor[i].append(gained < max(NEVER_DB, min(POOR_DB, self.best[i] - LOST_DB)))
-        if self.too_loud[i] >= TOO_LOUD_STEPS:
-            return "got louder"
-        return "lost its quiet" if sum(self.poor[i]) >= POOR_OF else ""
+    def _judge(self, i: int, tone: dict) -> None:
+        if i:
+            if self.heard[i].extra_fails(tone["reduction_db"], tone["reason"]):
+                self.left_alone.add(i)
+                self.times_left[i] += 1
+                self._apply(i, self.controllers[i].command())
+                self.tell(f"{self.frequencies[i]:.0f} Hz does not get quieter, so it is left alone")
+        elif why := self.heard[i].main_fails(tone["reduction_db"]):
+            self.tell(f"{self.frequencies[i]:.0f} Hz {why}, so it is learned again")
+            for every in range(len(self.controllers)):
+                if self.times_left[every] < EXTRA_TRIES:
+                    self._start_over(every, why)
+
+    def _start_over(self, i: int, why: str) -> None:
+        self.heard[i].fresh()
+        self.left_alone.discard(i)
+        self.controllers[i].reset(why)
+        self._apply(i, self.controllers[i].command())
 
     def _heard_while_off(self) -> None:
         found = bank_measurements(self.phone.tone_bank(), len(self.frequencies))
@@ -162,6 +221,8 @@ class Live:
 
 
 def _said(frequency: float, tone: dict, limit: float) -> str:
+    if tone["reason"] == "left alone":
+        return f"{frequency:.0f} Hz: left alone"
     if tone["reduction_db"] is None:
         return f"{frequency:.0f} Hz: learning ({tone['reason']})"
     held = ", speakers at their limit" if tone["amplitude"] >= AT_LIMIT * limit else ""

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cancel a tone where the phone is, starting in seconds, and keep correcting. See noise_cancelling/live.py.
+"""Cancel a hum where the phone is, starting in seconds, and keep correcting. See noise_cancelling/live.py.
 
     python scripts/web_phone.py          # in one terminal: the phone over Wi-Fi
     python scripts/live_cancel.py        # in another, then keep the phone by your ear
@@ -38,7 +38,8 @@ SAMPLE_RATE = 48_000
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--max-tones", type=int, default=1, choices=range(1, 6))
+    parser.add_argument("--max-tones", type=int, default=5, choices=range(1, 6),
+                        help="the loudest tone, and others as far as they get quieter")
     parser.add_argument("--volume", type=int, default=40, choices=range(0, 76), metavar="0-75",
                         help="the Mac's volume; raise it if the speakers are at their limit")
     parser.add_argument("--seconds", type=float, default=600.0)
