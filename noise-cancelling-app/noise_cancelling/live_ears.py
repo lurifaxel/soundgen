@@ -425,7 +425,7 @@ class LiveEars:
         count[0] = count[0] + 1 if full else 0
         if count[0] == LIMIT_READINGS:
             self.say("the speakers are at their limit, so your ears get less quiet than they could. Start again "
-                     "with a higher --volume, such as 65.")
+                     "with a higher --volume, such as 75.")
             self.note("at the limit")
 
     def _follow(self, rig, followers: list) -> str:

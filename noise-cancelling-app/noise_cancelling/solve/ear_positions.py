@@ -71,8 +71,11 @@ def blend_weights(offsets: np.ndarray, moved: np.ndarray, beyond: bool = False) 
 
 
 def _blend(responses: list[EarResponse], weights: np.ndarray) -> EarResponse:
-    noise = complex(weights @ np.array([r.noise for r in responses]))
-    return EarResponse(noise, weights @ np.array([r.paths for r in responses]))
+    """Each hold has a common phase of its own, the noise and both paths turned together, which the aim from one
+    does not notice and a blend does. So each is first turned to where its paths lie closest to the first's."""
+    turns = np.exp(1j * np.array([np.angle(np.vdot(r.paths, responses[0].paths)) for r in responses]))
+    noise = complex(weights @ (turns * np.array([r.noise for r in responses])))
+    return EarResponse(noise, weights @ (turns[:, None] * np.array([r.paths for r in responses])))
 
 
 def reaim(followers: list, positions: list[MeasuredPosition], moved: np.ndarray) -> None:
