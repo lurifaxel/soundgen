@@ -29,12 +29,15 @@ FIT_SEC = 10.0  # the noise's turning is fitted over this much, and carried forw
 FIT_LEAST_SEC = 4.0  # before this much has been heard, the pitch is kept as it was
 LOW, HIGH = 0.6, 1.6  # of the level heard in silence: outside these for a while, listen again
 AWAY_READINGS = 5
+LIVE_GONE_SHARE = 0.3  # of the noise at the start: a quiet room is above a tenth of a tone that has stopped
+GONE_READINGS = 2  # in a row this low, and it falls silent at once
 # rad/s from the calibrated pitch, in live mode. The noise's own pitch moved a few hundredths of this.
 LIVE_DRIFT_CHANGE = 0.5
 
 
 class LiveFollower(EarFollower):
     max_drift_change = LIVE_DRIFT_CHANGE
+    gone_share = LIVE_GONE_SHARE
 
     def _note_turning(self, time_sec: float, heard: complex, late: tuple[float, complex] | None) -> None:
         """Nothing: readings in live mode are too close together for whole turns to hide between them."""
@@ -53,6 +56,10 @@ class SteadyFollower(LiveFollower):
         latest = self._readings[-1]
         noise = self.paths.noise(latest.heard, latest.played)
         self._levels.append(abs(noise) / self.heard_level)
+        lately = list(self._levels)[-GONE_READINGS:]
+        if len(lately) == GONE_READINGS and max(lately) * self.heard_level <= self.gone_share * self.level:
+            self._fall_silent()
+            return
         if len(self._levels) == AWAY_READINGS and not LOW < float(np.median(self._levels)) < HIGH:
             self._fall_silent()
             return

@@ -73,6 +73,7 @@ class EarFollower:
     """
 
     max_drift_change = MAX_DRIFT_CHANGE
+    gone_share = GONE_SHARE  # of the level at the start: below this there is no noise to cancel
 
     def __init__(self, reference: Reference, aim: np.ndarray, limit: float, *, step_size: float = 0.7,
                  drift_gain: float = 0.3) -> None:
@@ -103,7 +104,12 @@ class EarFollower:
     @property
     def checking(self) -> bool:
         """Silent or at part strength for a moment, to listen to the noise. A few more readings end this."""
-        return not self.lost and self.state != FOLLOWING and self.heard_level > GONE_SHARE * self.level
+        return not self.lost and self.state != FOLLOWING and self.heard_level > self.gone_share * self.level
+
+    @property
+    def noise_gone(self) -> bool:
+        """Silent because there is nothing to cancel any more."""
+        return self.state == SILENT and 0.0 < self.level and self.heard_level <= self.gone_share * self.level
 
     def commands(self, time_sec: float) -> np.ndarray:
         wanted = self.held * cmath.exp(1j * self.drift * time_sec)
@@ -169,7 +175,7 @@ class EarFollower:
             self._wait -= 1
             return
         self._judge_the_try()
-        if not self.lost and self.heard_level > GONE_SHARE * self.level:
+        if not self.lost and self.heard_level > self.gone_share * self.level:
             self._play(self.aim * noise, TRY)
             self.state = TRYING
 
