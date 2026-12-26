@@ -7,7 +7,8 @@ sweep, the impulse responses and the delay from playing to hearing. About 2 minu
 
     python -m noise_cancelling.speaker_map       # web_phone.py running and the phone sending
 
-    SPEAKER_MAP=runs/speaker_map/<time>.json python -m noise_cancelling.simulate_reference   # use it
+    SPEAKER_MAP=runs/speaker_map/<time>.json python -m noise_cancelling.simulate_reference   # use it, not the
+                                                                            # one kept in speaker_map_mac.json
 """
 
 from __future__ import annotations
@@ -198,6 +199,9 @@ def line(row: dict) -> str:
         said.append(f"{where} {20 * np.log10(row[where]['per_unit'] + 1e-12):6.1f} dB, "
                     f"clean to {row[where]['clean_up_to'] or 'none'}, {worst['over_room']:.0f}x the room")
     return f"{row['speaker']:>5} {row['hz']:>4} Hz: " + "; ".join(said)
+
+
+MEASURED = Path(__file__).with_name("speaker_map_mac.json")  # axel's Mac, for the simulations
 
 
 def rolloff(path: str | Path, frequencies: np.ndarray, where: str = "mac") -> np.ndarray:

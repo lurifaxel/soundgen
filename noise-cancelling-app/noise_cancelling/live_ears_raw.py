@@ -18,7 +18,7 @@ from noise_cancelling.ear_session import FOLLOW_SETTLE_SEC, FOLLOW_WINDOW_SEC, M
 from noise_cancelling.live_ears_hands import seen_at_ear, wait_for
 from noise_cancelling.solve.ear_aim import EarResponse, aim
 from noise_cancelling.solve.ear_positions import MeasuredPosition
-from noise_cancelling.solve.raw_hold import DELAYS, TURN_SEC, TURNS, demodulate, solve_hold
+from noise_cancelling.solve.raw_hold import DELAYS, TURN_SEC, TURNS, demodulate_all, solve_hold
 
 FOLLOW_SEC = FOLLOW_SETTLE_SEC + FOLLOW_WINDOW_SEC  # for the Mac to hear the noise by itself again
 
@@ -111,8 +111,8 @@ def ear_from(take: Take, frequencies: list[float], level: float | None = None) -
     With it, why the recording is not to be trusted, or "". None if it cannot be solved.
     """
     delays, responses, doubt = DELAYS, [], ""
-    for i, frequency in enumerate(frequencies):
-        times, heard = demodulate(take.audio, take.rate, frequency)
+    times, every = demodulate_all(take.audio, take.rate, frequencies)
+    for i, heard in enumerate(every):
         hold = solve_hold(times, heard, take.switches, take.commands[:, i], delays, level if i == 0 else None)
         if hold is None:
             return None

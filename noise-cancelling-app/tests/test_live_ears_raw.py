@@ -8,7 +8,7 @@ from test_live_ears import Room
 from noise_cancelling.ear_session import _probe
 from noise_cancelling.first_run.session_log import decode
 from noise_cancelling.live_ears_raw import Take, _record
-from noise_cancelling.solve.raw_hold import DELAYS, TURN_SEC, TURNS, demodulate, solve_hold
+from noise_cancelling.solve.raw_hold import DELAYS, TURN_SEC, TURNS, demodulate, demodulate_all, solve_hold
 
 RATE = 4000
 
@@ -119,3 +119,12 @@ def test_a_tone_whose_anti_tone_does_not_help_is_left_out_and_the_others_go_on()
     assert any("is left out" in words for words in room.said)
     assert not any(np.any(np.abs(decode(e["commands"])[1]) > 0) for e in room.session.history
                    if e["kind"] == "following"), "something was played on the tone left out"
+
+
+def test_a_loud_tone_does_not_count_into_the_reading_of_its_neighbour() -> None:
+    times = np.arange(int(0.4 * RATE)) / RATE
+    audio = np.cos(2 * np.pi * 150.0 * times) + 0.1 * np.cos(2 * np.pi * 300.0 * times + 1.0)
+
+    _, both = demodulate_all(audio, RATE, [150.0, 300.0])
+
+    assert np.abs(both[1] - 0.1 * np.exp(1j)).max() < 0.005, np.abs(both[1])
