@@ -2,8 +2,11 @@
 
 import sys
 import time
+from datetime import UTC, datetime
+from itertools import groupby
 
 from noise_cancelling.window.process import Run
+from noise_cancelling.window.start import web_phone_problem
 from noise_cancelling.window.state import State
 
 PRACTICE = [sys.executable, "-m", "noise_cancelling.window.practice", "--no-camera", "--max-tones", "1",
@@ -38,7 +41,8 @@ def test_a_practice_run_shows_each_ear_and_switches_off_and_on():
         return state.choices[1 if len(switched) > 2 else 0].line  # off, on, then Finish
 
     drive(run, state, lambda: state.finished, press)
-    assert held == ["left", "right", "left", "right"]
+    # The same ear may be asked for again, as when the Mac is turned up and measures anew.
+    assert [ear for ear, _ in groupby(held)] == ["left", "right", "left", "right"]
     assert switched == [True, False, True]
     assert min(state.reductions.values()) > 0 and set(state.reductions) == {"left", "right"}
     assert state.title == "Done"
@@ -70,3 +74,14 @@ def test_the_switch_returns_after_a_question_while_listening():
     state.take({"kind": "answer", "prompt": "x", "answer": ""})
     state.take({"kind": "key_poll", "line": None})
     assert state.cancelling is False and state.choices[0].label == "Turn cancelling on"
+
+
+def test_the_wifi_phone_is_used_only_when_its_server_runs_and_its_page_sends():
+    now = datetime.now(UTC).isoformat()
+    sending = {"updated_utc": now, "mic_meter": {"is_streaming": True}}
+    web = {"run_dir_path": "/app/runs/web_phone", "phone_client_status": sending}
+    assert web_phone_problem(None) is None
+    assert web_phone_problem({**web, "run_dir_path": "/app/runs/phone_noise_lab"}) is None
+    assert web_phone_problem(web) == ""
+    for status in ({}, {**sending, "updated_utc": "2020-01-01T00:00:00+00:00"}):
+        assert "not sending" in web_phone_problem({**web, "phone_client_status": status})
