@@ -32,6 +32,7 @@ Start at [`session.py`](../noise_cancelling/session.py): `cancel_noise` is the w
 
 | Part | What it does |
 | --- | --- |
+| `hunt/` | The hum hunter: a page on the phone that shows the hums around it, says which could be made quieter and saves spots; `scripts/hum_hunter.py`. |
 | `masking/` | A soft sound that covers up a noise instead of cancelling it; `scripts/mask.py`, `Mask.command`. |
 | `phone/` | The phone app records and measures; `phone/client.py` is how a session asks it. |
 | `phone/server/` | A small web server on the Mac that the app talks to over the USB cable. |
@@ -61,6 +62,8 @@ Start at [`session.py`](../noise_cancelling/session.py): `cancel_noise` is the w
 | `simulate_home_hums.py` | How much quieter a home hum or a recording would sound with its tones taken down. |
 | `simulate_sweep.py` | Saving the speaker-to-ear paths at every pitch, and what that is worth. |
 | `simulate_reuse.py` | A saved calibration used again, with the Mac or noise moved. |
+| `by_ear.py`, `solve/by_ear_search.py` | Cancel at the ears with no phone: the listener says which setting is quieter; `scripts/by_ear.py`. |
+| `simulate_by_ear.py`, `replay_by_ear.py` | What a made-up listener finds that way, in made-up rooms and on ears measured in real runs. |
 | `simulate_calibration.py` | That calibration and what follows, in the made-up room. |
 | `first_run/` | The session above, guided and recorded, and its replay. See [first-test.md](first-test.md). |
 | `practice/` | That whole run in made-up time, on a desk built from real measurements, with things going wrong. `scripts/practice_run.py`. `scripts/review_run.py` rebuilds a saved run on it and says what limited it. |
