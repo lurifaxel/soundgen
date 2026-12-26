@@ -209,6 +209,9 @@ These are rough, device-specific `tone_mag_delta_db` ballparks for the LG_H870 s
   wanders. A hum of steady tones gives 18 dB(A) with five tones against 0 to 3 with one.
 - Close beating tones (the fridge) would need the delay from phone to speaker down to about 0.3 s; it is over 1 s.
 
+- A shorter delay, or the Mac's microphone, would help only the fridge: at best about 2.5 dB(A) with 0.26 s
+  from reading to sound and prediction (`simulate_delay.py`). Freezer and transformer are within 0.5 dB already.
+
 ## Reusing A Calibration
 
 - A saved calibration only fits an unmoved desk: in simulation about 1 cm of the Mac, the noise or the head
