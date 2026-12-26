@@ -146,6 +146,14 @@ class HeadWatch:
             self._video.release()
 
     def _watch(self) -> None:
+        try:
+            self._frames()
+        except Exception as problem:  # the thread would end without a word in the log
+            self._log.event("camera_failed", why=f"{type(problem).__name__}: {problem}")
+            raise
+
+    def _frames(self) -> None:
+        self._log.event("camera_opened", **self.setup)
         began = time.monotonic()
         looked = -self._every_sec
         while self._running:
