@@ -77,6 +77,8 @@ It sets up the phone as above, says when to hold it at which ear, shows the redu
 the checks switches cancelling off and on. STOP (or Esc, or closing the window) ends it. It runs `first_run.py
 --no-camera --max-tones 1 --listen --listen-rounds 0`; options you give replace the first three.
 `--practice` tries the window without sound or phone.
+Without the cable, start `web_phone.py` ([below](#without-the-cable)) and tap **Start the microphone** first:
+the window then uses that phone and skips the USB setup.
 
 Runs that need nobody, with the phone propped in one place: [unattended.md](unattended.md).
 

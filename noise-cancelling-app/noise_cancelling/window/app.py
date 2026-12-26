@@ -55,8 +55,8 @@ class Window(tk.Tk):
         self.check_command = check_command(practice)
         self.checking = False  # the run is a hum check, not a cancelling run
         self.run: Run | None = None
-        self.state_ = State(title="Ready", detail="Turn the hum on, sit as you will sit, and have the phone "
-                                                  "plugged in and unlocked.")
+        self.state_ = State(title="Ready", detail="Turn the hum on and sit as you will sit. Plug in and unlock the "
+                                                  "phone, or connect it over Wi-Fi with web_phone.py.")
         self.printed: list[str] = []
         self._shown: tuple = ()
         self._build()
