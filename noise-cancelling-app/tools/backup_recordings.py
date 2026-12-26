@@ -66,16 +66,27 @@ def run_of(relative):
     return "/".join(parts)
 
 
+def run_folders(root):
+    """[(name in the dataset, folder)] for the main checkout and every worktree, wherever it is."""
+    listed = subprocess.check_output(["git", "-C", str(root), "worktree", "list", "--porcelain"], text=True)
+    inside = [root / MAIN_RUNS, *sorted(root.glob(EXTRA_RUNS))]
+    found = [(folder.relative_to(root).as_posix(), folder) for folder in inside]
+    for line in listed.splitlines():
+        folder = Path(line.removeprefix("worktree ")) / MAIN_RUNS
+        if line.startswith("worktree ") and folder.is_dir() and not folder.is_relative_to(root):
+            found.append((f"{folder.parents[1].name}/{MAIN_RUNS}", folder))
+    return found
+
+
 def scan(root):
     """Return {path: hashes} for every recording, plus what was left out and why."""
-    folders = [root / MAIN_RUNS, *sorted(root.glob(EXTRA_RUNS))]
     found, camera, busy = {}, [], []
     now = time.time()
-    for folder in folders:
+    for name, folder in run_folders(root):
         for path in sorted(folder.rglob("*")):
             if path.is_symlink() or not path.is_file() or path.name == ".DS_Store":
                 continue
-            relative = path.relative_to(root).as_posix()
+            relative = f"{name}/{path.relative_to(folder).as_posix()}"
             if path.suffix.lower() in CAMERA_TYPES:
                 camera.append(relative)
                 continue
@@ -83,7 +94,7 @@ def scan(root):
                 busy.append(relative)
             else:
                 found[relative] = path
-    files = {p: hashes(f) for p, f in found.items()}
+    files = {p: {**hashes(f), "source": str(f)} for p, f in found.items()}
     # Upload each distinct content once; the main folder wins over worktree copies.
     stored = {}
     for path in sorted(files, key=lambda p: (not p.startswith(MAIN_RUNS), p)):
@@ -159,10 +170,11 @@ def index_runs(root, files):
         if not run.startswith(MAIN_RUNS) and all(files[p]["stored_as"].startswith(MAIN_RUNS) for p in paths):
             continue
         date = datetime.strptime(stamp[1], "%Y%m%d-%H%M%S").isoformat(" ") if stamp else "unknown"
-        room, source, settings = describe(root / run)
+        folder = Path(files[paths[0]]["source"]).parents[len(Path(paths[0]).parts) - len(Path(run).parts) - 1]
+        room, source, settings = describe(folder)
         mentions = [Path(n).name for n, text in notes.items() if stamp and name in text]
         digest = "".join(f"{files[p]['sha256']}  {p}\n" for p in sorted(paths))
-        rows.append({"run": run, "date": date, "status": run_status(root / run),
+        rows.append({"run": run, "date": date, "status": run_status(folder),
                      "room": room, "noise_source": source, "settings": settings,
                      "experiment_note": " ".join(mentions) or "unknown", "files": len(paths),
                      "bytes": sum(files[p]["bytes"] for p in paths),
@@ -212,7 +224,7 @@ def backup(root, files):
     for start in range(0, len(todo), 200):
         batch = todo[start:start + 200]
         api.create_commit(REPO_ID, repo_type="dataset", commit_message=f"Back up {len(batch)} files",
-                          operations=[CommitOperationAdd(p, str(root / p)) for p in batch])
+                          operations=[CommitOperationAdd(p, files[p]["source"]) for p in batch])
         print(f"  {start + len(batch)}/{len(todo)}", flush=True)
 
     remote = remote_hashes(api)
