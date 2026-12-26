@@ -195,8 +195,32 @@ async function stayAwake() {
   }
 }
 
+// The marker has to stay where it is on the phone when the phone is turned on its side. Chrome on Android can
+// lock a page to portrait, in full screen only. iPhones cannot, so the content is turned back there.
+async function lockUpright() {
+  try {
+    if (!document.fullscreenElement) await document.documentElement.requestFullscreen();
+    await screen.orientation.lock("portrait");
+  } catch {
+    // no full screen or no lock here: holdUpright turns the content back
+  }
+}
+
+function holdUpright() {
+  const angle = ((window.orientation ?? screen.orientation?.angle ?? 0) + 360) % 360;
+  if (angle === 90 || angle === 270) document.documentElement.dataset.turned = angle;
+  else delete document.documentElement.dataset.turned;
+}
+
+addEventListener("resize", holdUpright);
+addEventListener("orientationchange", holdUpright);
+holdUpright();
+
 document.getElementById("start").addEventListener("click", async (event) => {
   event.target.disabled = true;
+  lockUpright(); // first: full screen is only given right after a tap
+  // Leaving full screen drops the lock; the next tap anywhere takes it again.
+  document.addEventListener("click", lockUpright);
   try {
     await open();
     follow();

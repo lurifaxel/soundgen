@@ -16,6 +16,7 @@ from collections.abc import Callable
 
 from noise_cancelling.paths import APP_ROOT
 from noise_cancelling.user_mode.camera_view import VIEW_WIDTH, CameraView
+from noise_cancelling.user_mode.ear_drawing import EarDrawing
 from noise_cancelling.user_mode.phone_page import start_server
 from noise_cancelling.user_mode.run import SCREEN_LINE
 from noise_cancelling.user_mode.session import SCREENS
@@ -86,6 +87,7 @@ class UserWindow(tk.Tk):
         self.heading.pack()
         self.words = tk.Label(screen, bg=BACKGROUND, fg=INK, font=("Helvetica", 16), wraplength=WIDTH - 60, pady=16)
         self.words.pack()
+        self.ear = EarDrawing(screen, BACKGROUND)
         self.code = tk.Canvas(screen, width=CODE_PX, height=CODE_PX, bg="white", highlightthickness=0)
         self.address = tk.Label(screen, bg=BACKGROUND, fg=FAINT, font=("Helvetica", 12))
         self.buttons = tk.Frame(screen, bg=BACKGROUND)
@@ -150,6 +152,7 @@ class UserWindow(tk.Tk):
         self.screen = screen
         self.heading.config(text=screen["title"], fg=GREEN if screen["screen"] == "quiet" else INK)
         self.words.config(text=screen["text"])
+        self.ear.draw(screen["screen"])
         self._draw_code(screen.get("qr", ""))
         for old in self.buttons.winfo_children():
             old.destroy()
