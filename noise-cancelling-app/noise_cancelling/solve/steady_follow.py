@@ -10,6 +10,9 @@ the Macs, which cost about 10 dB at a propped phone. So the offset seen in the f
 the phase is moved only when what is heard stays `MOVED` from the held one. The pitch comes from the silences
 it has heard, or else from a fit at such a move.
 
+A noise that swells and turns faster than that can be followed would be made louder by its anti-tone. So each
+reading says how well the held tone fits the noise, and where the fit is poor it plays less, down to nothing.
+
 The level cannot grow, so it cannot run away. A noise that stays much louder or quieter for a few seconds is
 listened to in silence again, which sets the level anew.
 
@@ -49,6 +52,9 @@ LIVE_GONE_SHARE = 0.3  # of the noise at the start: a quiet room is above a tent
 GONE_READINGS = 2  # in a row this low, and it falls silent at once
 # rad/s from the calibrated pitch, in live mode. The noise's own pitch moved a few hundredths of this.
 LIVE_DRIFT_CHANGE = 0.5
+FIT_READINGS = 10  # how well the held tone fits the noise is judged over this many,
+FULL_FIT = 0.85  # and from this fit up it is played in full: a misread phase alone takes a steady tone to 0.9
+LEAST_FIT = 0.4  # below this it is not played
 
 
 class LiveFollower(EarFollower):
@@ -70,6 +76,8 @@ class SteadyFollower(LiveFollower):
         self._offsets: list[float] = []  # of what is heard from the held phase, at the start
         self._turns: deque[tuple[float, float]] = deque()  # time, the noise's phase, unwrapped, offset taken off
         self._levels: deque[float] = deque(maxlen=AWAY_READINGS)  # of the noise, as a share of that in silence
+        # Of the held tone, the share that would have left least of each latest reading of the noise.
+        self._fits: deque[float] = deque(maxlen=FIT_READINGS)
 
     def _trim_drift(self, time_sec: float, turned_back: complex) -> None:
         """Nothing: the pitch follows from the silences and `_move` alone."""
@@ -127,7 +135,16 @@ class SteadyFollower(LiveFollower):
         level = float(np.median(self._loudness)) if self._loudness else self.heard_level
         turned_back = level * cmath.exp(1j * (phase - self.drift * time_sec))
         self.previous = (time_sec, turned_back)
-        self._play(self.aim * turned_back)
+        self._play(self.aim * turned_back, self._worth())
+
+    def _worth(self) -> float:
+        """How much of the held tone is worth playing: all of it where it fits the noise, none where it does not."""
+        if not self._fits:
+            return 1.0
+        fit = float(np.mean(self._fits))
+        if fit < LEAST_FIT:
+            return 0.0
+        return 1.0 if fit >= FULL_FIT else fit
 
     def _keep_following(self) -> None:
         latest = self._readings[-1]
@@ -140,6 +157,7 @@ class SteadyFollower(LiveFollower):
         if len(self._levels) == AWAY_READINGS and not LOW < float(np.median(self._levels)) < HIGH:
             self._fall_silent()
             return
+        self._note_fit(latest.time, noise)  # against what was playing, so before the held phase moves
         self._judge_phase(latest.time, cmath.phase(noise))
         self._play_at(latest.time, self._held(latest.time))
 
@@ -157,6 +175,12 @@ class SteadyFollower(LiveFollower):
         recent = [heard - self._held(then) for then, heard in self._turns if then > time_sec - RECENT_SEC]
         if time_sec - self._turns[0][0] >= RECENT_SEC * 0.6 and abs(float(np.median(recent))) > MOVED:
             self._move(time_sec, float(np.median(recent)))
+
+    def _note_fit(self, time_sec: float, noise: complex) -> None:
+        """How much of the tone as held would have been best against this reading of the noise."""
+        held = float(np.median(self._loudness)) if self._loudness else self.heard_level
+        offset = float(np.median(self._offsets)) if self._offsets else 0.0  # 0 until learnt: it costs a few percent
+        self._fits.append(abs(noise) / held * math.cos(cmath.phase(noise) - offset - self._held(time_sec)))
 
     def _move(self, time_sec: float, away: float) -> None:
         """Take up the noise where it is now heard, and its pitch if enough has been heard to tell."""
