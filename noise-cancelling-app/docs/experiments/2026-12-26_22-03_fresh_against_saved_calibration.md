@@ -8,6 +8,8 @@
 at the phone's spot. 150 Hz from the other MacBook at 60, Mac volume 55. Rehearsed first on the made-up desk.
 
 ## Results
+Runs `runs/live-ears/20261226-220346-473474` to `-221004-658395`, eight in turn, fresh then saved.
+
 Left ear, dB quieter, on against off.
 
 | Round | Fresh | Saved | Speaker test apart |
