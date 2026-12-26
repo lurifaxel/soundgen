@@ -5,6 +5,8 @@ Some items below are from older LG_H870 phone-tone or phone-reference experiment
 
 ## Current Learnings
 
+- 2026-12-26: the phone's browser over Wi-Fi does the microphone's job (22.5 dB at 200 Hz, 16.9 dB at 100 Hz, one spot), though it records about 20 dB quieter than the native app: compare the phone only with itself, never with the Mac's microphone level.
+- 2026-12-26: at 100 Hz the Mac at volume 40 only about matches a room tone and the run fails; let the volume follow the measured reach (`first_run/loudness.py`).
 - 2026-12-25: a linear model of the measured paths with 15% error on each reading matches the up-close runs within 4 dB (fitted to them). From it: try the 100 Hz hum before more 400 Hz runs (it survives head movement), ideally with two speakers beside the head.
 - 2026-12-25, simulated, steady tones: two speakers beside the head add 2 to 5 dB over the Mac's and need no code; microphones worn at the ears add about 20 dB; a third or fourth speaker or microphones that stay put add little.
 - 2026-12-25, simulated: a fan's rush needs a microphone by the noise whose lead exceeds the whole delay. About 3 ms electronics, 2 m of lead and speakers near the head give 22 dB (15 after a 2 cm move); with the Mac's own microphone at most 5 dB, with its speakers at most 11.
