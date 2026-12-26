@@ -1,0 +1,41 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hum hunter</title>
+<style>
+  body { font: 18px system-ui, sans-serif; margin: 16px; max-width: 32em; }
+  button, input { font: inherit; box-sizing: border-box; border-radius: 12px; padding: 14px; }
+  button { font-weight: bold; border: 0; background: #1f5fbf; color: #fff; width: 100%;
+           -webkit-tap-highlight-color: transparent; }
+  button:active:enabled { filter: brightness(.75); }
+  button:disabled { background: #999; }
+  input { border: 1px solid #999; width: 100%; margin-bottom: 8px; }
+  h1 { font-size: 24px; margin: 0 0 12px; }
+  #verdict { padding: 14px; border-radius: 12px; background: #eee; font-weight: bold; }
+  #verdict.clearly { background: #c8e6c9; } #verdict.partly { background: #ffe9a8; }
+  .tone { margin: 12px 0; } .tone b { font-size: 22px; } .tone small { color: #666; }
+  .track { position: relative; height: 22px; background: #eee; border-radius: 6px; overflow: hidden; }
+  .fill { height: 100%; background: #1f5fbf; transition: width .3s; }
+  .best { position: absolute; top: 0; width: 3px; height: 100%; background: #d32f2f; }
+  .tone.out .fill { background: #999; }
+  #recording { position: sticky; top: 0; background: #b00; color: #fff; padding: 12px; border-radius: 12px; }
+  #recording:empty, #said:empty, #problem:empty { display: none; }
+  #problem { color: #b00; font-weight: bold; }
+  li { margin: 4px 0; } .note { color: #666; font-size: 15px; }
+</style>
+<h1>Hum hunter</h1>
+<div id="recording"></div>
+<p id="problem"></p>
+<button id="start">Start listening</button>
+<div id="live" hidden>
+  <p id="verdict">Listening… hold still for a few seconds.</p>
+  <div id="tones"></div>
+  <p class="note">Walk towards a hum: its bar grows. The red line is the loudest it has been.
+    Hold still for 8 seconds for the verdict. <a href="#" id="reset">Reset red lines</a></p>
+  <input id="name" placeholder="Name this spot, e.g. fridge" maxlength="40">
+  <button id="save">Save spot (records 10 s)</button>
+  <p id="said"></p>
+  <ul id="spots"></ul>
+</div>
+<p class="note" id="processing"></p>
+<script type="module" src="hunt.js"></script>

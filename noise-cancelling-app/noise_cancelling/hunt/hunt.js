@@ -1,0 +1,117 @@
+// The phone half of the hum hunter: sends what the microphone hears to the Mac and shows what the Mac makes of it.
+
+const RAW = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, voiceIsolation: false, channelCount: 1 };
+const BAR = { from: -100, to: -20 }; // dB of full scale
+const SAME_HZ = 3;
+
+const $ = (id) => document.getElementById(id);
+const flow = { clock: "", rate: 48000, pending: [], length: 0, next: 0, sending: false };
+let best = []; // the loudest each pitch has been
+
+async function send() {
+  if (flow.sending || flow.length < flow.rate / 3) return;
+  const block = new Float32Array(flow.length);
+  let at = 0;
+  for (const part of flow.pending) {
+    block.set(part, at);
+    at += part.length;
+  }
+  const address = `/audio?clock=${flow.clock}&rate=${flow.rate}&start=${flow.next}`;
+  Object.assign(flow, { pending: [], length: 0, next: flow.next + block.length, sending: true });
+  await ask(address, block);
+  flow.sending = false;
+}
+
+async function ask(address, body) {
+  try {
+    const response = await fetch(address, { method: "POST", body });
+    if (!response.ok) throw new Error(response.status === 403 ? "Scan the Mac's code again." : response.statusText);
+    show(await response.json());
+    $("problem").textContent = "";
+  } catch (error) {
+    $("problem").textContent = `No answer from the Mac. ${error.message}`;
+  }
+}
+
+const element = (tag, words = "", kind = "") => Object.assign(document.createElement(tag), { textContent: words, className: kind });
+const along = (db) => `${Math.max(0, Math.min(100, (100 * (db - BAR.from)) / (BAR.to - BAR.from)))}%`;
+
+function bar(tone) {
+  let peak = best.find((b) => Math.abs(b.hz - tone.hz) < SAME_HZ);
+  if (!peak) best.push((peak = { hz: tone.hz, db: tone.db }));
+  peak.db = Math.max(peak.db, tone.db);
+  const row = element("div", "", tone.reachable ? "tone" : "tone out");
+  const title = element("div");
+  title.append(element("b", `${Math.round(tone.hz)} Hz `), element("small", `${Math.round(tone.db)} dB${tone.reachable ? "" : " · outside what we can cancel"}`));
+  const track = element("div", "", "track");
+  const fill = element("div", "", "fill");
+  const mark = element("div", "", "best");
+  fill.style.width = along(tone.db);
+  mark.style.left = along(peak.db);
+  track.append(fill, mark);
+  row.append(title, track);
+  return row;
+}
+
+function show(state) {
+  $("verdict").textContent = state.verdict.words;
+  $("verdict").className = state.verdict.level;
+  $("tones").replaceChildren(...(state.tones.length ? state.tones.map(bar) : [element("p", "No hum heard right now.")]));
+  const recording = state.recording;
+  $("recording").textContent = recording ? `● Recording “${recording.name}”, ${recording.left} s left. Hold still and stay quiet.` : "";
+  $("save").disabled = !!recording;
+  $("said").textContent = state.said;
+  const words = { clearly: "clearly quieter", partly: "partly", no: "no", waiting: "?" };
+  $("spots").replaceChildren(...state.spots.map((s) => element("li", `${s.name}: ${words[s.level]} (${s.quieter_db} dB)`)));
+}
+
+async function open() {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: RAW });
+  const settings = stream.getAudioTracks()[0].getSettings();
+  const context = new AudioContext();
+  await context.audioWorklet.addModule("mic-worklet.js");
+  const tap = new AudioWorkletNode(context, "tap");
+  // A new clock id tells the Mac that the sound before and after do not join.
+  const restart = () => Object.assign(flow, { clock: `hunt-${Date.now()}`, rate: context.sampleRate, pending: [], length: 0, next: 0 });
+  restart();
+  context.onstatechange = () => context.state === "running" || restart();
+  tap.port.onmessage = (event) => {
+    flow.pending.push(event.data);
+    flow.length += event.data.length;
+    if (flow.length > flow.rate * 5) restart(); // the Mac has been away: start afresh
+    void send();
+  };
+  context.createMediaStreamSource(stream).connect(tap);
+  tap.connect(context.destination); // silent: the worklet writes nothing, but it must be pulled
+  await context.resume();
+  const on = ["echoCancellation", "noiseSuppression", "autoGainControl", "voiceIsolation"].filter((name) => settings[name]);
+  if (on.length) $("problem").textContent = `The phone still has ${on.join(", ")} on: the levels can't be trusted.`;
+  $("processing").textContent = on.length ? "" : "The phone's noise reduction and level control are off, as far as the browser says.";
+  await stayAwake();
+  document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && context.resume().then(stayAwake));
+}
+
+async function stayAwake() {
+  try {
+    await navigator.wakeLock.request("screen");
+  } catch {
+    $("problem").textContent = "Keep your screen on.";
+  }
+}
+
+$("start").addEventListener("click", async () => {
+  $("start").disabled = true;
+  try {
+    await open();
+    $("start").hidden = true;
+    $("live").hidden = false;
+  } catch (error) {
+    $("problem").textContent = `The microphone didn't start. Allow it and try again. (${error.message || error})`;
+    $("start").disabled = false;
+  }
+});
+$("save").addEventListener("click", () => ask("/save", JSON.stringify({ name: $("name").value })));
+$("reset").addEventListener("click", (event) => {
+  event.preventDefault();
+  best = [];
+});
