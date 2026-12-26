@@ -223,6 +223,9 @@ These are rough, device-specific `tone_mag_delta_db` ballparks for the LG_H870 s
 
 - A hum gets clearly quieter to a listener only if its steady tones are most of the sound: 3 dB(A) needs about 55% (`hum_check.py` prints it). Fans and most fridges do not. (Simulated, 2026-12-25.)
 
+- A recording's main "tone" can be several tones a fraction of a hertz apart (the fridge: 195.15, 195.41,
+  195.56 Hz). Live mode then gains nothing. Check the spectrum before choosing a test hum. (Measured, 2026-12-26.)
+
 ## When to Add More
 
 - Add a new bullet when the finding is repeatable or changes a default assumption.
