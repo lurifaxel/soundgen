@@ -430,3 +430,7 @@ class LiveEars:
             except Spoiled:
                 self.check_due = True  # done again once the stall is mended
                 raise
+            except (RuntimeError, OSError) as problem:  # cancelling at the ears goes on without the phone
+                self.say(f"no check, as the phone stopped sending ({problem}). Open its page, tap Start and type c.")
+                self.note("no phone", why=str(problem))
+                return

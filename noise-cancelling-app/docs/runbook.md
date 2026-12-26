@@ -116,6 +116,9 @@ the phone and says how far its microphone is from each ear, also after each hold
 once to get the marker. Its size on screen and the microphone's place are guesses (`see/phone_marker.py`): check the
 distance against a ruler before trusting it.
 
+If the phone stops sending, live mode silences the anti-tone, says so and goes on when the phone is back. Starting
+`web_phone.py` a second time leaves the running one alone (`--restart` replaces it).
+
 To see how long the quiet holds with nobody there, leave the phone where it is:
 `python scripts/live_cancel.py --ears --unattended 180 --volume 55`. It measures at that spot after 10 s and 180 s, aims again and measures once more.
 

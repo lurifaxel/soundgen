@@ -157,8 +157,14 @@ async function open() {
   const unsaid = ["echoCancellation", "noiseSuppression", "autoGainControl"].filter((name) => !(name in settings));
   show("processing", (on.length ? `still on: ${on.join(", ")}` : "off, as far as the browser says")
     + (unsaid.length ? ` (it does not say for ${unsaid.join(", ")})` : ""));
+  await stayAwake();
+  // The phone drops the lock whenever the page is left, so it is asked for again on the way back.
+  document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && stayAwake());
+}
+
+async function stayAwake() {
   try {
-    await navigator.wakeLock?.request("screen");
+    await navigator.wakeLock.request("screen");
   } catch {
     show("problem", "Keep the screen from turning off.");
   }
