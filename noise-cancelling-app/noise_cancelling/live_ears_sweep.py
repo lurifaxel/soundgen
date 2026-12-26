@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import numpy as np
 
-from noise_cancelling.ear_rig import SETTLE_SEC
 from noise_cancelling.ear_session import _probe
 from noise_cancelling.first_run.recording import Spoiled
 from noise_cancelling.live_ears_hands import AT_EAR_SEC, seen_at_ear, wait_for
@@ -18,12 +17,24 @@ from noise_cancelling.solve.ear_aim import TURNS
 from noise_cancelling.solve.ear_positions import MeasuredPosition
 from noise_cancelling.solve.sweep_fit import Swept, fit_sweep, head_offsets
 
-AT_EAR_CYCLES, MOVING_CYCLES = 1, 3  # of the test tones' seven windows: about 10 and 30 s an ear
+AT_EAR_CYCLES, MOVING_CYCLES = 1, 2  # of the test tones' seven windows: about 8 and 16 s an ear
+# Shorter than a hold's: the fit has many readings, and a recording of 2026-12-26 solved well from 0.3 s of settling.
+SWEEP_SETTLE_SEC, SWEEP_APART_SEC = 0.3, 0.6  # after the switch, and `Rig.settle_sec`
 LEAST_SEEN = 14  # readings with the phone and the face in view, of which some at the ear
 FAR_M = 0.1  # the camera is a few centimetres off; further than this the phone was not at the ear
 
 
 def sweep_ears(session) -> list[MeasuredPosition]:
+    rig = getattr(session.rig, "rig", session.rig)  # the one that reads, also under the recording one
+    before = getattr(rig, "settle_sec", None)
+    rig.settle_sec = SWEEP_APART_SEC
+    try:
+        return _sweep_ears(session)
+    finally:
+        rig.settle_sec = before
+
+
+def _sweep_ears(session) -> list[MeasuredPosition]:
     sweeps = []
     for name in ("LEFT", "RIGHT"):
         while True:
@@ -73,7 +84,7 @@ def _reading(session, side: int, turn: tuple) -> tuple | None:
     """One window of the test tones: when, what both microphones heard, and where the phone was."""
     command = _probe(session.args, turn, len(session.references))
     session.rig.play(command)
-    session.rig.sleep(SETTLE_SEC)
+    session.rig.sleep(SWEEP_SETTLE_SEC)
     heard, at, seconds = session.rig.phone_tones()
     place = session.head.phone_from_ear(side)
     mac = session.rig.mac_tones(seconds)[0]

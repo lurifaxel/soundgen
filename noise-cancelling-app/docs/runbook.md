@@ -103,7 +103,7 @@ python scripts/live_cancel.py --ears --volume 55
 It starts at your ears. Keys need no Enter, space switches the anti-tone off and on, and `p` moves the quiet to the
 phone. With the camera nothing is pressed while measuring, and the Mac says what comes next: bring the phone to your
 left ear, screen towards the camera, move it about when told (up to 15 cm, forward and back, a little up and down),
-the same at the right ear, then put it down. Keep your head still while you do. About a minute and a half. Never yet
+the same at the right ear, then put it down. Keep your head still while you do. About a minute. Never yet
 run on the Mac in this form.
 
 `--holds` measures by holding the phone at each ear at five head positions instead (ten holds, a few minutes);

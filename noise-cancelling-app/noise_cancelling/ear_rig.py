@@ -30,6 +30,7 @@ class Rig:
         self.phone = phone
         self.frequencies: list[float] = []
         self.phone_clock = ""
+        self.settle_sec = SETTLE_SEC  # how much later a phone reading must start than the latest one had
         self._slips_before = 0
         self._volume: int | None = None  # as `watch` found it
         self._volume_checked = 0.0
@@ -107,7 +108,7 @@ class Rig:
         """The tones at the phone from a window that started after now: phasors, time, length."""
         self.phone.listen_for(self.frequencies)
         first = wait_for_reading(self.phone, self.frequencies)[1]
-        bank, _ = wait_for_reading(self.phone, self.frequencies, first + SETTLE_SEC)
+        bank, _ = wait_for_reading(self.phone, self.frequencies, first + self.settle_sec)
         readings, _, _ = bank_measurements(bank, len(self.frequencies))
         if self.phone_clock and readings[0].clock_id != self.phone_clock:
             raise RuntimeError("the phone microphone restarted: run again")
