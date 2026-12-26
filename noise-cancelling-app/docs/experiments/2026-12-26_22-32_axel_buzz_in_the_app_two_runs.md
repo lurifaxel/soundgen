@@ -33,5 +33,29 @@ Built-in readings, no `c` check. One reading every 1 to 2 s, so a shorter dropou
 ## Decision
 `keep`
 
+## Comparing the takes (added 23:15 UTC)
+- **Both runs measured with the same code** (`live_ears_raw.py`, `raw_hold.py` unchanged from 939ff34 to e25c5ae),
+  so the better reduction is not from new measuring code.
+- 223238, left ear: 42% unexplained at 300 and 450 Hz was short bursts of other noise. Leaving out the blocks with
+  twice the usual sound besides the tones gives 5% and 4%. The same code leaves older clean takes unchanged.
+- 223238, right ear, 450 Hz: the retry's reading fitted well (2%) and agreed with the first one, yet the check
+  read 0 dB. Why is **not known**; the check's readings were not saved. They are now (`tone check` in the log), and
+  a tone that fails is read twice.
+
+## Head and phone movement (simulated, made-up rooms)
+Throwaway scripts, 80-120 rooms; one ear aimed within a take, both between the ears.
+
+| 450 Hz, left ear median | 0 | 1 cm | 2.6 cm | 5 cm |
+| --- | --- | --- | --- | --- |
+| Head moved between the two ears, left ear | 14.0 dB | 12.3 | 9.9 | 8.1 |
+| Same, speaker paths corrected by camera | 13.8 dB | 12.1 | 9.9 | 7.7 |
+
+- **Correcting by camera gains nothing** here either: the noise's path changes too.
+- Phone moving within a take, scored at its middle position: jumping 1 cm halfway costs about 3 dB against still,
+  3 cm about 11 dB, a steady drift of 3 cm about 3 dB. These are from an idealised 36 dB, and the misfit does not
+  show it (2-5%).
+- **Limit for the window:** phone still within 1 cm while it records, and within 2 cm of the ear.
+
 ## Next Step
-See why 450 Hz read nothing at the right ear the first time.
+One listen with the burst removal and the check read twice; read `tone check` if a tone is left out.
+
