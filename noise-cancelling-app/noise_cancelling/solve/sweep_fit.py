@@ -21,6 +21,7 @@ from noise_cancelling.solve.ear_aim import EarResponse
 SLOPE_PER_M = 3.0  # how fast a level can plausibly change, as a share of itself: holds slopes down
 CLOCK_RAD_S = 0.3  # how fast the phone's clock can turn against the Mac's at these tones
 # The head positions the fit is read at: either side, towards the screen, and further back, as one leans.
+ENOUGH_M, ENOUGH_MISFIT, ENOUGH_CHANGE = (0.06, 0.1), 0.2, 0.12  # sideways and forward, unexplained, changed
 PLACES_M = ((0, 0, 0), (-0.15, 0, 0), (0.15, 0, 0), (0, -0.15, 0), (0, 0.12, 0))
 
 
@@ -81,6 +82,25 @@ def _fit_tone(swept: Swept, tone: int) -> tuple[np.ndarray, float]:
     solved, errors = solve(float(rate), hold)
     added = np.linalg.norm(swept.commands[:, tone] @ solved[[4, 8]]) / np.sqrt(len(heard))
     return solved, float(np.linalg.norm(errors) / np.sqrt(len(heard)) / max(added, 1e-12))
+
+
+def good_enough(swept: Swept, earlier: Swept) -> bool:
+    """Whether the sweep can stop: it went far enough, fits, and the latest readings changed little.
+
+    `earlier` is the same sweep without its latest readings.
+    """
+    moved = swept.places[swept.at_ear:]
+    if np.any(np.ptp(moved, axis=0)[:2] < ENOUGH_M):
+        return False
+    for offset in head_offsets([swept]):
+        for now, before in zip(fit_sweep(swept, offset), fit_sweep(earlier, offset), strict=True):
+            old, new = (np.concatenate([[one.noise], one.paths]) for one in (before, now))
+            # The phone's clock can put a common turn on all of it, which the aim does not mind.
+            turn = np.vdot(old, new)
+            change = np.linalg.norm(new - old * turn / max(abs(turn), 1e-24)) / max(np.linalg.norm(new), 1e-24)
+            if now.misfit > ENOUGH_MISFIT or change > ENOUGH_CHANGE:
+                return False
+    return True
 
 
 def head_offsets(sweeps: list[Swept]) -> list[np.ndarray]:
