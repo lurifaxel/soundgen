@@ -89,6 +89,17 @@ Enter switches cancelling off and on, q and Enter stops. A page shows the level 
 speakers are at their limit, turn the noise down or add `--volume 55`. The quiet spot is at the phone, so keep
 it close to the ear: a low tone such as 100 Hz forgives much more distance than 400 Hz.
 
+## Play the noise from another computer
+
+On the other computer, with its speaker picked as the sound output:
+
+```bash
+python3 scripts/noise_player.py
+```
+
+A page plays the recorded hums in [sounds/](../sounds/README.md) or a steady tone, on a loop with no gap.
+Nothing to install. On the Mac that cancels, run live mode without `--source-wav`.
+
 ## The same run in a window
 
 ```bash
