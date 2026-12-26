@@ -256,3 +256,16 @@ def test_switching_off_and_on_many_times_brings_the_anti_tone_back_in_phase(kind
         wrong = follower.commands(t) / (aim_ * noise_at(t))
         assert not follower.lost
         assert np.max(np.abs(np.angle(wrong))) < 0.2 and abs(follower.drift) < 0.1
+
+
+def test_the_camera_says_how_far_the_phone_is_from_the_ear() -> None:
+    room = Room([], camera=False)
+    room.session.head = type("Seen", (), {"phone_ever_seen": True,
+                                          "phone_to_ear": lambda self, side: (0.04, 0.2)[side]})()
+    room.session.read = lambda: ""
+    said: list[str] = []
+    room.session.say = said.append
+    room.session.ask("Hold the phone at your LEFT ear, microphone by the ear, and press Enter.")
+    room.session.ask("Hold the phone at your RIGHT ear again and press Enter.")
+    assert any("4 cm from your left ear" in words and "far" not in words for words in said), said
+    assert any("20 cm from your right ear. That is far" in words for words in said), said
