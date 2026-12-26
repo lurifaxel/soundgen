@@ -363,8 +363,7 @@ class LiveEars:
         self.need_phone()
         if self.sweep or self.take_raw:
             positions = sweep_ears(self) if self.sweep else quick_ears(self)
-            wait_for(self, "Put the phone down and sit as before: cancelling starts by itself.",
-                     "Done. Put the phone down.", put_down(self.head), AWAY_SEC, ASKED)
+            self.phone_down()
             self._measured(positions)
             return
         positions = hold_ears(self)
@@ -374,6 +373,10 @@ class LiveEars:
     def sit_sec(self) -> float:
         """How long to give the person to settle before the speaker test."""
         return SIT_SEC
+
+    def phone_down(self) -> None:
+        wait_for(self, "Put the phone down and sit as before: cancelling starts by itself.",
+                 "Done. Put the phone down.", put_down(self.head), AWAY_SEC, ASKED)
 
     def need_phone(self) -> None:
         """Called before the ears are measured with the phone. `user_mode/session.py` waits for it here."""

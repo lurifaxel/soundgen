@@ -140,6 +140,7 @@ def _camera(log: SessionLog, lid_deg: float):
     try:
         return WatchApart(log.folder / "camera", lid_deg=lid_deg, every_sec=CAMERA_EVERY_SEC)
     except (RuntimeError, OSError) as problem:
+        log.event("no_camera", why=str(problem))
         print(f"warning: no camera, so the aim will not follow your head: {problem}. "
               "For the camera: pip install -r requirements-camera.txt", flush=True)
         return None

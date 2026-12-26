@@ -63,6 +63,11 @@ def _same_pitch(saved: dict, frequency: float) -> bool:
     return abs(saved["frequencies"][0] - frequency) <= SAME_PITCH_HZ
 
 
+def has_saved(path: Path | None, frequency: float) -> bool:
+    """Whether there is a measurement for a noise of this pitch, which may still turn out not to fit."""
+    return bool(path) and any(_same_pitch(one, frequency) for one in _kept(path))
+
+
 def reuse(session) -> list[MeasuredPosition] | None:
     """The saved measurement as it applies now, or None where the ears have to be measured.
 

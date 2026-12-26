@@ -15,18 +15,48 @@ from collections.abc import Callable
 from noise_cancelling.paths import APP_ROOT
 from noise_cancelling.user_mode.phone_page import start_server
 from noise_cancelling.user_mode.run import SCREEN_LINE
-from noise_cancelling.window.app import BACKGROUND, BLUE, FAINT, GREEN, INK, POLL_MS, Button
+from noise_cancelling.user_mode.session import SCREENS
+from noise_cancelling.window.app import BACKGROUND, BLUE, FAINT, GREEN, INK, POLL_MS
 from noise_cancelling.window.process import Run
 
-WIDTH, CODE_PX = 520, 300
+WIDTH, HEIGHT, CODE_PX = 560, 660, 300
 QUIET_MARGIN = 4  # white modules around the code, without which a camera may not find it
-FIRST = {"screen": "starting", "title": "Starting", "text": "One moment.", "buttons": []}
-ENDED = {"screen": "stopped", "title": "Quiet is off", "text": "It stopped unexpectedly.",
+FIRST = dict(zip(("title", "text", "buttons"), SCREENS["starting"], strict=True), screen="starting")
+ENDED = {"screen": "stopped", "title": "Quiet is off", "text": "Something stopped me.",
          "buttons": [("Try again", "again")]}
+MAIN_COLOURS = (BLUE, "#2a70d6", "#174a8c", "white")  # as it is, under the pointer, pressed, lettering
+OTHER_COLOURS = ("#e4e4e1", "#d6d6d2", "#c4c4bf", INK)
 
 
 def run_command(options: list[str]) -> list[str]:
     return [sys.executable, "-m", "noise_cancelling.user_mode.run", *options]
+
+
+class PushButton(tk.Label):
+    """A button that lights up under the pointer and darkens while held. macOS ignores `tk.Button`'s colours."""
+
+    def __init__(self, parent, text: str, press: Callable[[], object], colours: tuple, size: int) -> None:
+        self.rest, self.over, self.down, ink = colours
+        super().__init__(parent, text=text, bg=self.rest, fg=ink, font=("Helvetica", size, "bold"),
+                         width=24, pady=12, cursor="hand2")
+        self.press, self.inside, self.held = press, False, False
+        self.bind("<Enter>", lambda _: self._point(inside=True))
+        self.bind("<Leave>", lambda _: self._point(inside=False))
+        self.bind("<ButtonPress-1>", lambda _: self._hold(held=True))
+        self.bind("<ButtonRelease-1>", lambda _: self._hold(held=False))
+
+    def _point(self, *, inside: bool) -> None:
+        self.inside = inside
+        self._colour()
+
+    def _hold(self, *, held: bool) -> None:
+        pressed, self.held = self.held and not held and self.inside, held
+        self._colour()
+        if pressed:  # on release over the button, so that a press can be taken back
+            self.press()
+
+    def _colour(self) -> None:
+        self.config(bg=self.down if self.held and self.inside else self.over if self.inside else self.rest)
 
 
 class UserWindow(tk.Tk):
@@ -35,18 +65,21 @@ class UserWindow(tk.Tk):
                      APP_ROOT / "runs" / "user" / "phone_server.log")) -> None:
         super().__init__()
         self.title("Quiet")
-        self.configure(bg=BACKGROUND, padx=28, pady=24)
+        self.configure(bg=BACKGROUND, padx=20, pady=36)
+        self.geometry(f"{WIDTH}x{HEIGHT}")
+        self.resizable(False, False)
         self.options, self._start = options, start
+        self.log = APP_ROOT / "runs" / "user" / "app.log"
         self.run: Run | None = None
         self.screen: dict = FIRST
-        self.heading = tk.Label(self, bg=BACKGROUND, fg=INK, font=("Helvetica", 28, "bold"), wraplength=WIDTH)
+        self.heading = tk.Label(self, bg=BACKGROUND, fg=INK, font=("Helvetica", 28, "bold"), wraplength=WIDTH - 40)
         self.heading.pack()
-        self.words = tk.Label(self, bg=BACKGROUND, fg=INK, font=("Helvetica", 16), wraplength=WIDTH, pady=12)
+        self.words = tk.Label(self, bg=BACKGROUND, fg=INK, font=("Helvetica", 16), wraplength=WIDTH - 60, pady=16)
         self.words.pack()
         self.code = tk.Canvas(self, width=CODE_PX, height=CODE_PX, bg="white", highlightthickness=0)
         self.address = tk.Label(self, bg=BACKGROUND, fg=FAINT, font=("Helvetica", 12))
         self.buttons = tk.Frame(self, bg=BACKGROUND)
-        self.buttons.pack(pady=(8, 0))
+        self.buttons.pack(side="bottom")
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.bind("<space>", lambda _: self.press("t") if self._offers("t") else None)
         self.server = server()
@@ -65,6 +98,7 @@ class UserWindow(tk.Tk):
         ended = run.ended()  # before reading, so that nothing written last is missed
         for line in run.output():
             print(line, flush=True)  # for the terminal it was started from
+            self._keep(line)
             if line.startswith(SCREEN_LINE):
                 self.show(json.loads(line[len(SCREEN_LINE):]))
         run.overdue()
@@ -73,11 +107,19 @@ class UserWindow(tk.Tk):
         elif self.screen["screen"] != "stopped":
             self.show(ENDED)
 
+    def _keep(self, line: str) -> None:
+        """Everything the sound side and the camera say, to find out later why something did not work."""
+        self.log.parent.mkdir(parents=True, exist_ok=True)
+        with self.log.open("a", encoding="utf-8") as log:
+            log.write(line + "\n")
+
     def press(self, line: str) -> None:
         if line == "again":
             self.start()
-        else:
-            self.run.send(line)
+            return
+        self.run.send(line)
+        if line == "":  # measuring takes a few seconds: say the press was heard
+            self.show({**self.screen, "text": "Measuring. Hold it still.", "buttons": []})
 
     def _offers(self, line: str) -> bool:
         return any(one == line for _, one in self.screen.get("buttons", []))
@@ -90,8 +132,8 @@ class UserWindow(tk.Tk):
         for old in self.buttons.winfo_children():
             old.destroy()
         for i, (label, line) in enumerate(screen["buttons"]):
-            Button(self.buttons, label, lambda line=line: self.press(line), FAINT if i else BLUE,
-                   size=13 if i else 20).pack(pady=4)
+            PushButton(self.buttons, label, lambda line=line: self.press(line),
+                       OTHER_COLOURS if i else MAIN_COLOURS, 14 if i else 18).pack(pady=5, fill="x")
 
     def _draw_code(self, address: str) -> None:
         self.code.pack_forget()
@@ -109,9 +151,9 @@ class UserWindow(tk.Tk):
                 if dark:
                     left, top = edge + x * side, edge + y * side
                     self.code.create_rectangle(left, top, left + side, top + side, fill="black", outline="")
-        self.code.pack(before=self.buttons)
+        self.code.pack()
         self.address.config(text=address)
-        self.address.pack(before=self.buttons, pady=(6, 0))
+        self.address.pack(pady=(8, 0))
 
     def close(self) -> None:
         """Switch the sound off before the window goes."""
