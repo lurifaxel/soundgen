@@ -134,7 +134,7 @@ def test_the_command_runs_unattended_on_a_fake_desk(tmp_path, monkeypatch) -> No
 
     [report] = (tmp_path / "runs" / "live-ears").glob("*/report.json")
     checks = [e for e in json.loads(report.read_text())["history"] if e["kind"] == "check"]
-    assert len(checks) == 4 and min(e["reduction_db"] for e in checks) > 6.0, checks
+    assert len(checks) == 3 and min(e["reduction_db"] for e in checks) > 6.0, checks
     assert {e["aim"] for e in checks} == {"l"}, checks
 
 
@@ -182,3 +182,34 @@ def test_a_stall_while_holding_or_cancelling_is_mended_and_it_goes_on() -> None:
     kinds = [e["kind"] for e in room.session.history]
     assert kinds.count("measured") == 1 and kinds.count("mended") == 2, kinds
     assert min(db for _, _, db in room.checks()) > 10.0, room.checks()
+
+
+class FadingRig(SimulatedRig):
+    """The made-up room, where the MacBook microphone comes to hear the noise differently."""
+
+    change = 1 + 0j
+
+    def mac_tones(self, seconds: float):
+        heard, at = super().mac_tones(seconds)
+        played = self.commands * np.exp(1j * self.drifts * self.now)[:, None]
+        own = np.array([self._paths[i][0, 1:] @ played[i] for i in range(len(heard))])
+        return own + (heard - own) * self.change, at
+
+
+def test_aiming_again_takes_back_a_fade() -> None:
+    room = Room(["e", "c", "c", "a", "c", "q"], camera=False)
+    room.rig = room.session.rig = FadingRig()
+    checked = []
+
+    def tell(words: str) -> None:
+        Room.tell(room, words)
+        if words.startswith("right ear:") and not checked:
+            checked.append(1)
+            room.rig.change = 0.75 * np.exp(0.4j)
+
+    room.session.say = tell
+    room.session.run()
+
+    fresh, faded, again = (min(db for _, _, db in room.checks()[i:i + 2]) for i in (0, 2, 4))
+    assert faded < 12.0 and fresh > faded + 6.0 and again > faded + 6.0, room.checks()
+    assert [e["used"] for e in room.session.history if e["kind"] == "realigned"] == [True]

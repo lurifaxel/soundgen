@@ -5,7 +5,8 @@ take turns often, no sound is recorded, the volume is asked for seldom and the c
 
 With `--unattended 180` nobody is needed: leave the phone where it is. It goes to "the ears" (that one spot,
 aimed as one ear: two ears in one place cannot be told apart, and aiming at both then goes badly), measures
-what is gained there after 10 s and again after the given time, and stops.
+what is gained there after 10 s and again after the given time, aims again from where the phone lies, measures
+once more, and stops. That shows the fade and whether aiming again takes it back.
 """
 
 from __future__ import annotations
@@ -38,7 +39,8 @@ class Unattended:
     def __init__(self, seconds: float, tell: Callable[[str], object] = print,
                  clock: Callable[[], float] = time.monotonic, first_sec: float = 10.0) -> None:
         self.say, self.clock = tell, clock
-        self.checks_at = [first_sec, max(seconds, first_sec)]
+        # When to do what, in seconds from when cancelling began.
+        self.due = [(first_sec, "c"), (max(seconds, first_sec), "c"), (0.0, "a"), (0.0, "c")]
         self.lines = ["l", "e"]
         self.since: float | None = None  # when cancelling at the ears began
 
@@ -56,13 +58,14 @@ class Unattended:
             return self.lines.pop(0)
         if self.since is None:
             return None
-        if not self.checks_at:
+        if not self.due:
             return "q"
-        if self.clock() - self.since < self.checks_at[0]:
+        if self.clock() - self.since < self.due[0][0]:
             return None
-        self.say(f"checking {self.clock() - self.since:.0f} s after cancelling began")
-        self.checks_at.pop(0)
-        return "c"
+        key = self.due.pop(0)[1]
+        what = "checking" if key == "c" else "aiming again"
+        self.say(f"{what} {self.clock() - self.since:.0f} s after cancelling began")
+        return key
 
 
 def run(args: Namespace) -> None:
@@ -96,7 +99,7 @@ def run(args: Namespace) -> None:
         typing = {}
         if args.unattended:
             nobody = Unattended(args.unattended)
-            typing = {"read": nobody.read, "tell": nobody.tell}
+            typing = {"read": nobody.read, "tell": nobody.tell, "check_sides": ("left",)}  # there is one spot
         rig = Rig(mac, phone)
         rig.volume_check_sec = VOLUME_EVERY_SEC
         session = LiveEars(RecordingRig(rig, log), phone, mac.player, args=settings,

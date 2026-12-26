@@ -10,6 +10,7 @@ Type a letter and Enter:
     e  quiet at your ears       p  quiet at the phone
     b  aim at both ears         l  left ear only      r  right ear only
     c  at the ears: measure what each ear gains, with the phone held there
+    a  aim again, when the quiet has faded: the phone at one ear for a few seconds
     m  measure the ears again   Enter  cancelling off and on    q  stop
 
 The sound is made and heard in Python, so other Python work in this process can make it stall. So the aim
@@ -30,10 +31,8 @@ from collections.abc import Callable
 import numpy as np
 
 from noise_cancelling import ear_session
-from noise_cancelling.ear_rig import STALLED
 from noise_cancelling.ear_session import (
     back_off_if_distorting,
-    check_ear,
     follow,
     hold_at,
     hush,
@@ -48,13 +47,14 @@ from noise_cancelling.first_run.recording import Spoiled
 from noise_cancelling.first_run.recover import _common_factor, _turned
 from noise_cancelling.first_run.session_log import encode
 from noise_cancelling.live import Live, live
+from noise_cancelling.live_ears_measure import check, realign
 from noise_cancelling.solve.ear_aim import aim
 from noise_cancelling.solve.ear_positions import HeadAim, MeasuredPosition, ears_at
 
 AIMS = {"b": ("both ears", (0, 1)), "l": ("the left ear only", (0,)), "r": ("the right ear only", (1,))}
 SIDES = ("LEFT", "RIGHT")
 GO_TO = {"q": "q", "p": "phone", "e": "ears"}
-HELP = "e ears, p phone, b both ears, l left, r right, c check, m measure again, Enter off and on, q stop"
+HELP = "e ears, p phone, b both, l left, r right, c check, a aim again, m measure again, Enter off and on, q stop"
 FOREVER_SEC = 8 * 3600.0
 MOST_STALLS, STALLS_WITHIN_SEC = 4, 120.0  # more than this, and the Mac is too busy to go on
 MOVED_M = 0.005  # the aim is worked out again once the head has moved this far
@@ -120,7 +120,8 @@ class _Pointer:
 class LiveEars:
     def __init__(self, rig, phone, player, *, args: Namespace | None = None, positions: int = 5, head=None,
                  max_tones: int = 5, read: Callable[[], str | None] = typed, tell: Callable[[str], object] = print,
-                 clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep) -> None:
+                 clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep,
+                 check_sides: tuple[str, ...] = ("left", "right")) -> None:
         self.rig, self.phone, self.player = rig, phone, player
         self.args = args or ear_session.parse_args([])
         self.args.max_tones = self.max_tones = max_tones
@@ -134,6 +135,7 @@ class LiveEars:
         self.history: list[dict] = []
         self.stalls: list[float] = []  # when each was mended
         self.check_due = False  # a check that a stall cut short
+        self.check_sides = check_sides  # which ears a check asks for
 
     def run(self) -> None:
         mode = "phone"
@@ -157,8 +159,8 @@ class LiveEars:
         """What a typed line asks for: where to go next, or "" to carry on."""
         if line in AIMS:
             self._aim_at(line, at)
-        elif line == "c" and at == "ears":
-            return "check"
+        elif line in ("c", "a") and at == "ears":
+            return "check" if line == "c" else "realign"
         elif line == "m":
             self.positions = []
             return "remeasure" if at == "ears" else "ears"
@@ -268,24 +270,29 @@ class LiveEars:
     # After a stall or a volume change
 
     def mend(self, problem: str, positions: list[MeasuredPosition]) -> list[MeasuredPosition] | None:
+        """After a stall or a volume change: count it, then `mend_speakers`. None if that is not enough."""
+        self._count_stall(problem)
+        self.note("mending", why=problem)
+        return self.mend_speakers(positions) or None
+
+    def mend_speakers(self, positions: list[MeasuredPosition]) -> list[MeasuredPosition]:
         """Play the speaker test again and turn what was measured by how the speakers now sound.
 
-        None if they sound too different for that. The phone is not needed.
+        Empty if they sound too different for that. The phone is not needed.
         """
         while True:
-            self._count_stall(problem)
             try:
-                self.rig.watch()
+                getattr(self.rig, "watch", lambda: None)()
                 self.rig.play(np.zeros((len(self.rig.frequencies), 2), dtype=complex))
                 fresh = learn_speakers(self.args, self.rig, len(self.rig.frequencies))
                 break
             except Spoiled as again:
-                problem = str(again)
+                self._count_stall(str(again))
         factors = [_common_factor(old.paths, new.paths) for old, new in zip(self.references, fresh, strict=True)]
-        self.note("mended", why=problem, factors=[f for f in factors if f is not None])
+        self.note("mended", factors=[f for f in factors if f is not None])
         if any(factor is None for factor in factors):
             self.say("The speakers now sound too different, so the ears are measured again.")
-            return None
+            return []
         self.references = fresh
         return [_turned(position, factors) for position in positions]
 
@@ -381,7 +388,7 @@ class LiveEars:
 
     def _follow(self, rig, followers: list) -> str:
         self.say(f"{NOW}at the ears, {AIMS[self.aimed][0]}")
-        self.say("Quiet at your ears. p moves it to the phone, b l r choose the ears, c checks, q stops.")
+        self.say("Quiet at your ears. p moves it to the phone, b l r choose the ears, c checks, a aims again, q stops.")
         guard = RunawayGuard(rig, self._steer())
         while True:
             try:
@@ -389,21 +396,18 @@ class LiveEars:
                 return "off"  # the followers gave up, which the guard has already said
             except _Leave as leave:
                 hush(rig, followers)
-                if leave.to == "remeasure":
-                    return "ears"
+                if leave.to == "realign":
+                    return realign(self, rig, followers)
                 if leave.to != "check":
-                    return leave.to
+                    return "ears" if leave.to == "remeasure" else leave.to
             self._check(rig, followers)
             self.say(f"{NOW}at the ears, {AIMS[self.aimed][0]}")
 
     def _check(self, rig, followers: list) -> None:
         self.rig.phone_clock = ""
-        for side in ("left", "right"):
-            result = check_ear(rig, followers, side, self.ask)
-            if result.get("lost") == ear_session.SLIPPED:
+        for side in self.check_sides:
+            try:
+                check(self, rig, followers, side)
+            except Spoiled:
                 self.check_due = True  # done again once the stall is mended
-                raise Spoiled(STALLED)
-            self.note("check", **result)
-            if "reduction_db" in result:
-                self.say(f"{side} ear measured {result['reduction_db']:.1f} dB quieter, aiming at "
-                         f"{AIMS[self.aimed][0]}")
+                raise

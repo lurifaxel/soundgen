@@ -42,7 +42,7 @@ def test_with_ears_it_offers_the_other_spot_and_one_ear():
     assert state.choices[0].line == "" and "press Enter" not in state.detail
     state.live_line("now: at the ears, the left ear only")
     assert state.title == "Quiet at the ears, the left ear only"
-    assert [c.line for c in state.choices] == ["", "p", "b", "l", "r", "c", "q"]
+    assert [c.line for c in state.choices] == ["", "p", "b", "l", "r", "c", "a", "q"]
 
 
 def test_the_speakers_level_counts_how_hard_each_speaker_plays():
