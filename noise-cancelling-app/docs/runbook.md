@@ -101,7 +101,8 @@ On the other computer, with its speaker picked as the sound output:
 python3 scripts/noise_player.py
 ```
 
-A page plays the recorded hums in [sounds/](../sounds/README.md) or a steady tone, on a loop with no gap.
+A page plays the recorded hums in [sounds/](../sounds/README.md) or a steady tone with no gap.
+A hum is spliced from its original into ten minutes that never repeat exactly (untick the box for the plain loop).
 Nothing to install. On the Mac that cancels, run live mode without `--source-wav`.
 
 ## The same run in a window

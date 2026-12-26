@@ -101,8 +101,11 @@ def answer(path: str) -> tuple[str, bytes] | None:
         return "text/html; charset=utf-8", PAGE.read_bytes()
     if path == "/sounds":
         return "application/json", json.dumps(list(recordings)).encode()
-    file = recordings.get(path.removeprefix("/sounds/"))
-    return ("audio/wav", file.read_bytes()) if file else None
+    originals = {file.name: file for file in (SOUNDS / "originals").glob("*.mp3")}
+    if file := recordings.get(path.removeprefix("/sounds/")):
+        return "audio/wav", file.read_bytes()
+    file = originals.get(path.removeprefix("/sounds/originals/"))
+    return ("audio/mpeg", file.read_bytes()) if file else None
 
 
 class Handler(BaseHTTPRequestHandler):
