@@ -109,7 +109,8 @@ to go louder. 40 is a cautious guess, not a measured value.
 ## Without the cable
 
 The phone's browser can be the microphone, over the same Wi-Fi as the Mac. Nothing to install on the phone.
-New, and not yet tried on a real phone. USB stays the default.
+Tried on an Android phone with Firefox: at one spot it did as well as USB
+([what is known](experiments/2026-12-26_10-35_current_understanding_wifi_and_100hz.md)).
 
 ```bash
 pip install -r requirements.txt
