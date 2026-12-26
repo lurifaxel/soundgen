@@ -58,9 +58,10 @@ Both from the noise measured at each ear:
    left over are about as loud as the hum was, until the app notices (two readings).
 
 It costs at most 0.3 dB. A first version, which added the speakers up without regard to phase and held the sum to
-the noise, cost up to 9 dB with the extra speaker. After a shift, the loudest an ear gets in 99 rooms of 100 is
-within 2.5 dB of what the hum alone reaches over the same places. Rare rooms are far worse (up to 10 dB over that
-comparison's 99th percentile), where the measured spot was nearly silent for the hum. This limit is in the
+the noise, cost up to 10 dB with the extra speaker. After a shift, the loudest an ear gets in 99 rooms of 100 is
+within 2.5 dB of what the hum alone reaches over the same places. The single
+worst room reached 28 dB over the measured level, most likely because the hum nearly vanished at the measured
+spot (not checked). This limit is in the
 simulation only, not in the app.
 
 ## Limits
