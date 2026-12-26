@@ -11,7 +11,7 @@ from noise_cancelling.first_run.loudness import louder
 from noise_cancelling.listen.readings import bank_measurements
 from noise_cancelling.listen.tones import find_tones
 from noise_cancelling.phone.client import Phone
-from noise_cancelling.play.mac_audio import SAMPLE_RATE, MacAudio
+from noise_cancelling.play.mac_audio import SAMPLE_RATE, START_SEC, MacAudio
 from noise_cancelling.solve.calibrate import wait_for_reading
 from noise_cancelling.testbed.mac_audio import (
     ensure_macos_output_volume,
@@ -36,6 +36,7 @@ class Rig:
         self._volume: int | None = None  # as `watch` found it
         self._volume_checked = 0.0
         self.volume_check_sec = VOLUME_CHECK_SEC
+        self.listen_ahead = False  # nothing has been played yet, so the first listening may use what was heard
         self.may_turn_up = False  # only where the user gave no volume limit of their own
         self.volume_set: int | None = None  # what `turn_up` last chose
 
@@ -78,7 +79,12 @@ class Rig:
     def find_tones(self, listen_sec: float, max_tones: int) -> list[float]:
         """The strongest steady tones the MacBook hears. Everything after works on these."""
         self._slips_before = self.mac.slips
-        time.sleep(listen_sec)
+        wait = listen_sec
+        if self.listen_ahead:  # once: later the latest sound may hold our own
+            self.listen_ahead = False
+            early = self.mac.heard_samples / SAMPLE_RATE - START_SEC
+            wait = max(0.0, listen_sec - max(0.0, early))
+        time.sleep(wait)
         found = find_tones(self.mac.recent(listen_sec)[0], SAMPLE_RATE, max_tones=max_tones,
                            max_below_strongest_db=self.tone_floor_db)
         if not found:

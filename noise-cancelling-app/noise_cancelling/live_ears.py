@@ -353,7 +353,7 @@ class LiveEars:
         self.say("the MacBook hears " + ", ".join(f"{f:.1f} Hz" for f in frequencies))
         self.say("Sit as you will sit and keep still: the speakers play two short sets of test tones.")
         self.voice("Sit still. Test tones.")
-        self.sleep(SIT_SEC)
+        self.sleep(self.sit_sec())
         self.references = self._test_speakers()
         if self.head:
             self.head.restart()
@@ -370,6 +370,10 @@ class LiveEars:
         positions = hold_ears(self)
         self.ask("Put the phone down, sit as before and press Enter to start cancelling.")
         self._measured(positions)
+
+    def sit_sec(self) -> float:
+        """How long to give the person to settle before the speaker test."""
+        return SIT_SEC
 
     def need_phone(self) -> None:
         """Called before the ears are measured with the phone. `user_mode/session.py` waits for it here."""

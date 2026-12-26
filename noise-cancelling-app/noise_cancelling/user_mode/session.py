@@ -79,7 +79,8 @@ class QuietSession(LiveEars):
         if words.startswith(ASKED):
             self._asked(words)
         elif words.endswith("so they are measured again."):
-            self.changed = "Something has changed since last time, so your ears are measured again."
+            self.changed = ("This hum is new, so your ears are measured for it." if "another pitch" in words else
+                            "Something has changed since last time, so your ears are measured again.")
         elif words.startswith("Sit as you will sit"):
             self.put("testing")
         elif words.startswith(NOW + "at the ears"):
@@ -96,11 +97,14 @@ class QuietSession(LiveEars):
             self.retries += 1
             self.put(again[1], text="Once more. Hold still.")
         elif words.startswith("still waiting"):
-            title, text, _ = SCREENS.get(self.screen, SCREENS["putdown"])
-            self.show({"screen": self.screen, "title": title, "buttons": [READY],
-                       "text": f"{text}\nThe camera can't see the phone, so press the button when you are."})
+            self._offer_button()
         else:
             self._failed(words)
+
+    def _offer_button(self) -> None:
+        title, text, _ = SCREENS.get(self.screen, SCREENS["putdown"])
+        self.show({"screen": self.screen, "title": title, "buttons": [READY],
+                   "text": f"{text}\nThe camera can't see the phone, so press the button when you are."})
 
     def _asked(self, words: str) -> None:
         ear = re.search(r"at your (LEFT|RIGHT) ear", words)
@@ -133,6 +137,10 @@ class QuietSession(LiveEars):
         to = super().off()
         self.turned_off = False
         return to
+
+    def sit_sec(self) -> float:
+        """No pause on a start that expects to use what is saved: nothing is asked of the person then."""
+        return 0.0 if self.use_saved and self.store and self.store.is_file() else super().sit_sec()
 
     def need_phone(self) -> None:
         if not self.phone_ready():
