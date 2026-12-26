@@ -5,7 +5,7 @@ import time
 from datetime import UTC, datetime
 from itertools import groupby
 
-from noise_cancelling.window.process import Run
+from noise_cancelling.window.process import Run, run_options
 from noise_cancelling.window.start import web_phone_problem
 from noise_cancelling.window.state import State
 
@@ -85,3 +85,9 @@ def test_the_wifi_phone_is_used_only_when_its_server_runs_and_its_page_sends():
     assert web_phone_problem(web) == ""
     for status in ({}, {**sending, "updated_utc": "2020-01-01T00:00:00+00:00"}):
         assert "not sending" in web_phone_problem({**web, "phone_client_status": status})
+
+
+def test_the_camera_is_on_with_ears_or_several_positions():
+    assert run_options([]) == ["--no-camera", "--max-tones", "1"]
+    assert run_options(["--ears"]) == ["--max-tones", "1", "--debug"]
+    assert run_options(["--positions", "5"]) == ["--max-tones", "1", "--debug", "--positions", "5"]
