@@ -17,7 +17,7 @@ test's own scatter. These runs logged only `apart`, so which it was cannot be to
 ## Changed
 
 - The limit is 0.07, not 0.05. A 20 cm slide gave 0.084, and for the ears a 20 cm head movement in simulation at
-  150 Hz still left a median 7.6 dB (`2026-12-26_21-05` head movement note). So a smaller change at the Mac is
+  150 Hz still left a median 7.6 dB (`2026-12-26_21-20_how_far_the_head_can_move`). So a smaller change at the Mac is
   cheaper to live with than a phone round, and the screen offers "Measure again". This is an argument, not a
   measurement: no run has checked at the ears what a 0.07 start sounds like.
 - `saved fits` and `speakers differ` now log `sides`: each speaker's size and turn against the common factor. The
