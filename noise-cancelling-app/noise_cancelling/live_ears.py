@@ -16,6 +16,9 @@ With `--unattended 180` nobody is needed: leave the phone where it is. It goes t
 measures what is gained there after 10 s and again after the given time, and stops. That shows how long the
 quiet holds with only the MacBook microphone following.
 
+A stall of the Mac's sound, or a changed volume, does not end it: the anti-tones go silent, the speakers
+play their short test again, and it goes on (as `first_run/recover.py` does for the guided run).
+
 The calibration and the following are those of the guided run (`ear_session.py`, `solve/ear_follow.py`).
 """
 
@@ -29,7 +32,7 @@ from datetime import UTC, datetime
 import numpy as np
 
 from noise_cancelling import ear_session
-from noise_cancelling.ear_rig import Rig
+from noise_cancelling.ear_rig import STALLED, Rig
 from noise_cancelling.ear_session import (
     back_off_if_distorting,
     check_ear,
@@ -44,6 +47,7 @@ from noise_cancelling.first_run.checks import Runaway, RunawayGuard
 from noise_cancelling.first_run.guide import PLACES
 from noise_cancelling.first_run.listen import Faded, typed
 from noise_cancelling.first_run.recording import RecordingMacAudio, RecordingRig, Spoiled
+from noise_cancelling.first_run.recover import _common_factor, _turned
 from noise_cancelling.first_run.session_log import SessionLog, encode
 from noise_cancelling.live import Live, live
 from noise_cancelling.paths import APP_ROOT
@@ -58,8 +62,14 @@ SIDES = ("LEFT", "RIGHT")
 GO_TO = {"q": "q", "p": "phone", "e": "ears"}
 HELP = "e ears, p phone, b both ears, l left, r right, c check, m measure again, Enter off and on, q stop"
 FOREVER_SEC = 8 * 3600.0
+MOST_STALLS, STALLS_WITHIN_SEC = 4, 120.0  # more than this, and the Mac is too busy to go on
+CAMERA_EVERY_SEC = 1 / 12  # faces looked for this often at most: a busy Mac stalls its sound
 # Lines the app's window reads (`window/state.py`).
 NOW, ASKED = "now: ", "asked: "
+
+
+class _Remeasure(Exception):
+    """The speakers sound too different for the short test to make up for."""
 
 
 class _Leave(Exception):
@@ -85,6 +95,8 @@ class LiveEars:
         self.positions: list[MeasuredPosition] = []  # where the ears were measured; empty until they are
         self.last = "phone"  # what Enter goes back to after off
         self.history: list[dict] = []
+        self.stalls: list[float] = []  # when each was mended
+        self.check_due = False  # a check that a stall cut short
 
     def run(self) -> None:
         mode = "phone"
@@ -201,7 +213,12 @@ class LiveEars:
             return self._follow(rig, followers)
         except _Leave as leave:
             return leave.to
-        except (Runaway, Spoiled) as problem:
+        except Spoiled as problem:
+            return self._recover(str(problem))
+        except _Remeasure:
+            self.positions = []
+            return "ears"
+        except Runaway as problem:
             self.positions = []
             self.say(f"{problem} Type e to measure your ears again, or p for the phone.")
             self.note("stopped", why=str(problem))
@@ -211,6 +228,68 @@ class LiveEars:
         self.last = "phone"
         return "off"
 
+    # After a stall or a volume change
+
+    def mend(self, problem: str, positions: list[MeasuredPosition]) -> list[MeasuredPosition] | None:
+        """Play the speaker test again and turn what was measured by how the speakers now sound.
+
+        None if they sound too different for that. The phone is not needed.
+        """
+        while True:
+            self._count_stall(problem)
+            try:
+                self.rig.watch()
+                self.rig.play(np.zeros((len(self.rig.frequencies), 2), dtype=complex))
+                fresh = learn_speakers(self.args, self.rig, len(self.rig.frequencies))
+                break
+            except Spoiled as again:
+                problem = str(again)
+        factors = [_common_factor(old.paths, new.paths) for old, new in zip(self.references, fresh, strict=True)]
+        self.note("mended", why=problem, factors=[f for f in factors if f is not None])
+        if any(factor is None for factor in factors):
+            self.say("The speakers now sound too different, so the ears are measured again.")
+            return None
+        self.references = fresh
+        return [_turned(position, factors) for position in positions]
+
+    def _count_stall(self, problem: str) -> None:
+        now = self.clock()
+        self.stalls = [at for at in self.stalls if now - at < STALLS_WITHIN_SEC] + [now]
+        self.note("stall", why=problem)
+        if len(self.stalls) > MOST_STALLS:
+            raise SystemExit(f"{problem}, {len(self.stalls)} times in a short while. Close other programs.")
+        self.say(f"a short break: {problem}. The speakers play their short test again, then it goes on.")
+
+    def _recover(self, problem: str) -> str:
+        try:
+            self.positions = self.mend(problem, self.positions) or []
+        except (SystemExit, RuntimeError, OSError) as failed:
+            self.say(f"could not cancel at the ears: {failed}")
+            self.note("stopped", why=str(failed))
+            self.last = "phone"
+            return "off"
+        return "ears"
+
+    def _test_speakers(self) -> list:
+        """The first speaker test, again after anything that spoiled it."""
+        while True:
+            try:
+                return tune_in(self.rig, learn_speakers(self.args, self.rig, len(self.rig.frequencies)))
+            except Spoiled as problem:
+                self._count_stall(str(problem))
+                self.rig.watch()
+
+    def _hold_both(self, positions: list) -> tuple[list, list]:
+        """Both ears where the head now is, and the earlier places, turned if a stall changed the speakers."""
+        while True:
+            try:
+                return [hold_at(self.args, self.rig, self.references, side, self.ask) for side in SIDES], positions
+            except Spoiled as problem:  # this place is measured again
+                mended = self.mend(str(problem), positions)
+                if mended is None:
+                    raise _Remeasure from problem
+                positions = mended
+
     def calibrate(self) -> None:
         """Measure the speakers, then both ears at each head position."""
         self.rig.phone_clock = ""
@@ -218,14 +297,14 @@ class LiveEars:
         frequencies = self.rig.find_tones(self.args.listen_sec, self.args.max_tones)
         self.say("the MacBook hears " + ", ".join(f"{f:.1f} Hz" for f in frequencies))
         self.ask("Sit as you will sit, keep still and press Enter: the speakers play two short sets of test tones.")
-        self.references = tune_in(self.rig, learn_speakers(self.args, self.rig, len(frequencies)))
+        self.references = self._test_speakers()
         if self.head:
             self.head.restart()
         positions = []
         for words, asked in [("", (0.0, 0.0, 0.0)), *PLACES[: self.places - 1]]:
             if words:
                 self.ask(f"Move your head {words}, keep it there and press Enter.")
-            ears = [hold_at(self.args, self.rig, self.references, side, self.ask) for side in SIDES]
+            ears, positions = self._hold_both(positions)
             seen = self.head.offset() if self.head else None
             if self.head and seen is None and words:
                 self.say("the camera did not see your face, so the position is taken to be as asked")
@@ -249,6 +328,9 @@ class LiveEars:
         told = [-1.0]
 
         def steer(followers: list) -> None:
+            if self.check_due:
+                self.check_due = False
+                raise _Leave("check")
             line = self.read()
             if line is not None and (to := self.command(line, "ears")):
                 raise _Leave(to)
@@ -292,6 +374,9 @@ class LiveEars:
         self.rig.phone_clock = ""
         for side in ("left", "right"):
             result = check_ear(rig, followers, side, self.ask)
+            if result.get("lost") == ear_session.SLIPPED:
+                self.check_due = True  # done again once the stall is mended
+                raise Spoiled(STALLED)
             self.note("check", **result)
             if "reduction_db" in result:
                 self.say(f"{side} ear measured {result['reduction_db']:.1f} dB quieter, aiming at "
@@ -385,7 +470,7 @@ def _camera(log: SessionLog, lid_deg: float, view):
     try:
         from noise_cancelling.first_run.camera import HeadWatch
 
-        return HeadWatch(log, lid_deg=lid_deg, view=view)
+        return HeadWatch(log, lid_deg=lid_deg, view=view, every_sec=CAMERA_EVERY_SEC)
     except (ImportError, RuntimeError, OSError) as problem:
         print(f"warning: no camera, so the aim will not follow your head: {problem}. "
               "For the camera: pip install -r requirements-camera.txt", flush=True)

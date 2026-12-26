@@ -17,6 +17,7 @@ from fake_desk import FakePhone, SoundDevices
 from test_live import Desk
 
 from noise_cancelling import ear_session, live_ears
+from noise_cancelling.first_run.recording import Spoiled
 from noise_cancelling.first_run.rehearsal import SimulatedRig
 from noise_cancelling.live_ears import LiveEars
 from noise_cancelling.phone.server.app import PhoneNoiseLabServer
@@ -136,3 +137,49 @@ def test_the_command_runs_unattended_on_a_fake_desk(tmp_path, monkeypatch) -> No
     [report] = (tmp_path / "runs" / "live-ears").glob("*/report.json")
     checks = [e for e in json.loads(report.read_text())["history"] if e["kind"] == "check"]
     assert len(checks) == 4 and min(e["reduction_db"] for e in checks) > 6.0, checks
+
+
+class StallingRig(SimulatedRig):
+    """The made-up room, whose sound stalls when told: everything from the speakers then arrives later."""
+
+    delay = 1 + 0j
+    stalled = False
+
+    def stall(self) -> None:
+        self.stalled, self.delay = True, self.delay * np.exp(-0.9j)
+        self._paths = [self._hear(frequency) for frequency in self.frequencies]
+
+    def _hear(self, frequency_hz: float) -> np.ndarray:
+        sound = super()._hear(frequency_hz)
+        sound[:, 1:] *= self.delay
+        return sound
+
+    def watch(self) -> None:
+        self.stalled = False
+
+    def sleep(self, seconds: float) -> None:
+        if self.stalled:
+            raise Spoiled("the Mac's sound stalled")
+        super().sleep(seconds)
+
+
+def test_a_stall_while_holding_or_cancelling_is_mended_and_it_goes_on() -> None:
+    room = Room(["e", "c", "q"], camera=False)
+    room.rig = room.session.rig = StallingRig()
+    stalled = []
+
+    def tell(words: str) -> None:
+        Room.tell(room, words)
+        if words.startswith("asked: Hold") and "RIGHT" in words and not stalled:
+            stalled.append("holding")
+            room.rig.stall()
+        if words.startswith("Quiet at your ears") and len(stalled) == 1:
+            stalled.append("cancelling")
+            room.rig.stall()
+
+    room.session.say = tell
+    room.session.run()
+
+    kinds = [e["kind"] for e in room.session.history]
+    assert kinds.count("measured") == 1 and kinds.count("mended") == 2, kinds
+    assert min(db for _, _, db in room.checks()) > 10.0, room.checks()
