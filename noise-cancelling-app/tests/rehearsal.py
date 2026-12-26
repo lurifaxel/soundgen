@@ -28,7 +28,8 @@ import pytest
 import rehearsal_camera
 from fake_desk import PHONE_RATE, RATE, Desk, FakePhone, SoundDevices
 
-from noise_cancelling import ear_rig, live_ears_measure, live_ears_run
+from noise_cancelling import ear_rig, ear_session, live_ears_measure, live_ears_run, simulate_live_ears
+from noise_cancelling.first_run.checks import RunawayGuard
 from noise_cancelling.phone import client
 from noise_cancelling.play import devices, mac_audio
 from noise_cancelling.see.apart import WatchApart
@@ -311,6 +312,31 @@ def test_a_second_phone_server_leaves_the_first_one_running(tmp_path) -> None:
             assert response.status == 200
     finally:
         first.close()
+
+
+def test_an_anti_tone_does_not_cut_in_and_out_on_a_steady_buzz() -> None:
+    """The MacBook hears its speakers louder than a faint buzz, and a little differently when they are as loud
+    as at the speaker test, as on axel's Mac. That reads as the noise changing, and must not silence a tone."""
+    seconds = 40.0
+    t = np.arange(int((seconds + 30) * simulate_live_ears.RATE)) / simulate_live_ears.RATE
+    buzz = sum(a * np.sin(2 * np.pi * f * t) for f, a in ((150, 1.0), (300, 0.3), (450, 0.2)))
+    buzz += 0.02 * np.random.default_rng(1).standard_normal(t.size)
+    args = ear_session.parse_args([])
+    scaled = simulate_live_ears._scaled(buzz, simulate_live_ears.Settings(), args.max_anti_amplitude)
+    rig = simulate_live_ears.Rig(scaled)
+    rig.mac_hears = 3.0
+    rig.at_test_level = (np.exp(-0.11j) / 1.09, 1 / 1.18, np.exp(0.3j) / 0.93)  # measured on axel's Mac
+    rig.find_tones(3.0, 5, 35.0)
+    references = ear_session.tune_in(rig, ear_session.learn_speakers(args, rig, len(rig.frequencies)))
+    followers = ear_session.start_following(args, rig, references, rig.ears(0.05), simulate_live_ears.SteadyFollower)
+    playing = []
+
+    ear_session.follow(rig, followers, seconds,
+                       RunawayGuard(rig, lambda now: playing.append([bool(np.any(f.held)) for f in now])))
+
+    on = np.array(playing)
+    assert on.shape[1] == 3 and on[-1].all()
+    assert not np.any(on[:-1] & ~on[1:]), "an anti-tone was silenced on a noise that did not change"
 
 
 def _free_ports() -> tuple[int, int]:

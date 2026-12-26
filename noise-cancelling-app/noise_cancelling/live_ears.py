@@ -413,7 +413,8 @@ class LiveEars:
                 told[0] = self.clock()
                 offset = self.head.offset() if self.head else None
                 self.note("following", head_m=offset, noise=[f.level for f in followers], **point.outside(),
-                          commands=np.array([f.commands(0.0) for f in followers]))
+                          commands=np.array([f.commands(0.0) for f in followers]),
+                          silenced=[getattr(f, "why", "") or f.lost for f in followers])
 
         return steer
 

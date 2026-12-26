@@ -38,6 +38,7 @@ NOISE = {"mac": (1.0, 0.0030), "left": (0.8, 0.0041), "right": (0.9, 0.0052)}
 SPEAKERS = {"mac": ((0.8, 0.0008), (0.75, 0.0009)), "left": ((0.3, 0.0018), (0.16, 0.0026)),
             "right": ((0.15, 0.0026), (0.3, 0.0019))}
 EARS = ("left", "right")
+TEST_LEVEL = 0.04  # a command above this is as loud as the speaker test's
 CEILING_HALF_WIDTH_HZ = 0.75  # cut out around each steady tone: room for a slow wander and swell
 CEILING_TONES = 30
 
@@ -56,6 +57,9 @@ class Rig:
         self.now = 0.0
         self.commands: list[tuple[int, np.ndarray, np.ndarray]] = []  # from which sample, commands, drifts
         self.playing = (np.zeros((0, 2), dtype=complex), np.zeros(0))
+        # How each tone's path to the MacBook differs at the speaker test's level from that at an anti-tone's level.
+        self.at_test_level: tuple[complex, ...] = ()
+        self.mac_hears = 1.0  # how much louder the MacBook hears its speakers than `SPEAKERS` says
 
     def find_tones(self, listen_sec: float, max_tones: int, floor_db: float = 20.0) -> list[float]:
         self.sleep(listen_sec)
@@ -83,10 +87,13 @@ class Rig:
     def _render(self, start: int, end: int) -> None:
         commands, drifts = self.playing
         times = np.arange(start, end) / RATE
-        for frequency, command, drift in zip(self.frequencies, commands, drifts, strict=False):
+        for i, (frequency, command, drift) in enumerate(zip(self.frequencies, commands, drifts, strict=False)):
             turning = np.exp(1j * (2.0 * math.pi * frequency + drift) * times)
             for place in NOISE:
                 at = command @ self.path(place, frequency + drift / (2.0 * math.pi))
+                at *= self.mac_hears if place == "mac" else 1.0
+                if place == "mac" and i < len(self.at_test_level) and np.abs(command).max() > TEST_LEVEL:
+                    at *= self.at_test_level[i]
                 self.anti[place][start:end] += np.real(at * turning)
 
     def path(self, place: str, frequency: float) -> np.ndarray:
