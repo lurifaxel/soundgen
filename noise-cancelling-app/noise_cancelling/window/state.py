@@ -35,6 +35,7 @@ class State:
     messages: list[str] = field(default_factory=list)
     finished: bool = False
     by_hand: bool | None = None  # how the switch was last set, once it is there
+    spot: str = ""  # where live mode with ears keeps quiet: "at the phone", "at the ears, …" or "off"
 
     def take(self, event: dict) -> None:
         kind = event.get("kind")
@@ -61,7 +62,13 @@ class State:
 
     def live_line(self, line: str) -> None:
         """A line `scripts/live_cancel.py` printed. It has no events, so this is all there is."""
-        if line.startswith("cancelling "):
+        if line.startswith(("now: ", "asked: ")):
+            self._ears_line(line)
+            return
+        if self.spot and line.startswith("cancelling "):
+            self.cancelling = line != "cancelling OFF"
+            self.title = f"Quiet {self.spot}" if self.cancelling else "Cancelling is OFF"
+        elif line.startswith("cancelling "):
             on = line != "cancelling OFF"
             self.cancelling = on
             self.title = "Cancelling is ON" if on else "Cancelling is OFF"
@@ -69,6 +76,24 @@ class State:
             self.choices = [Choice("Turn cancelling off" if on else "Turn cancelling on", ""), Choice("Finish", "q")]
         if not line.startswith(("what the system", "saved ")):
             self.messages.append(line)
+
+    def _ears_line(self, line: str) -> None:
+        """Live mode with `--ears`: where it is quiet now, or what it asks for. See `live_ears.py`."""
+        if line.startswith("asked: "):
+            self.title, self.cancelling = "Your turn", None
+            self.detail = re.sub(r",? (and |then )?press Enter(?=[:.,])", "", line.removeprefix("asked: "))
+            self.choices = [Choice("Ready", ""), Choice("Back to the phone", "p"), Choice("Finish", "q")]
+            return
+        self.spot = line.removeprefix("now: ")
+        self.cancelling = self.spot != "off"
+        self.title = f"Quiet {self.spot}" if self.cancelling else "Cancelling is OFF"
+        at_ears = self.spot.startswith("at the ears")
+        self.detail = ("The camera moves the aim with your head." if at_ears else
+                       "The quiet spot is at the phone.")
+        self.choices = [Choice("Turn off" if self.cancelling else "Turn on", ""),
+                        Choice("To the phone", "p") if at_ears else Choice("To my ears", "e"),
+                        Choice("Both ears", "b"), Choice("Left", "l"), Choice("Right", "r"),
+                        *([Choice("Check ears", "c")] if at_ears else []), Choice("Finish", "q")]
 
     def end(self, stopped: str) -> None:
         """The run is over. `stopped` says why, "" if it ran to the end."""

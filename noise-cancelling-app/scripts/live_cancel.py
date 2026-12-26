@@ -6,6 +6,9 @@
 
 To play a recording as the noise on a second speaker, add `--source-wav hum.wav`.
 
+With `--ears` the quiet spot can be moved from the phone to your ears and back, the camera moving the aim
+with your head: see noise_cancelling/live_ears.py.
+
 A page opens with the level at the phone. Each run leaves `runs/live/<time>/report.json`.
 """
 
@@ -19,6 +22,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from noise_cancelling import live_ears  # noqa: E402
 from noise_cancelling.first_run.listen import typed  # noqa: E402
 from noise_cancelling.live import Live, live  # noqa: E402
 from noise_cancelling.paths import APP_ROOT  # noqa: E402
@@ -49,6 +53,14 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--source-wav", type=Path, help="play this noise on a second speaker")
     parser.add_argument("--source-output-device", default="Huset JBL Flip 6")
     parser.add_argument("--source-peak", type=float, default=0.07)
+    parser.add_argument("--ears", action="store_true", help="allow moving the quiet spot to your ears (e and Enter)")
+    parser.add_argument("--positions", type=int, default=5, choices=range(1, 6),
+                        help="with --ears: head positions to measure; 1 is quickest and does not follow the head")
+    parser.add_argument("--no-camera", action="store_true", help="with --ears: do not follow the head")
+    parser.add_argument("--unattended", type=float, default=0.0, metavar="SEC",
+                        help="with --ears: nobody is there; measure at the phone's spot after 10 s and after SEC")
+    parser.add_argument("--lid-deg", type=float, default=110.0, help="how far the lid is open; 90 is upright")
+    parser.add_argument("--microphone", default="MacBook Pro Microphone")
     args = parser.parse_args(argv)
     args.source_tones, args.add_tones, args.replace = "", "", False  # what TestNoise also reads
 
@@ -56,6 +68,13 @@ def main(argv: list[str] | None = None) -> None:
         print(f"warning: check that the Mac's sound output is {args.speakers}", flush=True)
     lower_output_volume(args.volume)  # first: this stops the run if a louder Mac cannot be turned down
     ensure_macos_output_volume(args.volume)
+    if args.ears:
+        view = DebugView(sound=dict)
+        try:
+            live_ears.run(args, view)
+        finally:
+            view.close()
+        return
     anti = ToneSet(SAMPLE_RATE, args.max_tones)
     anti_device = resolve_output_device(args.speakers, role="anti")[0]
     stream = open_output(anti_device, SAMPLE_RATE, anti)

@@ -93,6 +93,25 @@ Enter switches cancelling off and on, q and Enter stops. A page shows the level 
 speakers are at their limit, turn the noise down or add `--volume 55`. The quiet spot is at the phone, so keep
 it close to the ear: a low tone such as 100 Hz forgives much more distance than 400 Hz.
 
+### Quiet at your ears instead of at the phone
+
+```bash
+pip install -r requirements-camera.txt
+python scripts/live_cancel.py --ears --volume 55
+```
+
+It starts as above, quiet at the phone. Type a letter and Enter: `e` moves the quiet to your ears, `p` back to the
+phone. The first `e` measures: two short sets of test tones, then the phone held at each ear, at five head positions
+(ten holds, a few minutes). After that the phone can be put down, the MacBook microphone follows the noise and the
+camera moves the aim with your head. `--positions 1` is two holds and does not follow the head.
+
+`b`, `l`, `r` aim at both ears, the left one or the right one, at any time. `c` measures what each ear gains, with
+the phone held there again. `m` measures the ears anew, needed after the Mac, the noise or the volume moved.
+In the window this is **Live + ears**. Each run stays in `runs/live-ears/<time>/`.
+
+To see how long the quiet holds with nobody there, leave the phone where it is:
+`python scripts/live_cancel.py --ears --unattended 180 --volume 55`. It measures at that spot after 10 s and 180 s.
+
 ## Play the noise from another computer
 
 On the other computer, with its speaker picked as the sound output:
