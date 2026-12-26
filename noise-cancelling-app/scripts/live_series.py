@@ -122,6 +122,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--noises", default=NOISES, help="pitches in Hz and recordings' names, comma-separated")
     parser.add_argument("--player-volume", type=int, default=20, choices=range(0, 101), metavar="0-100")
     parser.add_argument("--volume", type=int, default=40, choices=range(0, 76), metavar="0-75")
+    parser.add_argument("--hum-tones", type=int, default=3, choices=range(1, 4), help="tones to cancel in a recording")
     parser.add_argument("--speakers", default="MacBook Pro Speakers")
     parser.add_argument("--server-url", default="http://127.0.0.1:8765")
     args = parser.parse_args(argv)
@@ -141,7 +142,7 @@ def main(argv: list[str] | None = None) -> None:
         stream.start()
         for noise in args.noises.split(","):
             print(f"\n== {noise}", flush=True)
-            max_tones = 3 if noise.endswith(".wav") else 1
+            max_tones = args.hum_tones if noise.endswith(".wav") else 1
             result = measure(noise, player, phone, anti, max_tones, args.player_volume)
             (folder / f"{noise}.json").write_text(json.dumps({"volume": args.volume, **result}))
             results.append(result)
