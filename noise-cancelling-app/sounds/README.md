@@ -1,7 +1,8 @@
 # Recorded hums to play as the noise
 
 Ten to thirty second loops that join up (`play/loop.py`), from freesound.org, all CC0 (public domain).
-Play them with `python3 scripts/noise_player.py`.
+Play them with `python3 scripts/noise_player.py`. By default it plays random pieces of the original recordings
+(`originals/`), so that the sound never repeats exactly; untick the box to play a loop.
 
 | File | Original | By |
 | --- | --- | --- |
