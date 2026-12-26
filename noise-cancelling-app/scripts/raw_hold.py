@@ -30,18 +30,16 @@ from noise_cancelling.play.closing import close_or_exit  # noqa: E402
 from noise_cancelling.play.devices import resolve_input_device, resolve_output_device  # noqa: E402
 from noise_cancelling.play.mac_audio import SAMPLE_RATE, MacAudio  # noqa: E402
 from noise_cancelling.play.players import ToneSet  # noqa: E402
-from noise_cancelling.solve.raw_hold import DELAY_STEP_SEC, demodulate, predicted_db, solve_hold  # noqa: E402
+from noise_cancelling.solve.raw_hold import DELAYS, TURN_SEC, TURNS, demodulate, predicted_db, solve_hold  # noqa: E402
 from noise_cancelling.testbed.mac_audio import (  # noqa: E402
     ensure_macos_output_volume,
     lower_output_volume,
     route_macos_output,
 )
 
-TURN_SEC, AMPLITUDE, CAP = 0.33, 0.06, 0.06  # the test tone and ceiling of ear mode
-TURNS = ((0, 0), (0, 0), (1, 0), (0, 1))  # silent twice, so that a delay a turn out cannot fit as well
+AMPLITUDE, CAP = 0.06, 0.06  # the test tone and ceiling of ear mode
 ROUND_SEC = TURN_SEC * len(TURNS)
 RECORD_SEC = 6.0
-DELAYS = np.arange(-4.0, 1.0, DELAY_STEP_SEC)
 
 
 def main(argv: list[str] | None = None) -> None:

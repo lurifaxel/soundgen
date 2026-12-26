@@ -101,13 +101,21 @@ python scripts/live_cancel.py --ears --volume 55
 ```
 
 It starts at your ears. Keys need no Enter, space switches the anti-tone off and on, and `p` moves the quiet to the
-phone. With the camera nothing is pressed while measuring, and the Mac says what comes next: bring the phone to your
-left ear, screen towards the camera, move it about when told (up to 15 cm, forward and back, a little up and down),
-the same at the right ear, then put it down. Keep your head still while you do. About a minute. Never yet
-run on the Mac in this form.
+phone. The Mac says when: bring the phone to your left ear and hold it there for two seconds, then the right ear,
+then put it down. With the camera nothing is pressed; without it, press Enter at each. The quiet is for where your
+head was then. `--pause 3` records longer at each ear.
 
-`--holds` measures by holding the phone at each ear at five head positions instead (ten holds, a few minutes);
-`--positions 1` is two holds and does not follow the head.
+`w` (or `--sweep`) measures a wider area: move the phone about each ear when told (up to 15 cm, forward and back, a
+little up and down) until it says that is enough, keeping your head still. `--holds` measures by long holds, at
+five head positions with the camera (`--positions`).
+
+To check the gain on and off with the phone propped where an ear would be, and nobody there:
+
+```bash
+python scripts/live_cancel.py --ears --unattended 30 --volume 55
+```
+
+It measures, cancels and prints how much quieter the phone hears it, within about two minutes.
 
 The measurement is kept in `runs/ears_saved.json`, and a run within half a day starts cancelling on it by itself
 after the speaker test. It notices another pitch or speakers that sound different (lid, something beside the Mac),

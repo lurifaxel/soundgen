@@ -57,10 +57,12 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--ears", action="store_true", help="quiet at your ears from the start (p: at the phone)")
     parser.add_argument("--positions", type=int, default=5, choices=range(1, 6),
                         help="with --ears: head positions to measure; 1 is quickest and does not follow the head")
-    parser.add_argument("--sweep", action="store_true", default=True,
-                        help="with --ears: measure the ears by moving the phone about each, with nothing to press")
-    parser.add_argument("--holds", dest="sweep", action="store_false",
-                        help="with --ears: measure by holds at five head positions instead")
+    parser.add_argument("--sweep", action="store_true",
+                        help="with --ears: measure by moving the phone about each ear, for a wider area (also: w)")
+    parser.add_argument("--pause", type=float, default=1.9, metavar="SEC",
+                        help="with --ears: how long the phone records at each ear; 3 if the quiet is poor")
+    parser.add_argument("--holds", action="store_true",
+                        help="with --ears: measure by long holds, at --positions head positions")
     parser.add_argument("--adaptive", action="store_true",
                         help="with --ears: also adjust level and speaker paths while following, as the guided run does")
     parser.add_argument("--no-camera", action="store_true", help="with --ears: do not follow the head")

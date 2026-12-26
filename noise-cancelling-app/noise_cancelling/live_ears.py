@@ -12,12 +12,11 @@ Press a key, without Enter:
     c  at the ears: measure what each ear gains, with the phone held there
     a  aim again, when the quiet has faded: the phone at one ear for a few seconds
     m  measure the ears again   space  anti-tones off and on    q  stop
+    w  sweep the phone beside each ear, for a wider area
 
-With the camera, nothing is pressed while measuring: the phone is brought to one ear and moved about, then to
-the other, and put down (`live_ears_sweep.py`). What is measured is kept, and the next run starts cancelling on
-it by itself (`live_ears_saved.py`).
-The sound is made and heard in Python, so other Python work in this process can make it stall. So the aim
-is only worked out again when it can have changed, threads take turns often, and no sound is recorded.
+The first measurement is a pause of under two seconds at each ear (`live_ears_raw.py`), with the camera saying
+when, so nothing is pressed. `w` measures a wider area by moving the phone about (`live_ears_sweep.py`). What is
+measured is kept, and the next run starts cancelling on it by itself (`live_ears_saved.py`).
 
 A stall of the Mac's sound, or a changed volume, does not end it: the anti-tones go silent, the speakers
 play their short test again, and it goes on (as `first_run/recover.py` does for the guided run).
@@ -54,6 +53,7 @@ from noise_cancelling.live_ears_aim import Pointer
 from noise_cancelling.live_ears_hands import AWAY_SEC, put_down, wait_for
 from noise_cancelling.live_ears_holds import Remeasure, hold_ears
 from noise_cancelling.live_ears_measure import check, realign
+from noise_cancelling.live_ears_raw import quick_ears
 from noise_cancelling.live_ears_saved import reuse, save
 from noise_cancelling.live_ears_sweep import sweep_ears
 from noise_cancelling.play.keys import TOGGLE
@@ -63,7 +63,7 @@ from noise_cancelling.solve.steady_follow import SteadyFollower
 AIMS = {"b": ("both ears", (0, 1)), "l": ("the left ear only", (0,)), "r": ("the right ear only", (1,))}
 SIDES = ("LEFT", "RIGHT")
 GO_TO = {"q": "q", "p": "phone", "e": "ears"}
-HELP = "e ears, p phone, b both, l left, r right, c check, a aim again, m measure again, space off and on, q stop"
+HELP = "e ears, p phone, b both, l left, r right, c check, a aim again, m again, w wider area, space off and on, q stop"
 FOREVER_SEC = 8 * 3600.0
 MOST_STALLS, STALLS_WITHIN_SEC = 4, 120.0  # more than this, and the Mac is too busy to go on
 FAR_M = 0.08  # the phone's microphone this far from the ear is not at it; the camera is off by a few cm itself
@@ -88,7 +88,7 @@ class LiveEars:
                  clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep,
                  check_sides: tuple[str, ...] = ("left", "right"), follower: type = SteadyFollower,
                  sweep: bool = False, store: Path | None = None, voice: Callable[[str], object] = lambda words: None,
-                 start: str = "phone") -> None:
+                 start: str = "phone", take_raw: Callable | None = None) -> None:
         self.rig, self.phone, self.player = rig, phone, player
         self.args = args or ear_session.parse_args([])
         self.args.max_tones = self.max_tones = max_tones
@@ -107,12 +107,14 @@ class LiveEars:
         self.check_sides = check_sides  # which ears a check asks for
         self.voice = voice  # says aloud what to do, while nothing is measured (`live_ears_hands.py`)
         self.start = start  # where it begins: "phone" or "ears"
+        self.take_raw = take_raw  # records the phone's raw sound for the quick measurement (`live_ears_raw.py`)
         self.follower = follower  # how the noise is followed at the ears
         self.store = store  # where a measurement is kept for later runs (`live_ears_saved.py`)
         self.use_saved = True  # until it is asked to measure, or what is saved does not fit
         self.sweep = sweep and head is not None  # one sweep of the phone instead of holds (`live_ears_sweep.py`)
         if sweep and head is None:
-            tell("--sweep needs the camera, so the ears are measured by holds")
+            tell("--sweep needs the camera, so the ears are measured without it")
+        self.sweep_asked = self.sweep  # what m goes back to after w
 
     def run(self) -> None:
         mode = self.start
@@ -138,9 +140,8 @@ class LiveEars:
             self._aim_at(line, at)
         elif line in ("c", "a") and at == "ears":
             return "check" if line == "c" else "realign"
-        elif line == "m":
-            self.positions, self.use_saved = [], False
-            return "remeasure" if at == "ears" else "ears"
+        elif line in ("m", "w"):
+            return self._measure_again(line == "w", at)
         elif line in ("", TOGGLE):
             return self.last if at == "off" else "off"
         elif line in GO_TO:
@@ -148,6 +149,13 @@ class LiveEars:
         else:
             self.say(HELP)
         return ""
+
+    def _measure_again(self, wider: bool, at: str) -> str:
+        if wider and self.head is None:
+            self.say("sweeping for a wider area needs the camera")
+            return ""
+        self.positions, self.use_saved, self.sweep = [], False, wider or self.sweep_asked
+        return "remeasure" if at == "ears" else "ears"
 
     def _aim_at(self, line: str, at: str) -> None:
         self.aimed = line
@@ -349,8 +357,8 @@ class LiveEars:
         if (saved := reuse(self)) is not None:
             self.positions = saved
             return
-        if self.sweep:
-            positions = sweep_ears(self)
+        if self.sweep or self.take_raw:
+            positions = sweep_ears(self) if self.sweep else quick_ears(self)
             wait_for(self, "Put the phone down and sit as before: cancelling starts by itself.",
                      "Done. Put the phone down.", put_down(self.head), AWAY_SEC, ASKED)
             self._measured(positions)
