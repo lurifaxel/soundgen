@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""Cancel a tone where the phone is, starting in seconds, and keep correcting. See noise_cancelling/live.py.
+
+    python scripts/web_phone.py          # in one terminal: the phone over Wi-Fi
+    python scripts/live_cancel.py        # in another, then keep the phone by your ear
+
+A page opens with the level at the phone. Each run leaves `runs/live/<time>/report.json`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from noise_cancelling.first_run.listen import typed  # noqa: E402
+from noise_cancelling.live import Live, live  # noqa: E402
+from noise_cancelling.paths import APP_ROOT  # noqa: E402
+from noise_cancelling.phone.client import STEADY_MIC, Phone  # noqa: E402
+from noise_cancelling.play.devices import open_output, resolve_output_device  # noqa: E402
+from noise_cancelling.play.players import ToneSet  # noqa: E402
+from noise_cancelling.see.debug_view import DebugView, sound_levels  # noqa: E402
+from noise_cancelling.testbed.mac_audio import (  # noqa: E402
+    ensure_macos_output_volume,
+    lower_output_volume,
+    route_macos_output,
+)
+
+SAMPLE_RATE = 48_000
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--max-tones", type=int, default=1, choices=range(1, 6))
+    parser.add_argument("--volume", type=int, default=40, choices=range(0, 76), metavar="0-75",
+                        help="the Mac's volume; raise it if the speakers are at their limit")
+    parser.add_argument("--seconds", type=float, default=600.0)
+    parser.add_argument("--speakers", default="MacBook Pro Speakers")
+    parser.add_argument("--server-url", default="http://127.0.0.1:8765")
+    parser.add_argument("--server-root", type=Path, default=APP_ROOT)
+    args = parser.parse_args(argv)
+
+    if not route_macos_output(args.speakers)["ok"]:  # the volume limit is on the Mac's current output
+        print(f"warning: check that the Mac's sound output is {args.speakers}", flush=True)
+    lower_output_volume(args.volume)  # first: this stops the run if a louder Mac cannot be turned down
+    ensure_macos_output_volume(args.volume)
+    anti = ToneSet(SAMPLE_RATE, args.max_tones)
+    stream = open_output(resolve_output_device(args.speakers, role="anti")[0], SAMPLE_RATE, anti)
+    phone = Phone(args.server_url, args.server_root, STEADY_MIC)
+    session = Live(phone, anti, max_tones=args.max_tones)
+    view = DebugView(sound=lambda: {**sound_levels(phone=phone), **session.levels})
+    started = datetime.now(UTC)
+    try:
+        stream.start()
+        print("Listening. Keep the phone by your ear.", flush=True)
+        live(session, args.seconds, typed)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        stream.stop()
+        stream.close()
+        view.close()
+        folder = APP_ROOT / "runs" / "live" / started.strftime("%Y%m%d-%H%M%S")
+        folder.mkdir(parents=True, exist_ok=True)
+        report = {"volume": args.volume, "frequencies_hz": session.frequencies, "history": session.history}
+        (folder / "report.json").write_text(json.dumps(report))
+        print("saved", folder / "report.json", flush=True)
+
+
+if __name__ == "__main__":
+    main()
