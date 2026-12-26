@@ -109,6 +109,11 @@ With `--sweep` there are two Enter presses instead of the holds: at each ear, ho
 slowly about within a hand's width for half a minute, its screen towards the camera and your head still. Never yet
 run on the Mac.
 
+The measurement is kept in `runs/ears_saved.json`. In a later run, `e` plays the speaker test and then asks for
+one check with the phone at your left ear (about ten seconds), or `s` to go without the phone. Without the phone it
+notices another pitch or speakers that sound different (lid, something beside the Mac), but not a Mac or a noise
+source moved across the desk. `m` measures anew.
+
 `b`, `l`, `r` aim at both ears, the left one or the right one, at any time. `c` measures what each ear gains, with
 the phone held there again, on and off twice (half a minute an ear). Over minutes the quiet fades: `a` aims
 again with the phone at one ear for a few seconds (the left, or the right after `r`). `m` measures the ears anew, needed after the Mac, the noise or the volume moved.

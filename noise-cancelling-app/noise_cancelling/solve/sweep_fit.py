@@ -20,8 +20,8 @@ from noise_cancelling.solve.ear_aim import EarResponse
 
 SLOPE_PER_M = 3.0  # how fast a level can plausibly change, as a share of itself: holds slopes down
 CLOCK_RAD_S = 0.3  # how fast the phone's clock can turn against the Mac's at these tones
-STEPS_M = 0.06  # the head positions the fit is read at, either way and back and forth
-PLACES = ((0, 0, 0), (-1, 0, 0), (1, 0, 0), (0, -1, 0), (0, 1, 0))
+# The head positions the fit is read at: either side, towards the screen, and further back, as one leans.
+PLACES_M = ((0, 0, 0), (-0.06, 0, 0), (0.06, 0, 0), (0, -0.12, 0), (0, 0.06, 0))
 
 
 @dataclass(frozen=True)
@@ -91,4 +91,4 @@ def head_offsets(sweeps: list[Swept]) -> list[np.ndarray]:
     reached = [sweep.places - sweep.ear() for sweep in sweeps]
     low = np.min([np.percentile(places, 5, axis=0) for places in reached], axis=0)
     high = np.max([np.percentile(places, 95, axis=0) for places in reached], axis=0)
-    return [np.clip(STEPS_M * np.array(place), np.minimum(low, 0.0), np.maximum(high, 0.0)) for place in PLACES]
+    return [np.clip(np.array(place, dtype=float), np.minimum(low, 0.0), np.maximum(high, 0.0)) for place in PLACES_M]

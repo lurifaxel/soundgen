@@ -88,6 +88,7 @@ class HeadAim:
         self.unseen = 0
         self.quiet = ""  # why the anti-tones are off, if they are
         self.holding = False  # keep on through a lost face: the phone at an ear can hide it for a check
+        self.fade_m = 0.0  # past OUTSIDE_M, the anti-tones weaken over this far instead of stopping at once
 
     def __call__(self, followers: list) -> None:
         moved = self.offset()
@@ -97,13 +98,16 @@ class HeadAim:
                 self._hush(followers, "the camera cannot see your face")
             elif self.quiet:
                 self._hush(followers, self.quiet)
-        elif outside(self.positions, moved) > OUTSIDE_M:
+        elif (past := outside(self.positions, moved) - OUTSIDE_M) > self.fade_m:
             self._hush(followers, "your head is outside where the ears were measured")
         else:
             if self.quiet:
                 self.tell("the anti-tones are on again")
                 self.quiet = ""
             reaim(followers, self.positions, moved)
+            if past > 0.0:
+                for follower in followers:
+                    follower.aim = follower.aim * (1.0 - past / self.fade_m)
 
     def _hush(self, followers: list, why: str) -> None:
         if why != self.quiet:

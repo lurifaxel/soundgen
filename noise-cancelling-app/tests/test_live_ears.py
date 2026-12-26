@@ -9,6 +9,7 @@ import json
 import sys
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -24,7 +25,8 @@ from noise_cancelling.phone.server.app import PhoneNoiseLabServer
 from noise_cancelling.phone.server.handler import PhoneNoiseLabHandler
 from noise_cancelling.phone.server.state import PhoneNoiseLabState
 from noise_cancelling.play import devices, mac_audio
-from noise_cancelling.solve.ear_aim import Reference
+from noise_cancelling.solve.ear_aim import EarResponse, Reference
+from noise_cancelling.solve.ear_positions import HeadAim, MeasuredPosition
 from noise_cancelling.solve.steady_follow import LiveFollower, SteadyFollower
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
@@ -343,3 +345,18 @@ def test_it_falls_silent_when_the_noise_stops_says_so_and_comes_back() -> None:
     assert any("has stopped" in words for words in said) and "the noise is back" in said, said
     assert louds and max(louds) == 0.0, max(louds)
     assert min(db for _, _, db in room.checks()) > 10.0, room.checks()
+
+
+def test_past_the_measured_places_the_anti_tones_fade_before_they_stop() -> None:
+    ear = [EarResponse(1.0 + 0j, np.array([0.5, 0.4j]))]
+    positions = [MeasuredPosition(np.array(place), [ear + ear]) for place in ((0.0, 0.0, 0.0), (0.05, 0.0, 0.0))]
+    moved = [np.zeros(3)]
+    aim = HeadAim(positions, lambda: moved[0], lambda words: None)
+    aim.fade_m = 0.08
+    follower = SimpleNamespace(level=0.001, limit=1.0, aim=np.zeros(2, dtype=complex))
+    sizes = []
+    for y in (0.0, -0.07, -0.20):
+        moved[0] = np.array([0.0, y, 0.0])
+        aim([follower])
+        sizes.append(float(np.abs(follower.aim).sum()))
+    assert sizes[1] == pytest.approx(sizes[0] / 2) and sizes[2] == 0.0, sizes

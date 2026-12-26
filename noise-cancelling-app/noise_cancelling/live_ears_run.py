@@ -107,6 +107,7 @@ def run(args: Namespace) -> None:
         session = LiveEars(RecordingRig(rig, log), phone, mac.player, args=settings,
                            positions=1 if args.unattended else args.positions, head=head,
                            max_tones=args.max_tones, sweep=args.sweep, **typing,
+                           store=None if args.unattended else APP_ROOT / "runs" / "ears_saved.json",
                            **({"follower": LiveFollower} if args.adaptive else {}))
         session.run()
     except KeyboardInterrupt:
