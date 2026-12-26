@@ -360,6 +360,7 @@ class LiveEars:
         if (saved := reuse(self)) is not None:
             self.positions = saved
             return
+        self.need_phone()
         if self.sweep or self.take_raw:
             positions = sweep_ears(self) if self.sweep else quick_ears(self)
             wait_for(self, "Put the phone down and sit as before: cancelling starts by itself.",
@@ -369,6 +370,9 @@ class LiveEars:
         positions = hold_ears(self)
         self.ask("Put the phone down, sit as before and press Enter to start cancelling.")
         self._measured(positions)
+
+    def need_phone(self) -> None:
+        """Called before the ears are measured with the phone. `user_mode/session.py` waits for it here."""
 
     def _measured(self, positions: list[MeasuredPosition]) -> None:
         self.positions = positions
