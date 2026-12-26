@@ -35,7 +35,7 @@ class Person:
     def read(self) -> str | None:
         if self.quiet_since and time.monotonic() - self.quiet_since > QUIET_FOR_SEC:
             return "q"
-        if not self.pressed and self.screens and ("I'm ready", "") in self.screens[-1]["buttons"]:
+        if not self.pressed and self.screens and ("It's there", "") in self.screens[-1]["buttons"]:
             self.pressed = True
             return ""
         return None
@@ -79,23 +79,26 @@ def test_a_new_user_holds_the_phone_at_each_ear_and_later_needs_no_phone(desk, m
     finally:
         phone.close()
 
-    assert first.names() == ["listening", "found", "testing", "left", "right", "putdown", "quiet"], first.screens
+    assert first.names() == ["listening", "found", "testing", "left", "right", "quiet"], first.screens
     assert not hassle["turned_itself_off"] and hassle["seconds_to_quiet"] and not hassle["reused_saved_ears"]
 
     again, hassle = use(desk, monkeypatch)  # the phone is gone
 
     assert again.names() == ["quiet"], again.screens  # no test tones to announce on a saved start
     assert hassle["reused_saved_ears"] and not hassle["steps"], hassle
+    assert again.screens[-1]["text"] == "Nothing else to do."
 
 
-def test_with_no_hum_it_says_so_and_stops(desk, monkeypatch) -> None:
-    monkeypatch.setattr(user_run, "hum_words", lambda mac: None)
+def test_with_no_hum_it_waits_and_starts_by_itself(desk, monkeypatch) -> None:
+    listened = iter([None, None, 150.0])
+    monkeypatch.setattr(user_run, "steady_hum", lambda mac: next(listened))
     person = Person(desk)
+
     monkeypatch.setattr(user_run, "show", person.see)
 
-    user_run.run(user_run.parse(["--no-camera", "--server-url", desk.url]), person.read)
+    assert user_run.wait_for_hum(None, person.read)
 
-    assert person.names() == ["stopped"], person.screens
+    assert person.names() == ["listening", "waiting", "found"], person.screens
 
 
 def test_the_reasons_for_stopping_are_in_plain_words() -> None:

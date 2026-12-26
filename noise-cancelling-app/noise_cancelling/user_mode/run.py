@@ -16,6 +16,7 @@ import argparse
 import json
 import os
 import sys
+import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -39,11 +40,11 @@ from noise_cancelling.testbed.mac_audio import (
     route_macos_output,
 )
 from noise_cancelling.user_mode.phone_page import address, phone_ready, wait_for_server
-from noise_cancelling.user_mode.session import QuietSession
+from noise_cancelling.user_mode.session import NO_HUM, SCREENS, QuietSession
 
 SCREEN_LINE = "ui "  # then the screen as JSON
 MAX_TONES = 5
-LISTEN_SEC = 6.0
+LISTEN_SEC = 4.0  # the least the hum check takes
 CAMERA_LID_DEG = 110.0
 AGAIN = [("Try again", "again")]
 
@@ -69,18 +70,49 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def hum_words(mac: MacAudio) -> str | None:
-    """Listen with nothing playing. What it hears in plain words, or None where there is no hum to work on."""
-    show({"screen": "listening", "title": "Listening to your room", "text": "A few seconds. Nothing is played.",
-          "buttons": []})
+def plain(screen: str, **changed: object) -> None:
+    title, text, buttons = SCREENS[screen]
+    show({"screen": screen, "title": title, "text": text, "buttons": buttons, **changed})
+
+
+def steady_hum(mac: MacAudio) -> float | None:
+    """The loudest steady tone in the latest few seconds, with nothing playing."""
+    time.sleep(LISTEN_SEC)
     try:
-        time.sleep(LISTEN_SEC)
         tones = [tone for tone in check(mac.recent(LISTEN_SEC)[0]).tones if tone.steady]
-    except ValueError:
+    except ValueError:  # silence
         return None
-    if not tones:
-        return None
-    return f"I hear a hum at about {tones[0].frequency_hz:.0f} Hz. I can try to make it quieter."
+    return tones[0].frequency_hz if tones else None
+
+
+def wait_for_hum(mac: MacAudio, read: Callable[[], str | None]) -> bool:
+    """Listen until there is a hum to work on. False if told to stop first."""
+    plain("listening")
+    waiting = False
+    while (hum := steady_hum(mac)) is None:
+        if not waiting:
+            plain("waiting")
+            waiting = True
+        if read() == "q":
+            return False
+    plain("found", text=f"It's at about {hum:.0f} Hz.")
+    return True
+
+
+class Camera:
+    """The camera, opening beside the listening and the speaker test. Calling it waits for it."""
+
+    def __init__(self, log: SessionLog) -> None:
+        self.head = None
+        self._thread = threading.Thread(target=self._open, args=(log,), daemon=True)
+        self._thread.start()
+
+    def _open(self, log: SessionLog) -> None:
+        self.head = live_ears_run._camera(log, CAMERA_LID_DEG)
+
+    def __call__(self):
+        self._thread.join()
+        return self.head
 
 
 def run(args: argparse.Namespace, read: Callable[[], str | None]) -> None:
@@ -92,21 +124,20 @@ def run(args: argparse.Namespace, read: Callable[[], str | None]) -> None:
         store.unlink(missing_ok=True)
     sys.setswitchinterval(live_ears_run.SWITCH_SEC)
     mac = MacAudio(ToneSet(SAMPLE_RATE, MAX_TONES))
-    stream = head = session = None
+    stream = camera = session = None
     try:
         stream = mac.open(resolve_input_device(args.microphone),
                           resolve_output_device(args.speakers, role="anti")[0])
         stream.start()
-        if not store.is_file():
-            if not (words := hum_words(mac)):
-                stopped("I don't hear a steady hum that I can make quieter. Rushing, speech and music are "
-                        "beyond me.")
-                return
-            show({"screen": "found", "title": "Found a hum", "text": words, "buttons": []})
-        head = None if args.no_camera else live_ears_run._camera(log, CAMERA_LID_DEG)
-        session = _session(args, mac, head, store, read, began)
-        session.run()
-        if session.why:
+        camera = None if args.no_camera else Camera(log)
+        listen = not store.is_file()  # with ears saved, ear mode finds the tone itself
+        while not listen or wait_for_hum(mac, read):
+            session = _session(args, mac, camera, store, read, began)
+            session.run()
+            if session.why != NO_HUM:
+                break
+            listen = True
+        if session and session.why:
             stopped(session.why)
     except (RuntimeError, OSError, SystemExit) as problem:
         print("problem:", problem, flush=True)
@@ -114,10 +145,10 @@ def run(args: argparse.Namespace, read: Callable[[], str | None]) -> None:
     except KeyboardInterrupt:
         pass
     finally:
-        _finish(args, log, session, stream, head)
+        _finish(args, log, session, stream, camera and camera())
 
 
-def _session(args, mac: MacAudio, head, store: Path, read, began: float) -> QuietSession:
+def _session(args, mac: MacAudio, camera: Camera | None, store: Path, read, began: float) -> QuietSession:
     settings = ear_session.parse_args([])
     settings.speakers, settings.microphone = args.speakers, args.microphone
     phone = Phone(args.server_url, args.server_root, STEADY_MIC)
@@ -127,7 +158,7 @@ def _session(args, mac: MacAudio, head, store: Path, read, began: float) -> Quie
     rig.volume_check_sec = live_ears_run.VOLUME_EVERY_SEC
     rig.tone_floor_db = live_ears_run.FAINTEST_TONE_DB
     rig.listen_ahead = True  # the sound has been on since before the camera started
-    return QuietSession(rig, phone, mac.player, args=settings, positions=1, head=head, max_tones=MAX_TONES,
+    return QuietSession(rig, phone, mac.player, args=settings, positions=1, camera=camera, max_tones=MAX_TONES,
                         take_raw=recorder(rig, phone, settings), store=store, read=read, began=began, show=show,
                         phone_ready=lambda: phone_ready(args.server_url), address=address)
 
@@ -136,6 +167,7 @@ def _finish(args, log: SessionLog, session: QuietSession | None, stream, head) -
     """Keep what happened, and only then close: stopping the sound can hang."""
     hassle = session.hassle() if session else {}
     log.write("report.json", {"started_utc": datetime.now(UTC).isoformat(), "volume": args.volume,
+                              "camera": "off" if args.no_camera else "open" if head else "not opened, see events.jsonl",
                               "hassle": hassle, "history": session.history if session else []})
     print("saved", log.folder / "report.json", flush=True)
     closers = [close for close in (stream.stop, stream.close)] if stream else []

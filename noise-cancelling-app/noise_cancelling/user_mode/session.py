@@ -16,26 +16,29 @@ from noise_cancelling.play.keys import TOGGLE
 PHONE_WAIT_SEC = 600.0
 MEASURE_AGAIN = ("Still hear it? Measure again", "m")
 OFF_BUTTON, ON_BUTTON = ("Turn off", TOGGLE), ("Turn on", TOGGLE)
-READY = ("I'm ready", "")
+READY = ("It's there", "")
 
 # Screens: name, title, text, buttons as (label, the line it types).
 SCREENS = {
-    "testing": ("Sit as you usually do", "Keep still for a few seconds. You will hear short test tones.", []),
-    "phone": ("Get your phone", "Scan this with its camera. It is on the same Wi-Fi as the Mac and has nothing to "
-              "install.\nIf the phone warns about the certificate: Advanced, then continue.\nThen tap Start the "
-              "microphone.", []),
-    "left": ("Hold the phone at your LEFT ear", "Keep still until the screen says the next thing.", []),
-    "right": ("Hold the phone at your RIGHT ear", "Keep still until the screen says the next thing.", []),
-    "putdown": ("Put the phone down", "Sit as before. It goes quiet by itself.", []),
-    "quiet": ("Quiet is on", "You can leave the phone where it is.", [OFF_BUTTON, MEASURE_AGAIN]),
+    "starting": ("Waking up", "One moment.", []),
+    "listening": ("Listening", "Stay as you are. I'm finding the hum.", []),
+    "waiting": ("Waiting for a hum", "Switch on whatever hums. I'll start by myself.\n"
+                "I can't help with rushing air, voices or music.", []),
+    "found": ("Found your hum", "", []),
+    "testing": ("A few test sounds", "Sit as you usually do.", []),
+    "phone": ("Scan with your phone", "Point its camera here, then tap Start the microphone.\n"
+              "If it warns you, tap Advanced, then continue.", []),
+    "left": ("Phone to your left ear", "Hold it there.", []),
+    "right": ("Now your right ear", "Hold it there.", []),
+    "quiet": ("It's quiet now", "Nothing else to do.", [OFF_BUTTON, MEASURE_AGAIN]),
     "off": ("Quiet is off", "", [ON_BUTTON]),
-    "hum_gone": ("Waiting for the hum", "The hum has stopped, so nothing plays. It comes back with the hum.",
-                 [OFF_BUTTON]),
+    "hum_gone": ("The hum stopped", "I'll carry on when it comes back.", [OFF_BUTTON]),
 }
+NO_HUM = "I can't hear a steady hum any more."
 # What ear mode's reasons for giving up mean to the user.
 REASONS = (
     ("no phone", "The phone never connected. Is it on the same Wi-Fi as the Mac?"),
-    ("no steady tone", "I can't hear a steady hum any more."),
+    ("no steady tone", NO_HUM),
     ("could not be measured", "I couldn't get it quieter at your ears. Check that the hum is on and the room is "
                               "quiet, and hold the phone right at your ear."),
     ("microphone restarted", "The phone's microphone restarted. Keep its page open and try again."),
@@ -51,7 +54,8 @@ def plain_reason(words: str) -> str:
 
 class QuietSession(LiveEars):
     def __init__(self, *args, show: Callable[[dict], object], phone_ready: Callable[[], bool],
-                 address: Callable[[], str], began: float | None = None, **how) -> None:
+                 address: Callable[[], str], began: float | None = None,
+                 camera: Callable[[], object] | None = None, **how) -> None:
         how.setdefault("start", "ears")
         how.setdefault("tell", self.heard_words)
         super().__init__(*args, **how)
@@ -59,6 +63,9 @@ class QuietSession(LiveEars):
         self.began = self.clock() if began is None else began
         self.screen = ""
         self.why = ""  # why it turned itself off, in plain words
+        self.camera = camera  # gives the head once the camera, which starts alongside, is open
+        self.measured_now = False  # the phone was used on this start, so it is in the user's hand
+        self.noise_differs = False
         self.changed = ""  # why what was measured before no longer holds
         self.turned_off = False  # by the user
         self.quiet_after: float | None = None  # seconds from the start until quiet was first on
@@ -78,40 +85,56 @@ class QuietSession(LiveEars):
         print(words, flush=True)  # for the log
         if words.startswith(ASKED):
             self._asked(words)
+        elif words.startswith((NOW, "the noise")):
+            self._state(words)
         elif words.endswith("so they are measured again."):
-            self.changed = ("This hum is new, so your ears are measured for it." if "another pitch" in words else
-                            "Something has changed since last time, so your ears are measured again.")
+            self.changed = ("This hum is new to me, so I'll measure your ears for it." if "another pitch" in words
+                            else "Something has moved, so I'll measure your ears again.")
         elif words.startswith("Sit as you will sit"):
             self.put("testing")
-        elif words.startswith(NOW + "at the ears"):
-            if self.quiet_after is None:
-                self.quiet_after = round(self.clock() - self.began, 1)
-            self.put("quiet")
-        elif words.startswith(NOW + "off") and (self.turned_off or self.muted):
-            self.put("off")
-        elif words.startswith("the noise has stopped"):
-            self.put("hum_gone")
-        elif words == "the noise is back":
-            self.put("quiet")
         elif again := re.match(r"your (left|right) ear again", words):
             self.retries += 1
-            self.put(again[1], text="Once more. Hold still.")
+            self.put(again[1], title="Once more", text=f"Hold it at your {again[1]} ear, very still.")
         elif words.startswith("still waiting"):
             self._offer_button()
         else:
             self._failed(words)
 
+    def _state(self, words: str) -> None:
+        """Quiet, off, or the noise gone and back."""
+        if words.startswith(NOW + "at the ears") or words == "the noise is back":
+            if self.quiet_after is None:
+                self.quiet_after = round(self.clock() - self.began, 1)
+            self._put_quiet()
+        elif words.startswith(NOW + "off") and (self.turned_off or self.muted):
+            self.put("off")
+        elif words.startswith("the noise has stopped"):
+            self.put("hum_gone")
+        elif words.startswith("the noise is "):  # louder or quieter than when measured
+            self.noise_differs = True
+
+    def _put_quiet(self) -> None:
+        if self.noise_differs:
+            self.put("quiet", text="The hum sounds different from last time.")
+        elif self.measured_now:
+            self.put("quiet", text="You can put the phone down.")
+        else:
+            self.put("quiet")
+
     def _offer_button(self) -> None:
-        title, text, _ = SCREENS.get(self.screen, SCREENS["putdown"])
-        self.show({"screen": self.screen, "title": title, "buttons": [READY],
-                   "text": f"{text}\nThe camera can't see the phone, so press the button when you are."})
+        self.put(self.screen if self.screen in ("left", "right") else "left", buttons=[READY],
+                 text="I can't see the phone. Hold it there and press the button.")
 
     def _asked(self, words: str) -> None:
         ear = re.search(r"at your (LEFT|RIGHT) ear", words)
-        screen = ear[1].lower() if ear else "putdown"
-        self.did(f"phone: {screen}")
-        buttons = [READY] if words.endswith("Press Enter.") else []  # no camera to see when
-        self.put(screen, buttons=buttons)
+        if not ear:
+            return
+        side = ear[1].lower()
+        self.did(f"phone: {side}")
+        if words.endswith("Press Enter."):  # no camera to see when
+            self.put(side, buttons=[READY], text="Hold it there, then press the button.")
+        else:
+            self.put(side)
 
     def _failed(self, words: str) -> None:
         if words.startswith("could not cancel at the ears: "):
@@ -139,8 +162,21 @@ class QuietSession(LiveEars):
         return to
 
     def sit_sec(self) -> float:
-        """No pause on a start that expects to use what is saved: nothing is asked of the person then."""
-        return 0.0 if self.use_saved and self.store and self.store.is_file() else super().sit_sec()
+        return 0.0  # the screen says to sit; a pause on top is only waiting
+
+    def _test_speakers(self, quiet: bool = False) -> list:
+        try:
+            return super()._test_speakers(quiet)
+        finally:
+            self.open_camera()
+
+    def open_camera(self) -> None:
+        if self.camera:
+            self.head, self.camera = self.camera(), None
+
+    def phone_down(self) -> None:
+        """Quiet starts at once: the phone can be put down while it plays."""
+        self.measured_now = True
 
     def need_phone(self) -> None:
         if not self.phone_ready():

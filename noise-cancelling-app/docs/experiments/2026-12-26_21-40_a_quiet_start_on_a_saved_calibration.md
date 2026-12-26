@@ -20,8 +20,13 @@ part scaled), against the full test. Share further than the 0.05 allowed for reu
 
 ## Changed
 
-A start with a calibration saved for the pitch plays 9 turns at half level, faded, and asks nothing of the person:
-6.3 s instead of 2 s of sitting still and 9 s of tones. If it does not fit, the ordinary test follows.
+A start with a calibration saved for the pitch plays 9 turns at two thirds of the level, faded, and asks nothing of
+the person. If it does not fit, the ordinary test follows. The user mode's own two-round test, merged meanwhile
+(PR 237), is now this one, so it is shared by both modes.
 
-Simulation and the rehearsal pass. Not tried with sound. The biggest delay left at the start is the 3 s of
-listening for the hum.
+At two thirds the 9 turns came out too far from the full test 0 times in 30; half the level did so 2 times, which
+would each cost a loud 9 s test. 5 turns at full level (3.5 s) did so 2 times in 45: the next cut, if speed matters
+more than loudness.
+
+Simulation and the rehearsal pass. Not tried with sound. The biggest delay left at the start is the listening for
+the hum.
