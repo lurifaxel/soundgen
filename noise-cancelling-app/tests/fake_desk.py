@@ -36,6 +36,7 @@ class Desk:
         self.phone = np.zeros(RATE * 600, dtype=np.float32)  # what the phone's microphone heard
         self.heard = 0  # samples so far
         self.phone_at = "left"
+        self.noise_on = True
 
     def ask(self, prompt: str) -> str:
         """Do what the prompt asks: move the phone."""
@@ -49,7 +50,7 @@ class Desk:
         n = np.arange(start, start + count)
         sound = 1e-5 * self.rng.standard_normal(count)
         for hz, (level, angle) in zip(HUM_HZ, HUM[place], strict=True):
-            sound += level * np.cos(2.0 * math.pi * hz * n / RATE + angle)
+            sound += self.noise_on * level * np.cos(2.0 * math.pi * hz * n / RATE + angle)
         for speaker, (gain, delay) in enumerate(SPEAKERS[place]):
             then = n - delay
             sound[then >= 0] += gain * self.played[then[then >= 0], speaker]
@@ -137,7 +138,7 @@ class FakePhone:
             time.sleep(0.08)
 
     def _follow(self) -> None:
-        with urllib.request.urlopen(f"{self.url}/api/state", timeout=5) as response:
+        with self._open("/api/state") as response:
             command = json.load(response)["current_command"]
         if command["command_id"] == self.command or command["kind"] != "enable_mic_meter":
             return
@@ -171,5 +172,7 @@ class FakePhone:
                                             "sample_rate": RATE, "samples": samples.tolist()})
 
     def _post(self, path: str, payload: dict) -> None:
-        request = urllib.request.Request(f"{self.url}{path}", data=json.dumps(payload).encode(), method="POST")
-        urllib.request.urlopen(request, timeout=5).close()
+        self._open(path, json.dumps(payload).encode()).close()
+
+    def _open(self, path: str, data: bytes | None = None):
+        return urllib.request.urlopen(urllib.request.Request(f"{self.url}{path}", data=data), timeout=5)
