@@ -27,7 +27,7 @@ from noise_cancelling.phone.client import PhoneGone
 from noise_cancelling.solve.controller import PhasorConfig, PhasorController
 from noise_cancelling.track.follow import control_tones
 
-TOO_LOUD_DB = -6.0  # twice as loud as before cancelling
+TOO_LOUD_DB = -3.0  # clearly louder than before cancelling: better silent and learning again than playing on
 TOO_LOUD_STEPS = 2
 # A moved phone can leave the anti-tone circling a little below the noise, which never looks broken enough for
 # the controller to start over by itself.

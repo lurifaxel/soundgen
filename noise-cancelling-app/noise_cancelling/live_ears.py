@@ -404,6 +404,7 @@ class LiveEars:
         """What `follow` calls after each correction: take keys, and point the aim."""
         point = _Pointer(self)
         told = [-1.0]
+        gone = [False]
 
         def steer(followers: list) -> None:
             if self.check_due:
@@ -413,6 +414,11 @@ class LiveEars:
             if line is not None and (to := self.command(line, "ears")):
                 raise _Leave(to)
             point(followers)
+            if all(f.noise_gone for f in followers) != gone[0]:
+                gone[0] = not gone[0]
+                self.say("the noise has stopped, so the anti-tone is off. It comes back with the noise." if gone[0]
+                         else "the noise is back")
+                self.note("noise", gone=gone[0])
             if self.clock() - told[0] >= 1.0:
                 told[0] = self.clock()
                 offset = self.head.offset() if self.head else None
