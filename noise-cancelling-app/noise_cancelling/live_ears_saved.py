@@ -22,7 +22,7 @@ from pathlib import Path
 
 import numpy as np
 
-from noise_cancelling.first_run.recover import _common_factor, _turned
+from noise_cancelling.first_run.recover import _turned
 from noise_cancelling.first_run.session_log import decode, encode
 from noise_cancelling.solve.ear_aim import EarResponse
 from noise_cancelling.solve.ear_positions import MeasuredPosition
@@ -30,6 +30,8 @@ from noise_cancelling.solve.ear_positions import MeasuredPosition
 SAME_PITCH_HZ = 1.0
 MAX_AGE_SEC = 30 * 24 * 3600.0
 KEPT = 8  # pitches
+TESTS = 2  # speaker tests that must all disagree with what is saved before it is refused
+VOLUME_TIMES = 4.0  # how much louder or quieter the speakers may be than when it was saved: the volume
 SAVED_APART = 0.08  # how far the speakers' paths now may be from the saved ones times one common factor
 OTHER_LEVEL = 1.5  # the noise at the Mac this many times louder or quieter than saved: worth saying
 LEVEL_SEC = 0.4
@@ -88,21 +90,26 @@ def _how_long(minutes: float) -> str:
     return f"{minutes / 60:.0f} hours" if minutes < 48 * 60 else f"{minutes / 1440:.0f} days"
 
 
+def compare(saved_paths: list, paths: list) -> list[tuple[complex, float]]:
+    """For each tone, the one factor the speakers' paths were multiplied by since, and how far they are from that."""
+    found = []
+    for old, new in zip(saved_paths, paths, strict=True):
+        old, new = np.asarray(old), np.asarray(new)
+        factor = complex(np.vdot(old, new) / max(float(np.vdot(old, old).real), 1e-24))
+        found.append((factor, float(np.linalg.norm(new - factor * old) / max(float(np.linalg.norm(new)), 1e-12))))
+    return found
+
+
 def changed(saved_paths: list, paths: list) -> tuple[list[complex], float] | None:
     """What the speakers' paths at the Mac were each multiplied by since, and how far they are from that.
 
-    None if the Mac or what is around it has changed, so that what was measured no longer holds.
+    None if the Mac or what is around it has changed, so that what was measured no longer holds. The factor's size
+    is the volume, which may be another: only both speakers changing alike matters.
     """
-    factors, worst = [], 0.0
-    for old, new in zip(saved_paths, paths, strict=True):
-        old, new = np.asarray(old), np.asarray(new)
-        factor = _common_factor(old, new)
-        apart = 0.0 if factor is None else float(np.linalg.norm(new - factor * old) / np.linalg.norm(new))
-        if factor is None or apart > SAVED_APART:
-            return None
-        factors.append(factor)
-        worst = max(worst, apart)
-    return factors, worst
+    found = compare(saved_paths, paths)
+    if any(apart > SAVED_APART or not 1 / VOLUME_TIMES <= abs(factor) <= VOLUME_TIMES for factor, apart in found):
+        return None
+    return [factor for factor, _ in found], max(apart for _, apart in found)
 
 
 def _noise_at_mac(session) -> np.ndarray:
@@ -117,7 +124,15 @@ def _fitted_to_now(session, saved: dict) -> list[MeasuredPosition] | None:
     nearest = [int(np.argmin([abs(f - old) for old in saved["frequencies"]])) for f in now]
     if any(abs(f - saved["frequencies"][i]) > SAME_PITCH_HZ for f, i in zip(now, nearest, strict=True)):
         return _no(session, "the noise has another pitch than when your ears were measured")
-    found = changed([saved["paths"][i] for i in nearest], [reference.paths for reference in session.references])
+    saved_paths = [saved["paths"][i] for i in nearest]
+    for attempt in range(TESTS):
+        if attempt:
+            session.references = session._test_speakers()  # once more: one test can be off
+        now_paths = [reference.paths for reference in session.references]
+        if (found := changed(saved_paths, now_paths)) is not None:
+            break
+        off = compare(saved_paths, now_paths)
+        session.note("speakers differ", apart=[apart for _, apart in off], times=[abs(factor) for factor, _ in off])
     if found is None:
         return _no(session, "the speakers sound different at the MacBook than when your ears were measured "
                             "(the Mac, its lid or something beside it has moved)")

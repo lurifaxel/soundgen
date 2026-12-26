@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from types import SimpleNamespace
 
 import numpy as np
@@ -57,6 +58,7 @@ def test_an_old_measurement_is_not_used(tmp_path, monkeypatch) -> None:
 def test_a_moved_mac_is_told_apart_from_a_new_volume_or_delay() -> None:
     paths = [np.array([0.08 + 0.01j, 0.02 - 0.03j])]
     assert changed(paths, [paths[0] * 0.95 * np.exp(1.2j)]) is not None
+    assert changed(paths, [paths[0] * 1.65]) is not None  # the volume was turned up
     assert changed(paths, [paths[0] * np.array([1.0, 1.25 * np.exp(0.3j)])]) is None
 
 
@@ -73,3 +75,21 @@ def test_one_measurement_is_kept_for_each_pitch(tmp_path) -> None:
     assert len(live_ears_saved._kept(path)) == 2
     room = later(tmp_path, Restarted())  # the first pitch again: still no holds
     assert sum("Hold the phone" in words for words in room.asked) == 2, room.asked
+
+
+def test_one_speaker_test_that_is_off_does_not_cost_the_measurement(tmp_path) -> None:
+    measure_and_keep(tmp_path)
+    room = Room(["e", "c", "q"], camera=False)
+    room.rig = room.session.rig = Restarted()
+    room.session.store = tmp_path / "ears.json"
+    test_speakers, tests = room.session._test_speakers, []
+
+    def first_one_off() -> list:
+        tests.append(1)
+        found = test_speakers()
+        return [replace(one, paths=one.paths * np.array([1.0, 1.5])) for one in found] if len(tests) == 1 else found
+
+    room.session._test_speakers = first_one_off
+    room.session.run()
+    assert [e["kind"] for e in room.session.history if e["kind"] in ("speakers differ", "reused", "not reused")] == [
+        "speakers differ", "reused"], room.said
