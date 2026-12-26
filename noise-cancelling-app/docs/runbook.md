@@ -111,6 +111,11 @@ again with the phone at one ear for a few seconds (the left, or the right after 
 In the window this is **Live + ears**. Each run stays in `runs/live-ears/<time>/`.
 If the Mac's sound stalls, the anti-tones go silent, the speaker test plays again and it carries on.
 
+The phone page shows a marker at the bottom of the screen. With the screen facing the camera, the camera view draws
+the phone and says how far its microphone is from each ear, also after each hold at an ear. Reload the phone page
+once to get the marker. Its size on screen and the microphone's place are guesses (`see/phone_marker.py`): check the
+distance against a ruler before trusting it.
+
 To see how long the quiet holds with nobody there, leave the phone where it is:
 `python scripts/live_cancel.py --ears --unattended 180 --volume 55`. It measures at that spot after 10 s and 180 s, aims again and measures once more.
 

@@ -17,10 +17,12 @@ from noise_cancelling.see.calibrate import calibrate
 from noise_cancelling.see.camera import Camera, Mount
 from noise_cancelling.see.debug_view import DebugView
 from noise_cancelling.see.detect import FaceFinder
+from noise_cancelling.see.phone_marker import PhoneSeen, find_phone
 from noise_cancelling.see.pose import Viewer, find_ears
 from noise_cancelling.see.track import MAX_MISFIT_PX, START_FRAMES
 
 LOST_SEC = 1.0  # without a usable face for this long, where the head is is not known
+EARS_KEPT_SEC = 10.0  # a phone at the ear can hide the face: the ears are taken to be where they last were
 
 
 class HeadPosition:
@@ -82,6 +84,9 @@ class HeadWatch:
         self._calibrating: list[np.ndarray] | None = None  # frames being gathered to size the face
         self._position = HeadPosition()
         self._lock = threading.Lock()
+        self._ears: tuple[float, np.ndarray] | None = None  # when last seen, and where
+        self._phone: tuple[float, PhoneSeen] | None = None
+        self.phone_ever_seen = False
         self._running = True
         self._thread = threading.Thread(target=self._watch, daemon=True)
         self._thread.start()
@@ -110,6 +115,16 @@ class HeadWatch:
         with self._lock:
             return self._position.offset(time.monotonic())
 
+    def phone_to_ear(self, side: int) -> float | None:
+        """Metres from the phone's microphone to the left (0) or right (1) ear. None if either is not in view."""
+        now = time.monotonic()
+        with self._lock:
+            if self._phone is None or now - self._phone[0] > LOST_SEC:
+                return None
+            if self._ears is None or now - self._ears[0] > EARS_KEPT_SEC:
+                return None
+            return float(np.linalg.norm(self._phone[1].microphone - self._ears[1][side]))
+
     def close(self) -> None:
         self._running = False
         self._thread.join(timeout=5)
@@ -134,14 +149,28 @@ class HeadWatch:
             looked = elapsed
             pixels = self._finder.find(self._cv2.cvtColor(frame, self._cv2.COLOR_BGR2RGB), int(elapsed * 1000))
             self._note(elapsed, pixels)
+            self._look_for_phone(elapsed, frame)
             if self._view is not None:
                 self._show(frame, pixels)
 
-    def _show(self, frame: np.ndarray, pixels: np.ndarray | None) -> None:
+    def _look_for_phone(self, elapsed: float, frame: np.ndarray) -> None:
+        seen = find_phone(self._cv2.cvtColor(frame, self._cv2.COLOR_BGR2GRAY), self._uncalibrated)
+        if seen is None:
+            return
+        self._log.event("phone_seen", camera_sec=elapsed, microphone=seen.microphone)
         with self._lock:
+            self._phone, self.phone_ever_seen = (time.monotonic(), seen), True
+
+    def _show(self, frame: np.ndarray, pixels: np.ndarray | None) -> None:
+        near = [self.phone_to_ear(side) for side in (0, 1)]
+        with self._lock:
+            phone = self._phone[1] if self._phone and time.monotonic() - self._phone[0] <= LOST_SEC else None
             moved = self._position.offset(time.monotonic())
             sizing = self._calibrating is not None
-        self._view.update(frame, pixels, self._viewer, moved, "sizing the face" if sizing else "")
+        note = "sizing the face" if sizing else ""
+        if None not in near:
+            note = f"phone: {near[0] * 100:.0f} cm from left ear, {near[1] * 100:.0f} cm from right"
+        self._view.update(frame, pixels, self._viewer, moved, note, phone)
 
     def _size_face(self, pixels: np.ndarray) -> None:
         with self._lock:
@@ -164,5 +193,6 @@ class HeadWatch:
         both = np.array([ears.left, ears.right])
         self._log.event("face", camera_sec=elapsed, points=pixels, ears=both)
         with self._lock:
+            self._ears = (time.monotonic(), both)
             if self._calibrating is None:
                 self._position.add(time.monotonic(), both)

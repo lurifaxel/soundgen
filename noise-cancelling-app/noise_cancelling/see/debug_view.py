@@ -18,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import numpy as np
 
 from noise_cancelling.see import face
+from noise_cancelling.see.phone_marker import PhoneSeen
 from noise_cancelling.see.pose import Viewer, find_ears, fit_pose
 from noise_cancelling.see.track import MAX_MISFIT_PX
 
@@ -61,7 +62,7 @@ class DebugView:
             webbrowser.open(self.url)
 
     def update(self, frame: np.ndarray, pixels: np.ndarray | None, viewer: Viewer,
-               moved: np.ndarray | None = None, note: str = "") -> None:
+               moved: np.ndarray | None = None, note: str = "", phone: PhoneSeen | None = None) -> None:
         """Show this camera frame (BGR) with what was found in it."""
         import cv2
 
@@ -69,7 +70,7 @@ class DebugView:
         if now - self._shown < 1.0 / SHOWN_PER_SEC:
             return
         self._shown = now
-        ok, jpeg = cv2.imencode(".jpg", draw(frame, pixels, viewer, moved, note))
+        ok, jpeg = cv2.imencode(".jpg", draw(frame, pixels, viewer, moved, note, phone))
         if ok:
             with self._changed:
                 self._latest = jpeg.tobytes()
@@ -90,12 +91,15 @@ class DebugView:
 
 
 def draw(frame: np.ndarray, pixels: np.ndarray | None, viewer: Viewer, moved: np.ndarray | None = None,
-         note: str = "") -> np.ndarray:
+         note: str = "", phone: PhoneSeen | None = None) -> np.ndarray:
     """The frame mirrored like a selfie, with face points, ears and numbers on it."""
     import cv2
 
     picture = frame.copy()
     lines, places = ([NO_FACE], []) if pixels is None else _mark_face(picture, pixels, viewer)
+    if phone is not None:
+        cv2.polylines(picture, [phone.corners.astype(int)], True, GOOD, 2)
+        cv2.circle(picture, tuple(int(v) for v in phone.microphone_px), 9, EAR, -1)
     if moved is not None:
         x, y, z = np.asarray(moved) * 100.0
         lines.append(f"moved since start: {x:+.1f} right, {y:+.1f} to screen, {z:+.1f} up (cm)")

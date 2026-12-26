@@ -59,6 +59,7 @@ GO_TO = {"q": "q", "p": "phone", "e": "ears"}
 HELP = "e ears, p phone, b both, l left, r right, c check, a aim again, m measure again, Enter off and on, q stop"
 FOREVER_SEC = 8 * 3600.0
 MOST_STALLS, STALLS_WITHIN_SEC = 4, 120.0  # more than this, and the Mac is too busy to go on
+FAR_M = 0.08  # the phone's microphone this far from the ear is not at it; the camera is off by a few cm itself
 MOVED_M = 0.005  # the aim is worked out again once the head has moved this far
 # Lines the app's window reads (`window/state.py`).
 NOW, ASKED = "now: ", "asked: "
@@ -238,7 +239,22 @@ class LiveEars:
             self.sleep(0.1)
         if line in ("q", "p"):
             raise _Leave("q" if line == "q" else "phone")
+        for side, name in enumerate(SIDES):
+            if f"at your {name} ear" in prompt:
+                self._say_where(side, name.lower())
         return line
+
+    def _say_where(self, side: int, name: str) -> None:
+        """Whether the phone really is at the ear, if the camera knows it by the marker on its page."""
+        if not getattr(self.head, "phone_ever_seen", False):
+            return
+        away = self.head.phone_to_ear(side)
+        self.note("phone_at_ear", side=name, away_m=away)
+        if away is None:
+            self.say(f"the camera cannot tell how near the phone is to your {name} ear")
+        else:
+            doubt = ". That is far: hold it at the ear" if away > FAR_M else ""
+            self.say(f"the camera sees the phone's microphone {away * 100:.0f} cm from your {name} ear{doubt}")
 
     def at_ears(self) -> str:
         self.last = "ears"
