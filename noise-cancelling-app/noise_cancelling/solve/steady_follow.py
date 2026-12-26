@@ -29,6 +29,9 @@ FIT_SEC = 10.0  # the noise's turning is fitted over this much, and carried forw
 FIT_LEAST_SEC = 4.0  # before this much has been heard, the pitch is kept as it was
 LOW, HIGH = 0.6, 1.6  # of the level heard in silence: outside these for a while, listen again
 AWAY_READINGS = 5
+# Of the paths' power. On a measured head at 150 Hz an exact aim sat at the speakers' ceiling; this takes about
+# three quarters of that output, gives up a dB or so on paper and loses less to a path 10% off.
+LIVE_CAUTION = 0.03
 LIVE_GONE_SHARE = 0.3  # of the noise at the start: a quiet room is above a tenth of a tone that has stopped
 GONE_READINGS = 2  # in a row this low, and it falls silent at once
 # rad/s from the calibrated pitch, in live mode. The noise's own pitch moved a few hundredths of this.
@@ -37,6 +40,7 @@ LIVE_DRIFT_CHANGE = 0.5
 
 class LiveFollower(EarFollower):
     max_drift_change = LIVE_DRIFT_CHANGE
+    caution = LIVE_CAUTION
     gone_share = LIVE_GONE_SHARE
 
     def _note_turning(self, time_sec: float, heard: complex, late: tuple[float, complex] | None) -> None:

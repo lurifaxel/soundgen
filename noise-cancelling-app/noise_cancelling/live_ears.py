@@ -65,6 +65,8 @@ FOREVER_SEC = 8 * 3600.0
 MOST_STALLS, STALLS_WITHIN_SEC = 4, 120.0  # more than this, and the Mac is too busy to go on
 FAR_M = 0.08  # the phone's microphone this far from the ear is not at it; the camera is off by a few cm itself
 FADE_M = 0.08  # further out than the ears were measured, the anti-tones weaken over this far, then stop
+FIND_TRIES = 3
+AT_LIMIT, LIMIT_READINGS = 0.9, 15  # of a speaker's ceiling, for so many readings in a row
 MOVED_M = 0.005  # the aim is worked out again once the head has moved this far
 # Lines the app's window reads (`window/state.py`).
 NOW, ASKED = "now: ", "asked: "
@@ -109,7 +111,7 @@ class _Pointer:
             return
         ears = self.session._chosen(self.session.positions[0].tones)
         for follower, pair in zip(followers, ears, strict=True):
-            follower.aim = aim(pair, follower.level, follower.limit)
+            follower.aim = aim(pair, follower.level, follower.limit, follower.caution)
         self.aimed = self.session.aimed
 
     def _on_the_head(self, followers: list) -> None:
@@ -371,11 +373,20 @@ class LiveEars:
                 ears = [[tone[side] for tone in mended[-1].tones] for side in range(len(ears))]
         return ears, positions
 
+    def _find_tones(self) -> list[float]:
+        """Listen again if nothing steady is heard: the first try after phone mode has missed a tone that was on."""
+        for _ in range(FIND_TRIES - 1):
+            try:
+                return self.rig.find_tones(self.args.listen_sec, self.args.max_tones)
+            except SystemExit as nothing:
+                self.say(f"{nothing}, listening again")
+        return self.rig.find_tones(self.args.listen_sec, self.args.max_tones)
+
     def calibrate(self) -> None:
         """Measure the speakers, then both ears at each head position."""
         self.rig.phone_clock = ""
         getattr(self.rig, "watch", lambda: None)()
-        frequencies = self.rig.find_tones(self.args.listen_sec, self.args.max_tones)
+        frequencies = self._find_tones()
         self.say("the MacBook hears " + ", ".join(f"{f:.1f} Hz" for f in frequencies))
         self.ask("Sit as you will sit, keep still and press Enter: the speakers play two short sets of test tones.")
         self.references = self._test_speakers()
@@ -419,6 +430,7 @@ class LiveEars:
         point = _Pointer(self)
         told = [-1.0]
         gone = [False]
+        at_limit = [0]
 
         def steer(followers: list) -> None:
             if self.check_due:
@@ -433,6 +445,7 @@ class LiveEars:
                 self.say("the noise has stopped, so the anti-tone is off. It comes back with the noise." if gone[0]
                          else "the noise is back")
                 self.note("noise", gone=gone[0])
+            self._watch_the_limit(followers, at_limit)
             if self.clock() - told[0] >= 1.0:
                 told[0] = self.clock()
                 offset = self.head.offset() if self.head else None
@@ -440,6 +453,15 @@ class LiveEars:
                           commands=np.array([f.commands(0.0) for f in followers]))
 
         return steer
+
+    def _watch_the_limit(self, followers: list, count: list[int]) -> None:
+        """Say once that the speakers cannot play as loud as the aim asks."""
+        full = any(np.abs(f.commands(0.0)).max() >= AT_LIMIT * f.limit for f in followers)
+        count[0] = count[0] + 1 if full else 0
+        if count[0] == LIMIT_READINGS:
+            self.say("the speakers are at their limit, so your ears get less quiet than they could. Start again "
+                     "with a higher --volume, such as 65.")
+            self.note("at the limit")
 
     def _follow(self, rig, followers: list) -> str:
         self.say(f"{NOW}at the ears, {AIMS[self.aimed][0]}")

@@ -73,6 +73,7 @@ class EarFollower:
     """
 
     max_drift_change = MAX_DRIFT_CHANGE
+    caution = 0.0  # how much the aim holds the speakers back (`ear_aim.aim`)
     gone_share = GONE_SHARE  # of the level at the start: below this there is no noise to cancel
 
     def __init__(self, reference: Reference, aim: np.ndarray, limit: float, *, step_size: float = 0.7,
