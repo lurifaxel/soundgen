@@ -10,7 +10,7 @@
 - Saved calibration (36 minutes old) reused: apart 0.036, quiet after 10.8 s.
 - "Measure again" at 34 s took 32 s: built-in left 16.8, right 40.6 dB; misfit 0.05 and 0.04.
 - Off and on twice, no retries, 97 s in all.
-- axel gave no comment on this run.
+- axel, about the camera view in this run: "Looked fine!"
 
 ## Limits
 Built-in readings only; 40 dB is one reading.
