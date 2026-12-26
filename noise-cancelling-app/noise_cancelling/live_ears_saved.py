@@ -7,7 +7,8 @@ camera says the head now sits from where it was.
 Whether it still fits is checked without the phone, by `changed`: another pitch, or speakers that sound
 different at the MacBook microphone (the Mac, its lid or something beside it has moved). Nothing moved, the two
 speakers' paths agreed within 0.05 from run to run on the Macs, mostly within 0.03; a slide of the Mac by 20 cm gave
-0.084, and a lid or a desk change 0.3 to 0.7. A noise
+0.084, and a lid or a desk change 0.3 to 0.7. The limit is 0.07: a smaller change costs less than asking for the
+phone again, and the screen offers to measure again. A noise
 source moved across the desk need not change either, so a noise much louder or quieter at the Mac is said too,
 and `m` measures again. How long one really lasts is not known yet, so it is kept for a month and its age is noted.
 
@@ -35,7 +36,7 @@ MAX_AGE_SEC = 30 * 24 * 3600.0
 KEPT = 8  # pitches
 TESTS = 2  # speaker tests that must all disagree with what is saved before it is refused
 VOLUME_TIMES = 4.0  # how much louder or quieter the speakers may be than when it was saved: the volume
-SAVED_APART = 0.05  # how far the speakers' paths now may be from the saved ones times one common factor
+SAVED_APART = 0.07  # how far the speakers' paths now may be from the saved ones times one common factor
 OTHER_LEVEL = 1.5  # the noise at the Mac this many times louder or quieter than saved: worth saying
 LEVEL_SEC = 0.4
 # Two rounds of the ordinary three, at two thirds of its level. On readings from the Macs it came out further than
@@ -138,6 +139,14 @@ def compare(saved_paths: list, paths: list) -> list[tuple[complex, float]]:
     return found
 
 
+def sides(saved_paths: list, paths: list) -> list[list[float]]:
+    """For the log, what differs between left and right, at the first tone: each speaker's size and turn in degrees
+    against the common factor. Level and delay that both share are already gone."""
+    factor = compare(saved_paths, paths)[0][0]
+    each = np.asarray(paths[0]) / (factor * np.asarray(saved_paths[0]))
+    return [[round(float(abs(one)), 3), round(float(np.degrees(np.angle(one))), 1)] for one in each]
+
+
 def changed(saved_paths: list, paths: list) -> tuple[list[complex], float] | None:
     """What the speakers' paths at the Mac were each multiplied by since, and how far they are from that.
 
@@ -170,7 +179,8 @@ def _fitted_to_now(session, saved: dict) -> list[MeasuredPosition] | None:
         if (found := changed(saved_paths, now_paths)) is not None:
             break
         off = compare(saved_paths, now_paths)
-        session.note("speakers differ", apart=[apart for _, apart in off], times=[abs(factor) for factor, _ in off])
+        session.note("speakers differ", apart=[apart for _, apart in off], times=[abs(factor) for factor, _ in off],
+                     sides=sides(saved_paths, now_paths))
     if found is None:
         return _no(session, "the speakers sound different at the MacBook than when your ears were measured "
                             "(the Mac, its lid or something beside it has moved)")
@@ -182,7 +192,7 @@ def _fitted_to_now(session, saved: dict) -> list[MeasuredPosition] | None:
         if not 1 / OTHER_LEVEL <= louder <= OTHER_LEVEL:
             session.say(f"the noise is {louder:.1f} times as loud at the MacBook as when your ears were measured. "
                         "If it has moved, press m.")
-    session.note("saved fits", apart=apart, noise_times=louder)
+    session.note("saved fits", apart=apart, noise_times=louder, sides=sides(saved_paths, now_paths))
     head, shift = _head(session), np.zeros(3)
     if head is not None and saved["head"] is not None:
         shift = head - np.asarray(saved["head"])
