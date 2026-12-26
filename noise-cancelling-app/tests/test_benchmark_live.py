@@ -47,6 +47,6 @@ def test_it_alternates_the_versions_and_scores_on_against_off(tmp_path, monkeypa
 
     assert started == ["main", "fast", "fast", "main"] and played == ["hum.wav", None]
     [results] = (tmp_path / "runs" / "benchmark").glob("*/results.json")
-    scored = {(r["version"], r["whole_dba"], r["tone_db"]) for r in json.loads(results.read_text())}
-    assert scored == {("main", 0.0, 0.0), ("fast", 6.0, 6.0)}
+    scored = {(r["version"], r["whole_dba"], r["band_dba"], r["tone_db"]) for r in json.loads(results.read_text())}
+    assert scored == {("main", 0.0, 0.0, 0.0), ("fast", 6.0, 6.0, 6.0)}
     assert "fast - main: +6.0" in results.with_name("summary.txt").read_text()

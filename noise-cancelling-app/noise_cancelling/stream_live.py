@@ -5,8 +5,10 @@ each 20 ms of the phone's sound gives, for every tone, what the room would sound
 (what the phone heard, less what the speakers are known to have added). That is guessed ahead by the time
 a command takes to be heard, and its opposite is played.
 
-Learning takes three seconds: listen in silence, play a short hiss to time the loop, then a test tone to
-hear how each pitch arrives. A hiss now and then keeps the timing right while the clocks drift apart.
+Learning takes a few seconds: listen in silence, play a short hiss to time the loop, then test tones to
+hear how each pitch arrives. After that four very faint high tones keep the timing: they play all the time,
+and a change in how they arrive says how far the loop's delay has moved, whether the clocks have drifted
+apart or a piece of sound has gone missing.
 """
 
 from __future__ import annotations
@@ -26,9 +28,15 @@ LIMIT = 0.12  # of full scale, all tones together: the same as live mode's, and 
 PROBE_OFF_HZ, PROBE_SEC, PROBE_LEAD_SEC = 5.0, 1.0, 0.3
 HOP_SEC, WINDOW_SEC = 0.02, 0.25
 BURST_SEC, BURST_RMS = 0.3, 0.02
-RESYNC_SHARE = 0.4  # the hisses while cancelling are this much softer: they add to what is heard
 SEARCH_SEC = 1.5  # within which the hiss must have arrived
-RESYNC_AFTER_SEC, RESYNC_EVERY_SEC = 15.0, 45.0
+# The timing tones: faint, clear of the hums, and pitched so that no other shift in delay looks much like the
+# true one (at most 0.74 as good, within 24 ms).
+PILOTS_HZ, PILOT = (1031.0, 1143.0, 1409.0, 1829.0), 0.001
+PILOT_SEC, TRACK_EVERY_SEC = 1.0, 0.25
+SHIFT_SEC, FAR_SHIFT_SEC = 0.003, 0.012  # looked for near by; farther only when nothing near fits
+JUMP_SEC = 0.0004  # more than this at once is a gap in the sound, not the clocks drifting
+AGREE, FAR_AGREE = 0.85, 0.9  # of the timing tones' weight that must fit a shift before it is believed
+SIDES_DEG, SIDES_RATIO = 60.0, 2.5  # the two test tones beside a hum must arrive this alike
 TAP_HOPS, TAPS = 5, 5  # the predictor looks back half a second, in steps of 0.1 s
 FIT_SEC, REFIT_SEC = 15.0, 0.5
 STALL_SEC = 0.3  # no sound from the phone for this long: fall silent
@@ -66,6 +74,11 @@ def _phasors(turns: np.ndarray, part: np.ndarray) -> np.ndarray:
     return fit[: len(turns)] + 1j * fit[len(turns) :]
 
 
+def _alike(low: complex, high: complex) -> bool:
+    ratio = high / low
+    return bool(abs(np.degrees(np.angle(ratio))) < SIDES_DEG and 1 / SIDES_RATIO < abs(ratio) < SIDES_RATIO)
+
+
 class Tone:
     def __init__(self, frequency: float) -> None:
         self.hz = frequency
@@ -94,13 +107,16 @@ class StreamLive:
         self.levels: dict[str, float | None] = {}
         self.stream_clock, self.rate = "", 8000.0
         self.first, self.sound = 0, np.zeros(0)  # the phone's sound: sample number of sound[0]
+        self.pilot_from: tuple[np.ndarray, float] | None = None  # their phasors and the delay when learned
+        self.lag_learned = 0.0
+        self.jump: float | None = None  # a large shift seen once, waiting to be seen again
+        self.track_due = math.inf
         self.probe_shapes: list[tuple[float, float, float]] = []  # pitch, phase and size of each test tone
         self.lag = self.lag_at = 0.0  # a command's sample, on the phone's clock, is heard this much later
         self.drift = 0.0  # change of `lag` per phone sample
         self.round_trip = 0.0
         self.done = 0  # phone samples turned into phasors
         self.heard_at = self.told = -math.inf
-        self.sync_due = math.inf
         self.sync_from: int | None = None  # a hiss is on its way: the phone sample when it was asked for
 
     # The phone's sound
@@ -203,7 +219,8 @@ class StreamLive:
 
     def _learn(self) -> None:
         self._silence_commands()
-        self.sync_from = None
+        self.pilot_from = None
+        self.anti.pilots = [(f, PILOT) for f in PILOTS_HZ]
         self._wait_until(self.end + 1.8 * self.rate)  # the last command has died away, then a second of the room
         hz = [tone.hz for tone in self.tones]
         probes = [f + side for f in hz for side in (-PROBE_OFF_HZ, PROBE_OFF_HZ)]
@@ -232,11 +249,18 @@ class StreamLive:
                 lagged = np.exp(-2j * np.pi * probes[k] / self.rate * self._lag_of(end))
                 paths.append(added[k] / (command * lagged))
                 clear = clear and abs(added[k]) > 4 * abs(room[len(hz) + k])
-            tone.path = complex(sum(paths) / 2) if clear else None
+            low, high = paths
+            alike = clear and _alike(low, high)
+            tone.path = complex(sum(paths) / 2) if alike else None
             if not clear:
                 self.tell(f"{tone.hz:.0f} Hz: the test tone was not heard, so it is left alone")
+            elif not alike:
+                self.tell(f"{tone.hz:.0f} Hz: the speakers sound too uneven around it, so it is left alone")
         self.done = self.end
-        self.sync_due = self.clock() + RESYNC_AFTER_SEC
+        self.lag_learned, self.lag_at = self._lag_of(end), end
+        self.lag = self.lag_learned
+        self.pilot_from = (self._fit(list(PILOTS_HZ), end, PILOT_SEC), self.lag_learned)
+        self.track_due = self.clock() + TRACK_EVERY_SEC
 
     def _test_tones(self, probes: list[float]) -> np.ndarray:
         """Silence, then all the test tones together, as loud as the limit allows. Notes each tone's shape."""
@@ -269,10 +293,6 @@ class StreamLive:
         noise = signal.sosfilt(band, noise) * np.hanning(len(noise))
         return noise * min(BURST_RMS / np.sqrt(np.mean(noise**2)), LIMIT / np.abs(noise).max())
 
-    def _ask_for_sync(self) -> None:
-        self.sync_from = self.end
-        self.anti.play_once(RESYNC_SHARE * self._burst())
-
     def _sync(self) -> bool:
         """Find the hiss in what the phone heard: how much later than sent, and how that changes."""
         start, self.sync_from = self.sync_from, None
@@ -289,10 +309,6 @@ class StreamLive:
         a, b, c = match[best - 1 : best + 2]
         found = start + best + 0.5 * (a - c) / (a - 2 * b + c)
         lag = found - self.anti.burst_at * self.rate / self.anti.sample_rate
-        if self.lag_at and found - self.lag_at > 10 * self.rate:  # a second timing: the clocks' drift
-            drift = (lag - self.lag) / (found - self.lag_at)
-            if abs(drift) < 60e-6:  # a bigger step is a gap in the playing, not the clocks
-                self.drift = drift
         self.lag, self.lag_at = lag, found
         self.round_trip = (found - start) / self.rate  # from asking for a sound to having heard it here
         return True
@@ -341,11 +357,17 @@ class StreamLive:
             if (guess := tone.guesses.pop(tone.hops, None)) is not None:
                 tone.against = keep * tone.against + [(guess * np.conj(room[i])).real, abs(guess) ** 2]
             if self.on and abs(self._played(i, end)) > 0:
-                usual = max(tone.off_level, np.percentile(np.abs(tone.quiet), 90))
-                tone.worse_sec = tone.worse_sec + HOP_SEC if abs(heard) > WORSE * usual else 0.0
-                tone.louder = keep * tone.louder + (1 - keep) * (abs(heard) - abs(room[i]))
-                tone.poor_sec = tone.poor_sec + HOP_SEC if tone.louder > 0 else 0.0
+                self._judge(i, heard, room[i])
             tone.heard_level = abs(heard)
+
+    def _judge(self, i: int, heard: complex, room: complex) -> None:
+        """Count how long tone `i` has been making things worse."""
+        tone, keep = self.tones[i], 1 - HOP_SEC / TRUST_SEC
+        usual = max(tone.off_level, np.percentile(np.abs(tone.quiet), 90))
+        flat_out = self.anti.tones[i][1] >= 0.9 * LIMIT and abs(heard) > tone.off_level
+        tone.worse_sec = tone.worse_sec + HOP_SEC if abs(heard) > WORSE * usual or flat_out else 0.0
+        tone.louder = keep * tone.louder + (1 - keep) * (abs(heard) - abs(room))
+        tone.poor_sec = tone.poor_sec + HOP_SEC if tone.louder > 0.15 * usual else 0.0
 
     def _steer(self) -> None:
         now = self.anti.sample_index * self.rate / self.anti.sample_rate
@@ -370,13 +392,41 @@ class StreamLive:
             self.anti.set(i, tone.hz, abs(command), float(np.angle(command)))
 
     def _keep_time(self) -> None:
-        if self.sync_from is not None:
-            if self.end >= self.sync_from + SEARCH_SEC * self.rate:
-                self._sync()
-        elif self.on and self.clock() >= self.sync_due:
-            self.sync_due = self.clock() + RESYNC_EVERY_SEC
-            self._ask_for_sync()
+        """See how far the timing tones have moved, and move the delay with them."""
+        if self.pilot_from is not None and self.clock() >= self.track_due:
+            self.track_due = self.clock() + TRACK_EVERY_SEC
+            self._track()
         self._learn_again_if_it_fails()
+
+    def _track(self) -> None:
+        if self.end - self.first < PILOT_SEC * self.rate:
+            return
+        then, lag_then = self.pilot_from
+        now = self._fit(list(PILOTS_HZ), self.end, PILOT_SEC)
+        middle = self.end - PILOT_SEC * self.rate / 2
+        expected = np.exp(2j * np.pi * np.array(PILOTS_HZ) / self.rate * (self._lag_of(middle) - lag_then))
+        turned = np.angle(now / then * expected)
+        for reach, agree in ((SHIFT_SEC, AGREE), (FAR_SHIFT_SEC, FAR_AGREE)):
+            shifts = np.arange(-reach, reach, 2e-5)
+            fit = np.abs(then) @ np.cos(turned[:, None] + 2 * np.pi * np.outer(PILOTS_HZ, shifts))
+            best = int(np.argmax(fit))
+            if fit[best] >= agree * np.abs(then).sum():
+                break
+        else:
+            return
+        shift, lag = float(shifts[best]), self._lag_of(middle)
+        if abs(shift) > JUMP_SEC:  # believed once two looks in a row agree on it
+            seen, self.jump = self.jump, shift
+            if seen is None or abs(shift - seen) > JUMP_SEC / 2:
+                return
+            self.lag, self.jump = lag + shift * self.rate, None
+        else:
+            self.jump = None
+            self.lag = lag + 0.5 * shift * self.rate
+            since = middle - self.lag_at
+            if since > 0:
+                self.drift = float(np.clip(self.drift + 0.01 * shift * self.rate / since, -60e-6, 60e-6))
+        self.lag_at = middle
 
     def _learn_again_if_it_fails(self) -> None:
         for tone in self.tones:
@@ -407,6 +457,7 @@ class StreamLive:
             self.anti.set(i, tone.hz, 0.0)
 
     def silence(self) -> None:
+        self.anti.pilots = []
         self._silence_commands()
 
     def _tell(self) -> None:
@@ -432,5 +483,6 @@ class StreamLive:
                 held = ", speakers at their limit" if amplitude >= 0.98 * LIMIT else ""
                 said.append(f"{tone.hz:.0f} Hz: {gained:.0f} dB quieter{held}")
         self.history.append({"t": self.clock(), "on": self.on, "tones": tones, "round_trip_ms": 1000 * self.round_trip,
+                             "moved_ms": 1000 * (self._lag_of(self.end) - self.lag_learned) / self.rate,
                              "drift_ppm": 1e6 * self.drift})
         self.tell("; ".join(said))

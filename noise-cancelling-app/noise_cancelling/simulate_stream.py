@@ -31,12 +31,16 @@ RATIO = PLAY_RATE // RATE
 class Desk:
     """The phone's stream and the speaker: everything `StreamLive` talks to, and the clock."""
 
-    def __init__(self, noise: np.ndarray, rate: int, max_tones: int, seconds: float, loop_sec: float) -> None:
+    def __init__(self, noise: np.ndarray, rate: int, max_tones: int, seconds: float, loop_sec: float,
+                 echoes: tuple[tuple[float, float], ...] = (), hiss: float = MIC_NOISE,
+                 jumps: tuple[tuple[float, float], ...] = ()) -> None:
+        self.jumps = list(jumps)  # (at this second, the loop grows by this many seconds): sound gone missing
+        self.echoes = ((0.0, 1.0), *echoes)  # how much later, in seconds, and how strong each arrival is
         noise = resample_poly(noise - np.mean(noise), RATE, rate)
         noise *= NOISE_RMS / np.sqrt(np.mean(noise**2))
         total = int((seconds + 30.0) * RATE)
         self.noise = np.interp(np.arange(total) % noise.size, np.arange(noise.size), noise)
-        self.noise += MIC_NOISE * np.random.default_rng(1).standard_normal(total)
+        self.noise += hiss * np.random.default_rng(1).standard_normal(total)
         self.anti = np.zeros(total)  # at the phone
         self.out = np.zeros(total * RATIO + PLAY_RATE)  # what the player rendered
         self.player = ToneSet(PLAY_RATE, max_tones)
@@ -49,6 +53,8 @@ class Desk:
 
     def pass_time(self, seconds: float) -> None:
         self.now += seconds
+        while self.jumps and self.now >= self.jumps[0][0]:
+            self.lag += self.jumps.pop(0)[1] * RATE
         block = int(BLOCK_SEC * PLAY_RATE)
         while self.rendered + block <= self.now * PLAY_RATE:
             self.out[self.rendered : self.rendered + block] = self.player.render(block)[:, 0]
@@ -56,10 +62,12 @@ class Desk:
         ready = min(int((self.now - NETWORK_SEC) * RATE), len(self.noise))
         if ready > self.mixed:
             numbers = np.arange(self.mixed, ready)
-            at = (numbers - self.lag) / (1 + CLOCK_PPM * 1e-6) * RATIO
-            low = np.floor(at).astype(int)
-            part = at - low
-            sound = np.where(low >= 0, (1 - part) * self.out[low] + part * self.out[low + 1], 0.0)
+            sound = 0.0
+            for later, strength in self.echoes:
+                at = (numbers - self.lag - later * RATE) / (1 + CLOCK_PPM * 1e-6) * RATIO
+                low = np.floor(at).astype(int)
+                part = at - low
+                sound += strength * np.where(low >= 0, (1 - part) * self.out[low] + part * self.out[low + 1], 0.0)
             self.anti[self.mixed : ready] = PATH * sound
             self.mixed = ready
 
@@ -77,9 +85,9 @@ class Desk:
 
 
 def run(noise: np.ndarray, rate: int, *, max_tones: int = 5, seconds: float = 60.0, settle: float = 15.0,
-        loop_sec: float = 0.1, predictor: str = "linear") -> dict:
+        loop_sec: float = 0.1, predictor: str = "linear", **room) -> dict:
     """Cancel `noise` for `seconds`, and score what is heard after the first `settle` of them."""
-    desk = Desk(noise, rate, max_tones, seconds, loop_sec)
+    desk = Desk(noise, rate, max_tones, seconds, loop_sec, **room)
     said: list[str] = []
     session = StreamLive(desk, desk.player, max_tones=max_tones, predictor=predictor, tell=said.append,
                          clock=desk.clock)

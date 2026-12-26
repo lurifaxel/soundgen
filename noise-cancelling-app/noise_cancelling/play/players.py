@@ -28,6 +28,7 @@ class ToneSet:
         self.sent: list[tuple[int, list[complex]]] = []  # (sample number, commands) at the end of each block
         self.burst = np.zeros(0)  # a short sound to add once, for timing
         self.burst_at: int | None = None  # the sample number it started on
+        self.pilots: list[tuple[float, float]] = []  # (pitch, amplitude) of faint tones for keeping time
         self._lock = threading.Lock()
 
     def __call__(self, outdata: np.ndarray, frames: int, _time: Any, status: Any) -> None:
@@ -73,6 +74,8 @@ class ToneSet:
             command = self.reached[i] + (wanted - self.reached[i]) * fraction
             signal += np.imag(command * np.exp(2j * math.pi * frequency_hz / self.sample_rate * numbers))
             self.reached[i] = wanted
+        for frequency_hz, amplitude in self.pilots:
+            signal += amplitude * np.sin(2 * math.pi * frequency_hz / self.sample_rate * numbers)
         if len(self.burst):
             if self.burst_at is None:
                 self.burst_at = self.sample_index

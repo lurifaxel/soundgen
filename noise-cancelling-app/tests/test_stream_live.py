@@ -35,6 +35,11 @@ def test_it_still_works_when_the_loop_is_long() -> None:
     assert got["quieter_dba"] > 15.0, got
 
 
+def test_a_lost_piece_of_sound_is_noticed_and_it_stays_quiet() -> None:
+    got = made_up.run(hum(), RATE, seconds=30.0, settle=20.0, jumps=((12.0, 0.003),))
+    assert got["quieter_dba"] > 20.0 and not got["learned_again"], got
+
+
 def test_enter_switches_off_and_on_and_q_leaves_silence() -> None:
     desk = made_up.Desk(hum(), RATE, 2, 30.0, 0.1)
     said: list[str] = []

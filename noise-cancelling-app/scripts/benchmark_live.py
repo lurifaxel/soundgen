@@ -35,7 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from live_series import Player  # noqa: E402
 
-from noise_cancelling.listen.hum_check import _weighted_power  # noqa: E402
+from noise_cancelling.listen.hum_check import _weighted_power, a_weight  # noqa: E402
 from noise_cancelling.listen.tones import find_tones  # noqa: E402
 from noise_cancelling.paths import APP_ROOT  # noqa: E402
 from noise_cancelling.phone.client import STEADY_MIC, Phone  # noqa: E402
@@ -43,6 +43,9 @@ from noise_cancelling.phone.client import STEADY_MIC, Phone  # noqa: E402
 NOISES = "fridge-hum-195Hz.wav,freezer-buzz-196Hz.wav,transformer-120Hz.wav"
 LEARN_WITHIN_SEC = 60.0
 SETTLE_SEC, RECORD_SEC, AFTER_SWITCH_SEC = 10.0, 6.0, 4.0
+# Where the hums are and the speakers can play. The whole sound also holds the room's hiss above this, which
+# nothing here can cancel and which can hide any gain.
+BAND_HZ = (90.0, 1500.0)
 
 
 def schedule() -> list[tuple[str, float]]:
@@ -108,6 +111,13 @@ def tone_level(sound: np.ndarray, rate: int, hz: float) -> float:
     return float(spectrum[near].sum())
 
 
+def band_power(sound: np.ndarray, rate: int) -> float:
+    """A-weighted power within `BAND_HZ`."""
+    hz = np.fft.rfftfreq(sound.size, 1.0 / rate)
+    power = np.abs(np.fft.rfft((sound - sound.mean()) * np.hanning(sound.size))) ** 2 * a_weight(hz)
+    return float(power[(hz >= BAND_HZ[0]) & (hz <= BAND_HZ[1])].sum()) + 1e-30
+
+
 def quieter(recordings: dict[str, list[tuple[np.ndarray, int]]], hz: float) -> dict[str, float]:
     """Decibels quieter with cancelling on than off: the whole sound, and the tone at `hz`."""
     def mean(state: str, level) -> float:
@@ -118,7 +128,9 @@ def quieter(recordings: dict[str, list[tuple[np.ndarray, int]]], hz: float) -> d
         return tone_level(sound, rate, hz) + 1e-30
 
     tone = mean("off", at_tone) / mean("on", at_tone)
-    return {"whole_dba": round(10 * math.log10(whole), 1), "tone_db": round(10 * math.log10(tone), 1)}
+    band = mean("off", band_power) / mean("on", band_power)
+    return {"whole_dba": round(10 * math.log10(whole), 1), "band_dba": round(10 * math.log10(band), 1),
+            "tone_db": round(10 * math.log10(tone), 1)}
 
 
 def one_run(canceller: Canceller, phone: Phone, folder: Path) -> dict[str, list] | None:
@@ -167,7 +179,8 @@ def summary(results: list[dict], versions: list[str]) -> str:
     lines = []
     for noise in dict.fromkeys(r["noise"] for r in results):
         lines.append(noise)
-        for score, words in (("whole_dba", "whole sound, dB(A) quieter"), ("tone_db", "main tone, dB quieter")):
+        for score, words in (("whole_dba", "whole sound, dB(A) quieter"), ("band_dba", "90-1500 Hz, dB(A) quieter"),
+                            ("tone_db", "main tone, dB quieter")):
             found = {v: [r[score] for r in results if r["noise"] == noise and r["version"] == v and score in r]
                      for v in versions}
             said = [f"{v} {statistics.median(x):.1f} {x}" if x else f"{v}: no run worked" for v, x in found.items()]
