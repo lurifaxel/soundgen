@@ -59,7 +59,7 @@ class HeadPosition:
 
 class HeadWatch:
     def __init__(self, log: SessionLog, *, index: int = 0, lid_deg: float = 110.0, hfov_deg: float = 65.0,
-                 video: Path | None = None, view: DebugView | None = None) -> None:
+                 video: Path | None = None, view: DebugView | None = None, every_sec: float = 0.0) -> None:
         import cv2
 
         self._cv2 = cv2
@@ -74,6 +74,7 @@ class HeadWatch:
         if video is not None:
             self._video = cv2.VideoWriter(str(video), cv2.VideoWriter_fourcc(*"mp4v"), 15.0, size)
         self._log = log
+        self._every_sec = every_sec  # frames closer together than this are read and dropped
         self._view = view  # shows what is seen, if asked for
         self._finder = FaceFinder()
         self._uncalibrated = self._viewer
@@ -119,6 +120,7 @@ class HeadWatch:
 
     def _watch(self) -> None:
         began = time.monotonic()
+        looked = -self._every_sec
         while self._running:
             ok, frame = self._capture.read()
             if not ok:
@@ -127,6 +129,9 @@ class HeadWatch:
             elapsed = time.monotonic() - began
             if self._video is not None:
                 self._video.write(frame)
+            if elapsed - looked < self._every_sec:
+                continue
+            looked = elapsed
             pixels = self._finder.find(self._cv2.cvtColor(frame, self._cv2.COLOR_BGR2RGB), int(elapsed * 1000))
             self._note(elapsed, pixels)
             if self._view is not None:

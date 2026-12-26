@@ -108,6 +108,7 @@ camera moves the aim with your head. `--positions 1` is two holds and does not f
 `b`, `l`, `r` aim at both ears, the left one or the right one, at any time. `c` measures what each ear gains, with
 the phone held there again. `m` measures the ears anew, needed after the Mac, the noise or the volume moved.
 In the window this is **Live + ears**. Each run stays in `runs/live-ears/<time>/`.
+If the Mac's sound stalls, the anti-tones go silent, the speaker test plays again and it carries on.
 
 To see how long the quiet holds with nobody there, leave the phone where it is:
 `python scripts/live_cancel.py --ears --unattended 180 --volume 55`. It measures at that spot after 10 s and 180 s.
