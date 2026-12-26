@@ -127,6 +127,10 @@ python scripts/live_cancel.py --ears --unattended 30
 
 It measures, cancels and prints how much quieter the phone hears it, within about two minutes.
 
+For a noise that gets clearly quieter, play `buzz-150Hz` on the other computer
+([below](#play-the-noise-from-another-computer)). What ear mode takes off a recording, and the most it could, without
+any hardware: `python -m noise_cancelling.simulate_live_ears sounds/*.wav`.
+
 The measurement is kept in `runs/ears_saved.json`, one for each pitch, and a run within a month starts cancelling
 on it by itself after the speaker test. It notices a pitch not measured before or speakers that sound different
 (lid, something beside the Mac), but not a noise source moved across the desk: if it is no quieter, or louder,

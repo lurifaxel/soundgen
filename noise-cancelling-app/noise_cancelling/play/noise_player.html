@@ -129,7 +129,7 @@ async function hum(name, button) {
   audio();
   const mine = asked;
   $("status").textContent = "Loading " + name;
-  const varied = $("varied").checked;
+  const varied = $("varied").checked && !name.startsWith("buzz");  // a made buzz has no original to splice
   const buffer = await (varied ? variedBuffer(name) : load("/sounds/" + name));
   if (mine !== asked) return;  // something else was pressed while it loaded
   const source = context.createBufferSource();
