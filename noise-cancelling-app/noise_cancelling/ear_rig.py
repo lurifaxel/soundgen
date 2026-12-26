@@ -30,6 +30,7 @@ class Rig:
         self.phone = phone
         self.frequencies: list[float] = []
         self.phone_clock = ""
+        self.tone_floor_db = 30.0  # a tone this far under the loudest is left out
         self.settle_sec = SETTLE_SEC  # how much later a phone reading must start than the latest one had
         self._slips_before = 0
         self._volume: int | None = None  # as `watch` found it
@@ -78,7 +79,8 @@ class Rig:
         """The strongest steady tones the MacBook hears. Everything after works on these."""
         self._slips_before = self.mac.slips
         time.sleep(listen_sec)
-        found = find_tones(self.mac.recent(listen_sec)[0], SAMPLE_RATE, max_tones=max_tones)
+        found = find_tones(self.mac.recent(listen_sec)[0], SAMPLE_RATE, max_tones=max_tones,
+                           max_below_strongest_db=self.tone_floor_db)
         if not found:
             raise SystemExit("no steady tone to cancel")
         self.frequencies = [tone["frequency_hz"] for tone in found]

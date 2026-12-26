@@ -7,7 +7,7 @@ from test_live_ears import Room
 
 from noise_cancelling.ear_session import _probe
 from noise_cancelling.live_ears_raw import Take
-from noise_cancelling.solve.raw_hold import TURN_SEC, TURNS
+from noise_cancelling.solve.raw_hold import DELAYS, TURN_SEC, TURNS, demodulate, solve_hold
 
 RATE = 4000
 
@@ -15,11 +15,11 @@ RATE = 4000
 def raw_sound(room: Room):
     """What the phone would record at the ear asked for, while the speakers take turns."""
 
-    def take(tones: int) -> Take:
+    def take(tones: int, long: bool = False) -> Take:
         rig = room.rig
         noise_mac = rig.mac_tones(0.25)[0]
-        times = np.arange(int(1.9 * RATE)) / RATE
-        switches = np.arange(-1.0, 3.0, TURN_SEC)
+        times = np.arange(int((4.0 if long else 2.4) * RATE)) / RATE
+        switches = np.arange(-1.0, 6.0, TURN_SEC)
         commands = np.array([_probe(room.session.args, TURNS[i % len(TURNS)], tones) for i in range(len(switches))])
         at = np.searchsorted(switches, times - 0.12, side="right") - 1
         audio = np.zeros(len(times))
@@ -40,5 +40,38 @@ def test_a_short_pause_at_each_ear_starts_cancelling_there() -> None:
     room.session.run()
 
     assert len(room.session.positions) == 1
-    assert sum("Hold the phone at your" in words and "two seconds" in words for words in room.asked) == 2
+    assert sum("Hold the phone at your" in words and "got it" in words for words in room.asked) == 2
     assert min(db for _, _, db in room.checks()) > 10.0, room.checks()
+
+
+def test_a_reading_that_makes_the_ear_no_quieter_is_taken_again() -> None:
+    room = Room(["e", "c", "q"], camera=False)
+    good, taken = raw_sound(room), []
+
+    def take(tones: int, long: bool = False) -> Take:
+        found = good(tones, long)
+        taken.append(long)
+        if len(taken) == 1:  # the noise at the Mac read with the opposite phase: the anti-tone then adds
+            return Take(found.audio, found.rate, found.switches, found.commands, -found.mac)
+        return found
+
+    room.session.take_raw = take
+    room.session.run()
+
+    assert taken == [False, True, False], (taken, room.said)
+    assert min(db for _, _, db in room.checks()) > 10.0, room.checks()
+
+
+def test_speakers_that_cancel_alike_are_not_taken_for_silence() -> None:
+    """As at one spot on the real Macs: each speaker's turn left a third of the noise, and both sounded the same."""
+    switches = np.arange(0.0, 9.0, TURN_SEC)
+    commands = np.array([0.06 * np.array(TURNS[i % len(TURNS)], dtype=complex) for i in range(len(switches))])
+    times = np.arange(int(2.4 * RATE)) / RATE
+    noise, path = 1.2e-4, (0.4e-4 - 1.2e-4) / 0.06
+    for late in (0.1, 0.45, 0.8, 1.15, 1.5):
+        at = np.searchsorted(switches, times + late, side="right") - 1
+        tone = (noise + commands[at] @ np.array([path, path])) * np.exp(2j * np.pi * 150.0 * times)
+        audio = tone.real + np.random.default_rng(2).normal(scale=3e-5, size=len(times))
+        hold = solve_hold(*demodulate(audio, RATE, 150.0), switches, commands, DELAYS, noise)
+        assert abs(abs(hold.noise) / noise - 1.0) < 0.15, (late, hold)
+        assert np.abs(hold.paths / hold.noise * noise - path).max() < 0.2 * abs(path), (late, hold)

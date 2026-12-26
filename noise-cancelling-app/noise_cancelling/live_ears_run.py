@@ -36,6 +36,7 @@ from noise_cancelling.solve.steady_follow import LiveFollower
 
 CAMERA_EVERY_SEC = 1 / 12  # faces looked for this often at most
 SWITCH_SEC = 0.0005  # how long one thread may keep another waiting: the sound must not wait 5 ms at each turn
+FAINTEST_TONE_DB = 20.0
 VOLUME_EVERY_SEC = 10.0  # asking for the Mac's volume starts a program
 
 
@@ -107,6 +108,7 @@ def run(args: Namespace) -> None:
             typing = {"read": nobody.read, "tell": nobody.tell, "check_sides": ("left",)}  # there is one spot
         rig = Rig(mac, phone)
         rig.volume_check_sec = VOLUME_EVERY_SEC
+        rig.tone_floor_db = FAINTEST_TONE_DB  # a very faint second tone spoils the readings of the first
         with single_keys() as read:
             session = LiveEars(RecordingRig(rig, log), phone, mac.player, args=settings,
                                positions=1 if args.unattended else args.positions, head=head,

@@ -4,8 +4,8 @@
     python scripts/web_phone.py                    # in one terminal
     python scripts/raw_hold.py --volume 55         # in another, the noise on and the phone lying still by an ear
 
-The speakers take turns, silent, silent, left, right, a third of a second each, while the phone records. The whole
-recording is solved, then every slice of one, two and three rounds of turns (about 1.5, 3 and 4 s), and each is
+The speakers take turns, silent three times, left, right, a third of a second each, while the phone records. The whole
+recording is solved, then every slice of one, two and three rounds of turns (about 2, 3.5 and 5 s), and each is
 scored against the whole: how much quieter it predicts the ear would get. Leaves `runs/raw-hold/<time>/`.
 """
 
@@ -30,7 +30,15 @@ from noise_cancelling.play.closing import close_or_exit  # noqa: E402
 from noise_cancelling.play.devices import resolve_input_device, resolve_output_device  # noqa: E402
 from noise_cancelling.play.mac_audio import SAMPLE_RATE, MacAudio  # noqa: E402
 from noise_cancelling.play.players import ToneSet  # noqa: E402
-from noise_cancelling.solve.raw_hold import DELAYS, TURN_SEC, TURNS, demodulate, predicted_db, solve_hold  # noqa: E402
+from noise_cancelling.solve.raw_hold import (  # noqa: E402
+    DELAYS,
+    ROUND_SEC,
+    TURN_SEC,
+    TURNS,
+    demodulate,
+    predicted_db,
+    solve_hold,
+)
 from noise_cancelling.testbed.mac_audio import (  # noqa: E402
     ensure_macos_output_volume,
     lower_output_volume,
@@ -38,8 +46,7 @@ from noise_cancelling.testbed.mac_audio import (  # noqa: E402
 )
 
 AMPLITUDE, CAP = 0.06, 0.06  # the test tone and ceiling of ear mode
-ROUND_SEC = TURN_SEC * len(TURNS)
-RECORD_SEC = 6.0
+RECORD_SEC = 8.0
 
 
 def main(argv: list[str] | None = None) -> None:
