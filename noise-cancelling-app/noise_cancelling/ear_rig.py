@@ -33,6 +33,7 @@ class Rig:
         self._slips_before = 0
         self._volume: int | None = None  # as `watch` found it
         self._volume_checked = 0.0
+        self.volume_check_sec = VOLUME_CHECK_SEC
         self.may_turn_up = False  # only where the user gave no volume limit of their own
         self.volume_set: int | None = None  # what `turn_up` last chose
 
@@ -64,7 +65,7 @@ class Rig:
         """Why what was measured since `watch` no longer holds, or "" if it still does."""
         if self.slips:
             return STALLED
-        if time.monotonic() - self._volume_checked < VOLUME_CHECK_SEC:
+        if time.monotonic() - self._volume_checked < self.volume_check_sec:
             return ""
         self._volume_checked = time.monotonic()
         now = get_macos_output_volume().get("volume")

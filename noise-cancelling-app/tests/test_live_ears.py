@@ -9,14 +9,13 @@ import json
 import sys
 import threading
 from pathlib import Path
-from types import SimpleNamespace
 
 import numpy as np
 from fake_desk import Desk as ToneDesk
 from fake_desk import FakePhone, SoundDevices
 from test_live import Desk
 
-from noise_cancelling import ear_session, live_ears
+from noise_cancelling import ear_session, live_ears_run
 from noise_cancelling.first_run.recording import Spoiled
 from noise_cancelling.first_run.rehearsal import SimulatedRig
 from noise_cancelling.live_ears import LiveEars
@@ -117,9 +116,8 @@ def test_the_command_runs_unattended_on_a_fake_desk(tmp_path, monkeypatch) -> No
     sound = SoundDevices(desk)
     monkeypatch.setattr(devices, "sd", sound)
     monkeypatch.setattr(mac_audio, "sd", sound)
-    monkeypatch.setattr(live_cancel, "DebugView", lambda **how: SimpleNamespace(close=lambda: None))
     monkeypatch.setattr(live_cancel, "route_macos_output", lambda name: {"ok": True})
-    monkeypatch.setattr(live_ears, "APP_ROOT", tmp_path)
+    monkeypatch.setattr(live_ears_run, "APP_ROOT", tmp_path)
     (tmp_path / "server").mkdir()
     state = PhoneNoiseLabState(tmp_path / "server", "http://127.0.0.1:0", 48_000)
     server = PhoneNoiseLabServer(("127.0.0.1", 0), PhoneNoiseLabHandler, state)
@@ -137,6 +135,7 @@ def test_the_command_runs_unattended_on_a_fake_desk(tmp_path, monkeypatch) -> No
     [report] = (tmp_path / "runs" / "live-ears").glob("*/report.json")
     checks = [e for e in json.loads(report.read_text())["history"] if e["kind"] == "check"]
     assert len(checks) == 4 and min(e["reduction_db"] for e in checks) > 6.0, checks
+    assert {e["aim"] for e in checks} == {"l"}, checks
 
 
 class StallingRig(SimulatedRig):

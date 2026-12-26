@@ -54,7 +54,7 @@ def main(options: list[str]) -> int:
     import live_cancel  # after the update, so that it is the new one
 
     live_cancel.ToneSet = watched(live_cancel.ToneSet)
-    live_cancel.live_ears.ToneSet = watched(live_cancel.live_ears.ToneSet)
+    live_cancel.live_ears_run.ToneSet = watched(live_cancel.live_ears_run.ToneSet)
     live_cancel.main(options)
     return 0
 
