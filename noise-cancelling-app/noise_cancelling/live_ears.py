@@ -55,7 +55,7 @@ from noise_cancelling.live_ears_hands import AWAY_SEC, put_down, wait_for
 from noise_cancelling.live_ears_holds import Remeasure, hold_ears
 from noise_cancelling.live_ears_measure import check, keep_noise_level, realign
 from noise_cancelling.live_ears_raw import quick_ears
-from noise_cancelling.live_ears_saved import reuse, save
+from noise_cancelling.live_ears_saved import save, speaker_test, speakers_then_saved
 from noise_cancelling.live_ears_sweep import sweep_ears
 from noise_cancelling.play.keys import TOGGLE
 from noise_cancelling.solve.ear_positions import MeasuredPosition, ears_at
@@ -327,11 +327,11 @@ class LiveEars:
             return "off"
         return "ears"
 
-    def _test_speakers(self) -> list:
-        """The first speaker test, again after anything that spoiled it."""
+    def _test_speakers(self, quiet: bool = False) -> list:
+        """The first speaker test, again after anything that spoiled it. `quiet` is enough to check what is saved."""
         while True:
             try:
-                return tune_in(self.rig, learn_speakers(self.args, self.rig, len(self.rig.frequencies)))
+                return tune_in(self.rig, learn_speakers(*speaker_test(self, quiet)))
             except Spoiled as problem:
                 self._count_stall(str(problem))
                 self.rig.watch()
@@ -351,13 +351,7 @@ class LiveEars:
         getattr(self.rig, "watch", lambda: None)()
         frequencies = self._find_tones()
         self.say("the MacBook hears " + ", ".join(f"{f:.1f} Hz" for f in frequencies))
-        self.say("Sit as you will sit and keep still: the speakers play two short sets of test tones.")
-        self.voice("Sit still. Test tones.")
-        self.sleep(self.sit_sec())
-        self.references = self._test_speakers()
-        if self.head:
-            self.head.restart()
-        if (saved := reuse(self)) is not None:
+        if (saved := speakers_then_saved(self)) is not None:
             self.positions = saved
             return
         self.need_phone()

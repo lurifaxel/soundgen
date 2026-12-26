@@ -84,7 +84,7 @@ def test_a_new_user_holds_the_phone_at_each_ear_and_later_needs_no_phone(desk, m
 
     again, hassle = use(desk, monkeypatch)  # the phone is gone
 
-    assert again.names() == ["testing", "quiet"], again.screens
+    assert again.names() == ["quiet"], again.screens  # no test tones to announce on a saved start
     assert hassle["reused_saved_ears"] and not hassle["steps"], hassle
 
 

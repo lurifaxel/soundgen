@@ -19,10 +19,12 @@ from __future__ import annotations
 
 import json
 import time
+from argparse import Namespace
 from pathlib import Path
 
 import numpy as np
 
+from noise_cancelling.first_run.listen import Faded
 from noise_cancelling.first_run.recover import _turned
 from noise_cancelling.first_run.session_log import decode, encode
 from noise_cancelling.solve.ear_aim import EarResponse
@@ -36,6 +38,10 @@ VOLUME_TIMES = 4.0  # how much louder or quieter the speakers may be than when i
 SAVED_APART = 0.05  # how far the speakers' paths now may be from the saved ones times one common factor
 OTHER_LEVEL = 1.5  # the noise at the Mac this many times louder or quieter than saved: worth saying
 LEVEL_SEC = 0.4
+# Each speaker twice between silences, at half the ordinary test tone. On readings from the Macs, five turns at a
+# third of it came out further than `SAVED_APART` from the full test 6 times in 10; these, 7 times in 100.
+QUIET_TURNS = ((0, 0), (1, 0), (0, 0), (0, 1)) * 2 + ((0, 0),)
+QUIET_PART = 0.5
 SEEN_SEC = 3.0  # to wait for the camera to see where the head is
 
 
@@ -61,6 +67,41 @@ def _kept(path: Path) -> list[dict]:
 
 def _same_pitch(saved: dict, frequency: float) -> bool:
     return abs(saved["frequencies"][0] - frequency) <= SAME_PITCH_HZ
+
+
+def speakers_then_saved(session) -> list[MeasuredPosition] | None:
+    """Play the speaker test, and the saved measurement as it applies now, or None where the ears have to be measured.
+
+    Where there is one saved for this pitch the test is quieter and shorter, and nothing is asked of the person. If it
+    then does not fit, the ordinary test follows, as before a measurement.
+    """
+    quiet = session.use_saved and session.store is not None and any(
+        _same_pitch(one, session.rig.frequencies[0]) and time.time() - one["saved_at"] <= MAX_AGE_SEC
+        for one in _kept(session.store))
+    if not quiet:
+        _announce(session)
+    session.references = session._test_speakers(quiet)
+    if session.head:
+        session.head.restart()
+    saved = reuse(session)
+    if saved is None and quiet:
+        _announce(session)
+        session.references = session._test_speakers()
+    return saved
+
+
+def _announce(session) -> None:
+    session.say("Sit as you will sit and keep still: the speakers play two short sets of test tones.")
+    session.voice("Sit still. Test tones.")
+    session.sleep(session.sit_sec())
+
+
+def speaker_test(session, quiet: bool) -> tuple:
+    """What `learn_speakers` is called with: the ordinary test, or a shorter one, faded and at half the level."""
+    if not quiet:
+        return session.args, session.rig, len(session.rig.frequencies)
+    args = Namespace(**{**vars(session.args), "probe_amplitude": QUIET_PART * session.args.probe_amplitude})
+    return args, Faded(session.rig), len(session.rig.frequencies), QUIET_TURNS
 
 
 def reuse(session) -> list[MeasuredPosition] | None:
