@@ -13,6 +13,8 @@ Use `docs/runbook.md` as the source of truth for milestones, prerequisites, and 
 - Before merging a code change, run the test files that touch it, such as
   `python -m pytest tests/test_window.py`, and `tools/lint.sh`. The full `python -m pytest` takes minutes:
   run it only for a change that many tests depend on, and never while someone is waiting for that change.
+- Before merging a change to a live mode (`scripts/live_cancel.py`, the ear mode, the camera or the phone
+  server), also run the rehearsal, about a minute: `python -m pytest tests/rehearsal.py -n 4`.
 - Write outline first: a file opens with what it does and its main function; details follow.
 - Put code in the folder of the step it serves; see `docs/architecture.md`.
 - Nothing may import from `archive/`.

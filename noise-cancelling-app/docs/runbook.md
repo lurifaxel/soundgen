@@ -198,6 +198,19 @@ It listens for 20 seconds with the MacBook microphone, plays nothing and needs n
 the app could reduce and roughly by how much. `--wav FILE` checks a recording instead. The window has the same
 behind "Check for a hum".
 
+## Rehearsal before real runs
+
+One command runs ear mode from start to finish with no hardware and no sound, in about a minute:
+
+```bash
+python -m pytest tests/rehearsal.py -n 4
+```
+
+It runs `live_cancel.py --ears` with the real camera process on a test video, the real phone server and a made-up
+desk, and checks that it copes with the noise stopping, a lost recording, a wrong ear measurement and a second
+`web_phone.py`. It needs `requirements.txt`, `requirements-dev.txt` and `requirements-camera.txt` (on Linux also
+`libegl1` and `libgles2`). Not during a run on the Mac. It cannot tell how well the real Macs will cancel.
+
 ## Before every run
 
 1. Connect the phone by USB. Only if a separate speaker plays the noise, pair it over Bluetooth (JBL Flip 6).
