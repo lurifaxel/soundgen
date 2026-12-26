@@ -143,7 +143,7 @@ class UserWindow(tk.Tk):
             return
         self.run.send(line)
         if line == "":  # measuring takes a few seconds: say the press was heard
-            self.show({**self.screen, "text": "Measuring. Hold it still.", "buttons": []})
+            self.show({**self.screen, "text": "Measuring. Keep it still, to within 1 cm.", "buttons": []})
 
     def _offers(self, line: str) -> bool:
         return any(one == line for _, one in self.screen.get("buttons", []))

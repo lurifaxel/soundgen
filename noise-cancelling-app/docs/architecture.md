@@ -56,8 +56,11 @@ Start at [`session.py`](../noise_cancelling/session.py): `cancel_noise` is the w
 | `simulate_bands.py` | How much of a band of noise can be cancelled, by delay. |
 | `simulate_reference.py` | A fan's rush with a microphone next to the fan, by lead, delay and speakers. |
 | `simulate_setups.py` | Steady tones with more speakers, or microphones by the ears. |
+| `simulate_bed.py` | A Mac on a bedside table and a head on a pillow: shifting, rolling over, one more speaker, a volume limit. |
 | `simulate_next_try.py` | Which speaker setup to try next, with levels from real runs. |
 | `simulate_drift.py` | Microphones near the ears against speakers beside the head, when the Mac's microphone drifts. |
+| `simulate_devices.py` | What a Bluetooth speaker, a second MacBook or phones beside the head would add as speakers. |
+| `join_check.py` | Whether another device is loud enough and its clock steady enough to join as a speaker. Plays quiet tones, or listens to them. |
 | `simulate_home_hums.py` | How much quieter a home hum or a recording would sound with its tones taken down. |
 | `simulate_sweep.py` | Saving the speaker-to-ear paths at every pitch, and what that is worth. |
 | `simulate_reuse.py` | A saved calibration used again, with the Mac or noise moved. |

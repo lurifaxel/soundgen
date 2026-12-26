@@ -128,3 +128,15 @@ def test_a_loud_tone_does_not_count_into_the_reading_of_its_neighbour() -> None:
     _, both = demodulate_all(audio, RATE, [150.0, 300.0])
 
     assert np.abs(both[1] - 0.1 * np.exp(1j)).max() < 0.005, np.abs(both[1])
+
+
+def test_bursts_of_other_noise_do_not_spoil_a_reading() -> None:
+    rng = np.random.default_rng(1)
+    t = np.arange(3 * RATE) / RATE
+    audio = 2e-5 * np.sin(2 * np.pi * 300 * t) + 1e-6 * rng.standard_normal(t.size)
+    for start in range(RATE // 4, t.size - RATE // 4, RATE // 2):
+        audio[start : start + RATE // 50] += 1e-4 * rng.standard_normal(RATE // 50)
+
+    _, heard = demodulate_all(audio, RATE, [150.0, 300.0])
+
+    assert np.abs(np.abs(heard[1]) - 2e-5).max() < 2e-6

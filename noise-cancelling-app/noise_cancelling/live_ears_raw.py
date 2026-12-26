@@ -166,14 +166,30 @@ def quieter_by_tone(session, ears: list[EarResponse], off: np.ndarray | None = N
         rig.sleep(FOLLOW_SEC)
         off = silent_level(session)
     noise = rig.mac_tones(MAC_SEC)[0]
-    rig.phone_clock = ""
     caution = session.follower.caution
     commands = np.array([aim([ear], abs(one), limit, caution) * one for ear, one in zip(ears, noise, strict=True)])
     commands[list(session.left_out)] = 0.0
-    rig.play(commands)
-    on = np.abs(rig.phone_tones()[0])
-    rig.play(silent)
-    each = 20.0 * np.log10(np.maximum(off, 1e-12) / np.maximum(on, 1e-12))
+
+    def played() -> np.ndarray:
+        rig.phone_clock = ""
+        rig.play(commands)
+        on = np.abs(rig.phone_tones()[0])
+        rig.play(silent)
+        return on
+
+    def gained(off: np.ndarray, on: np.ndarray) -> np.ndarray:
+        return 20.0 * np.log10(np.maximum(off, 1e-12) / np.maximum(on, 1e-12))
+
+    on = played()
+    if any(db < TONE_DB for i, db in enumerate(gained(off, on)) if i not in session.left_out):
+        # One reading hit by another noise is enough to fail a tone: read both again, and keep the better.
+        off_again = silent_level(session)
+        on_again = played()
+        better = gained(off_again, on_again) > gained(off, on)
+        off, on = np.where(better, off_again, off), np.where(better, on_again, on)
+    each = gained(off, on)
+    session.note("tone check", off=off.tolist(), on=on.tolist(), mac=np.abs(noise).tolist(),
+                 commands=np.abs(commands).tolist(), quieter_db=each.tolist())
     together = 20.0 * np.log10(max(np.linalg.norm(off), 1e-12) / max(np.linalg.norm(on), 1e-12))
     return float(together), each
 
@@ -230,7 +246,7 @@ def _try_at_ear(session, name: str, long: bool) -> tuple[list[EarResponse], np.n
         on = off[kept] * 10.0 ** (-each[kept] / 20.0)
         together = float(20.0 * np.log10(np.linalg.norm(off[kept]) / max(np.linalg.norm(on), 1e-12)))
     session.note("raw hold", side=name, doubt=doubt, quieter_db=together,
-                 misfit=max((ear.misfit for ear in ears), default=None))
+                 misfit=max((ear.misfit for ear in ears), default=None), unexplained=[ear.misfit for ear in ears])
     return ears, each, together, doubt
 
 
