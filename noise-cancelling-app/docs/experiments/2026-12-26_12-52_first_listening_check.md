@@ -10,7 +10,7 @@ Whether a person with an ear by the phone hears live cancelling.
 ## Setup
 This Mac at volume 55 cancelling one tone, the other Mac playing 150 Hz at player volume 60, the phone left
 propped with axel's ear next to it. After 20 s of settling, off and on three times, 8 s each, every switch
-said aloud. Not blind.
+said aloud (axel found the voice loud; since then it is off and the switches show on screen). Not blind.
 
 ## Run Command
 ```bash
