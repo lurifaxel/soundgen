@@ -33,7 +33,8 @@ Minimize calendar waiting time by default, without being asked:
 - Split work that can run side by side right away. Never queue independent tasks behind each other.
 - Use the shortest test that can answer the question, and go longer only if the result is unclear.
 - While waiting for a person, a device or a test, do the next useful silent work.
-- Merge small changes as soon as they work. Rehearse in simulation before axel tries anything.
+- Merge small changes as soon as they work. Rehearse changes to sound or flow in simulation before axel tries
+  them. Trivial changes, such as graphics and text, go straight to axel, who will just look.
 - Prepare everything before asking axel for a real test, so it can start at once.
 - After each round, name the biggest remaining delay and remove it.
 
