@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Cancel a hum where the phone is, starting in seconds, and keep correcting. See noise_cancelling/live.py.
+"""Cancel a hum where the phone is, starting in seconds, and keep correcting. See noise_cancelling/stream_live.py.
+
+This is the fast version: the phone streams its sound and the anti-noise is worked out all the time.
 
     python scripts/web_phone.py          # in one terminal: the phone over Wi-Fi
     python scripts/live_cancel.py        # in another, then keep the phone by your ear
@@ -24,13 +26,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from noise_cancelling import live_ears_run  # noqa: E402
 from noise_cancelling.first_run.listen import typed  # noqa: E402
-from noise_cancelling.live import Live, live  # noqa: E402
+from noise_cancelling.live import live  # noqa: E402
 from noise_cancelling.paths import APP_ROOT  # noqa: E402
 from noise_cancelling.phone.client import STEADY_MIC, Phone  # noqa: E402
 from noise_cancelling.play.devices import open_output, resolve_output_device  # noqa: E402
 from noise_cancelling.play.players import ToneSet  # noqa: E402
 from noise_cancelling.play.test_noise import TestNoise  # noqa: E402
 from noise_cancelling.see.debug_view import DebugView, sound_levels  # noqa: E402
+from noise_cancelling.stream_live import StreamLive  # noqa: E402
 from noise_cancelling.testbed.mac_audio import (  # noqa: E402
     ensure_macos_output_volume,
     lower_output_volume,
@@ -47,6 +50,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--volume", type=int, default=40, choices=range(0, 76), metavar="0-75",
                         help="the Mac's volume; raise it if the speakers are at their limit")
     parser.add_argument("--seconds", type=float, default=600.0)
+    parser.add_argument("--predictor", default="linear", choices=("linear", "hold"),
+                        help="how the noise is guessed ahead; hold carries it on unchanged")
     parser.add_argument("--speakers", default="MacBook Pro Speakers")
     parser.add_argument("--server-url", default="http://127.0.0.1:8765")
     parser.add_argument("--server-root", type=Path, default=APP_ROOT)
@@ -72,11 +77,12 @@ def main(argv: list[str] | None = None) -> None:
         live_ears_run.run(args)
         return
     anti = ToneSet(SAMPLE_RATE, args.max_tones)
+    anti.ramp = True  # before the stream opens: it asks for a short delay
     anti_device = resolve_output_device(args.speakers, role="anti")[0]
     stream = open_output(anti_device, SAMPLE_RATE, anti)
     noise = TestNoise(args, anti_device) if args.source_wav else None
     phone = Phone(args.server_url, args.server_root, STEADY_MIC)
-    session = Live(phone, anti, max_tones=args.max_tones)
+    session = StreamLive(phone, anti, max_tones=args.max_tones, predictor=args.predictor)
     view = DebugView(sound=lambda: {**sound_levels(phone=phone), **session.levels})
     started = datetime.now(UTC)
     try:
@@ -97,7 +103,7 @@ def main(argv: list[str] | None = None) -> None:
         folder = APP_ROOT / "runs" / "live" / started.strftime("%Y%m%d-%H%M%S")
         folder.mkdir(parents=True, exist_ok=True)
         report = {"volume": args.volume, "frequencies_hz": session.frequencies,
-                  "source_wav": str(args.source_wav or ""), "history": session.history}
+                  "source_wav": str(args.source_wav or ""), "predictor": args.predictor, "history": session.history}
         (folder / "report.json").write_text(json.dumps(report))
         print("saved", folder / "report.json", flush=True)
 

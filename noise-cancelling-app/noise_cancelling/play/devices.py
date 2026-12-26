@@ -34,7 +34,8 @@ def output_device_names() -> list[str]:
 
 
 def open_output(device: int, sample_rate: int, callback) -> sd.OutputStream:
-    return sd.OutputStream(device=device, channels=2, samplerate=sample_rate, dtype="float32", callback=callback)
+    return sd.OutputStream(device=device, channels=2, samplerate=sample_rate, dtype="float32", callback=callback,
+                           latency="low" if getattr(callback, "ramp", False) else None)
 
 
 def resolve_input_device(spec: int | str) -> int:

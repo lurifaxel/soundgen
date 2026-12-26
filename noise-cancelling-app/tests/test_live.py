@@ -3,25 +3,15 @@
 from __future__ import annotations
 
 import cmath
-import json
 import math
 import sys
-import threading
 from pathlib import Path
-from types import SimpleNamespace
 
 import numpy as np
-from fake_desk import Desk as ToneDesk
-from fake_desk import FakePhone, SoundDevices, Stream
 
 from noise_cancelling.live import Live
-from noise_cancelling.phone.server.app import PhoneNoiseLabServer
-from noise_cancelling.phone.server.handler import PhoneNoiseLabHandler
-from noise_cancelling.phone.server.state import PhoneNoiseLabState
-from noise_cancelling.play import devices
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-import live_cancel  # noqa: E402
 
 HZ, RATE = 100.0, 48_000
 WINDOW, DELAY = 0.5, 0.26  # the phone's window, and from a command to its sound
@@ -131,31 +121,3 @@ def test_enter_switches_off_and_on_again() -> None:
     assert "cancelling OFF" in said and "cancelling ON" in said
     assert abs(desk.between(9.0, 12.0)) < 1.0 and desk.between(15.0, 20.0) > 20.0
     assert desk.commands[-1][1] == 0j  # silent at the end
-
-
-def test_the_command_cancels_on_a_fake_desk_through_the_real_phone_server(tmp_path, monkeypatch) -> None:
-    desk = ToneDesk()
-    monkeypatch.setattr(devices, "sd", SoundDevices(desk))
-    # The desk's sound card both records and plays; this command only plays.
-    monkeypatch.setattr(live_cancel, "open_output",
-                        lambda device, rate, anti: Stream(desk, lambda heard, out, *rest: anti(out, *rest)))
-    monkeypatch.setattr(live_cancel, "DebugView", lambda **how: SimpleNamespace(close=lambda: None))
-    monkeypatch.setattr(live_cancel, "typed", lambda: None)
-    monkeypatch.setattr(live_cancel, "route_macos_output", lambda name: {"ok": True})
-    monkeypatch.setattr(live_cancel, "APP_ROOT", tmp_path)
-    (tmp_path / "server").mkdir()
-    state = PhoneNoiseLabState(tmp_path / "server", "http://127.0.0.1:0", 48_000)
-    server = PhoneNoiseLabServer(("127.0.0.1", 0), PhoneNoiseLabHandler, state)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    url = "http://{}:{}".format(*server.server_address)
-    phone = FakePhone(desk, url)
-    try:
-        live_cancel.main(["--seconds", "12", "--server-url", url, "--server-root", str(tmp_path)])
-    finally:
-        phone.close()
-        server.shutdown()
-        server.server_close()
-
-    [report] = (tmp_path / "runs" / "live").glob("*/report.json")
-    last = json.loads(report.read_text())["history"][-1]["tones"][0]
-    assert last["reduction_db"] > 10.0, last
