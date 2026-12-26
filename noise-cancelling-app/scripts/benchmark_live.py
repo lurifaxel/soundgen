@@ -139,6 +139,29 @@ def one_run(canceller: Canceller, phone: Phone, folder: Path) -> dict[str, list]
     return recordings
 
 
+def run_version(checkout: Path, options: list[str], phone: Phone, place: Path) -> dict[str, list] | None:
+    """One run of one version. None, and a line saying why, when it did not work."""
+    place.mkdir()
+    time.sleep(2.0)
+    canceller = Canceller(checkout, options, place / "printed.txt")
+    try:
+        recordings = one_run(canceller, phone, place)
+    except (OSError, RuntimeError) as wrong:
+        print(f"   failed: {wrong}", flush=True)
+        return None
+    finally:
+        canceller.stop()
+    if recordings is None:
+        print(f"   never started cancelling: see {place / 'printed.txt'}", flush=True)
+    return recordings
+
+
+def loudest(recordings: dict[str, list]) -> float:
+    """The pitch of the noise's loudest tone, from the first recording with cancelling off."""
+    tones = find_tones(*recordings["off"][0], max_tones=1)
+    return tones[0]["frequency_hz"] if tones else 0.0
+
+
 def summary(results: list[dict], versions: list[str]) -> str:
     """Each noise: the middle of each version's runs, with the runs themselves, and the difference."""
     lines = []
@@ -150,7 +173,8 @@ def summary(results: list[dict], versions: list[str]) -> str:
             said = [f"{v} {statistics.median(x):.1f} {x}" if x else f"{v}: no run worked" for v, x in found.items()]
             if all(found.values()):
                 first, second = versions
-                said.append(f"{second} - {first}: {statistics.median(found[second]) - statistics.median(found[first]):+.1f}")
+                gap = statistics.median(found[second]) - statistics.median(found[first])
+                said.append(f"{second} - {first}: {gap:+.1f}")
             lines.append(f"  {words}: " + "; ".join(said))
     return "\n".join(lines)
 
@@ -182,22 +206,11 @@ def main(argv: list[str] | None = None) -> None:
                 for version in list(checkouts)[:: 1 if turn % 2 == 0 else -1]:
                     print(f"== {noise}, run {turn + 1}, {version}", flush=True)
                     place = folder / f"{noise}-{turn + 1}-{version}"
-                    place.mkdir()
-                    time.sleep(2.0)
-                    canceller = Canceller(checkouts[version], options, place / "printed.txt")
-                    try:
-                        recordings = one_run(canceller, phone, place)
-                    except (OSError, RuntimeError) as wrong:
-                        print(f"   failed: {wrong}", flush=True)
-                        recordings = None
-                    finally:
-                        canceller.stop()
+                    recordings = run_version(checkouts[version], options, phone, place)
                     result = {"noise": noise, "version": version, "round": turn + 1}
                     if recordings:
-                        if hz is None:
-                            tones = find_tones(*recordings["off"][0], max_tones=1)
-                            hz = tones[0]["frequency_hz"] if tones else None
-                        result.update(tone_hz=hz, **quieter(recordings, hz or 0.0))
+                        hz = hz or loudest(recordings)
+                        result.update(tone_hz=hz, **quieter(recordings, hz))
                     results.append(result)
                     print("  ", {k: v for k, v in result.items() if k not in ("noise", "version")}, flush=True)
                     (folder / "results.json").write_text(json.dumps(results, indent=1))
