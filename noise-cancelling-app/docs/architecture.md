@@ -32,6 +32,7 @@ Start at [`session.py`](../noise_cancelling/session.py): `cancel_noise` is the w
 
 | Part | What it does |
 | --- | --- |
+| `hunt/` | The hum hunter: a page on the phone that shows the hums around it, says which could be made quieter and saves spots; `scripts/hum_hunter.py`. |
 | `masking/` | A soft sound that covers up a noise instead of cancelling it; `scripts/mask.py`, `Mask.command`. |
 | `phone/` | The phone app records and measures; `phone/client.py` is how a session asks it. |
 | `phone/server/` | A small web server on the Mac that the app talks to over the USB cable. |

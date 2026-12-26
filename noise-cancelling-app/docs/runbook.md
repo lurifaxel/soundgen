@@ -27,7 +27,9 @@ checkout is old: run `git pull`.
 ## As a user would get it
 
 Double-click `Quiet.command` in Finder, or run `./.venv/bin/python scripts/quiet.py`. One window does the rest:
-it listens for a hum, shows a code for the phone, says where to hold it, and goes quiet. Later starts need no
+it listens for a hum, shows a code for the phone, says where to hold it, and goes quiet. At each ear hold the phone
+sideways, straight out, screen towards the Mac, bottom edge at the ear opening, as the window draws it. Its page
+stays upright on the phone: Android Chrome locks it (full screen), elsewhere the page turns itself back. Later starts need no
 phone while nothing has moved and the hum is one it has measured (ear mode keeps one for each pitch for a
 month). It sets the Mac to volume 55. `--first-time` forgets what was
 measured, `--no-camera` replaces the camera with a button. What each start asked of you is in
@@ -211,6 +213,23 @@ Runs that need nobody, with the phone propped in one place: [unattended.md](unat
 It listens for 20 seconds with the MacBook microphone, plays nothing and needs no phone, then says which tones
 the app could reduce and roughly by how much. `--wav FILE` checks a recording instead. The window has the same
 behind "Check for a hum".
+
+## Find the hums at home
+
+```bash
+./.venv/bin/python scripts/hum_hunter.py
+```
+
+On the phone (same Wi-Fi as the Mac), scan the code, accept the warning about the certificate and tap **Start
+listening**. Walk around: each steady tone has a bar that grows as you get closer to it. Hold still for 8 s for the
+verdict: can the sound at this spot be made clearly quieter (3 dB(A) or more, with each tone from 90 to 450 Hz
+taken down 10 dB), partly, or not? The verdict is a ceiling: live mode may get less on a wandering hum. **Save spot**
+records the next 10 s. It plays nothing and leaves the Mac's microphone and volume alone. Saved spots stay on the
+Mac in `home-recordings/` (not in git, not backed up). To try them without any hardware:
+
+```bash
+./.venv/bin/python -m noise_cancelling.simulate_live_ears home-recordings/*/*.wav
+```
 
 ## Rehearsal before real runs
 
