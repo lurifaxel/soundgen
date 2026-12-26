@@ -50,6 +50,7 @@ def save(path: Path, session) -> None:
     """Keep what `session` just measured, with where the head was."""
     content = {"saved_at": time.time(), "head": _head(session), "frequencies": list(session.rig.frequencies),
                "noise_at_mac": _noise_at_mac(session),
+               "left_out_hz": [session.rig.frequencies[i] for i in sorted(getattr(session, "left_out", ()))],
                "paths": [reference.paths for reference in session.references],
                "positions": [{"offset": p.offset, "tones": [[{"noise": e.noise, "paths": e.paths} for e in tone]
                                                             for tone in p.tones]} for p in session.positions]}
@@ -197,6 +198,8 @@ def _fitted_to_now(session, saved: dict) -> list[MeasuredPosition] | None:
         if not 1 / OTHER_LEVEL <= louder <= OTHER_LEVEL:
             session.say(f"the noise is {louder:.1f} times as loud at the MacBook as when your ears were measured. "
                         "If it has moved, press m.")
+    session.left_out = {i for i, f in enumerate(now)
+                        if any(abs(f - out) <= SAME_PITCH_HZ for out in saved.get("left_out_hz", []))}
     session.note("saved fits", apart=apart, noise_times=louder, sides=sides(saved_paths, now_paths))
     head, shift = _head(session), np.zeros(3)
     if head is not None and saved["head"] is not None:

@@ -6,6 +6,7 @@ import numpy as np
 from test_live_ears import Room
 
 from noise_cancelling.ear_session import _probe
+from noise_cancelling.first_run.session_log import decode
 from noise_cancelling.live_ears_raw import Take, _record
 from noise_cancelling.solve.raw_hold import DELAYS, TURN_SEC, TURNS, demodulate, solve_hold
 
@@ -99,3 +100,22 @@ def test_the_streamed_sound_is_taken_and_a_lost_block_falls_back_to_recording() 
     assert rate == 8000 and np.array_equal(audio, np.arange(500, 2900))
     broken = Streaming(lose=True)
     assert _record(broken, 0.3)[1] == 48000 and broken.recorded
+
+
+def test_a_tone_whose_anti_tone_does_not_help_is_left_out_and_the_others_go_on() -> None:
+    room = Room(["e", "c", "q"], camera=False)
+    good = raw_sound(room)
+
+    def take(tones: int, long: bool = False) -> Take:
+        found = good(tones, long)
+        mac = found.mac.copy()
+        mac[:, 1] *= -1  # the second tone's noise at the Mac read upside down, every time: its anti-tone adds
+        return Take(found.audio, found.rate, found.switches, found.commands, mac)
+
+    room.session.take_raw = take
+    room.session.run()
+
+    assert room.session.left_out == {1}, room.said
+    assert any("is left out" in words for words in room.said)
+    assert not any(np.any(np.abs(decode(e["commands"])[1]) > 0) for e in room.session.history
+                   if e["kind"] == "following"), "something was played on the tone left out"

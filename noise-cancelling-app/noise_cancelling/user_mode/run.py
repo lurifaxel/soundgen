@@ -133,6 +133,7 @@ def run(args: argparse.Namespace, read: Callable[[], str | None]) -> None:
         listen = not store.is_file()  # with ears saved, ear mode finds the tone itself
         while not listen or wait_for_hum(mac, read):
             session = _session(args, mac, camera, store, read, began)
+            session.takes = log.folder
             session.run()
             if session.why != NO_HUM:
                 break
