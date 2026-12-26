@@ -84,7 +84,7 @@ class Window(tk.Tk):
         self.lift()  # started from a terminal, which would otherwise stay in front
         self.focus_force()
 
-    def start(self, mode: str = "run") -> None:
+    def start(self, mode: str = "run", ears: bool = False) -> None:
         self.state_, self.printed, self.mode = State(), [], mode
         if mode == "live":
             self.state_.title = "Live cancelling"
@@ -93,7 +93,7 @@ class Window(tk.Tk):
             self.state_.title = "Listening"
             self.state_.detail = "About 20 seconds. Nothing is played. Keep quiet and leave things as they are."
         commands = {"run": self.run_command, "check": self.check_command, "live": self.live_command}
-        self.run = Run(commands[mode])
+        self.run = Run(commands[mode] + (["--ears"] if ears else []))
         self._end_live()
         if mode != "check":
             self.live = Live(self.server)
@@ -274,14 +274,21 @@ class Window(tk.Tk):
         if self.state_.asks_text:
             self.entry.pack(before=self.buttons, anchor="w")
             self.entry.focus_set()
+        many = len(self.state_.choices) > 3  # then in rows, so that the window stays as wide as it is
         for i, choice in enumerate(self.state_.choices):
-            Button(self.buttons, choice.label, lambda line=choice.line: self.choose(line),
-                   BLUE if i == 0 else FAINT).pack(side="left", padx=(0, 10))
+            button = Button(self.buttons, choice.label, lambda line=choice.line: self.choose(line),
+                            BLUE if i == 0 else FAINT)
+            if many:
+                button.grid(row=i // 3, column=i % 3, sticky="ew", padx=(0, 8), pady=(0, 6))
+            else:
+                button.pack(side="left", padx=(0, 10))
         if not running:
             Button(self.buttons, "Start again" if self.state_.finished else "Start", self.start).pack(side="left")
             Button(self.buttons, "Check for a hum", lambda: self.start("check"), FAINT).pack(side="left", padx=10)
             if self.live_command:
                 Button(self.buttons, "Live mode", lambda: self.start("live"), FAINT).pack(side="left")
+                Button(self.buttons, "Live + ears", lambda: self.start("live", ears=True), FAINT).pack(
+                    side="left", padx=10)
 
     def _press_first(self) -> None:
         if self.state_.choices:

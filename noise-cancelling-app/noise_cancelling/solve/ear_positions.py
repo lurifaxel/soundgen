@@ -45,7 +45,8 @@ def ears_at(positions: list[MeasuredPosition], moved: np.ndarray) -> list[list[E
     """What the ears would hear there, for each tone: left and right."""
     weights = blend_weights(np.array([p.offset for p in positions]), np.asarray(moved))
     tones = len(positions[0].tones)
-    return [[_blend([p.tones[tone][side] for p in positions], weights) for side in (0, 1)] for tone in range(tones)]
+    sides = range(len(positions[0].tones[0]))  # both ears, or the one that is aimed at
+    return [[_blend([p.tones[tone][side] for p in positions], weights) for side in sides] for tone in range(tones)]
 
 
 def blend_weights(offsets: np.ndarray, moved: np.ndarray) -> np.ndarray:

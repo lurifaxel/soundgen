@@ -1,0 +1,138 @@
+"""Live mode with ears: from the phone to the ears and back, in the made-up room of the guided run.
+
+At the phone it is the made-up desk of `test_live.py`, at the ears the room of `first_run/rehearsal.py`.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import threading
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+from fake_desk import Desk as ToneDesk
+from fake_desk import FakePhone, SoundDevices
+from test_live import Desk
+
+from noise_cancelling import ear_session, live_ears
+from noise_cancelling.first_run.rehearsal import SimulatedRig
+from noise_cancelling.live_ears import LiveEars
+from noise_cancelling.phone.server.app import PhoneNoiseLabServer
+from noise_cancelling.phone.server.handler import PhoneNoiseLabHandler
+from noise_cancelling.phone.server.state import PhoneNoiseLabState
+from noise_cancelling.play import devices, mac_audio
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import live_cancel  # noqa: E402
+
+
+class Room:
+    """Types what a person would, and moves the made-up head and phone when asked."""
+
+    def __init__(self, keys: list[str], positions: int = 1, camera: bool = True) -> None:
+        self.rig, self.desk = SimulatedRig(), Desk()
+        self.desk.set_balance = lambda *how: None
+        self.keys, self.waited, self.asked, self.said = list(keys), 0, [], []
+        args = ear_session.parse_args(["--max-anti-amplitude", "0.5"])
+        head = self.rig if camera else None
+        self.session = LiveEars(self.rig, self.desk, self.desk, args=args, positions=positions, head=head,
+                                max_tones=2, read=self.read, tell=self.tell, clock=self.desk.clock,
+                                sleep=self.desk.sleep)
+
+    def tell(self, words: str) -> None:
+        self.said.append(words)
+        if words.startswith("asked: "):
+            self.rig.ask(words)
+            self.asked.append(words)
+            self.answer = True
+
+    answer = False
+
+    def read(self) -> str | None:
+        if self.answer:
+            self.answer = False
+            return ""
+        self.waited += 1
+        if self.waited < 40:  # let it run for a while between keys
+            return None
+        self.waited = 0
+        return self.keys.pop(0) if self.keys else "q"
+
+    def checks(self) -> list[tuple[str, str, float]]:
+        return [(e["aim"], e["side"], e["reduction_db"]) for e in self.session.history if e["kind"] == "check"]
+
+
+def test_it_goes_from_the_phone_to_the_ears_and_back_and_aims_at_one_ear() -> None:
+    room = Room(["e", "c", "l", "c", "p", "e", "c", "q"])
+
+    room.session.run()
+
+    checks = room.checks()
+    both = {side: db for aim, side, db in checks[:2]}
+    assert min(both.values()) > 10.0, checks
+    left = {side: db for aim, side, db in checks[2:4]}
+    assert left["left"] > 10.0 and left["right"] < left["left"], checks
+    assert min(db for _, side, db in checks[4:] if side == "left") > 10.0, checks
+    modes = [e["mode"] for e in room.session.history if e["kind"] == "mode"]
+    assert modes == ["phone", "ears", "phone", "ears"]
+    assert sum(e["kind"] == "measured" for e in room.session.history) == 1  # going back to the ears reuses it
+    assert not np.any(room.rig.commands)  # silent at the end
+
+
+def test_with_the_camera_the_aim_follows_the_head_between_measured_positions() -> None:
+    room = Room(["e"], positions=5)
+    session = room.session
+    moved = {}
+
+    def read():
+        line = Room.read(room)
+        if line == "q" and not moved:
+            room.rig._place_head(np.array([0.05, 0.0, 0.0]))
+            moved["yes"] = True
+            return "c"
+        return line
+
+    session.read = read
+    session.run()
+
+    assert len(session.positions) == 5
+    assert min(db for _, _, db in room.checks()) > 6.0, room.checks()
+
+
+def test_off_and_on_again_and_a_fresh_measurement() -> None:
+    room = Room(["e", "", "", "m", "c", "q"], camera=False)
+
+    room.session.run()
+
+    assert "cancelling OFF. Enter switches it on again." in room.said
+    assert sum(e["kind"] == "measured" for e in room.session.history) == 2
+    assert min(db for _, _, db in room.checks()) > 10.0, room.checks()
+
+
+def test_the_command_runs_unattended_on_a_fake_desk(tmp_path, monkeypatch) -> None:
+    desk = ToneDesk()
+    sound = SoundDevices(desk)
+    monkeypatch.setattr(devices, "sd", sound)
+    monkeypatch.setattr(mac_audio, "sd", sound)
+    monkeypatch.setattr(live_cancel, "DebugView", lambda **how: SimpleNamespace(close=lambda: None))
+    monkeypatch.setattr(live_cancel, "route_macos_output", lambda name: {"ok": True})
+    monkeypatch.setattr(live_ears, "APP_ROOT", tmp_path)
+    (tmp_path / "server").mkdir()
+    state = PhoneNoiseLabState(tmp_path / "server", "http://127.0.0.1:0", 48_000)
+    server = PhoneNoiseLabServer(("127.0.0.1", 0), PhoneNoiseLabHandler, state)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = "http://{}:{}".format(*server.server_address)
+    phone = FakePhone(desk, url)
+    try:
+        live_cancel.main(["--ears", "--unattended", "14", "--max-tones", "1", "--server-url", url,
+                          "--server-root", str(tmp_path)])
+    finally:
+        phone.close()
+        server.shutdown()
+        server.server_close()
+
+    [report] = (tmp_path / "runs" / "live-ears").glob("*/report.json")
+    checks = [e for e in json.loads(report.read_text())["history"] if e["kind"] == "check"]
+    assert len(checks) == 4 and min(e["reduction_db"] for e in checks) > 6.0, checks
