@@ -54,11 +54,13 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--source-wav", type=Path, help="play this noise on a second speaker")
     parser.add_argument("--source-output-device", default="Huset JBL Flip 6")
     parser.add_argument("--source-peak", type=float, default=0.07)
-    parser.add_argument("--ears", action="store_true", help="allow moving the quiet spot to your ears (e and Enter)")
+    parser.add_argument("--ears", action="store_true", help="quiet at your ears from the start (p: at the phone)")
     parser.add_argument("--positions", type=int, default=5, choices=range(1, 6),
                         help="with --ears: head positions to measure; 1 is quickest and does not follow the head")
-    parser.add_argument("--sweep", action="store_true",
-                        help="with --ears: measure the ears by moving the phone slowly beside each, not by holds")
+    parser.add_argument("--sweep", action="store_true", default=True,
+                        help="with --ears: measure the ears by moving the phone about each, with nothing to press")
+    parser.add_argument("--holds", dest="sweep", action="store_false",
+                        help="with --ears: measure by holds at five head positions instead")
     parser.add_argument("--adaptive", action="store_true",
                         help="with --ears: also adjust level and speaker paths while following, as the guided run does")
     parser.add_argument("--no-camera", action="store_true", help="with --ears: do not follow the head")

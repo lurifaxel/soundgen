@@ -1,7 +1,8 @@
 """Measure both ears with one slow sweep of the phone beside each, instead of holds at five head positions.
 
-The head stays still. At each ear the phone is first held at it, then moved slowly about while the speakers
-keep playing their test tones; the camera says where each reading was taken, by the marker on the phone page.
+The head stays still and nothing is pressed. At each ear the phone is first held at it, then moved slowly about
+while the speakers keep playing their test tones; the camera says where each reading was taken, by the marker on
+the phone page.
 `solve/sweep_fit.py` makes of it what `live_ears.py` follows the head with.
 """
 
@@ -12,11 +13,12 @@ import numpy as np
 from noise_cancelling.ear_rig import SETTLE_SEC
 from noise_cancelling.ear_session import _probe
 from noise_cancelling.first_run.recording import Spoiled
+from noise_cancelling.live_ears_hands import AT_EAR_SEC, seen_at_ear, wait_for
 from noise_cancelling.solve.ear_aim import TURNS
 from noise_cancelling.solve.ear_positions import MeasuredPosition
 from noise_cancelling.solve.sweep_fit import Swept, fit_sweep, head_offsets
 
-AT_EAR_CYCLES, MOVING_CYCLES = 1, 5  # of the test tones' seven windows: about 10 and 50 s an ear
+AT_EAR_CYCLES, MOVING_CYCLES = 1, 3  # of the test tones' seven windows: about 10 and 30 s an ear
 LEAST_SEEN = 14  # readings with the phone and the face in view, of which some at the ear
 FAR_M = 0.1  # the camera is a few centimetres off; further than this the phone was not at the ear
 
@@ -43,14 +45,15 @@ def sweep_ears(session) -> list[MeasuredPosition]:
 
 def _sweep(session, name: str) -> Swept:
     side = 0 if name == "LEFT" else 1
-    session.ask(f"Hold the phone at your {name} ear, screen towards the camera, keep your head still "
-                "and press Enter.")
+    wait_for(session, f"Hold the phone at your {name} ear, screen towards the camera, and keep your head still.",
+             f"Phone at your {name.lower()} ear.", seen_at_ear(session.head, side), AT_EAR_SEC, "asked: ")
     rows, at_ear = [], 0
     for cycle in range(AT_EAR_CYCLES + MOVING_CYCLES):
         if cycle == AT_EAR_CYCLES:
             at_ear = len(rows)
             session.say(f"now move the phone slowly about your {name.lower()} ear, as far as your head may get: "
                         "15 cm out, forward and back, and some up and down")
+            session.voice("Now move it about.")
         for turn in TURNS:
             if (row := _reading(session, side, turn)) is not None:
                 rows.append(row)
