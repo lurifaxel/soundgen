@@ -37,7 +37,7 @@ DELAYS_MS = (50.0, 30.0, 10.0, 3.0, 1.0)
 MOVE_M = 0.02
 BANDS_HZ = ((50, 125), (125, 250), (250, 500), (500, 1000), (50, 1000))
 # (cutoff in Hz, order) of the roll-off towards low pitches.
-SPEAKERS = {"Mac": (150.0, 4), "near": (60.0, 2)}
+SPEAKERS = {"Mac": (150.0, 4), "near": (60.0, 2)}  # the Mac's guess is used only without a measured map
 NEAR_SPEAKERS_M = ((-0.3, 0.1, 0.0), (0.3, 0.1, 0.0))  # from the head's centre
 FREQUENCIES = np.fft.rfftfreq(NFFT, 1.0 / RATE)
 ROOM_FREQUENCIES = np.fft.rfftfreq(COARSE, 1.0 / RATE)
@@ -147,7 +147,7 @@ def run_room(job: tuple[int, float]) -> np.ndarray:
     found = np.zeros((2, len(SPEAKERS), len(DELAYS_MS), 2, len(BANDS_HZ)))
     for s, (cutoff, order) in enumerate(SPEAKERS.values()):
         columns = slice(1 + 2 * s, 3 + 2 * s)
-        measured = os.environ.get("SPEAKER_MAP") if s == 0 else None  # the Mac's own speakers, as measured
+        measured = os.environ.get("SPEAKER_MAP", speaker_map.MEASURED) if s == 0 else None  # the Mac's own speakers
         response = (speaker_map.rolloff(measured, FREQUENCIES) if measured else rolloff(cutoff, order))[:, None, None]
         speakers = [still[:, 2:, columns] * response, after[:, :, columns] * response]
         noises = [still[:, 2:, 0], after[:, :, 0]]

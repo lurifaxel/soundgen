@@ -6,6 +6,7 @@ import json
 import threading
 import time
 
+import fake_desk
 import pytest
 from fake_desk import Desk, FakePhone, SoundDevices
 
@@ -61,10 +62,16 @@ def desk(tmp_path, monkeypatch):
     server.server_close()
 
 
-def use(desk: Desk, monkeypatch) -> tuple[Person, dict]:
+def use(desk: Desk, monkeypatch, meanwhile=None) -> tuple[Person, dict]:
     """One start of the app, until the person closes it."""
     person = Person(desk)
-    monkeypatch.setattr(user_run, "show", person.see)
+
+    def see(screen: dict) -> None:
+        person.see(screen)
+        if meanwhile:
+            meanwhile(person, screen)
+
+    monkeypatch.setattr(user_run, "show", see)
     args = user_run.parse(["--no-camera", "--server-url", desk.url, "--server-root", str(desk.root)])
     before = set((desk.root / "runs" / "user").glob("*/report.json"))
     user_run.run(args, person.read)
@@ -87,6 +94,35 @@ def test_a_new_user_holds_the_phone_at_each_ear_and_later_needs_no_phone(desk, m
     assert again.names() == ["quiet"], again.screens  # no test tones to announce on a saved start
     assert hassle["reused_saved_ears"] and not hassle["steps"], hassle
     assert again.screens[-1]["text"] == "Nothing else to do."
+
+
+def test_a_buzz_of_three_tones_goes_the_same_way(desk, monkeypatch) -> None:
+    """As `sounds/buzz-150Hz.wav`: 150, 300 and 450 Hz, each about half as strong as the one below."""
+    levels = (1.0, 0.5, 0.3)
+    monkeypatch.setattr(fake_desk, "HUM_HZ", (150.02, 300.04, 450.06))
+    monkeypatch.setattr(fake_desk, "HUM", {
+        place: tuple((size * share, angle + turn) for share, turn in zip(levels, (0.0, 0.7, -1.9), strict=True))
+        for place, (size, angle) in (("mac", (0.008, 0.3)), ("left", (0.006, 2.0)), ("right", (0.007, -2.0)))})
+    phone = FakePhone(desk, desk.url)
+    try:
+        first, hassle = use(desk, monkeypatch)
+    finally:
+        phone.close()
+    again, saved = use(desk, monkeypatch)
+
+    assert first.names() == ["listening", "found", "testing", "left", "right", "quiet"], (first.screens, hassle)
+    assert again.names() == ["quiet"], (again.screens, saved)
+    assert saved["reused_saved_ears"] and not saved["turned_itself_off"], saved
+
+    desk.noise_on = 0.0  # opened before the buzz is on
+
+    def switch_on(person: Person, screen: dict) -> None:
+        desk.noise_on = 1.0 if screen["screen"] == "waiting" else desk.noise_on
+
+    late, hassle = use(desk, monkeypatch, switch_on)
+
+    assert late.names()[-1] == "quiet" and "waiting" in late.names(), (late.screens, hassle)
+    assert hassle["reused_saved_ears"] and not hassle["turned_itself_off"], hassle
 
 
 def test_with_no_hum_it_waits_and_starts_by_itself(desk, monkeypatch) -> None:
