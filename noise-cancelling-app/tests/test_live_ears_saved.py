@@ -84,12 +84,23 @@ def test_one_speaker_test_that_is_off_does_not_cost_the_measurement(tmp_path) ->
     room.session.store = tmp_path / "ears.json"
     test_speakers, tests = room.session._test_speakers, []
 
-    def first_one_off() -> list:
-        tests.append(1)
-        found = test_speakers()
+    def first_one_off(quiet: bool = False) -> list:
+        tests.append(quiet)
+        found = test_speakers(quiet)
         return [replace(one, paths=one.paths * np.array([1.0, 1.5])) for one in found] if len(tests) == 1 else found
 
     room.session._test_speakers = first_one_off
     room.session.run()
     assert [e["kind"] for e in room.session.history if e["kind"] in ("speakers differ", "reused", "not reused")] == [
         "speakers differ", "reused"], room.said
+    assert tests == [True, False]  # the quiet test first, then the ordinary one
+
+
+def test_a_start_on_what_is_saved_asks_nothing_and_plays_no_loud_test(tmp_path) -> None:
+    measure_and_keep(tmp_path)
+    room = Room(["e", "q"], camera=False)
+    room.rig = room.session.rig = Restarted()
+    room.session.store = tmp_path / "ears.json"
+    room.session.run()
+    assert any(e["kind"] == "reused" for e in room.session.history), room.said
+    assert not any("test tones" in words for words in room.said), room.said

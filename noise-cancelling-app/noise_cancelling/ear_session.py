@@ -84,10 +84,10 @@ def cancel_at_ears(args, rig, report: dict, ask: Callable[[str], object] = input
     report["lost"] = followers[0].lost
 
 
-def learn_speakers(args, rig, tones: int) -> list[Reference]:
+def learn_speakers(args, rig, tones: int, turns: tuple = REFERENCE_TURNS) -> list[Reference]:
     """How the MacBook microphone hears each speaker, at each tone."""
     times, heard, commands = [], [], []
-    for turn in getattr(args, "reference_turns", REFERENCE_TURNS):
+    for turn in turns:
         command = _probe(args, turn, tones)
         rig.play(command)
         rig.sleep(REFERENCE_SETTLE_SEC + args.window_sec)

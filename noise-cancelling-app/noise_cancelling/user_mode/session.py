@@ -11,9 +11,7 @@ import re
 from collections.abc import Callable
 
 from noise_cancelling.live_ears import ASKED, NOW, LiveEars
-from noise_cancelling.live_ears_saved import has_saved
 from noise_cancelling.play.keys import TOGGLE
-from noise_cancelling.solve.ear_aim import REFERENCE_TURNS
 
 PHONE_WAIT_SEC = 600.0
 MEASURE_AGAIN = ("Still hear it? Measure again", "m")
@@ -37,7 +35,6 @@ SCREENS = {
     "hum_gone": ("The hum stopped", "I'll carry on when it comes back.", [OFF_BUTTON]),
 }
 NO_HUM = "I can't hear a steady hum any more."
-SHORT_TURNS = REFERENCE_TURNS[:8] + REFERENCE_TURNS[-1:]  # two rounds in place of three
 # What ear mode's reasons for giving up mean to the user.
 REASONS = (
     ("no phone", "Your phone never connected. Check it's on the same Wi-Fi as this Mac."),
@@ -67,7 +64,6 @@ class QuietSession(LiveEars):
         self.screen = ""
         self.why = ""  # why it turned itself off, in plain words
         self.camera = camera  # gives the head once the camera, which starts alongside, is open
-        self.first_test = False
         self.measured_now = False  # the phone was used on this start, so it is in the user's hand
         self.noise_differs = False
         self.changed = ""  # why what was measured before no longer holds
@@ -168,19 +164,10 @@ class QuietSession(LiveEars):
     def sit_sec(self) -> float:
         return 0.0  # the screen says to sit; a pause on top is only waiting
 
-    def calibrate(self) -> None:
-        self.first_test = True
-        super().calibrate()
-
-    def _test_speakers(self) -> list:
-        """A shorter test where a measurement of this pitch is saved. If it disagrees, ear mode tests again, in full."""
-        short = self.first_test and self.use_saved and has_saved(self.store, self.rig.frequencies[0])
-        self.first_test = False
-        self.args.reference_turns = SHORT_TURNS if short else REFERENCE_TURNS
+    def _test_speakers(self, quiet: bool = False) -> list:
         try:
-            return super()._test_speakers()
+            return super()._test_speakers(quiet)
         finally:
-            self.args.reference_turns = REFERENCE_TURNS
             self.open_camera()
 
     def open_camera(self) -> None:
