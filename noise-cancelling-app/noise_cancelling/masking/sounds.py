@@ -14,7 +14,9 @@ NAMES = ("soft noise", "rain", "waves")
 BANDS_HZ = 1000 * 2.0 ** (np.arange(-10, 11) / 3)
 DEPTH_DB = 30  # no band is shaped further than this under the strongest
 SOFTEN_DB_PER_OCTAVE = 3  # taken off above 2 kHz, where a copy of the noise turns harsh
-LOW_DB_PER_OCTAVE = 6  # taken off below 200 Hz, which the speakers play badly
+LOW_DB_PER_OCTAVE = 9  # taken off below 200 Hz, which the speakers play badly
+# A rumble is not played further above the middle than this: it would use up the loudness unheard, and clip.
+RUMBLE_DB = 6
 
 
 def room_shape(recording: np.ndarray, rate: int = RATE) -> np.ndarray:
@@ -39,6 +41,8 @@ def pink_shape() -> np.ndarray:
 def target(shape_db: np.ndarray) -> np.ndarray:
     """What to play, from what was heard: the same shape, no deep holes, softer at the top."""
     shape = np.maximum(shape_db, shape_db.max() - DEPTH_DB)
+    middle = np.max(shape[(BANDS_HZ >= 400) & (BANDS_HZ <= 2500)])
+    shape = np.minimum(shape, middle + RUMBLE_DB)
     shape = np.convolve(np.pad(shape, 1, mode="edge"), [0.25, 0.5, 0.25], mode="valid")
     shape = shape - LOW_DB_PER_OCTAVE * np.maximum(np.log2(200 / BANDS_HZ), 0)
     return shape - SOFTEN_DB_PER_OCTAVE * np.maximum(np.log2(BANDS_HZ / 2000), 0)

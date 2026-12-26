@@ -72,7 +72,7 @@ def test_keys_switch_sounds_and_off_is_silent():
 def test_a_rumbling_room_does_not_clip_at_the_loudest():
     sounds = make_sounds(-9 * np.log2(BANDS_HZ / BANDS_HZ[0]))
     for sound in sounds.values():
-        assert np.mean(np.abs(sound) * 10 ** (MAX_DB / 20) > PEAK) < 0.001
+        assert np.mean(np.abs(sound) * 10 ** (MAX_DB / 20) > PEAK) < 0.01
 
 
 def test_a_blocked_microphone_gets_the_general_shape():

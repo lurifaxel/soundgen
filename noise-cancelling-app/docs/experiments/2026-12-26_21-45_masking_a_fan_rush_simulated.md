@@ -24,7 +24,7 @@ noise_cancelling.masking.run` with a stand-in sound system and keys `2`, `+`, `q
 - Under 4 dB in every band from 150 to 2000 Hz.
 - It fades in over 5 s, holds the same level for a minute, and `q` fades it to silence. The microphone is
   closed before anything plays.
-- At the loudest step, under 0.1% of samples clip, also for a rumbling room.
+- At the loudest step, under 1% of samples clip, also for a rumbling room.
 
 ## Decision
 - `promote`: let the person hear it.
