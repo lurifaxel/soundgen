@@ -110,11 +110,12 @@ def run(args: Namespace) -> None:
         rig = Rig(mac, phone)
         rig.volume_check_sec = VOLUME_EVERY_SEC
         rig.tone_floor_db = FAINTEST_TONE_DB  # a very faint second tone spoils the readings of the first
+        take = None if args.holds else recorder(rig, phone, settings, args.pause, log.folder / "takes")
         with single_keys() as read:
             session = LiveEars(RecordingRig(rig, log), phone, mac.player, args=settings,
                                positions=1 if args.unattended else args.positions, head=head,
                                max_tones=args.max_tones, sweep=args.sweep, voice=show_large,
-                               take_raw=None if args.holds else recorder(rig, phone, settings, args.pause),
+                               take_raw=take,
                                start="phone" if args.unattended else "ears",
                                **{"read": read, **typing},
                                store=None if args.unattended else APP_ROOT / "runs" / "ears_saved.json",

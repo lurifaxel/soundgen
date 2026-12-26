@@ -10,7 +10,8 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from pathlib import Path
 
 import numpy as np
 
@@ -44,8 +45,11 @@ class Take:
     mac: np.ndarray  # silent readings of the MacBook microphone: readings by tones
 
 
-def recorder(rig, phone, args, seconds: float = RECORD_SEC) -> Callable[..., Take]:
-    """Record on the phone while the speakers take turns. `tones` is how many tones are played."""
+def recorder(rig, phone, args, seconds: float = RECORD_SEC, folder: Path | None = None) -> Callable[..., Take]:
+    """Record on the phone while the speakers take turns. `tones` is how many tones are played.
+
+    With `folder`, each take is kept in it, so that a poor fit can be replayed: see `load_take`.
+    """
 
     def take(tones: int, long: bool = False) -> Take:
         got: list = []
@@ -68,9 +72,29 @@ def recorder(rig, phone, args, seconds: float = RECORD_SEC) -> Callable[..., Tak
         if isinstance(got[0], Exception):
             raise got[0]
         audio, rate = got[0]
-        return Take(np.asarray(audio), rate, np.array(switches), np.array(commands), np.array(mac))
+        taken = Take(np.asarray(audio), rate, np.array(switches), np.array(commands), np.array(mac))
+        if folder:
+            _keep(folder, taken, rig.frequencies)
+        return taken
 
     return take
+
+
+def _keep(folder: Path, take: Take, frequencies: list[float]) -> None:
+    """Uncompressed, which takes milliseconds. A full disk must not end the measurement."""
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        np.savez(folder / f"take-{time.time_ns() // 1_000_000}.npz", frequencies=np.array(frequencies), **asdict(take))
+    except OSError as problem:
+        print("could not keep the phone's sound:", problem, flush=True)
+
+
+def load_take(path: Path) -> tuple[Take, list[float]]:
+    """A kept take and the tones it was for, to give to `ear_from`."""
+    with np.load(path) as kept:
+        values = {name: kept[name] for name in kept.files}
+    frequencies = values.pop("frequencies").tolist()
+    return Take(**{**values, "rate": int(values["rate"])}), frequencies
 
 
 def _record(phone, seconds: float):
@@ -187,7 +211,7 @@ def _one_ear(session, side: int, name: str) -> list[EarResponse]:
         found = ear_from(take, session.rig.frequencies, level)
         ears, doubt = found or ([], "it could not be solved")
         db = quieter_db(session, ears, off) if ears else None
-        session.note("raw hold", side=name.lower(), doubt=doubt, quieter_db=db,
+        session.note("raw hold", side=name.lower(), doubt=doubt, quieter_db=db, level=level,
                      misfit=max((ear.misfit for ear in ears), default=None))
         if db is not None and db > best_db:
             best, best_db = ears, db
