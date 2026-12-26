@@ -188,7 +188,7 @@ turns the camera on and shows the ears it tracks. **Live mode** runs `live_cance
 phone, no calibration), with the same speaker and phone graphs. It cancels whatever steady tones it hears; test noises are
 played from elsewhere.
 `--practice` tries the window without sound or phone.
-Without the cable, start `web_phone.py` ([below](#without-the-cable)) and tap **Start the microphone** first:
+Without the cable, start `web_phone.py` ([below](#without-the-cable)) and tap **Start microphone** first:
 the window then uses that phone and skips the USB setup.
 
 Runs that need nobody, with the phone propped in one place: [unattended.md](unattended.md).
@@ -246,7 +246,7 @@ pip install -r requirements.txt
 python scripts/web_phone.py
 ```
 
-Scan the code, accept the warning about the certificate, and tap **Start the microphone**. Keep the page open
+Scan the code, accept the warning about the certificate, and tap **Start microphone**. Keep the page open
 and the screen on. This much makes no sound; note what the phone says under "Sound processing".
 
 To compare with USB (this plays test tones): without moving the Mac or the noise, do one run with

@@ -22,7 +22,7 @@ from noise_cancelling.window.process import Run
 WIDTH, HEIGHT, CODE_PX = 560, 660, 300
 QUIET_MARGIN = 4  # white modules around the code, without which a camera may not find it
 FIRST = dict(zip(("title", "text", "buttons"), SCREENS["starting"], strict=True), screen="starting")
-ENDED = {"screen": "stopped", "title": "Quiet is off", "text": "Something stopped me.",
+ENDED = {"screen": "stopped", "title": "Quiet is off", "text": "Something went wrong. Give it another go.",
          "buttons": [("Try again", "again")]}
 MAIN_COLOURS = (BLUE, "#2a70d6", "#174a8c", "white")  # as it is, under the pointer, pressed, lettering
 OTHER_COLOURS = ("#e4e4e1", "#d6d6d2", "#c4c4bf", INK)
