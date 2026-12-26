@@ -29,7 +29,7 @@ LEVEL_RANGE_DB = 6.0
 # to median, cut down where few hardware runs reached the median. Below 90 Hz the speakers are weak.
 EXPECTED = ((90.0, 0.0, 6.0), (130.0, 3.0, 10.0), (400.0, 6.0, 15.0), (700.0, 3.0, 12.0), (1000.0, 0.0, 10.0))
 SILENT = 1e-6
-LIVE_TONES = 3  # the most to suggest for a live run
+LIVE_TONES = 5  # the most a live run takes
 
 
 @dataclass
