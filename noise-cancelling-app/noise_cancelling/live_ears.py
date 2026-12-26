@@ -12,9 +12,8 @@ Type a letter and Enter:
     c  at the ears: measure what each ear gains, with the phone held there
     m  measure the ears again   Enter  cancelling off and on    q  stop
 
-With `--unattended 180` nobody is needed: leave the phone where it is. It goes to "the ears" (that one spot),
-measures what is gained there after 10 s and again after the given time, and stops. That shows how long the
-quiet holds with only the MacBook microphone following.
+The sound is made and heard in Python, so other Python work in this process can make it stall. So the aim
+is only worked out again when it can have changed, threads take turns often, and no sound is recorded.
 
 A stall of the Mac's sound, or a changed volume, does not end it: the anti-tones go silent, the speakers
 play their short test again, and it goes on (as `first_run/recover.py` does for the guided run).
@@ -27,12 +26,11 @@ from __future__ import annotations
 import time
 from argparse import Namespace
 from collections.abc import Callable
-from datetime import UTC, datetime
 
 import numpy as np
 
 from noise_cancelling import ear_session
-from noise_cancelling.ear_rig import STALLED, Rig
+from noise_cancelling.ear_rig import STALLED
 from noise_cancelling.ear_session import (
     back_off_if_distorting,
     check_ear,
@@ -46,14 +44,10 @@ from noise_cancelling.ear_session import (
 from noise_cancelling.first_run.checks import Runaway, RunawayGuard
 from noise_cancelling.first_run.guide import PLACES
 from noise_cancelling.first_run.listen import Faded, typed
-from noise_cancelling.first_run.recording import RecordingMacAudio, RecordingRig, Spoiled
+from noise_cancelling.first_run.recording import Spoiled
 from noise_cancelling.first_run.recover import _common_factor, _turned
-from noise_cancelling.first_run.session_log import SessionLog, encode
+from noise_cancelling.first_run.session_log import encode
 from noise_cancelling.live import Live, live
-from noise_cancelling.paths import APP_ROOT
-from noise_cancelling.play.devices import resolve_input_device
-from noise_cancelling.play.mac_audio import SAMPLE_RATE
-from noise_cancelling.play.players import ToneSet
 from noise_cancelling.solve.ear_aim import aim
 from noise_cancelling.solve.ear_positions import HeadAim, MeasuredPosition, ears_at
 
@@ -63,7 +57,7 @@ GO_TO = {"q": "q", "p": "phone", "e": "ears"}
 HELP = "e ears, p phone, b both ears, l left, r right, c check, m measure again, Enter off and on, q stop"
 FOREVER_SEC = 8 * 3600.0
 MOST_STALLS, STALLS_WITHIN_SEC = 4, 120.0  # more than this, and the Mac is too busy to go on
-CAMERA_EVERY_SEC = 1 / 12  # faces looked for this often at most: a busy Mac stalls its sound
+MOVED_M = 0.005  # the aim is worked out again once the head has moved this far
 # Lines the app's window reads (`window/state.py`).
 NOW, ASKED = "now: ", "asked: "
 
@@ -78,6 +72,49 @@ class _Leave(Exception):
     def __init__(self, to: str) -> None:
         super().__init__(to)
         self.to = to
+
+
+class _Pointer:
+    """Keeps the aim on the chosen ears, where the head now is if the camera follows it.
+
+    Working out an aim can take a while, so it is done only when something has changed.
+    """
+
+    def __init__(self, session: LiveEars) -> None:
+        self.session = session
+        moving = session.head is not None and len(session.positions) > 1
+        self.head = HeadAim(session.positions, session.head.offset, session.say) if moving else None
+        # Which ears the aim was last worked out for. Without the head followed, it starts out worked out.
+        self.aimed = "" if moving else session.aimed
+        self.offset: np.ndarray | None = None  # and where the head was then
+
+    def __call__(self, followers: list) -> None:
+        if self.head is None:
+            self._once(followers)
+        else:
+            self._on_the_head(followers)
+
+    def _once(self, followers: list) -> None:
+        if self.aimed == self.session.aimed or not all(follower.level for follower in followers):
+            return
+        ears = self.session._chosen(self.session.positions[0].tones)
+        for follower, pair in zip(followers, ears, strict=True):
+            follower.aim = aim(pair, follower.level, follower.limit)
+        self.aimed = self.session.aimed
+
+    def _on_the_head(self, followers: list) -> None:
+        offset = self.session.head.offset()
+        if self.aimed == self.session.aimed and self._still(offset):
+            return
+        self.head.positions = [MeasuredPosition(p.offset, self.session._chosen(p.tones))
+                               for p in self.session.positions]
+        self.head(followers)
+        self.aimed, self.offset = self.session.aimed, offset
+
+    def _still(self, offset: np.ndarray | None) -> bool:
+        if offset is None or self.offset is None or self.head.quiet:
+            return False
+        return float(np.linalg.norm(offset - self.offset)) < MOVED_M
 
 
 class LiveEars:
@@ -323,8 +360,7 @@ class LiveEars:
 
     def _steer(self) -> Callable[[list], None]:
         """What `follow` calls after each correction: take keys, and point the aim."""
-        moving = self.head is not None and len(self.positions) > 1
-        head = HeadAim(self.positions, self.head.offset, self.say) if moving else None
+        point = _Pointer(self)
         told = [-1.0]
 
         def steer(followers: list) -> None:
@@ -334,7 +370,7 @@ class LiveEars:
             line = self.read()
             if line is not None and (to := self.command(line, "ears")):
                 raise _Leave(to)
-            self._point(followers, head)
+            point(followers)
             if self.clock() - told[0] >= 1.0:
                 told[0] = self.clock()
                 offset = self.head.offset() if self.head else None
@@ -342,16 +378,6 @@ class LiveEars:
                           commands=np.array([f.commands(0.0) for f in followers]))
 
         return steer
-
-    def _point(self, followers: list, head: HeadAim | None) -> None:
-        """Aim at the chosen ears, where the head now is if the camera follows it."""
-        if head:
-            head.positions = [MeasuredPosition(p.offset, self._chosen(p.tones)) for p in self.positions]
-            head(followers)
-            return
-        for follower, ears in zip(followers, self._chosen(self.positions[0].tones), strict=True):
-            if follower.level:
-                follower.aim = aim(ears, follower.level, follower.limit)
 
     def _follow(self, rig, followers: list) -> str:
         self.say(f"{NOW}at the ears, {AIMS[self.aimed][0]}")
@@ -381,97 +407,3 @@ class LiveEars:
             if "reduction_db" in result:
                 self.say(f"{side} ear measured {result['reduction_db']:.1f} dB quieter, aiming at "
                          f"{AIMS[self.aimed][0]}")
-
-
-class Unattended:
-    """Types for a person who is not there: go to the ears, answer each question, check twice, stop."""
-
-    def __init__(self, seconds: float, tell: Callable[[str], object] = print,
-                 clock: Callable[[], float] = time.monotonic, first_sec: float = 10.0) -> None:
-        self.say, self.clock = tell, clock
-        self.checks_at = [first_sec, max(seconds, first_sec)]
-        self.lines = ["e"]
-        self.since: float | None = None  # when cancelling at the ears began
-
-    def tell(self, words: str) -> None:
-        self.say(words)
-        if words.startswith(ASKED):
-            self.lines.append("")
-        elif words.startswith(NOW + "at the ears") and self.since is None:
-            self.since = self.clock()
-        elif words.startswith(("could not", "the anti-tones are off")) or "Type e to measure" in words:
-            self.lines = ["q"]
-
-    def read(self) -> str | None:
-        if self.lines:
-            return self.lines.pop(0)
-        if self.since is None:
-            return None
-        if not self.checks_at:
-            return "q"
-        if self.clock() - self.since < self.checks_at[0]:
-            return None
-        self.say(f"checking {self.clock() - self.since:.0f} s after cancelling began")
-        self.checks_at.pop(0)
-        return "c"
-
-
-def run(args: Namespace, view) -> None:
-    """`live_cancel.py --ears`: open the Mac's sound and camera, run, and keep what happened.
-
-    The caller has set the volume and the sound output.
-    """
-    from noise_cancelling.phone.client import STEADY_MIC, Phone
-    from noise_cancelling.play.devices import resolve_output_device
-    from noise_cancelling.play.test_noise import TestNoise
-
-    log = SessionLog.new(APP_ROOT / "runs" / "live-ears")
-    print("This records sound, which may hold speech. It stays in", log.folder, flush=True)
-    mac = RecordingMacAudio(ToneSet(SAMPLE_RATE, args.max_tones), log)
-    anti_device = resolve_output_device(args.speakers, role="anti")[0]
-    stream = noise = head = session = None
-    try:
-        stream = mac.open(resolve_input_device(args.microphone), anti_device)
-        noise = TestNoise(args, anti_device) if args.source_wav else None
-        phone = Phone(args.server_url, args.server_root, STEADY_MIC)
-        head = None if args.no_camera or args.unattended else _camera(log, args.lid_deg, view)
-        settings = ear_session.parse_args([])
-        settings.speakers, settings.microphone = args.speakers, args.microphone
-        stream.start()
-        if noise:
-            noise.stream.start()
-        phone.prepare()
-        typing = {}
-        if args.unattended:
-            nobody = Unattended(args.unattended)
-            typing = {"read": nobody.read, "tell": nobody.tell}
-        session = LiveEars(RecordingRig(Rig(mac, phone), log), phone, mac.player, args=settings,
-                           positions=1 if args.unattended else args.positions, head=head,
-                           max_tones=args.max_tones, **typing)
-        session.run()
-    except KeyboardInterrupt:
-        pass
-    finally:
-        for sound in (stream, noise and noise.stream):
-            if sound:
-                sound.stop()
-                sound.close()
-        if head:
-            head.close()
-        mac.close()
-        log.write("report.json", {"started_utc": datetime.now(UTC).isoformat(), "volume": args.volume,
-                                  "positions": args.positions, "source_wav": str(args.source_wav or ""),
-                                  "history": session.history if session else []})
-        log.close()
-        print("saved", log.folder / "report.json", flush=True)
-
-
-def _camera(log: SessionLog, lid_deg: float, view):
-    try:
-        from noise_cancelling.first_run.camera import HeadWatch
-
-        return HeadWatch(log, lid_deg=lid_deg, view=view, every_sec=CAMERA_EVERY_SEC)
-    except (ImportError, RuntimeError, OSError) as problem:
-        print(f"warning: no camera, so the aim will not follow your head: {problem}. "
-              "For the camera: pip install -r requirements-camera.txt", flush=True)
-        return None

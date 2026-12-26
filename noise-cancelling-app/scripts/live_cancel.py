@@ -22,7 +22,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from noise_cancelling import live_ears  # noqa: E402
+from noise_cancelling import live_ears_run  # noqa: E402
 from noise_cancelling.first_run.listen import typed  # noqa: E402
 from noise_cancelling.live import Live, live  # noqa: E402
 from noise_cancelling.paths import APP_ROOT  # noqa: E402
@@ -69,11 +69,7 @@ def main(argv: list[str] | None = None) -> None:
     lower_output_volume(args.volume)  # first: this stops the run if a louder Mac cannot be turned down
     ensure_macos_output_volume(args.volume)
     if args.ears:
-        view = DebugView(sound=dict)
-        try:
-            live_ears.run(args, view)
-        finally:
-            view.close()
+        live_ears_run.run(args)
         return
     anti = ToneSet(SAMPLE_RATE, args.max_tones)
     anti_device = resolve_output_device(args.speakers, role="anti")[0]

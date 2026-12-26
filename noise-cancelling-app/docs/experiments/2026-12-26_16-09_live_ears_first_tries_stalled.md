@@ -21,3 +21,14 @@ second; what that saves on the Mac is not measured.
 
 ## Next Step
 The same command again.
+
+## Second round, 16:24 UTC (`runs/live-ears/20261226-162423-561321`, commit `8634d64`)
+- At the phone's spot, 150 Hz: 11.5 dB (check called left) and 13.4 dB (right) about 10 s after reaching the
+  ears. No 180 s figure: stopped after 5 stalls in about 100 s. The mending worked four times; each time the
+  speaker paths had turned by a large angle, so the stalls were real.
+- The stalls came about 1 s after following began, not during the checks' own following, which does not work
+  out the aim. Working out the aim took 16 ms of pure Python each correction (replayed from this run): both
+  "ears" were the same spot, so two speakers could not tell them apart. That also drove one speaker to its
+  limit, the likely reason for the low figures. A guess, not proven: the sound callback waited for Python.
+- Changed: the aim is worked out only when it can change, threads take turns every 0.5 ms, unattended aims as
+  one ear, no sound is recorded, no web page without a camera, the volume is asked every 10 s.
