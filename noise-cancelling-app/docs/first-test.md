@@ -16,7 +16,7 @@ No separate speaker? A steady hum already in the room will do, such as a fan. In
 ## Before
 
 1. Set up as in the [runbook](runbook.md#before-every-run), with a low volume, as the setup otherwise sets it to
-   100 (`first_run.py` and `run_ears.py` turn it down to 40 themselves, see `--max-volume`): `python scripts/prepare_phone_testbed.py --mac-output-volume 40`. It must end with `"ok": true`.
+   100 (`first_run.py` sets it to 40 itself and `run_ears.py` turns it down to 40, see `--max-volume`): `python scripts/prepare_phone_testbed.py --mac-output-volume 40`. It must end with `"ok": true`.
 2. `pip install -r requirements-camera.txt`, and allow the terminal to use the camera and microphone.
 3. Put the noise speaker, if you use one, where it will stay, and sit where you will stay. Keep the noise quiet:
    the MacBook speakers seem to compress when driven hard.
