@@ -15,6 +15,7 @@ from noise_cancelling.paths import APP_ROOT
 
 FOLDER_LINE = "It stays in "  # first_run.py says where the run is kept
 KILL_AFTER_SEC = 5.0  # if Stop has not ended the run by then. Ending the process ends its sound
+FAILED = "The run ended with an error."
 DEFAULT_OPTIONS = ["--no-camera", "--max-tones", "1"]  # a normal live run
 
 
@@ -25,19 +26,6 @@ def run_options(options: list[str]) -> list[str]:
     camera = "--ears" in options or any(f"--positions{by}{n}" in given for by in " =" for n in (3, 4, 5))
     defaults = [word for word in DEFAULT_OPTIONS if not (camera and word == "--no-camera")]
     return [*defaults, *(["--debug"] if camera else []), *(word for word in options if word != "--ears")]
-
-
-HUMS = APP_ROOT / "runs" / "hums"  # recorded hums to play as the noise, made by make_hum_loop.py
-ROOM = "the room's own noise"
-
-
-def noise_choices(folder: Path = HUMS) -> list[str]:
-    """What Live mode can cancel: the room as it is, or a recording played on the second speaker."""
-    return [ROOM, *sorted(path.name for path in folder.glob("*.wav"))]
-
-
-def noise_options(choice: str, folder: Path = HUMS) -> list[str]:
-    return [] if choice == ROOM else ["--source-wav", str(folder / choice)]
 
 
 class Run:
@@ -115,4 +103,4 @@ class Run:
                 return "Stopped by you." if stopped in ("interrupted", "KeyboardInterrupt", "q") else stopped
         if self.stopping_since is not None:
             return "Stopped by you."
-        return "" if self.process.returncode == 0 else "The run ended with an error. See the details below."
+        return "" if self.process.returncode == 0 else FAILED
