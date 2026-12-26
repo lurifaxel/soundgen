@@ -1,0 +1,105 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Noise player</title>
+<!-- Plays one sound at a time, on a loop with no gap. Served by scripts/noise_player.py. -->
+<style>
+  body { font: 16px system-ui, sans-serif; max-width: 32em; margin: 2em auto; padding: 0 1em; }
+  button { font: inherit; padding: .5em .9em; margin: 0 .3em .5em 0; cursor: pointer; }
+  button.on { background: #1a6; color: #fff; }
+  #stop { display: block; margin-top: 1em; }
+</style>
+<h1>Noise player</h1>
+<p>Sound goes to this computer's current output. Start quiet and turn up.</p>
+<p><label>Volume <input id="volume" type="range" min="0" max="100" value="20"> <span id="shown">20%</span></label></p>
+<h2>Recorded hums</h2>
+<div id="hums"></div>
+<h2>Steady tones</h2>
+<div id="tones"></div>
+<p><label>Other pitch <input id="hz" type="number" min="50" max="1000" value="150"> Hz</label>
+  <button id="other">Play</button></p>
+<button id="stop">Stop (space)</button>
+<p id="status">Stopped</p>
+<script>
+const RAMP = 0.3;  // seconds to fade in or out, so that nothing clicks
+const TONE_PEAK = 0.3;  // a steady sine sounds much louder than a recording with the same peak
+const buffers = {};
+let context, master, playing = null, asked = 0;
+const $ = id => document.getElementById(id);
+
+function audio() {
+  if (!context) {
+    context = new AudioContext({sampleRate: 48000});  // the recordings' rate, so the loop is not resampled
+    master = context.createGain();
+    master.gain.value = $("volume").value / 100;
+    master.connect(context.destination);
+  }
+  context.resume();
+  return context;
+}
+
+function stop() {
+  asked++;
+  if (playing) {
+    const {source, gain, button} = playing, now = context.currentTime;
+    gain.gain.setValueAtTime(gain.gain.value, now);
+    gain.gain.linearRampToValueAtTime(0, now + RAMP);
+    source.stop(now + RAMP);
+    button.classList.remove("on");
+    playing = null;
+  }
+  $("status").textContent = "Stopped";
+}
+
+function start(source, peak, button, label) {
+  const gain = context.createGain();
+  gain.gain.setValueAtTime(0, context.currentTime);
+  gain.gain.linearRampToValueAtTime(peak, context.currentTime + RAMP);
+  source.connect(gain).connect(master);
+  source.start();
+  playing = {source, gain, button};
+  button.classList.add("on");
+  $("status").textContent = "Playing " + label;
+}
+
+async function hum(name, button) {
+  stop();
+  audio();
+  const mine = asked;
+  $("status").textContent = "Loading " + name;
+  buffers[name] ??= await context.decodeAudioData(await (await fetch("/sounds/" + name)).arrayBuffer());
+  if (mine !== asked) return;  // something else was pressed while it loaded
+  const source = context.createBufferSource();
+  source.buffer = buffers[name];
+  source.loop = true;
+  start(source, 1, button, name);
+}
+
+function tone(hz, button) {
+  if (!(hz >= 20 && hz <= 2000)) return;
+  stop();
+  const source = audio().createOscillator();
+  source.frequency.value = hz;
+  start(source, TONE_PEAK, button, hz + " Hz");
+}
+
+function add(where, label, play) {
+  const button = document.createElement("button");
+  button.textContent = label;
+  button.onclick = () => play(button);
+  $(where).append(button);
+}
+
+for (const hz of [100, 120, 200, 400]) add("tones", hz + " Hz", button => tone(hz, button));
+fetch("/sounds").then(r => r.json()).then(names => {
+  for (const name of names) add("hums", name.replace(".wav", ""), button => hum(name, button));
+});
+$("other").onclick = () => tone(Number($("hz").value), $("other"));
+$("stop").onclick = stop;
+$("volume").oninput = () => {
+  $("shown").textContent = $("volume").value + "%";
+  if (master) master.gain.setTargetAtTime($("volume").value / 100, context.currentTime, 0.05);
+};
+document.onkeydown = event => {
+  if (event.code === "Space") { event.preventDefault(); stop(); }
+};
+</script>
