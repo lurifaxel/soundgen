@@ -27,6 +27,19 @@ def run_options(options: list[str]) -> list[str]:
     return [*defaults, *(["--debug"] if camera else []), *(word for word in options if word != "--ears")]
 
 
+HUMS = APP_ROOT / "runs" / "hums"  # recorded hums to play as the noise, made by make_hum_loop.py
+ROOM = "the room's own noise"
+
+
+def noise_choices(folder: Path = HUMS) -> list[str]:
+    """What Live mode can cancel: the room as it is, or a recording played on the second speaker."""
+    return [ROOM, *sorted(path.name for path in folder.glob("*.wav"))]
+
+
+def noise_options(choice: str, folder: Path = HUMS) -> list[str]:
+    return [] if choice == ROOM else ["--source-wav", str(folder / choice)]
+
+
 class Run:
     def __init__(self, command: list[str]) -> None:
         self.folder: Path | None = None
