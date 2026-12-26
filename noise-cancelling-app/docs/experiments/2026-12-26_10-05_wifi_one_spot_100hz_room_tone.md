@@ -24,13 +24,16 @@ python scripts/first_run.py --no-camera --one-ear --max-tones 1
 - The speakers could play only about as loud as the noise at the phone (0.8 to 1.2 times, against 4.2 in the
   first 800 Hz hold). The hold failed twice with "did not hear the left speaker", and passed the third time
   (15% unexplained).
-- With nothing playing, the MacBook's reading of the tone moved by up to 9 dB within a second.
+- Over every 0.3 s of the recording with the speakers silent, the tone held within about -57 to -51 dB
+  (2nd to 98th percentile). One reading fell to -61 just before cancelling started.
+- axel said a TV was on in the other room. Other sound from 130 Hz to 2 kHz came and went, mostly 8 to 20 dB
+  under the tone, and did not move with the tone's level (correlation 0.07), so the TV is unlikely to be why.
 - The speakers sounded 42% different at another level.
 - Cancelling started and was stopped: "the noise seemed to grow".
 
 ## Conclusion
-No result on Wi-Fi either way. The likely causes are a tone too loud for the MacBook speakers and one that did
-not hold its level; neither is shown.
+No result on Wi-Fi either way. The likely causes are a tone too loud for the MacBook speakers, perhaps with
+a level that wavered; neither is shown.
 
 ## Decision
 `repeat`, with the tone at about a third of the level, one source only.
