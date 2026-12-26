@@ -25,7 +25,7 @@ from noise_cancelling.phone.server.app import PhoneNoiseLabServer
 from noise_cancelling.phone.server.handler import PhoneNoiseLabHandler
 from noise_cancelling.phone.server.state import PhoneNoiseLabState
 from noise_cancelling.play import devices, mac_audio
-from noise_cancelling.solve.ear_aim import EarResponse, Reference
+from noise_cancelling.solve.ear_aim import EarResponse, Reference, aim
 from noise_cancelling.solve.ear_positions import HeadAim, MeasuredPosition
 from noise_cancelling.solve.steady_follow import LiveFollower, SteadyFollower
 
@@ -360,3 +360,27 @@ def test_past_the_measured_places_the_anti_tones_fade_before_they_stop() -> None
         aim([follower])
         sizes.append(float(np.abs(follower.aim).sum()))
     assert sizes[1] == pytest.approx(sizes[0] / 2) and sizes[2] == 0.0, sizes
+
+
+def test_a_cautious_aim_plays_less_where_both_speakers_reach_the_ears_alike() -> None:
+    ears = [EarResponse(1.0 + 0j, np.array([1.0, 0.9])), EarResponse(1.0j, np.array([0.9, 1.0]))]
+    exact, cautious = aim(ears, 1.0, 100.0), aim(ears, 1.0, 100.0, 0.03)
+    paths, noise = np.array([e.paths for e in ears]), np.array([e.noise for e in ears])
+    off = paths * np.array([[1.1, 0.9], [0.9, 1.1]])  # each path a tenth wrong
+    assert np.abs(cautious).max() < 0.6 * np.abs(exact).max()
+    assert np.linalg.norm(noise + off @ cautious) < np.linalg.norm(noise + off @ exact)
+
+
+def test_a_tone_missed_at_first_is_listened_for_again() -> None:
+    room = Room(["e", "c", "q"])
+    real, missed = room.rig.find_tones, []
+
+    def find(listen_sec: float, max_tones: int) -> list[float]:
+        if not missed:
+            missed.append(1)
+            raise SystemExit("no steady tone to cancel")
+        return real(listen_sec, max_tones)
+
+    room.rig.find_tones = find
+    room.session.run()
+    assert "no steady tone to cancel, listening again" in room.said and room.checks()

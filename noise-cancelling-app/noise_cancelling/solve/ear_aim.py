@@ -149,18 +149,27 @@ def _levelling(readings: Readings, columns: np.ndarray, solved: np.ndarray) -> f
     return -2.0 * bend / (1.0 - bend) if bend < 0.5 else -2.0
 
 
-def aim(ears: list[EarResponse], noise: complex, limit: float) -> np.ndarray:
+def aim(ears: list[EarResponse], noise: complex, limit: float, caution: float = 0.0) -> np.ndarray:
     """What each speaker should play per unit of noise at the MacBook microphone.
 
     `noise` is its present level, which decides how close the speakers come to `limit`. Speakers held at
     it cannot quiet both ears fully; each ear then counts by how much quieter it gets, not by how loud its
     noise is, so that the quieter ear is not given up for the louder one. Without that limit this changes
     nothing.
+
+    Two speakers can quiet two ears exactly only by playing hard against each other when both reach the ears
+    much alike, as at low tones, and then a small error in a path is a large one at the ear. `caution` counts
+    each speaker's output as noise left over: this share of the paths' own power.
     """
     paths = np.array([ear.paths for ear in ears])
     at_ears = np.array([ear.noise for ear in ears]) * noise
     weights = 1.0 / np.maximum(np.abs(at_ears), QUIET_EAR * np.abs(at_ears).max() + 1e-30)
-    return best_commands(paths * weights[:, None], at_ears * weights, limit) / noise
+    paths, at_ears = paths * weights[:, None], at_ears * weights
+    if caution:
+        power = float(np.mean(np.sum(np.abs(paths) ** 2, axis=0)))
+        paths = np.vstack([paths, np.sqrt(caution * power) * np.eye(paths.shape[1])])
+        at_ears = np.concatenate([at_ears, np.zeros(paths.shape[1])])
+    return best_commands(paths, at_ears, limit) / noise
 
 
 def _drift(readings: Readings, expected: np.ndarray) -> float:

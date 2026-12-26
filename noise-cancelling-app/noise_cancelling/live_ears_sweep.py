@@ -16,7 +16,7 @@ from noise_cancelling.solve.ear_aim import TURNS
 from noise_cancelling.solve.ear_positions import MeasuredPosition
 from noise_cancelling.solve.sweep_fit import Swept, fit_sweep, head_offsets
 
-AT_EAR_CYCLES, MOVING_CYCLES = 1, 4  # of the test tones' seven windows: about 10 and 40 s an ear
+AT_EAR_CYCLES, MOVING_CYCLES = 1, 5  # of the test tones' seven windows: about 10 and 50 s an ear
 LEAST_SEEN = 14  # readings with the phone and the face in view, of which some at the ear
 FAR_M = 0.1  # the camera is a few centimetres off; further than this the phone was not at the ear
 
@@ -49,8 +49,8 @@ def _sweep(session, name: str) -> Swept:
     for cycle in range(AT_EAR_CYCLES + MOVING_CYCLES):
         if cycle == AT_EAR_CYCLES:
             at_ear = len(rows)
-            session.say(f"now move the phone slowly about your {name.lower()} ear: a hand's width out, up and forward, "
-                        "and as far back as you might lean")
+            session.say(f"now move the phone slowly about your {name.lower()} ear, as far as your head may get: "
+                        "15 cm out, forward and back, and some up and down")
         for turn in TURNS:
             if (row := _reading(session, side, turn)) is not None:
                 rows.append(row)

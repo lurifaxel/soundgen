@@ -21,7 +21,7 @@ from noise_cancelling.solve.ear_aim import EarResponse
 SLOPE_PER_M = 3.0  # how fast a level can plausibly change, as a share of itself: holds slopes down
 CLOCK_RAD_S = 0.3  # how fast the phone's clock can turn against the Mac's at these tones
 # The head positions the fit is read at: either side, towards the screen, and further back, as one leans.
-PLACES_M = ((0, 0, 0), (-0.06, 0, 0), (0.06, 0, 0), (0, -0.12, 0), (0, 0.06, 0))
+PLACES_M = ((0, 0, 0), (-0.15, 0, 0), (0.15, 0, 0), (0, -0.15, 0), (0, 0.12, 0))
 
 
 @dataclass(frozen=True)
@@ -43,13 +43,10 @@ class Swept:
 def fit_sweep(swept: Swept, offset: np.ndarray) -> list[EarResponse]:
     """What the ear hears, for each tone, with the head `offset` metres from where it was.
 
-    Never read further than the phone went: inwards of where an ear was, the head was in the way, so the value
-    there is that at the ear.
+    The straight line is read where asked, also inwards of where an ear was, where the phone could not go:
+    `head_offsets` keeps what is asked near the sweep, and what blends these expects one straight line.
     """
-    reached = np.percentile(swept.places, (5, 95), axis=0)
-    ear = swept.ear()
-    low, high = np.minimum(reached[0], ear), np.maximum(reached[1], ear)
-    where = np.concatenate([[1.0], np.clip(ear + offset, low, high)])
+    where = np.concatenate([[1.0], swept.ear() + offset])
     responses = []
     for tone in range(swept.heard.shape[1]):
         solved, misfit = _fit_tone(swept, tone)

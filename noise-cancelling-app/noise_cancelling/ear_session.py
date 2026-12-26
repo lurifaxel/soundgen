@@ -188,7 +188,7 @@ def start_following(args, rig, references: list[Reference], tones: list,
     rig.sleep(FOLLOW_SETTLE_SEC + FOLLOW_WINDOW_SEC)
     noise, _ = rig.mac_tones(FOLLOW_WINDOW_SEC)
     limit = args.max_anti_amplitude
-    return [kind(reference, aim(list(ears), level, limit), limit)
+    return [kind(reference, aim(list(ears), level, limit, kind.caution), limit)
             for reference, ears, level in zip(references, tones, noise, strict=True)]
 
 

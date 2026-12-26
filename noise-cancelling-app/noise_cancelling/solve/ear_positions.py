@@ -32,13 +32,13 @@ class MeasuredPosition:
     tones: list[list[EarResponse]]  # for each tone, the left ear and the right ear
 
 
-def aim_for(positions: list[MeasuredPosition], moved: np.ndarray, noise: list[complex], limit: float
-            ) -> list[np.ndarray]:
+def aim_for(positions: list[MeasuredPosition], moved: np.ndarray, noise: list[complex], limit: float,
+            caution: float = 0.0) -> list[np.ndarray]:
     """One aim per tone for a head that has `moved`, to assign to each `EarFollower.aim`.
 
     `noise` is each tone's present level at the MacBook microphone, as `ear_aim.aim` takes it.
     """
-    return [aim(ears, level, limit) for ears, level in zip(ears_at(positions, moved), noise, strict=True)]
+    return [aim(ears, level, limit, caution) for ears, level in zip(ears_at(positions, moved), noise, strict=True)]
 
 
 def ears_at(positions: list[MeasuredPosition], moved: np.ndarray) -> list[list[EarResponse]]:
@@ -71,7 +71,8 @@ def reaim(followers: list, positions: list[MeasuredPosition], moved: np.ndarray)
         return  # not started: there is no noise level to aim for
     noise = [follower.level for follower in followers]
     limit = followers[0].limit
-    for follower, wanted in zip(followers, aim_for(positions, moved, noise, limit), strict=True):
+    caution = getattr(followers[0], "caution", 0.0)
+    for follower, wanted in zip(followers, aim_for(positions, moved, noise, limit, caution), strict=True):
         follower.aim = wanted
 
 
