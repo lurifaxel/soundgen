@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import numpy as np
 from test_live_ears import Room
 
@@ -56,3 +58,18 @@ def test_a_moved_mac_is_told_apart_from_a_new_volume_or_delay() -> None:
     paths = [np.array([0.08 + 0.01j, 0.02 - 0.03j])]
     assert changed(paths, [paths[0] * 0.95 * np.exp(1.2j)]) is not None
     assert changed(paths, [paths[0] * np.array([1.0, 1.25 * np.exp(0.3j)])]) is None
+
+
+def test_one_measurement_is_kept_for_each_pitch(tmp_path) -> None:
+    measure_and_keep(tmp_path)
+    path = tmp_path / "ears.json"
+    session = SimpleNamespace(head=None, rig=SimpleNamespace(frequencies=[220.0], play=lambda *a: None,
+                                                             mac_tones=lambda s: (np.array([1.0]), 0.0)),
+                              sleep=lambda s: None, references=[SimpleNamespace(paths=np.array([0.1, 0.1]))],
+                              positions=[])
+    live_ears_saved.save(path, session)
+    live_ears_saved.save(path, session)
+    assert [round(one["frequencies"][0]) for one in live_ears_saved._kept(path)][0] == 220
+    assert len(live_ears_saved._kept(path)) == 2
+    room = later(tmp_path, Restarted())  # the first pitch again: still no holds
+    assert sum("Hold the phone" in words for words in room.asked) == 2, room.asked
