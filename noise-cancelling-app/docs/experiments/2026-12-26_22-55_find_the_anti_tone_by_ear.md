@@ -50,10 +50,53 @@ With nobody answering, over the 9 of these runs that had their own speaker test 
 The best setting of the two knobs, with no listener, gets 15 to 19 dB at 150 and 300 Hz at the worse ear in the three
 runs with the three-tone buzz and axel's ears.
 
+## Fewer answers (23:00 to 23:45 UTC)
+axel's coordinator thread asked how few answers it can take; 30 to 40 is too many. The same made-up listener,
+compared with a throwaway script (not kept), on a first version of the new search. dB at the worse ear at 5 / 10 /
+20 / 40 answers; for steering by hand (two directions, one swept at a time), at 10 / 20 / 40 / 80 s:
+
+| Way | axel's ears | rooms 100 Hz | rooms 150 Hz | rooms 200 Hz |
+| --- | --- | --- | --- | --- |
+| step search (the first version) | 5.7 / 12.6 / 14.7 / 13.7 | 4.0 / 6.7 / 7.6 / 7.6 | 1.5 / 4.0 / 5.8 / 7.6 | 1.9 / 3.4 / 4.0 / 4.6 |
+| step search, step 3 times larger | 7.5 / 9.2 / 13.8 / 14.5 | 5.0 / 6.6 / 8.2 / 8.4 | 3.0 / 6.3 / 8.9 / 8.7 | 0.1 / 2.9 / 4.4 / 4.8 |
+| quietest of three at a time | 8.0 / 12.8 / 14.8 / 14.8 | 5.8 / 7.7 / 8.4 / 8.3 | 4.9 / 7.4 / 8.2 / 8.6 | 2.4 / 4.4 / 4.6 / 4.0 |
+| most telling question (Bayesian) | 9.0 / 13.4 / 15.1 / 14.2 | 6.0 / 8.1 / 8.2 / 8.3 | 4.7 / 7.8 / 7.9 / 7.7 | 3.1 / 4.8 / 4.9 / 4.8 |
+| steering by hand | 3.9 / 13.2 / 14.7 / 14.8 | 2.9 / 8.0 / 8.1 / 8.2 | 1.5 / 8.0 / 8.6 / 8.9 | 0.6 / 4.9 / 5.7 / 5.0 |
+
+- The best setting is far from where the first version started: several times the one that cancels at the MacBook
+  microphone (1.5 to 6 times on axel's ears; median 3 to 5 in made-up rooms, sometimes 20).
+- A quietest-of-three answer takes longer than a yes or no. Steering by hand needs a window and rests on a guess
+  of how a person steers. The Bayesian question needs neither.
+- Starting from what other runs measured (axel's desk): 12.0 dB after 5 yes or no answers. That needs the same
+  noise on the same desk, so the app now keeps what was found and offers it first next time.
+- Asking only about timing or level first was not tried: the Bayesian search chooses that itself.
+
+`solve/by_ear_search.py` is now the Bayesian search, with places up to 30 times the Mac's setting. Final numbers,
+`simulate_by_ear` (dB at the worse ear, share of rooms with 6 dB at both), judging by 1 dB:
+
+| Hz | 5 answers | 10 | 20 | 40 |
+| --- | --- | --- | --- | --- |
+| 100 | 5.2 (45%) | 8.6 (67%) | 8.2 (66%) | 8.2 (64%) |
+| 150 | 4.8 (40%) | 8.7 (66%) | 9.4 (66%) | 8.9 (66%) |
+| 200 | 3.3 (24%) | 5.3 (45%) | 5.4 (46%) | 4.9 (45%) |
+| 300 | 2.2 (20%) | 3.3 (33%) | 3.5 (34%) | 3.2 (30%) |
+
+Judging by 3 dB:
+
+| Hz | 5 answers | 10 | 20 | 40 |
+| --- | --- | --- | --- | --- |
+| 100 | 4.0 (34%) | 6.4 (53%) | 7.4 (58%) | 8.3 (62%) |
+| 150 | 2.9 (29%) | 5.0 (44%) | 7.3 (56%) | 8.7 (62%) |
+| 200 | 1.3 (17%) | 2.7 (32%) | 4.0 (42%) | 5.0 (46%) |
+| 300 | 0.7 (14%) | 1.4 (21%) | 2.1 (30%) | 2.2 (30%) |
+
+`replay_by_ear` on the 9 runs with their own speaker test (9 tones at 150 Hz, 1 at 300 Hz): at 150 Hz 7.4, 13.4,
+16.0 and 15.4 dB after 5, 10, 20 and 40 answers (99% with 6 dB from 10); judging by 3 dB, 5.9, 12.2, 14.9, 14.6.
+
 ## Built
 `python scripts/by_ear.py` (`noise_cancelling/by_ear.py`), its own script: nothing else changes. Space switches
-between before and new, y keeps the new one, n goes back. The MacBook microphone follows the noise as in ear mode.
-`tests/test_by_ear.py`: in the made-up room, 60 answers give 8 and 13 dB at the two ears. Left alone afterwards,
+between the best so far and the new one, y says the new one is quieter, n that it is not. The MacBook microphone follows the noise as in ear mode.
+`tests/test_by_ear.py`: in the made-up room, 15 answers give 7 and 15 dB at the two ears. Left alone afterwards,
 the anti-tone drifts until the follower moves it: what is left at the ears then swings between about 6 and 2 dB.
 
 ## Limits
@@ -66,11 +109,12 @@ the anti-tone drifts until the follower moves it: what is left at the ears then 
 `promote` to one real try. Off by default: only `scripts/by_ear.py` runs it.
 
 ## Conclusion
-At 100 and 150 Hz it should work: 6 dB or more at both ears in the median made-up room, and 13 dB on axel's
-measured ears, after 20 to 40 answers (1 to 3 minutes a tone). From 200 Hz up it does not reach 6 dB in made-up
-rooms. Guessing the ears from other measurements does not get there.
+About 10 answers, half a minute to a minute, do what 40 to 80 did: 6 dB or more at both ears in the median
+made-up room at 100 and 150 Hz, and 13 dB on axel's measured ears. From 200 Hz up made-up rooms stay under 6 dB.
+The tables above "Fewer answers" are the first version's. Guessing the ears from other measurements alone does
+not get there.
 
 ## Next Step
-The real test, about 5 minutes, no phone: play `sounds/buzz-150Hz.wav` on the other Mac, run
-`python scripts/by_ear.py`, answer about 30 times, then press `o` a few times and say what is heard. If it sounds
-clearly quieter, check with the phone at each ear.
+The real test, about 2 minutes, no phone: a 150 Hz tone from the other Mac (the noise player's "Other pitch"),
+`python scripts/by_ear.py`, about 10 answers, then `o` a few times and say what is heard. If it is clearly
+quieter, check with the phone at each ear.
