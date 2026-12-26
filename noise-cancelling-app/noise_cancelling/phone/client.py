@@ -17,6 +17,10 @@ from noise_cancelling.phone.requests import fetch_phone_heartbeat, post_phone_co
 STEADY_MIC = {"audio_source": "voice_recognition"}
 
 
+class PhoneGone(RuntimeError):
+    """The phone has stopped sending."""
+
+
 class Phone:
     def __init__(self, server_url: str, server_root: Path, mic_config: dict | None = None) -> None:
         self.server_url = server_url
@@ -65,7 +69,7 @@ def _wait_for_file(done: Path, timeout_sec: float, label: str) -> None:
     deadline = time.time() + timeout_sec
     while not done.exists():
         if time.time() > deadline:
-            raise RuntimeError(f"raw capture {label} was not uploaded to {done.parent}")
+            raise PhoneGone(f"raw capture {label} was not uploaded to {done.parent}")
         time.sleep(0.05)
 
 

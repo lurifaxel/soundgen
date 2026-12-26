@@ -23,6 +23,7 @@ from dataclasses import dataclass, field, replace
 
 from noise_cancelling.listen.readings import bank_measurements
 from noise_cancelling.listen.tones import find_tones
+from noise_cancelling.phone.client import PhoneGone
 from noise_cancelling.solve.controller import PhasorConfig, PhasorController
 from noise_cancelling.track.follow import control_tones
 
@@ -41,6 +42,7 @@ EXTRA_TRIES = 1  # times it is left alone before it stays so, until Enter switch
 TELL_EVERY_SEC = 1.0
 AT_LIMIT = 0.98  # of the loudest command
 LISTEN_SEC = 1.5
+QUIET_PHONE_SEC = 5.0  # its page reports once a second
 MARGIN_SEC = 0.7  # reading age and output delay, with room for Wi-Fi
 
 
@@ -123,9 +125,11 @@ class Live:
 
     def run(self, seconds: float, key: Callable[[], str | None]) -> None:
         began = self.clock()
+        self.beat, self.beat_at, self.asked = None, began, -math.inf
         pressed: list[str] = []
 
         def key_pressed() -> bool:
+            self._expect_phone()
             line = key()
             if line is not None:
                 pressed.append(line)
@@ -145,6 +149,41 @@ class Live:
                     break
                 self._switch()
         self.silence()
+
+    def wait_for_phone(self, key: Callable[[], str | None]) -> bool:
+        """True once the phone sends again, False if q comes first."""
+        stale = self._heartbeat()
+        while True:
+            self.sleep(1.0)
+            if key() == "q":
+                return False
+            now = self._heartbeat()
+            if now is not False and (now is None or now != stale):
+                return True
+
+    def _heartbeat(self):
+        """When the phone last said it was there. False if it says it is not, None for a phone that never says."""
+        ask = getattr(self.phone, "mic_meter", None)
+        if ask is None:
+            return None
+        try:
+            meter = ask()
+        except (OSError, ValueError):
+            return False
+        if not meter.get("updated_at_ms"):
+            return None  # no heartbeat ever came: nothing to judge by
+        return False if meter.get("is_streaming") is False else meter["updated_at_ms"]
+
+    def _expect_phone(self) -> None:
+        """Raise if the phone has not been heard from for a while: the anti-tone must not play on unheard."""
+        now = self.clock()
+        if now - self.asked < 1.0:
+            return
+        self.asked, beat = now, self._heartbeat()
+        if beat is not False and (beat is None or beat != self.beat):
+            self.beat, self.beat_at = beat, now
+        elif now - self.beat_at > QUIET_PHONE_SEC:
+            raise PhoneGone(f"nothing from it for {QUIET_PHONE_SEC:.0f} s")
 
     def silence(self) -> None:
         for i, frequency in enumerate(self.frequencies):
@@ -231,8 +270,19 @@ def _said(frequency: float, tone: dict, limit: float) -> str:
 
 def live(session: Live, seconds: float, key: Callable[[], str | None]) -> None:
     """Listen, cancel until `seconds` are up or q, and always fall silent."""
+    began = session.clock()
     try:
-        session.listen()
-        session.run(seconds, key)
+        while True:
+            try:
+                session.listen()
+                session.run(seconds - (session.clock() - began), key)
+                return
+            except (PhoneGone, OSError) as problem:
+                session.silence()
+                session.tell(f"the phone stopped sending ({problem}), so the anti-tone is off. Keep web_phone.py "
+                             "running, open its page on the phone and tap Start. It goes on by itself; q stops.")
+                if not session.wait_for_phone(key):
+                    return
+                session.tell("the phone is back")
     finally:
         session.silence()
