@@ -14,10 +14,12 @@ microphone hearing the speakers is left out: with the room known it can be subtr
 from __future__ import annotations
 
 import argparse
+import os
 from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 
+from noise_cancelling import speaker_map
 from noise_cancelling.room.echoes import sound_at
 from noise_cancelling.room.head import SPEED_OF_SOUND, Head
 from noise_cancelling.simulate_calibration import MAC_MICROPHONE
@@ -145,7 +147,8 @@ def run_room(job: tuple[int, float]) -> np.ndarray:
     found = np.zeros((2, len(SPEAKERS), len(DELAYS_MS), 2, len(BANDS_HZ)))
     for s, (cutoff, order) in enumerate(SPEAKERS.values()):
         columns = slice(1 + 2 * s, 3 + 2 * s)
-        response = rolloff(cutoff, order)[:, None, None]
+        measured = os.environ.get("SPEAKER_MAP") if s == 0 else None  # the Mac's own speakers, as measured
+        response = (speaker_map.rolloff(measured, FREQUENCIES) if measured else rolloff(cutoff, order))[:, None, None]
         speakers = [still[:, 2:, columns] * response, after[:, :, columns] * response]
         noises = [still[:, 2:, 0], after[:, :, 0]]
         for m in range(2):  # the microphone next to the noise, then the Mac's own
