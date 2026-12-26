@@ -14,16 +14,22 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from noise_cancelling.ear_session import MAX_MISFIT, _probe
+from noise_cancelling.ear_session import FOLLOW_SETTLE_SEC, FOLLOW_WINDOW_SEC, MAX_MISFIT, _probe
 from noise_cancelling.live_ears_hands import seen_at_ear, wait_for
-from noise_cancelling.solve.ear_aim import EarResponse
+from noise_cancelling.solve.ear_aim import EarResponse, aim
 from noise_cancelling.solve.ear_positions import MeasuredPosition
 from noise_cancelling.solve.raw_hold import DELAYS, TURN_SEC, TURNS, demodulate, solve_hold
 
-RECORD_SEC = 1.9  # one round of turns, and the first switch's settling
-MAC_SEC = 0.25  # of each reading of the noise at the Mac, at the end of the second silent turn
+FOLLOW_SEC = FOLLOW_SETTLE_SEC + FOLLOW_WINDOW_SEC  # for the Mac to hear the noise by itself again
+
+RECORD_SEC, LONG_SEC = 2.4, 4.0  # one round of turns and a little; longer where that is not clear
+MAC_SEC = 0.25  # of each reading of the noise at the Mac, late in the silent turns
 AT_EAR_SEC = 0.7  # the camera sees it there this long, then it records
-TRIES, USABLE_MISFIT = 3, 0.6
+TRIES = 3
+# A reading of the turns counts when the next best one fits this much worse, and its first and last parts
+# (PART_SEC each) say the same of the speakers against the noise, to this share.
+CLEAR, AGREE, PART_SEC = 1.25, 0.25, 1.9
+CLEARLY_DB, USABLE_DB = 6.0, 3.0  # quieter at the ear, anti-tone on against off, to be taken at once or at all
 
 
 @dataclass(frozen=True)
@@ -37,14 +43,15 @@ class Take:
     mac: np.ndarray  # silent readings of the MacBook microphone: readings by tones
 
 
-def recorder(rig, phone, args, seconds: float = RECORD_SEC) -> Callable[[int], Take]:
+def recorder(rig, phone, args, seconds: float = RECORD_SEC) -> Callable[..., Take]:
     """Record on the phone while the speakers take turns. `tones` is how many tones are played."""
 
-    def take(tones: int) -> Take:
+    def take(tones: int, long: bool = False) -> Take:
         got: list = []
         began = time.monotonic()
         phone.frequencies = list(rig.frequencies)
-        recording = threading.Thread(target=lambda: got.append(_record(phone, seconds)), daemon=True)
+        length = max(seconds, LONG_SEC) if long else seconds
+        recording = threading.Thread(target=lambda: got.append(_record(phone, length)), daemon=True)
         recording.start()
         switches, commands, mac, turn = [], [], [], 0
         while recording.is_alive() or not mac:
@@ -54,7 +61,7 @@ def recorder(rig, phone, args, seconds: float = RECORD_SEC) -> Callable[[int], T
             commands.append(command)
             turn += 1
             time.sleep(max(0.0, began + turn * TURN_SEC - time.monotonic()))
-            if turn % len(TURNS) == 2:
+            if turn % len(TURNS) == 3:  # the third silent turn is ending
                 mac.append(rig.mac_tones(MAC_SEC)[0])
         rig.play(_probe(args, (0, 0), tones))
         if isinstance(got[0], Exception):
@@ -72,18 +79,61 @@ def _record(phone, seconds: float):
         return problem
 
 
-def ear_from(take: Take, frequencies: list[float]) -> list[EarResponse] | None:
-    """The noise at the ear and each speaker's path to it, for each tone, as `ear_aim.measure_ear` has them."""
-    delays, responses = DELAYS, []
+def ear_from(take: Take, frequencies: list[float], level: float | None = None) -> tuple[list[EarResponse], str] | None:
+    """The noise at the ear and each speaker's path to it, for each tone, as `ear_aim.measure_ear` has them.
+
+    With it, why the recording is not to be trusted, or "". None if it cannot be solved.
+    """
+    delays, responses, doubt = DELAYS, [], ""
     for i, frequency in enumerate(frequencies):
         times, heard = demodulate(take.audio, take.rate, frequency)
-        hold = solve_hold(times, heard, take.switches, take.commands[:, i], delays)
+        hold = solve_hold(times, heard, take.switches, take.commands[:, i], delays, level if i == 0 else None)
         if hold is None:
             return None
-        delays = np.array([hold.delay_sec])  # the loudest tone's, for all
+        if i == 0:  # the loudest tone says for all when the turns were heard
+            doubt = _doubt(take, i, times, heard, hold, level)
+            delays = np.array([hold.delay_sec])
         noise = complex(np.mean(take.mac[:, i]))
         responses.append(EarResponse(hold.noise / noise, hold.paths, hold.misfit, np.abs(take.mac[:, i])))
-    return responses
+    return responses, doubt
+
+
+def _doubt(take: Take, tone: int, times: np.ndarray, heard: np.ndarray, whole, level: float | None) -> str:
+    if whole.misfit > MAX_MISFIT:
+        return f"{whole.misfit:.0%} unexplained"
+    if whole.rival < CLEAR:
+        return "it could be read two ways"
+    said = whole.paths / whole.noise
+    for start in (0.0, max(0.0, float(times[-1]) - PART_SEC)):
+        part = (times >= start) & (times < start + PART_SEC)
+        hold = solve_hold(times[part], heard[part], take.switches, take.commands[:, tone],
+                          np.array([whole.delay_sec]))
+        if hold is None or np.linalg.norm(hold.paths / hold.noise - said) > AGREE * np.linalg.norm(said):
+            return "its parts do not agree"
+    return ""
+
+
+def silent_level(session) -> float:
+    """The noise's size at the phone with the speakers silent: what a reading of the turns must agree with."""
+    session.rig.play(np.zeros((len(session.references), 2), dtype=complex))
+    session.rig.phone_clock = ""
+    return float(abs(session.rig.phone_tones()[0][0]))
+
+
+def quieter_db(session, ears: list[EarResponse]) -> float:
+    """Play the anti-tones this measurement asks for, at the ear the phone is still at, against silence."""
+    rig, limit = session.rig, session.args.max_anti_amplitude
+    silent = np.zeros((len(ears), 2), dtype=complex)
+    rig.play(silent)
+    rig.sleep(FOLLOW_SEC)
+    noise = rig.mac_tones(MAC_SEC)[0]
+    rig.phone_clock = ""
+    off = np.linalg.norm(rig.phone_tones()[0])
+    caution = session.follower.caution
+    rig.play(np.array([aim([ear], abs(one), limit, caution) * one for ear, one in zip(ears, noise, strict=True)]))
+    on = np.linalg.norm(rig.phone_tones()[0])
+    rig.play(silent)
+    return float(20.0 * np.log10(max(off, 1e-12) / max(on, 1e-12)))
 
 
 def quick_ears(session) -> list[MeasuredPosition]:
@@ -94,20 +144,29 @@ def quick_ears(session) -> list[MeasuredPosition]:
 
 
 def _one_ear(session, side: int, name: str) -> list[EarResponse]:
-    wait_for(session, f"Hold the phone at your {name} ear for two seconds.", f"Phone at your {name.lower()} ear.",
+    """Measure until the anti-tone it asks for really is quieter there, keeping the best."""
+    wait_for(session, f"Hold the phone at your {name} ear until you hear got it.", f"Phone at your {name.lower()} ear.",
              seen_at_ear(session.head, side), AT_EAR_SEC, "asked: ")
-    best: list[EarResponse] = []
-    for _ in range(TRIES):
-        found = ear_from(session.take_raw(len(session.references)), session.rig.frequencies)
-        worst = max(ear.misfit for ear in found) if found else float("inf")
-        session.note("raw hold", side=name.lower(), misfit=worst)
-        if found and (not best or worst < max(ear.misfit for ear in best)):
-            best = found
-        if worst <= MAX_MISFIT:
+    best, best_db = [], -np.inf
+    for attempt in range(TRIES):
+        level = silent_level(session)
+        take = session.take_raw(len(session.references), attempt > 0)
+        found = ear_from(take, session.rig.frequencies, level)
+        ears, doubt = found or ([], "it could not be solved")
+        db = quieter_db(session, ears) if ears else None
+        session.note("raw hold", side=name.lower(), doubt=doubt, quieter_db=db,
+                     misfit=max((ear.misfit for ear in ears), default=None))
+        if db is not None and db > best_db:
+            best, best_db = ears, db
+        if best_db >= CLEARLY_DB and not doubt:  # doubted, it is heard longer even so, and the best is kept
             break
-        session.say(f"that reading of your {name.lower()} ear was unsteady, so once more. Hold still.")
-        session.voice("Once more. Hold still.")
-    if not best or max(ear.misfit for ear in best) > USABLE_MISFIT:
-        raise SystemExit(f"the {name.lower()} ear could not be measured: is the noise on and the phone at the ear?")
+        why = doubt or f"only {db:.0f} dB quieter there"
+        if attempt < TRIES - 1:
+            session.say(f"your {name.lower()} ear again ({why}). Hold still.")
+            session.voice("Once more. Hold still.")
+    if best_db < USABLE_DB:
+        raise SystemExit(f"the {name.lower()} ear could not be measured well enough to be quieter there. Is the noise "
+                         "on, the phone still at the ear and the room quiet?")
+    session.say(f"{name.lower()} ear measured: {best_db:.0f} dB quieter there with the phone held")
     session.voice("Got it.")
     return best

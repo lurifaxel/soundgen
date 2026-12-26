@@ -59,8 +59,8 @@ def main(argv: list[str] | None = None) -> None:
                         help="with --ears: head positions to measure; 1 is quickest and does not follow the head")
     parser.add_argument("--sweep", action="store_true",
                         help="with --ears: measure by moving the phone about each ear, for a wider area (also: w)")
-    parser.add_argument("--pause", type=float, default=1.9, metavar="SEC",
-                        help="with --ears: how long the phone records at each ear; 3 if the quiet is poor")
+    parser.add_argument("--pause", type=float, default=2.4, metavar="SEC",
+                        help="with --ears: how long the phone first records at each ear")
     parser.add_argument("--holds", action="store_true",
                         help="with --ears: measure by long holds, at --positions head positions")
     parser.add_argument("--adaptive", action="store_true",

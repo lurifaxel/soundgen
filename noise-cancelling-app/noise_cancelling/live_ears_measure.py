@@ -20,6 +20,7 @@ from noise_cancelling.solve.ear_positions import MeasuredPosition, ears_at
 CYCLES = 2  # of on and off in a check
 ON_SEC, SKIP_STEPS = 8.0, 5  # how long the anti-tones play in a cycle, and how many first corrections do not count
 OFF_READINGS = 3
+AGREE = 0.25  # two readings of the noise against the speakers this close say the same
 PLAUSIBLE = (0.5, 2.0)  # how much the noise can plausibly have changed against the speakers, for a re-aim
 
 
@@ -89,15 +90,30 @@ def realign(session, rig, followers: list) -> str:
     changes = [_change(tone[side], ear) for tone, ear in zip(old, new, strict=True)]
     unsteady = max(ear.misfit for ear in new) > ear_session.MAX_MISFIT
     fits = not unsteady and all(PLAUSIBLE[0] < abs(change) < PLAUSIBLE[1] for change in changes)
-    session.note("realigned", side=name.lower(), changes=changes, used=fits)
+    replaced = False
+    if not fits:  # the new reading against the old one: a third one says which to believe
+        session.say("that differs a lot from before, so once more. Keep the phone there.")
+        third = learn_ear(session.args, session.rig, session.references)
+        if all(abs(_change(one, two) - 1.0) < AGREE for one, two in zip(new, third, strict=True)):
+            replaced = True
+            session.positions = [_replaced(position, side, third) for position in session.positions]
+    session.note("realigned", side=name.lower(), changes=changes, used=fits or replaced)
     if fits:
         session.positions = [_changed(position, changes) for position in session.positions]
         session.say("aimed anew")
+    elif replaced:
+        session.say(f"the two new readings agree, so they replace the old one of your {name.lower()} ear")
     else:
         session.say("that reading differs too much to be used, so the aim stays. Hold the phone where you "
                     "measured, or type m to measure everything again.")
     session.ask("Put the phone down, sit as before and press Enter.")
     return "ears"
+
+
+def _replaced(position: MeasuredPosition, side: int, new: list) -> MeasuredPosition:
+    tones = [[ear if i == side else ears[i] for i in range(len(ears))] for ears, ear in zip(position.tones, new,
+                                                                                           strict=True)]
+    return MeasuredPosition(position.offset, tones)
 
 
 def _change(old, new) -> complex:

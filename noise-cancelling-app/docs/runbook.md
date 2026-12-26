@@ -101,9 +101,10 @@ python scripts/live_cancel.py --ears --volume 55
 ```
 
 It starts at your ears. Keys need no Enter, space switches the anti-tone off and on, and `p` moves the quiet to the
-phone. The Mac says when: bring the phone to your left ear and hold it there for two seconds, then the right ear,
-then put it down. With the camera nothing is pressed; without it, press Enter at each. The quiet is for where your
-head was then. `--pause 3` records longer at each ear.
+phone. The Mac says when: bring the phone to your left ear and hold it there until it says got it (about five seconds),
+then the right ear, then put it down. Each reading is tried there with the anti-tone on and off, and taken again,
+longer, if the ear does not get clearly quieter. With the camera nothing is pressed; without it, press Enter at each. The quiet is for where your
+head was then. `--pause 4` records longer at each ear.
 
 `w` (or `--sweep`) measures a wider area: move the phone about each ear when told (up to 15 cm, forward and back, a
 little up and down) until it says that is enough, keeping your head still. `--holds` measures by long holds, at

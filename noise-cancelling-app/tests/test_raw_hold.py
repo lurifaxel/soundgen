@@ -16,9 +16,9 @@ ECHO_SEC, LATE_SEC, STARTS_SEC = 0.058, 0.21, 0.8  # echo's time constant, sound
 
 
 def test_a_second_and_a_half_of_raw_sound_measures_the_ear() -> None:
-    switches = np.arange(0.0, 9.0, raw_hold.TURN_SEC)
+    switches = np.arange(0.0, 12.0, raw_hold.TURN_SEC)
     commands = np.array([0.06 * np.array(raw_hold.TURNS[i % len(raw_hold.TURNS)], dtype=complex) for i in range(len(switches))])
-    times = np.arange(int(6.0 * RATE)) / RATE
+    times = np.arange(int(8.0 * RATE)) / RATE
     at = np.searchsorted(switches, times + STARTS_SEC - LATE_SEC, side="right") - 1
     wanted = np.where((at >= 0)[:, None], commands[np.maximum(at, 0)], 0)
     share = 1.0 - np.exp(-1.0 / (RATE * ECHO_SEC))
