@@ -20,6 +20,7 @@ import numpy as np
 
 from noise_cancelling.first_run.recording import AUDIO_FILE
 from noise_cancelling.first_run.session_log import decode
+from noise_cancelling.window.live_mode import SPEAKERS_LINE
 
 SERVER = "http://127.0.0.1:8765"
 CAMERA_LINE = "what the system sees and hears: "
@@ -63,8 +64,11 @@ class Live:
         self._folder = folder
 
     def line(self, printed: str) -> None:
-        """A line the run printed: it may say where the camera page is."""
-        if CAMERA_LINE in printed:
+        """A line the run printed: where the camera page is, or how hard the live mode plays."""
+        if printed.startswith(SPEAKERS_LINE):
+            share = float(printed.removeprefix(SPEAKERS_LINE))
+            self.limit, self._asked = 1.0, (share, share)
+        elif CAMERA_LINE in printed:
             url = printed.split(CAMERA_LINE, 1)[1].strip()
             threading.Thread(target=self._watch, args=(url,), daemon=True).start()
 
@@ -128,8 +132,9 @@ class Live:
             try:
                 with urllib.request.urlopen(f"{self._server}/api/tone-bank", timeout=1) as response:
                     bank = json.load(response).get("telemetry")
-                if bank and bank.get("tones") and bank.get("updated_at_ms") != seen:
-                    seen = bank.get("updated_at_ms")
+                stamp = bank and (bank.get("window_start_sample"), bank.get("updated_at_ms"))
+                if bank and bank.get("tones") and stamp != seen:
+                    seen = stamp
                     self._phone = (float(bank["tones"][0]["magnitude_dbfs"]), time.monotonic())
             except (OSError, ValueError, KeyError, TypeError):
                 continue
