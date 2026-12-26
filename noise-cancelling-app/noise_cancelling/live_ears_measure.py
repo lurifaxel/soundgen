@@ -112,7 +112,7 @@ def realign(session, rig, followers: list) -> str:
 def _again(session, side: int) -> list:
     """The ear the phone is at, the way it was first measured where that can be done."""
     if session.take_raw:
-        level = silent_level(session)
+        level = silent_level(session)[0]
         found = ear_from(session.take_raw(len(session.references), True), session.rig.frequencies, level)
         if found:
             return found[0]

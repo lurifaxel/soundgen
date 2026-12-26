@@ -24,7 +24,7 @@ FOLLOW_SEC = FOLLOW_SETTLE_SEC + FOLLOW_WINDOW_SEC  # for the Mac to hear the no
 
 RECORD_SEC, LONG_SEC = 2.4, 4.0  # one round of turns and a little; longer where that is not clear
 MAC_SEC = 0.25  # of each reading of the noise at the Mac, late in the silent turns
-AT_EAR_SEC = 0.7  # the camera sees it there this long, then it records
+AT_EAR_SEC = 0.4  # the camera sees it there this long, then it records
 TRIES = 3
 # A reading of the turns counts when the next best one fits this much worse, and its first and last parts
 # (PART_SEC each) say the same of the speakers against the noise, to this share.
@@ -113,22 +113,30 @@ def _doubt(take: Take, tone: int, times: np.ndarray, heard: np.ndarray, whole, l
     return ""
 
 
-def silent_level(session) -> float:
-    """The noise's size at the phone with the speakers silent: what a reading of the turns must agree with."""
+def silent_level(session) -> tuple[float, float]:
+    """The speakers silent: the noise's size at the phone, at the loudest tone and at all of them together.
+
+    The first is what a reading of the turns must agree with, the second the "off" of the check.
+    """
     session.rig.play(np.zeros((len(session.references), 2), dtype=complex))
     session.rig.phone_clock = ""
-    return float(abs(session.rig.phone_tones()[0][0]))
+    heard = session.rig.phone_tones()[0]
+    return float(abs(heard[0])), float(np.linalg.norm(heard))
 
 
-def quieter_db(session, ears: list[EarResponse]) -> float:
-    """Play the anti-tones this measurement asks for, at the ear the phone is still at, against silence."""
+def quieter_db(session, ears: list[EarResponse], off: float | None = None) -> float:
+    """Play the anti-tones this measurement asks for, at the ear the phone is still at, against silence.
+
+    `off` is the level there in silence, if it was just read.
+    """
     rig, limit = session.rig, session.args.max_anti_amplitude
     silent = np.zeros((len(ears), 2), dtype=complex)
     rig.play(silent)
-    rig.sleep(FOLLOW_SEC)
+    if off is None:
+        rig.sleep(FOLLOW_SEC)
+        off = silent_level(session)[1]
     noise = rig.mac_tones(MAC_SEC)[0]
     rig.phone_clock = ""
-    off = np.linalg.norm(rig.phone_tones()[0])
     caution = session.follower.caution
     rig.play(np.array([aim([ear], abs(one), limit, caution) * one for ear, one in zip(ears, noise, strict=True)]))
     on = np.linalg.norm(rig.phone_tones()[0])
@@ -149,11 +157,11 @@ def _one_ear(session, side: int, name: str) -> list[EarResponse]:
              seen_at_ear(session.head, side), AT_EAR_SEC, "asked: ")
     best, best_db = [], -np.inf
     for attempt in range(TRIES):
-        level = silent_level(session)
         take = session.take_raw(len(session.references), attempt > 0)
+        level, off = silent_level(session)  # after the turns: this is the check's "off" too
         found = ear_from(take, session.rig.frequencies, level)
         ears, doubt = found or ([], "it could not be solved")
-        db = quieter_db(session, ears) if ears else None
+        db = quieter_db(session, ears, off) if ears else None
         session.note("raw hold", side=name.lower(), doubt=doubt, quieter_db=db,
                      misfit=max((ear.misfit for ear in ears), default=None))
         if db is not None and db > best_db:
