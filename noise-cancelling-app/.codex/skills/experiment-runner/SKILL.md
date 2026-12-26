@@ -17,13 +17,15 @@ Use this when a repo task is an experiment, measurement, or test run.
 6. Verify the target UI/device state before starting any run.
 7. Record the exact command, commit, device, setup command, and artifact paths.
 8. After the run, update the same note with results, decision, conclusion, and next step.
-9. After every 4 completed experiment notes, create a new dated `docs/experiments/YYYY-MM-DD_HH-MM_<readable-slug>.md` `current_understanding` file from `docs/experiments/current_understanding_template.md` and fill it with the latest durable understanding, non-viable paths, plausible paths, algorithm overview, and domain terms.
+9. When the direction of the work changes, or the person asks, create a new dated `docs/experiments/YYYY-MM-DD_HH-MM_<readable-slug>.md` `current_understanding` file from `docs/experiments/current_understanding_template.md` and fill it with the latest durable understanding, non-viable paths, plausible paths, algorithm overview, and domain terms.
 10. If the result is surprising or borderline, rerun the baseline before changing anything else.
 11. If the state is unexpected, stop and inspect before rerunning.
 12. If a finding seems durable, add it to `docs/experiments/lessons.md`; keep the skill generic.
-13. Consider the speed, accuracy and overall quality of the test harness, as used by the experiment. If you see a clear way to improve it, add a note with the recommendation, and if obviously useful, implement it.
+13. Consider the speed, accuracy and overall quality of the test harness, as used by the experiment. If you see a clear way to improve it, add a note with the recommendation, and if obviously useful, implement it once the result has been reported.
 
 ## Rules
 
-- Be concise.
+- Be concise. For a quick run, a few lines are enough: what ran, the command and commit, the result and the
+  next step. Fill the other template headings only where they say something.
+- Every run gets a note, but the note never delays the next run.
 - Bias toward one change, one control, one metric.

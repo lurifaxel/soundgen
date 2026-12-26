@@ -195,8 +195,10 @@ python scripts/run_gui.py
 
 ## Checks before committing
 
+Run the test files that touch the change, not the whole suite (see [AGENTS.md](../AGENTS.md#speed)):
+
 ```bash
-python -m pytest
+python -m pytest tests/test_window.py   # the files for what you changed
 ```
 
 ```bash
