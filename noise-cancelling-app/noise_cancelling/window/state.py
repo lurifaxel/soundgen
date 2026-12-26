@@ -59,6 +59,17 @@ class State:
         elif words.startswith(TONES):
             self.detail = words[0].upper() + words[1:] + "."
 
+    def live_line(self, line: str) -> None:
+        """A line `scripts/live_cancel.py` printed. It has no events, so this is all there is."""
+        if line.startswith("cancelling "):
+            on = line != "cancelling OFF"
+            self.cancelling = on
+            self.title = "Cancelling is ON" if on else "Cancelling is OFF"
+            self.detail = "Keep the phone by your ear: the quiet spot is at the phone."
+            self.choices = [Choice("Turn cancelling off" if on else "Turn cancelling on", ""), Choice("Finish", "q")]
+        if not line.startswith(("what the system", "saved ")):
+            self.messages.append(line)
+
     def end(self, stopped: str) -> None:
         """The run is over. `stopped` says why, "" if it ran to the end."""
         self.title = "Stopped" if stopped else "Done"

@@ -2,6 +2,8 @@
 
 Beside it, while a run goes, is what is sounding right now (`panels.py`).
 
+"Live mode" runs `scripts/live_cancel.py` instead: cancelling at the phone, with no calibration.
+
 It can also just listen and say whether there is a hum it could reduce (`listen/hum_check.py`).
 """
 
@@ -12,6 +14,7 @@ import sys
 import tkinter as tk
 
 from noise_cancelling.window.live import SERVER, Live
+from noise_cancelling.window.live_mode import SPEAKERS_LINE
 from noise_cancelling.window.panels import Panels
 from noise_cancelling.window.process import Run, run_options
 from noise_cancelling.window.state import SIDES, State
@@ -31,6 +34,10 @@ def command(options: list[str], practice: bool) -> list[str]:
 
 def check_command(practice: bool) -> list[str]:
     return [sys.executable, "-m", "noise_cancelling.listen.hum_check", *(["--demo"] if practice else [])]
+
+
+def live_command() -> list[str]:
+    return [sys.executable, "-m", "noise_cancelling.window.live_mode"]
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -57,7 +64,8 @@ class Window(tk.Tk):
         self.configure(bg=BACKGROUND, padx=20, pady=16)
         self.run_command = run_command
         self.check_command = check_command(practice)
-        self.checking = False  # the run is a hum check, not a cancelling run
+        self.live_command = None if practice else live_command()  # it needs the real desk
+        self.mode = "run"  # or "check" for a hum check, or "live" for live cancelling
         self.run: Run | None = None
         self.live: Live | None = None
         self.server = None if practice else SERVER  # where the phone's readings are
@@ -74,14 +82,17 @@ class Window(tk.Tk):
         self.lift()  # started from a terminal, which would otherwise stay in front
         self.focus_force()
 
-    def start(self, checking: bool = False) -> None:
-        self.state_, self.printed, self.checking = State(), [], checking
-        if checking:
+    def start(self, mode: str = "run") -> None:
+        self.state_, self.printed, self.mode = State(), [], mode
+        if mode == "live":
+            self.state_.title = "Live cancelling"
+            self.state_.detail = "Turn the hum on and keep the phone by your ear. No calibration."
+        if mode == "check":
             self.state_.title = "Listening"
             self.state_.detail = "About 20 seconds. Nothing is played. Keep quiet and leave things as they are."
-        self.run = Run(self.check_command if checking else self.run_command)
+        self.run = Run({"run": self.run_command, "check": self.check_command, "live": self.live_command}[mode])
         self._end_live()
-        if not checking:
+        if mode != "check":
             self.live = Live(self.server)
             self.panels.clear()
             self.panels.grid()
@@ -122,7 +133,7 @@ class Window(tk.Tk):
     def poll(self) -> None:
         run = self.run
         ended = run.ended()  # before reading, so that nothing written last is missed
-        if self.checking:
+        if self.mode == "check":
             self._poll_check(run, ended)
             return
         self._take_output(run)
@@ -163,8 +174,13 @@ class Window(tk.Tk):
     def _take_output(self, run: Run) -> None:
         """Warnings and the phone setup are only printed, not events."""
         for line in run.output():
-            self.printed.append(line)
             self.live.line(line)
+            if line.startswith(SPEAKERS_LINE):
+                continue
+            self.printed.append(line)
+            if self.mode == "live" and run.stopping_since is None:
+                if not line.startswith(("Not started:", "getting the phone ready")):
+                    self.state_.live_line(line)
             if line.startswith(("Not started:", "getting the phone ready")):
                 self.state_.detail = line
             if line.startswith("Not started:"):
@@ -175,7 +191,7 @@ class Window(tk.Tk):
     def _finish(self, run: Run) -> None:
         refused = next((line for line in self.printed if line.startswith("Not started:")), "")
         self.state_.end(refused or run.why_stopped())
-        if not run.folder and not refused:  # it never got going: show what it said
+        if self.mode == "run" and not run.folder and not refused:  # it never got going: show what it said
             for line in self.printed[-5:]:
                 self.state_.say(line)
 
@@ -205,6 +221,7 @@ class Window(tk.Tk):
 
         ears = tk.Frame(left, bg=BACKGROUND)
         ears.pack(fill="x", pady=8)
+        self.ear_tiles = ears
         self.tiles = {}
         for column, side in enumerate(SIDES):
             tile = tk.Frame(ears, bg=CARD, padx=12, pady=10)
@@ -237,6 +254,12 @@ class Window(tk.Tk):
         self._show_buttons(running)
         self._show_ears()
         self._draw_head(state.ear)
+        if self.mode == "live":  # it measures no ears
+            self.head.pack_forget()
+            self.ear_tiles.pack_forget()
+        elif not self.head.winfo_manager():
+            self.head.pack(after=self.detail)
+            self.ear_tiles.pack(after=self.buttons, fill="x", pady=8)
 
     def _show_buttons(self, running: bool) -> None:
         for old in self.buttons.winfo_children():
@@ -250,8 +273,9 @@ class Window(tk.Tk):
                    BLUE if i == 0 else FAINT).pack(side="left", padx=(0, 10))
         if not running:
             Button(self.buttons, "Start again" if self.state_.finished else "Start", self.start).pack(side="left")
-            Button(self.buttons, "Check for a hum", lambda: self.start(checking=True), FAINT).pack(side="left",
-                                                                                                padx=10)
+            Button(self.buttons, "Check for a hum", lambda: self.start("check"), FAINT).pack(side="left", padx=10)
+            if self.live_command:
+                Button(self.buttons, "Live mode", lambda: self.start("live"), FAINT).pack(side="left")
 
     def _press_first(self) -> None:
         if self.state_.choices:

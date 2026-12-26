@@ -53,7 +53,7 @@ def test_the_camera_pictures_arrive_from_its_page():
 def test_the_hum_comes_from_the_phones_latest_reading_on_its_server(tmp_path):
     server, page, _ = serve(tmp_path, "127.0.0.1", port=0, page_port=0)
     url = f"http://127.0.0.1:{server.server_address[1]}"
-    server.tone_bank = {"tones": [{"magnitude_dbfs": -72.0}], "updated_at_ms": 1}
+    server.tone_bank = {"tones": [{"magnitude_dbfs": -72.0}], "window_start_sample": 1}
     live = Live(server=url)
     deadline = time.monotonic() + 10.0
     while live.sample(False).hum_db is None and time.monotonic() < deadline:
