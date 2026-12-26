@@ -85,6 +85,10 @@ python scripts/live_cancel.py
 To play a recording as the noise on the JBL speaker, add `--source-wav hum.wav` (made with
 `make_hum_loop.py`, [below](#cancel-a-noise)).
 
+It takes up to five tones at once. The loudest is always kept at, and any other that does not get quieter is left
+alone (switching off and on tries them again). `--max-tones 1` keeps to the loudest. To score a recording on the
+whole sound without any hardware: `python -m noise_cancelling.simulate_live sounds/*.wav`.
+
 Enter switches cancelling off and on, q and Enter stops. A page shows the level at the phone. If it says the
 speakers are at their limit, turn the noise down or add `--volume 55`. The quiet spot is at the phone, so keep
 it close to the ear: a low tone such as 100 Hz forgives much more distance than 400 Hz.

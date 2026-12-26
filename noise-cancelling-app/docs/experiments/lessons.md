@@ -203,6 +203,12 @@ These are rough, device-specific `tone_mag_delta_db` ballparks for the LG_H870 s
 - `50 dB+`: clearly working and usually strong enough to treat as a healthy run.
 - `80 dB+`: very strong clean-start diagnostic run.
 
+## Whole Hum In Live Mode (replay, 2026-12-26)
+
+- The recorded fridge, transformer and freezer have at most 2 to 5 dB(A) to give as whole sounds: most of them
+  wanders. A hum of steady tones gives 18 dB(A) with five tones against 0 to 3 with one.
+- Close beating tones (the fridge) would need the delay from phone to speaker down to about 0.3 s; it is over 1 s.
+
 ## Reusing A Calibration
 
 - A saved calibration only fits an unmoved desk: in simulation about 1 cm of the Mac, the noise or the head
