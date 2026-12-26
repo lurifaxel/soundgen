@@ -67,6 +67,25 @@ this does the same (about a minute, no sound; it keeps the Mac busy, so not whil
 ./.venv/bin/python scripts/review_run.py                  # the latest run, or give a session folder
 ```
 
+## Quick live mode: no holds, no calibration
+
+The phone stays by your ear and is listened to all the time. It should be quieter there within about 5 to 10 s,
+keeps correcting as you move, and learns the tone again if you move too far for that. Tried in simulation only.
+
+```bash
+python scripts/web_phone.py
+```
+
+On the phone, open the address and start the microphone. Then, in another terminal:
+
+```bash
+python scripts/live_cancel.py
+```
+
+Enter switches cancelling off and on, q and Enter stops. A page shows the level at the phone. If it says the
+speakers are at their limit, turn the noise down or add `--volume 55`. The quiet spot is at the phone, so keep
+it close to the ear: a low tone such as 100 Hz forgives much more distance than 400 Hz.
+
 ## The same run in a window
 
 ```bash
