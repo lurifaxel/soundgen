@@ -31,7 +31,7 @@ it listens for a hum, shows a code for the phone, says where to hold it, and goe
 phone while nothing has moved and the hum is one it has measured (ear mode keeps one for each pitch for a
 month). It sets the Mac to volume 55. `--first-time` forgets what was
 measured, `--no-camera` replaces the camera with a button. What each start asked of you is in
-`runs/user/<time>/report.json`. Read the [notice](first-test.md) before playing it through real speakers.
+`runs/user/<time>/report.json`. Press D to see what the camera sees. Read the [notice](first-test.md) before playing it through real speakers.
 
 ## Masking a fan's rush
 
