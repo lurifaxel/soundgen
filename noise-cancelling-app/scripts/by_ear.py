@@ -52,7 +52,8 @@ def main(argv: list[str] | None = None) -> None:
     try:
         stream.start()
         with single_keys() as read:
-            session = ByEar(Rig(mac, None), ear_session.parse_args([]), tones=args.tones, read=read)
+            session = ByEar(Rig(mac, None), ear_session.parse_args([]), tones=args.tones, read=read,
+                            store=APP_ROOT / "runs" / "by_ear_saved.json")
             session.run()
     except KeyboardInterrupt:
         pass

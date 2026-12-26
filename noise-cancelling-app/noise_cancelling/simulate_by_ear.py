@@ -1,15 +1,14 @@
 """Can a listener find the anti-tone by ear, with no phone and no calibration? Start at `main`.
 
-    python -m noise_cancelling.simulate_by_ear
+    python -m noise_cancelling.simulate_by_ear          # about 10 minutes; set OMP_NUM_THREADS=1
 
-The listener turns two knobs, the level and the timing of one anti-tone played by both speakers, and keeps
-whatever sounds quieter. Nothing is ever measured at the ears. The MacBook microphone only holds the pitch
-and how the noise turns against the Mac's clock.
+The listener answers one question at a time, "is this setting of the anti-tone quieter than that one?", and
+`solve/by_ear_search.py` chooses the settings. Both speakers play the same anti-tone. Nothing is ever measured at
+the ears. The MacBook microphone only holds the pitch and how the noise turns against the Mac's clock.
 
-The made-up listener compares the setting with the one before, both ears together, and misjudges each
-comparison by `--judge-db` (standard deviation). Under `--floor-db` below the noise they hear no difference:
-the room's other sounds, or their hearing, cover it. Meanwhile the noise at the ears creeps by `--creep-deg`
-a comparison against what the Mac hears.
+The made-up listener hears both ears together and misjudges each comparison by `--judge-db` (standard
+deviation). Under `--floor-db` below the noise they hear no difference: the room's other sounds, or their
+hearing, cover it. Meanwhile the noise at the ears creeps by `--creep-deg` an answer against what the Mac hears.
 
 Reported for each way: the reduction at the worse of the two ears, median over made-up rooms, and the share of
 rooms where both ears gain 6 dB.
@@ -28,8 +27,8 @@ from noise_cancelling.simulate_ears import Scene, noise_position, random_room
 from noise_cancelling.solve.by_ear_search import KnobSearch
 
 MONO = np.ones((2, 1))  # one signal on both speakers
-APART = np.eye(2)  # each speaker by itself: four knobs
-WAYS = ("Mac mic only", "perfect knobs", "ear 20", "ear 40", "ear 80", "ear 80, 4 knobs")
+BUDGETS = (5, 10, 20, 40)
+WAYS = ("Mac mic only", "perfect knobs", *(f"ear {n}" for n in BUDGETS))
 
 
 def room(frequency_hz: float, case: int, headroom_db: float) -> tuple:
@@ -57,17 +56,17 @@ def loudness_db(at_ears: np.ndarray, floor: float) -> float:
     return float(20.0 / 0.6 * np.log10(np.sum(np.hypot(at_ears, floor) ** 0.6)))
 
 
-def search(noise, paths, knobs, step, limit, trials, args, rng) -> tuple[np.ndarray, np.ndarray]:
+def search(noise, paths, scale, limit, trials, args, rng) -> tuple[np.ndarray, np.ndarray]:
     """The command `KnobSearch` ends at with the made-up listener, and the noise as it has crept by then."""
     floor = float(np.mean(np.abs(noise))) * 10.0 ** (-args.floor_db / 20.0)
-    found = KnobSearch(step, limit, knobs.shape[1])
+    found = KnobSearch(scale, limit)
     noise = noise.copy()
     for _ in range(trials):
         noise = noise * np.exp(1j * np.radians(args.creep_deg) * rng.standard_normal())
-        before = loudness_db(np.abs(noise + paths @ knobs @ found.best), floor)
-        after = loudness_db(np.abs(noise + paths @ knobs @ found.candidate()), floor)
+        before = loudness_db(np.abs(noise + paths @ MONO @ found.best), floor)
+        after = loudness_db(np.abs(noise + paths @ MONO @ found.candidate()), floor)
         found.answer(after + args.judge_db * rng.standard_normal() < before)
-    return knobs @ found.best, noise
+    return MONO @ found.best, noise
 
 
 def one_case(frequency_hz: float, case: int, args) -> list[np.ndarray]:
@@ -77,10 +76,10 @@ def one_case(frequency_hz: float, case: int, args) -> list[np.ndarray]:
     at_mac = MONO @ best_commands((mac_paths[None, :] @ MONO), np.array([mac_noise]), limit)
     perfect = MONO @ best_commands(paths @ MONO, noise, limit)
     found = [left(noise, paths, at_mac), left(noise, paths, perfect)]
-    step = min(limit, float(abs(mac_noise / np.sum(mac_paths))))  # what would cancel at the Mac: known to the app
-    for way, (knobs, trials) in enumerate(((MONO, 20), (MONO, 40), (MONO, 80), (APART, 80))):
+    scale = min(limit, float(abs(mac_noise / np.sum(mac_paths))))  # what would cancel at the Mac: known to the app
+    for way, trials in enumerate(BUDGETS):
         rng = np.random.default_rng((2, case, way))
-        command, crept = search(noise, paths, knobs, step, limit, trials, args, rng)
+        command, crept = search(noise, paths, scale, limit, trials, args, rng)
         found.append(left(crept, paths, command))
     return found
 
@@ -100,7 +99,7 @@ def main() -> None:
     parser.add_argument("--creep-deg", type=float, default=2.0)
     parser.add_argument("--headroom-db", type=float, default=15.0)
     args = parser.parse_args()
-    print("dB at the worse ear, median (share of rooms with 6 dB at both ears); `ear N` is N comparisons")
+    print("dB at the worse ear, median (share of rooms with 6 dB at both ears); `ear N` is N answers")
     print(f"{'Hz':>5}" + "".join(f"{way:>18}" for way in WAYS))
     for frequency in args.frequencies:
         cases = np.array([one_case(frequency, case, args) for case in range(args.cases)])

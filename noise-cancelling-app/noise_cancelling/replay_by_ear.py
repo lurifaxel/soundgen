@@ -4,14 +4,14 @@
 
 Give runs in which the phone was at a person's ear. From each run's saved measurement:
 
-- by ear: the made-up listener turns the two knobs against the measured noise and speaker paths, `TRIALS`
-  listeners for each tone. The first step is the size of command that would suit the average path, which the app
-  would know from the Mac microphone to within a few times.
+- by ear: the made-up listener answers `KnobSearch` against the measured noise and speaker paths, `TRIALS`
+  listeners for each tone. The search is given what the app would know: the setting that cancels at the MacBook
+  microphone. Runs that reused a saved speaker test are left out.
 - Mac mic only: cancel at the MacBook microphone and hope the ears follow.
 - from the other runs: what one ear needs, as against cancelling at the Mac microphone, taken from the same ear
   and pitch in every other run. That is free of the system's delay, which changes from start to start.
 
-The last two need the speaker test in the run's events, so runs that reused a saved one are left out of them.
+The others need the speaker test in the run's events, so runs that reused a saved one are left out.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ from noise_cancelling.simulate_by_ear import MONO, left, search, summary
 from noise_cancelling.solve.ear_aim import Readings, measure_reference
 
 TRIALS = 50
-BUDGETS = (20, 40, 80)
+BUDGETS = (5, 10, 20, 40)
 SAME_PITCH_HZ = 3.0
 
 
@@ -63,15 +63,14 @@ def mac_paths(folder: Path, tones: int) -> list[np.ndarray] | None:
     return [measure_reference(Readings(times, heard[:, i], commands[:, i])).paths for i in range(tones)]
 
 
-def by_ear(noise: np.ndarray, paths: np.ndarray, args) -> list[np.ndarray]:
-    """What is left at each ear: rows of listeners, for each budget of comparisons."""
-    step = float(np.mean(np.abs(noise)) / max(np.mean(np.abs(paths @ MONO)), 1e-12))
+def by_ear(noise: np.ndarray, paths: np.ndarray, scale: float, args) -> list[np.ndarray]:
+    """What is left at each ear: rows of listeners, for each budget of answers."""
     found = []
     for budget in BUDGETS:
         rows = []
         for trial in range(TRIALS):
             rng = np.random.default_rng((budget, trial))
-            command, crept = search(noise, paths, MONO, step, 30.0 * step, budget, args, rng)
+            command, crept = search(noise, paths, scale, 30.0 * scale, budget, args, rng)
             rows.append(left(crept, paths, command))
         found.append(np.array(rows))
     return found
@@ -91,6 +90,20 @@ def guesses(found: dict) -> dict[str, list[np.ndarray]]:
     return rows
 
 
+def replay(args) -> tuple[dict, dict]:
+    """By pitch and budget, what is left after the listener; by run, what each ear needs."""
+    ears, needs = {}, {}
+    for folder in args.runs:
+        if not (tones := measurements(folder)) or not (macs := mac_paths(folder, len(tones))):
+            continue
+        for i, (hz, noise, paths) in enumerate(tones):
+            scale = float(1.0 / abs(np.sum(macs[i])))  # the app's: what would cancel at the Mac microphone
+            for budget, rows in zip(BUDGETS, by_ear(noise, paths, scale, args), strict=True):
+                ears.setdefault((round(hz, -1), budget), []).extend(rows)
+            needs.setdefault(folder.name, []).append((hz, noise * np.sum(macs[i]) / (paths @ MONO)[:, 0]))
+    return ears, needs
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("runs", type=Path, nargs="+")
@@ -98,19 +111,10 @@ def main() -> None:
     parser.add_argument("--floor-db", type=float, default=30.0)
     parser.add_argument("--creep-deg", type=float, default=2.0)
     args = parser.parse_args()
-    ears, needs = {}, {}
-    for folder in args.runs:
-        if not (tones := measurements(folder)):
-            continue
-        macs = mac_paths(folder, len(tones))
-        for i, (hz, noise, paths) in enumerate(tones):
-            for budget, rows in zip(BUDGETS, by_ear(noise, paths, args), strict=True):
-                ears.setdefault((round(hz, -1), budget), []).extend(rows)
-            if macs:
-                needs.setdefault(folder.name, []).append((hz, noise * np.sum(macs[i]) / (paths @ MONO)[:, 0]))
+    ears, needs = replay(args)
     print("dB at the worse ear, median (share with 6 dB at both ears)")
     for (hz, budget), rows in sorted(ears.items()):
-        print(f"by ear, {hz:g} Hz, {budget} comparisons: {summary(np.array(rows))}   {len(rows) // TRIALS} ears pairs")
+        print(f"by ear, {hz:g} Hz, {budget} answers: {summary(np.array(rows))}   {len(rows) // TRIALS} pairs of ears")
     for name, rows in guesses(needs).items():
         if rows:
             print(f"{name}: {summary(np.array(rows))}   {len(rows)} tones of {len(needs)} runs")

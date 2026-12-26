@@ -56,7 +56,7 @@ class Listener:
 
 def test_the_made_up_listener_gets_both_ears_quieter() -> None:
     rig = SimulatedRig()
-    listener = Listener(rig, answers=60)
+    listener = Listener(rig, answers=15)
     session = ByEar(rig, ear_session.parse_args([]), read=listener.read, say=lambda words: None,
                     clock=lambda: rig.now)
     session.run()
@@ -78,8 +78,26 @@ def test_a_second_tone_is_tuned_without_losing_the_first() -> None:
     assert [one["kind"] for one in session.history] == ["start", "answer", "answer", "off", "on"]
 
 
+def test_what_was_found_is_offered_first_the_next_time(tmp_path) -> None:
+    store = tmp_path / "saved.json"
+
+    def run(keys: list) -> ByEar:
+        rig = SimulatedRig()
+        session = ByEar(rig, ear_session.parse_args([]), read=lambda: keys.pop(0), say=lambda words: None,
+                        clock=lambda: rig.now, store=store)
+        session.run()
+        return session
+
+    first = run([None, None, *["y", None, "n", None] * 3, "q"])
+    later = run([None, None, "q"])
+    found, offered = first.searches[0], later.searches[0]
+    again = offered.candidate()[0] / later._at_mac(0)
+    assert again == pytest.approx(found.best[0] / first._at_mac(0), rel=0.05)
+
+
 def test_the_search_stays_within_its_largest_setting() -> None:
-    search = KnobSearch(step=1.0, largest=1.5)
-    for _ in range(10):
-        search.answer(True)
-    assert abs(search.best[0]) == pytest.approx(1.5)
+    search = KnobSearch(scale=1.0, largest=1.5)
+    for i in range(10):
+        search.answer(i % 2 == 0)
+        assert abs(search.candidate()[0]) <= 1.5 + 1e-9
+        assert abs(search.best[0]) <= 1.5 + 1e-9
