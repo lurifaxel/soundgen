@@ -23,12 +23,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from noise_cancelling import live_ears_run  # noqa: E402
-from noise_cancelling.first_run.listen import typed  # noqa: E402
 from noise_cancelling.live import Live, live  # noqa: E402
 from noise_cancelling.paths import APP_ROOT  # noqa: E402
 from noise_cancelling.phone.client import STEADY_MIC, Phone  # noqa: E402
 from noise_cancelling.play.closing import close_or_exit  # noqa: E402
 from noise_cancelling.play.devices import open_output, resolve_output_device  # noqa: E402
+from noise_cancelling.play.keys import TOGGLE, single_keys  # noqa: E402
 from noise_cancelling.play.players import ToneSet  # noqa: E402
 from noise_cancelling.play.test_noise import TestNoise  # noqa: E402
 from noise_cancelling.see.debug_view import DebugView, sound_levels  # noqa: E402
@@ -89,7 +89,8 @@ def main(argv: list[str] | None = None) -> None:
         if noise:
             noise.stream.start()
         print("Listening. Keep the phone by your ear.", flush=True)
-        live(session, args.seconds, typed)
+        with single_keys() as read:
+            live(session, args.seconds, lambda: "" if (line := read()) == TOGGLE else line)
     except KeyboardInterrupt:
         pass
     finally:

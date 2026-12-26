@@ -66,7 +66,7 @@ class State:
             self._ears_line(line)
             return
         if self.spot and line.startswith("cancelling "):
-            self.cancelling = line != "cancelling OFF"
+            self.cancelling = not line.startswith("cancelling OFF")
             self.title = f"Quiet {self.spot}" if self.cancelling else "Cancelling is OFF"
         elif line.startswith("cancelling "):
             on = line != "cancelling OFF"

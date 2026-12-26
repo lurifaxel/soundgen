@@ -111,7 +111,7 @@ def test_off_and_on_again_and_a_fresh_measurement() -> None:
 
     room.session.run()
 
-    assert "cancelling OFF. Enter switches it on again." in room.said
+    assert "cancelling OFF. Space switches it on again." in room.said
     assert sum(e["kind"] == "measured" for e in room.session.history) == 2
     assert min(db for _, _, db in room.checks()) > 10.0, room.checks()
 
@@ -384,3 +384,21 @@ def test_a_tone_missed_at_first_is_listened_for_again() -> None:
     room.rig.find_tones = find
     room.session.run()
     assert "no steady tone to cancel, listening again" in room.said and room.checks()
+
+
+def test_space_switches_the_anti_tones_off_and_on_without_starting_over() -> None:
+    room = Room(["e", "t", "t", "c", "q"])
+    room.session.run()
+
+    assert "cancelling OFF. Space switches it on again." in room.said
+    modes = [e["mode"] for e in room.session.history if e["kind"] == "mode"]
+    assert modes == ["phone", "ears", "off", "ears"]
+    assert min(db for _, _, db in room.checks()) > 10.0, room.checks()
+
+
+def test_space_during_a_question_does_not_answer_it() -> None:
+    room = Room([])
+    keys = iter(["t", None, "t", ""])
+    room.session.read = lambda: next(keys)
+    assert room.session.ask("Sit and press Enter.") == ""
+    assert "anti-tones OFF until you press space again" in room.said and not room.session.muted

@@ -89,7 +89,7 @@ It takes up to five tones at once. The loudest is always kept at, and any other 
 alone (switching off and on tries them again). `--max-tones 1` keeps to the loudest. To score a recording on the
 whole sound without any hardware: `python -m noise_cancelling.simulate_live sounds/*.wav`.
 
-Enter switches cancelling off and on, q and Enter stops. A page shows the level at the phone. If it says the
+Space switches the anti-tone off and on, q stops, both without Enter. A page shows the level at the phone. If it says the
 speakers are at their limit, turn the noise down or add `--volume 55`. The quiet spot is at the phone, so keep
 it close to the ear: a low tone such as 100 Hz forgives much more distance than 400 Hz.
 
@@ -100,7 +100,7 @@ pip install -r requirements-camera.txt
 python scripts/live_cancel.py --ears --volume 55
 ```
 
-It starts as above, quiet at the phone. Type a letter and Enter: `e` moves the quiet to your ears, `p` back to the
+It starts as above, quiet at the phone. Keys need no Enter, and space switches the anti-tone off and on: `e` moves the quiet to your ears, `p` back to the
 phone. The first `e` measures: two short sets of test tones, then the phone held at each ear, at five head positions
 (ten holds, a few minutes). After that the phone can be put down, the MacBook microphone follows the noise and the
 camera moves the aim with your head. `--positions 1` is two holds and does not follow the head.

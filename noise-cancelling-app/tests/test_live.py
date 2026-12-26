@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import cmath
+import contextlib
 import json
 import math
 import sys
@@ -140,7 +141,7 @@ def test_the_command_cancels_on_a_fake_desk_through_the_real_phone_server(tmp_pa
     monkeypatch.setattr(live_cancel, "open_output",
                         lambda device, rate, anti: Stream(desk, lambda heard, out, *rest: anti(out, *rest)))
     monkeypatch.setattr(live_cancel, "DebugView", lambda **how: SimpleNamespace(close=lambda: None))
-    monkeypatch.setattr(live_cancel, "typed", lambda: None)
+    monkeypatch.setattr(live_cancel, "single_keys", lambda: contextlib.nullcontext(lambda: None))
     monkeypatch.setattr(live_cancel, "route_macos_output", lambda name: {"ok": True})
     monkeypatch.setattr(live_cancel, "APP_ROOT", tmp_path)
     (tmp_path / "server").mkdir()
