@@ -7,6 +7,7 @@ the Mac switched the phone hears it is not known, so it is found: the delay at w
 
 from __future__ import annotations
 
+import itertools
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -17,7 +18,8 @@ TURN_SEC = 0.33
 TURNS = ((0, 0), (0, 0), (0, 0), (1, 0), (0, 1))
 ROUND_SEC = TURN_SEC * len(TURNS)
 DELAYS = np.arange(-4.0, 1.0, 0.01)  # from the Mac switching to the recording's clock, which starts when asked for
-BLOCK_PERIODS = 3  # one reading of the tone: 20 ms at 150 Hz
+BLOCK_PERIODS = 3  # of the lowest tone, in one reading: 20 ms at 150 Hz
+LONGEST_BLOCK_SEC = 0.04  # longer than this for tones close together, and too few readings fit in a turn
 SETTLE_SEC, BEFORE_SEC = 0.18, 0.01  # left out after a switch, while the room's echo builds or fades, and just before
 APART_SEC = 0.25  # delays further apart than this are another reading of the turns, not the same one
 LEVEL_WITHIN = (0.75, 1.33)  # of the noise's size, as heard with the speakers silent
@@ -36,11 +38,27 @@ class Hold:
 
 def demodulate(audio: np.ndarray, rate: int, frequency_hz: float) -> tuple[np.ndarray, np.ndarray]:
     """The tone's size and angle block by block: the middle of each block in seconds, and its phasor."""
-    size = round(rate * BLOCK_PERIODS / frequency_hz)
+    times, phasors = demodulate_all(audio, rate, [frequency_hz])
+    return times, phasors[0]
+
+
+def demodulate_all(audio: np.ndarray, rate: int, frequencies_hz) -> tuple[np.ndarray, np.ndarray]:
+    """Every tone's size and angle block by block, one row a tone.
+
+    The tones of a block are fitted together. Read one at a time, a loud tone counts into its neighbour's reading:
+    150 Hz, a period and a half of it in the block that 300 Hz was read in, made that reading look 58% wrong.
+    """
+    lowest = min(frequencies_hz)
+    apart = min((b - a for a, b in itertools.pairwise(sorted(frequencies_hz))), default=np.inf)
+    size = round(rate * max(BLOCK_PERIODS / lowest, min(1.0 / apart, LONGEST_BLOCK_SEC)))
     count = len(audio) // size
-    times = np.arange(count * size) / rate
-    turned = np.asarray(audio[: count * size], dtype=float) * np.exp(-2j * np.pi * frequency_hz * times)
-    return times.reshape(count, size).mean(axis=1), 2.0 * turned.reshape(count, size).mean(axis=1)
+    times = (np.arange(count * size) / rate).reshape(count, size)
+    angles = 2.0 * np.pi * np.multiply.outer(times, np.asarray(frequencies_hz))  # blocks, samples, tones
+    basis = np.concatenate([np.ones((count, size, 1)), np.cos(angles), np.sin(angles)], axis=2)
+    blocks = np.asarray(audio[: count * size], dtype=float).reshape(count, size, 1)
+    fitted = (np.linalg.pinv(basis) @ blocks)[:, :, 0]
+    tones = len(frequencies_hz)
+    return times.mean(axis=1), (fitted[:, 1 : 1 + tones] - 1j * fitted[:, 1 + tones :]).T
 
 
 def solve_hold(times: np.ndarray, heard: np.ndarray, switches: np.ndarray, commands: np.ndarray,
