@@ -25,7 +25,7 @@ from noise_cancelling.phone.server.handler import PhoneNoiseLabHandler
 from noise_cancelling.phone.server.state import PhoneNoiseLabState
 from noise_cancelling.play import devices, mac_audio
 from noise_cancelling.solve.ear_aim import Reference
-from noise_cancelling.solve.steady_follow import SteadyFollower
+from noise_cancelling.solve.steady_follow import LiveFollower, SteadyFollower
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import live_cancel  # noqa: E402
@@ -234,3 +234,25 @@ def test_the_steady_follower_takes_a_new_level_from_silence_and_never_grows() ->
     assert np.allclose(levels[60:100], 0.002 * 5.0)  # held, not wandering
     assert np.allclose(levels[-20:], 0.006 * 5.0)
     assert follower.drift == pytest.approx(turning, abs=0.005)
+
+
+@pytest.mark.parametrize("kind", [SteadyFollower, LiveFollower])
+def test_switching_off_and_on_many_times_brings_the_anti_tone_back_in_phase(kind) -> None:
+    """As on the Macs: the end of a window says little of how fast the noise turns, here nothing at all."""
+    reference = Reference(paths=np.array([0.05, 0.04 + 0.01j]), drift=0.0)
+    aim_ = np.array([-10.0, -8.0j])
+    follower, rng, turning, t = kind(reference, aim_, limit=0.1), np.random.default_rng(1), -0.004, 100.0
+
+    def noise_at(at: float) -> complex:
+        return 0.0012 * np.exp(1j * turning * at)
+
+    for _ in range(30):
+        follower.pause()
+        for _ in range(12):
+            t += 0.6
+            sounding = follower.commands(t) @ reference.paths
+            wild = np.exp(1j * rng.uniform(-np.pi, np.pi))
+            follower.update(t, noise_at(t) + sounding, (t + 0.1, noise_at(t) * wild + sounding))
+        wrong = follower.commands(t) / (aim_ * noise_at(t))
+        assert not follower.lost
+        assert np.max(np.abs(np.angle(wrong))) < 0.2 and abs(follower.drift) < 0.1

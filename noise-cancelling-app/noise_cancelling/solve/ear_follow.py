@@ -72,6 +72,8 @@ class EarFollower:
     is kept as it was until the noise is back.
     """
 
+    max_drift_change = MAX_DRIFT_CHANGE
+
     def __init__(self, reference: Reference, aim: np.ndarray, limit: float, *, step_size: float = 0.7,
                  drift_gain: float = 0.3) -> None:
         self.reference = reference
@@ -289,7 +291,7 @@ class EarFollower:
             expected = (float(np.median(self._turning)) - self.drift) * apart
             turned += 2.0 * math.pi * round((expected - turned) / (2.0 * math.pi))
         change = gain * turned / apart
-        lowest, highest = (self.reference.drift + sign * MAX_DRIFT_CHANGE for sign in (-1.0, 1.0))
+        lowest, highest = (self.reference.drift + sign * self.max_drift_change for sign in (-1.0, 1.0))
         change = float(np.clip(self.drift + change, lowest, highest)) - self.drift
         self.drift += change
         self._wanted = self._wanted * cmath.exp(-1j * change * time_sec)  # no jump in what plays now

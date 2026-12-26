@@ -8,6 +8,11 @@ they are, and only the noise's turn, fitted over the last seconds, is followed.
 
 The level cannot grow, so it cannot run away. A noise that stays much louder or quieter for a few seconds is
 listened to in silence again, which sets the level anew.
+
+The pitch is only corrected by that fit. `EarFollower` also corrects it from one reading to the next, counting
+whole turns in between by how fast the noise turned within a window. In live mode a window with the sound
+fading in made that wild: on the Macs the pitch jumped by 0.35 Hz after switching back on, and the anti-tone
+came out at any phase. `LiveFollower` is `EarFollower` without that counting, and with a narrow range.
 """
 
 from __future__ import annotations
@@ -18,19 +23,31 @@ from collections import deque
 
 import numpy as np
 
-from noise_cancelling.solve.ear_follow import MAX_DRIFT_CHANGE, EarFollower
+from noise_cancelling.solve.ear_follow import EarFollower
 
 FIT_SEC = 10.0  # the noise's turning is fitted over this much, and carried forward
 FIT_LEAST_SEC = 4.0  # before this much has been heard, the pitch is kept as it was
 LOW, HIGH = 0.6, 1.6  # of the level heard in silence: outside these for a while, listen again
 AWAY_READINGS = 5
+# rad/s from the calibrated pitch, in live mode. The noise's own pitch moved a few hundredths of this.
+LIVE_DRIFT_CHANGE = 0.5
 
 
-class SteadyFollower(EarFollower):
+class LiveFollower(EarFollower):
+    max_drift_change = LIVE_DRIFT_CHANGE
+
+    def _note_turning(self, time_sec: float, heard: complex, late: tuple[float, complex] | None) -> None:
+        """Nothing: readings in live mode are too close together for whole turns to hide between them."""
+
+
+class SteadyFollower(LiveFollower):
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self._turns: deque[tuple[float, float]] = deque()  # time, the noise's phase, unwrapped
         self._levels: deque[float] = deque(maxlen=AWAY_READINGS)  # of the noise, as a share of that in silence
+
+    def _trim_drift(self, time_sec: float, turned_back: complex) -> None:
+        """Nothing: the pitch follows from `_fit` alone."""
 
     def _keep_following(self) -> None:
         latest = self._readings[-1]
@@ -58,7 +75,7 @@ class SteadyFollower(EarFollower):
         if times[-1] - times[0] < FIT_LEAST_SEC:
             return float(np.mean(phases + self.drift * (time_sec - times)))
         slope, at_now = np.polyfit(times - time_sec, phases, 1)
-        lowest, highest = (self.reference.drift + sign * MAX_DRIFT_CHANGE for sign in (-1.0, 1.0))
+        lowest, highest = (self.reference.drift + sign * self.max_drift_change for sign in (-1.0, 1.0))
         self.drift = float(np.clip(slope, lowest, highest))
         return float(at_now)
 
