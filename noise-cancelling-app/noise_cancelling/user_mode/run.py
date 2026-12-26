@@ -183,7 +183,7 @@ def main(argv: list[str] | None = None) -> None:
         lower_output_volume(args.volume)  # first: this stops the run if a louder Mac cannot be turned down
         ensure_macos_output_volume(args.volume)
     except (RuntimeError, OSError, SystemExit) as problem:
-        stopped(f"I couldn't set the Mac's sound: {problem}")
+        stopped(f"I couldn't set your Mac's sound: {problem}")
         return
     with single_keys() as read:
         run(args, read)

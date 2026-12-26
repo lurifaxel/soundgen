@@ -191,7 +191,7 @@ async function stayAwake() {
   try {
     await navigator.wakeLock.request("screen");
   } catch {
-    show("problem", "Keep the screen from turning off.");
+    show("problem", "Keep your screen on.");
   }
 }
 
@@ -202,8 +202,9 @@ document.getElementById("start").addEventListener("click", async (event) => {
     follow();
     setInterval(heartbeat, 1000);
     event.target.textContent = "Microphone on";
+    show("step", "All set. Keep this page open and look at your Mac.");
   } catch (error) {
-    show("problem", `The microphone did not start: ${error.message || error}`);
+    show("problem", `The microphone didn't start. Allow it and try again. (${error.message || error})`);
     event.target.disabled = false;
   }
 });

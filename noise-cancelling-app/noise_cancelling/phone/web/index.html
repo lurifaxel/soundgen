@@ -6,20 +6,29 @@
   body { font: 18px system-ui, sans-serif; margin: 24px; max-width: 32em; padding-bottom: 240px; }
   /* The Mac's camera finds the phone by this. Its black square is 165px (noise_cancelling/see/phone_marker.py). */
   #marker { position: fixed; left: calc(50% - 110px); bottom: 8px; width: 220px; height: 220px; }
-  button { font: inherit; width: 100%; padding: 20px; }
+  button { font: inherit; font-weight: bold; width: 100%; padding: 20px; border: 0; border-radius: 12px;
+           background: #1f5fbf; color: #fff; cursor: pointer; transition: filter .08s, transform .08s;
+           -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  button:hover:enabled { filter: brightness(1.12); }
+  button:active:enabled { filter: brightness(.75); transform: scale(.97); }
+  button:disabled { background: #2e7d32; cursor: default; }
+  summary { color: #666; margin-top: 16px; }
   dt { color: #666; margin-top: 12px; }
   dd { margin: 0; }
   #problem { color: #b00; }
 </style>
 <h1>Phone microphone</h1>
-<p>Keep this page open and the screen on. The Mac decides what to measure.</p>
-<button id="start">Start the microphone</button>
+<p id="step">Tap the button, then allow the microphone.</p>
+<button id="start">Start microphone</button>
 <p id="problem"></p>
+<details>
+<summary>Details</summary>
 <dl>
   <dt>Mac</dt><dd id="link">not connected</dd>
   <dt>Microphone</dt><dd id="mic">off</dd>
   <dt>Sound processing by the phone</dt><dd id="processing">unknown</dd>
   <dt>Listening for</dt><dd id="tones">nothing yet</dd>
 </dl>
+</details>
 <svg id="marker" viewBox="0 0 8 8" shape-rendering="crispEdges" aria-label="marker for the Mac's camera"><rect width="8" height="8" fill="#fff"/><rect x="1" y="1" width="1" height="1"/><rect x="2" y="1" width="1" height="1"/><rect x="3" y="1" width="1" height="1"/><rect x="4" y="1" width="1" height="1"/><rect x="5" y="1" width="1" height="1"/><rect x="6" y="1" width="1" height="1"/><rect x="1" y="2" width="1" height="1"/><rect x="4" y="2" width="1" height="1"/><rect x="5" y="2" width="1" height="1"/><rect x="6" y="2" width="1" height="1"/><rect x="1" y="3" width="1" height="1"/><rect x="2" y="3" width="1" height="1"/><rect x="4" y="3" width="1" height="1"/><rect x="5" y="3" width="1" height="1"/><rect x="6" y="3" width="1" height="1"/><rect x="1" y="4" width="1" height="1"/><rect x="6" y="4" width="1" height="1"/><rect x="1" y="5" width="1" height="1"/><rect x="2" y="5" width="1" height="1"/><rect x="3" y="5" width="1" height="1"/><rect x="5" y="5" width="1" height="1"/><rect x="6" y="5" width="1" height="1"/><rect x="1" y="6" width="1" height="1"/><rect x="2" y="6" width="1" height="1"/><rect x="3" y="6" width="1" height="1"/><rect x="4" y="6" width="1" height="1"/><rect x="5" y="6" width="1" height="1"/><rect x="6" y="6" width="1" height="1"/></svg>
 <script type="module" src="app.js"></script>
