@@ -93,7 +93,8 @@ def test_one_speaker_test_that_is_off_does_not_cost_the_measurement(tmp_path) ->
     room.session.run()
     assert [e["kind"] for e in room.session.history if e["kind"] in ("speakers differ", "reused", "not reused")] == [
         "speakers differ", "reused"], room.said
-    assert tests == [True, False]  # the quiet test first, then the ordinary one
+    assert tests == [True, False]
+    assert any(words.startswith("Sit as you will sit") for words in room.said), room.said
 
 
 def test_a_start_on_what_is_saved_asks_nothing_and_plays_no_loud_test(tmp_path) -> None:
