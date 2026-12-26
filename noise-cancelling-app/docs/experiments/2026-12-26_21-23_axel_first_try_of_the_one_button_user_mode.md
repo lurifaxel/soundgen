@@ -21,6 +21,8 @@ Saved calibrations set aside first.
 - No retries, errors or self-switch-offs. Speakers never at their limit. Off and on worked.
 - Second start: speaker test 0.003 from the saved one (limit 0.05), noise at the Mac 0.92 times as loud.
 - The camera gave nothing in the first run (no head in any reading) and worked in the second (33 of 35). Cause not found.
+- axel on the second start: "Not bad, but probably not as good as the first time. Hard to tell though". Neither
+  run has a figure for the second start.
 - A window opened before the tone was on said it heard no hum. It was probably closed by the helper's clean-up of its
   own test window, which matched processes by name.
 
