@@ -7,7 +7,6 @@ import numpy as np
 from noise_cancelling.solve.ear_aim import aim
 from noise_cancelling.solve.ear_positions import HeadAim, MeasuredPosition
 
-FADE_M = 0.08  # further out than the ears were measured, the anti-tones weaken over this far, then stop
 MOVED_M = 0.005  # the aim is worked out again once the head has moved this far
 
 
@@ -22,10 +21,16 @@ class Pointer:
         moving = session.head is not None and len(session.positions) > 1
         self.head = HeadAim(session.positions, session.head.offset, session.say) if moving else None
         if self.head:
-            self.head.fade_m = FADE_M
+            self.head.guess = True
         # Which ears the aim was last worked out for. Without the head followed, it starts out worked out.
         self.aimed = "" if moving else session.aimed
         self.offset: np.ndarray | None = None  # and where the head was then
+
+    def outside(self) -> dict:
+        """For the log: how far past the measured places the head is, and what is guessed there."""
+        if self.head is None:
+            return {}
+        return {"outside_m": self.head.past_m, "expected_db": self.head.expected_db, "quiet": self.head.quiet}
 
     def __call__(self, followers: list) -> None:
         if self.head is None:

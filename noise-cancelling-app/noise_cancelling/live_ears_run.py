@@ -23,6 +23,7 @@ from noise_cancelling.ear_rig import Rig
 from noise_cancelling.first_run.recording import RecordingRig
 from noise_cancelling.first_run.session_log import SessionLog
 from noise_cancelling.live_ears import ASKED, NOW, LiveEars
+from noise_cancelling.live_ears_hands import speak
 from noise_cancelling.paths import APP_ROOT
 from noise_cancelling.play.closing import close_or_exit
 from noise_cancelling.play.devices import resolve_input_device
@@ -108,7 +109,9 @@ def run(args: Namespace) -> None:
         with single_keys() as read:
             session = LiveEars(RecordingRig(rig, log), phone, mac.player, args=settings,
                                positions=1 if args.unattended else args.positions, head=head,
-                               max_tones=args.max_tones, sweep=args.sweep, **{"read": read, **typing},
+                               max_tones=args.max_tones, sweep=args.sweep and args.positions > 1,
+                               voice=speak, start="phone" if args.unattended else "ears",
+                               **{"read": read, **typing},
                                store=None if args.unattended else APP_ROOT / "runs" / "ears_saved.json",
                                **({"follower": LiveFollower} if args.adaptive else {}))
             session.run()

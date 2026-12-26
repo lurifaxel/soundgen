@@ -347,19 +347,24 @@ def test_it_falls_silent_when_the_noise_stops_says_so_and_comes_back() -> None:
     assert min(db for _, _, db in room.checks()) > 10.0, room.checks()
 
 
-def test_past_the_measured_places_the_anti_tones_fade_before_they_stop() -> None:
-    ear = [EarResponse(1.0 + 0j, np.array([0.5, 0.4j]))]
-    positions = [MeasuredPosition(np.array(place), [ear + ear]) for place in ((0.0, 0.0, 0.0), (0.05, 0.0, 0.0))]
-    moved = [np.zeros(3)]
-    aim = HeadAim(positions, lambda: moved[0], lambda words: None)
-    aim.fade_m = 0.08
-    follower = SimpleNamespace(level=0.001, limit=1.0, aim=np.zeros(2, dtype=complex))
-    sizes = []
-    for y in (0.0, -0.07, -0.20):
+def test_past_the_measured_places_it_goes_on_while_the_guess_is_decent() -> None:
+    # The noise at the ear turns by two radians a metre further out, as the straight line has it.
+    def ears(y: float) -> list:
+        return [[EarResponse(complex(np.exp(2j * y)), np.array([0.5, 0.4j]))] * 2]
+
+    positions = [MeasuredPosition(np.array((0.0, y, 0.0)), ears(y)) for y in (-0.05, 0.05)]
+    moved, said = [np.zeros(3)], []
+    head = HeadAim(positions, lambda: moved[0], said.append)
+    head.guess = True
+    follower = SimpleNamespace(level=1.0, limit=10.0, aim=np.zeros(2, dtype=complex))
+    seen = []
+    for y in (0.0, 0.15, 0.6, 0.0):
         moved[0] = np.array([0.0, y, 0.0])
-        aim([follower])
-        sizes.append(float(np.abs(follower.aim).sum()))
-    assert sizes[1] == pytest.approx(sizes[0] / 2) and sizes[2] == 0.0, sizes
+        head([follower])
+        seen.append((float(np.abs(follower.aim).sum()) > 0, head.expected_db))
+    assert [on for on, _ in seen] == [True, True, False, True], (seen, said)
+    assert 3.0 < seen[1][1] < 20.0
+    assert any("still on, guessing" in words for words in said) and any("too far" in words for words in said), said
 
 
 def test_a_cautious_aim_plays_less_where_both_speakers_reach_the_ears_alike() -> None:

@@ -103,3 +103,27 @@ def test_a_sweep_measures_the_ears_well_enough_to_cancel_there() -> None:
                             np.array([ear.noise for ear in measured]) * noise_at_mac, 0.06)
         left = np.linalg.norm(at_ears + truth[:, 1:] @ aim) / np.linalg.norm(at_ears)
         assert -20 * np.log10(left) > 12.0, (frequency, -20 * np.log10(left))
+
+
+def test_nothing_is_pressed_when_the_camera_sees_the_phone_arrive() -> None:
+    rig = SweptRig()
+    said, spoken = [], []
+
+    def tell(words: str) -> None:
+        said.append(words)
+        if words.startswith("asked: Hold"):
+            rig.ask(words)
+        elif words.startswith("asked: Put"):
+            rig.point = np.array([0.0, 1.0, -0.5])  # down on the desk
+        elif words.startswith("now move"):
+            rig.moving = True
+
+    camera = Camera(rig)
+    camera.phone_to_ear = lambda side: 0.02 if said[-1].startswith("asked: Hold") else 0.6
+    session = LiveEars(rig, None, None, head=camera, max_tones=2, read=lambda: None, tell=tell,
+                       clock=lambda: rig.now, sleep=rig.sleep, sweep=True, voice=spoken.append)
+    session.calibrate()
+
+    assert len(session.positions) == 5
+    assert spoken[1:] == ["Phone at your left ear.", "Now move it about.", "Phone at your right ear.",
+                          "Now move it about.", "Done. Put the phone down."]

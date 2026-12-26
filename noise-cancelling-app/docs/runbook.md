@@ -100,19 +100,21 @@ pip install -r requirements-camera.txt
 python scripts/live_cancel.py --ears --volume 55
 ```
 
-It starts as above, quiet at the phone. Keys need no Enter, and space switches the anti-tone off and on: `e` moves the quiet to your ears, `p` back to the
-phone. The first `e` measures: two short sets of test tones, then the phone held at each ear, at five head positions
-(ten holds, a few minutes). After that the phone can be put down, the MacBook microphone follows the noise and the
-camera moves the aim with your head. `--positions 1` is two holds and does not follow the head.
+It starts at your ears. Keys need no Enter, space switches the anti-tone off and on, and `p` moves the quiet to the
+phone. With the camera nothing is pressed while measuring, and the Mac says what comes next: bring the phone to your
+left ear, screen towards the camera, move it about when told (up to 15 cm, forward and back, a little up and down),
+the same at the right ear, then put it down. Keep your head still while you do. About a minute and a half. Never yet
+run on the Mac in this form.
 
-With `--sweep` there are two Enter presses instead of the holds: at each ear, hold the phone there, then move it
-slowly about within a hand's width for half a minute, its screen towards the camera and your head still. Never yet
-run on the Mac.
+`--holds` measures by holding the phone at each ear at five head positions instead (ten holds, a few minutes);
+`--positions 1` is two holds and does not follow the head.
 
-The measurement is kept in `runs/ears_saved.json`. In a later run, `e` plays the speaker test and then asks for
-one check with the phone at your left ear (about ten seconds), or `s` to go without the phone. Without the phone it
-notices another pitch or speakers that sound different (lid, something beside the Mac), but not a Mac or a noise
-source moved across the desk. `m` measures anew.
+The measurement is kept in `runs/ears_saved.json`, and a run within half a day starts cancelling on it by itself
+after the speaker test. It notices another pitch or speakers that sound different (lid, something beside the Mac),
+but not a Mac or a noise source moved across the desk: if it is no quieter, or louder, press `m` to measure anew.
+
+Further out than the ears were measured it goes on while that still looks worth it, and says how far out you are
+and what it guesses.
 
 `b`, `l`, `r` aim at both ears, the left one or the right one, at any time. `c` measures what each ear gains, with
 the phone held there again, on and off twice (half a minute an ear). Over minutes the quiet fades: `a` aims
