@@ -66,6 +66,7 @@ class QuietSession(LiveEars):
         self.camera = camera  # gives the head once the camera, which starts alongside, is open
         self.measured_now = False  # the phone was used on this start, so it is in the user's hand
         self.noise_differs = False
+        self.speaker_differs = False
         self.changed = ""  # why what was measured before no longer holds
         self.turned_off = False  # by the user
         self.quiet_after: float | None = None  # seconds from the start until quiet was first on
@@ -85,7 +86,7 @@ class QuietSession(LiveEars):
         print(words, flush=True)  # for the log
         if words.startswith(ASKED):
             self._asked(words)
-        elif words.startswith((NOW, "the noise")):
+        elif words.startswith((NOW, "the noise", "one speaker")):
             self._state(words)
         elif words.endswith("so they are measured again."):
             self.changed = ("This hum is new to me, so I'll measure your ears for it." if "another pitch" in words
@@ -112,9 +113,13 @@ class QuietSession(LiveEars):
             self.put("hum_gone")
         elif words.startswith("the noise is "):  # louder or quieter than when measured
             self.noise_differs = True
+        elif words.startswith("one speaker is "):  # corrected for, so quiet starts anyway
+            self.speaker_differs = True
 
     def _put_quiet(self) -> None:
-        if self.noise_differs:
+        if self.speaker_differs:
+            self.put("quiet", text="Your speakers sound a little different. Measuring again may help.")
+        elif self.noise_differs:
             self.put("quiet", text="The hum sounds different from last time.")
         elif self.measured_now:
             self.put("quiet", text="You can put the phone down.")
@@ -164,11 +169,13 @@ class QuietSession(LiveEars):
     def sit_sec(self) -> float:
         return 0.0  # the screen says to sit; a pause on top is only waiting
 
-    def _test_speakers(self, quiet: bool = False) -> list:
-        try:
-            return super()._test_speakers(quiet)
-        finally:
-            self.open_camera()
+    def _find_tones(self) -> list[float]:
+        """The camera opens while the MacBook listens, and is waited for: opening it can stall the sound, which
+        must not happen once the speaker test has started to measure the delay."""
+        found = super()._find_tones()
+        self.open_camera()
+        getattr(self.rig, "watch", lambda: None)()  # a stall until here has spoiled nothing
+        return found
 
     def open_camera(self) -> None:
         if self.camera:

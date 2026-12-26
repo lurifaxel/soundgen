@@ -37,6 +37,7 @@ KEPT = 8  # pitches
 TESTS = 2  # speaker tests that must all disagree with what is saved before it is refused
 VOLUME_TIMES = 4.0  # how much louder or quieter the speakers may be than when it was saved: the volume
 SAVED_APART = 0.07  # how far the speakers' paths now may be from the saved ones times one common factor
+LEVEL_TIMES, LEVEL_TURN = 1.3, np.radians(5.0)  # as far as `by_level` corrects one speaker against the other
 OTHER_LEVEL = 1.5  # the noise at the Mac this many times louder or quieter than saved: worth saying
 LEVEL_SEC = 0.4
 # Two rounds of the ordinary three, at two thirds of its level. On readings from the Macs it came out further than
@@ -152,6 +153,21 @@ def sides(saved_paths: list, paths: list) -> list[list[float]]:
     return [[round(float(abs(one)), 3), round(float(np.degrees(np.angle(one))), 1)] for one in each]
 
 
+def by_level(saved_paths: list, paths: list) -> list[np.ndarray] | None:
+    """One factor for each speaker, where what differs between them is only how loud each is, or None.
+
+    A Mac that moved also turns one speaker against the other, so this does not cover it.
+    """
+    found = []
+    for (factor, _), old, new in zip(compare(saved_paths, paths), saved_paths, paths, strict=True):
+        each = np.asarray(new) / (factor * np.asarray(old))
+        if (not 1 / VOLUME_TIMES <= abs(factor) <= VOLUME_TIMES or np.max(np.abs(np.angle(each))) > LEVEL_TURN
+                or not 1 / LEVEL_TIMES <= np.min(np.abs(each)) <= np.max(np.abs(each)) <= LEVEL_TIMES):
+            return None
+        found.append(factor * each)
+    return found
+
+
 def changed(saved_paths: list, paths: list) -> tuple[list[complex], float] | None:
     """What the speakers' paths at the Mac were each multiplied by since, and how far they are from that.
 
@@ -187,6 +203,11 @@ def _fitted_to_now(session, saved: dict) -> list[MeasuredPosition] | None:
         off = compare(saved_paths, now_paths)
         session.note("speakers differ", apart=[apart for _, apart in off], times=[abs(factor) for factor, _ in off],
                      sides=sides(saved_paths, now_paths))
+        if (each := by_level(saved_paths, now_paths)) is not None:  # no second test: it is corrected as heard
+            found = each, max(apart for _, apart in off)
+            session.say("one speaker is louder or quieter at the MacBook than when your ears were measured. That is "
+                        "corrected for. Press m to measure again if it is not as quiet.")
+            break
     if found is None:
         return _no(session, "the speakers sound different at the MacBook than when your ears were measured "
                             "(the Mac, its lid or something beside it has moved)")
