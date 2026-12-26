@@ -21,6 +21,7 @@ from noise_cancelling import ear_session, live_ears_run
 from noise_cancelling.first_run.recording import Spoiled
 from noise_cancelling.first_run.rehearsal import SimulatedRig
 from noise_cancelling.live_ears import LiveEars
+from noise_cancelling.live_ears_measure import keep_noise_level
 from noise_cancelling.phone.server.app import PhoneNoiseLabServer
 from noise_cancelling.phone.server.handler import PhoneNoiseLabHandler
 from noise_cancelling.phone.server.state import PhoneNoiseLabState
@@ -424,3 +425,27 @@ def test_the_steady_follower_holds_still_through_misreadings_and_takes_up_a_real
             jump = 0.6
     assert np.ptp(phases[20:60]) == pytest.approx(0.0, abs=1e-9)  # held exactly, whatever was misread
     assert np.mean(phases[-20:]) - phases[50] == pytest.approx(0.6, abs=0.15)  # and the move is followed
+
+
+def test_a_louder_moment_in_silence_does_not_set_the_level_played() -> None:
+    reference = Reference(paths=np.array([0.5, 0.4 + 0.1j]), drift=0.0)
+    follower = SteadyFollower(reference, np.array([3.0, 2.0j]), limit=0.1)
+    t = 0.0
+    for loudness in (0.002, 0.002, 0.002, 0.0026):  # four starts from silence, the last in a louder moment
+        follower.pause()
+        for _ in range(8):
+            t += 0.6
+            follower.update(t, loudness + follower.commands(t) @ reference.paths)
+    assert np.abs(follower.commands(t)).sum() == pytest.approx(0.002 * 5.0, rel=0.01)
+
+
+def test_a_noise_that_stopped_is_not_learnt_anew_on_starting_again() -> None:
+    room = Room(["p"], positions=1)
+    room.session.noise_level = np.array([1.0, 1.0])
+    quiet = [SteadyFollower(Reference(np.array([0.5, 0.4]), 0.0), np.array([1.0, 1.0]), limit=0.1) for _ in range(2)]
+    room.rig.mac_tones = lambda seconds: (np.array([0.001, 0.001]), 0.0)
+    keep_noise_level(room.session, room.rig, quiet, fresh=False)
+    for t in range(20):
+        quiet[0].update(0.6 * t, 0.001)
+    assert quiet[0].noise_gone and not np.any(quiet[0].commands(12.0))
+    assert "the noise has stopped, so nothing plays until it is back" in room.said

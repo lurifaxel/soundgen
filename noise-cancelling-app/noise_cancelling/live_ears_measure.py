@@ -25,6 +25,25 @@ TRIALS, BETTER_DB = 2, 1.0  # the old aim against the new, on and off, and by ho
 PLAUSIBLE = (0.5, 2.0)  # how much the noise can plausibly have changed against the speakers, for a re-aim
 
 
+def keep_noise_level(session, rig, followers: list, fresh: bool) -> None:
+    """Hold the followers to the noise's level as measured: a quiet room must not become the new normal.
+
+    Call it with the speakers silent, right after `start_following`.
+    """
+    heard = np.abs(rig.mac_tones(SETTLE_SEC)[0])
+    if fresh or session.noise_level is None:
+        session.noise_level = heard
+        return
+    gone = [now <= follower.gone_share * then
+            for follower, now, then in zip(followers, heard, session.noise_level, strict=True)]
+    for follower, then, silent in zip(followers, session.noise_level, gone, strict=True):
+        if silent:
+            follower.level = float(then)  # so it stays silent until the noise is back
+    if gone[0]:
+        session.say("the noise has stopped, so nothing plays until it is back")
+        session.note("noise gone")
+
+
 def check(session, rig, followers: list, side: str) -> None:
     """How much quieter the ear the phone is held at gets, anti-tones on against off."""
     hush(rig, followers)

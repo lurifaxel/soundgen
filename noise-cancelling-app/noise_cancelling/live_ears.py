@@ -30,6 +30,7 @@ from __future__ import annotations
 import time
 from argparse import Namespace
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -52,7 +53,7 @@ from noise_cancelling.live import Live, live
 from noise_cancelling.live_ears_aim import Pointer
 from noise_cancelling.live_ears_hands import AWAY_SEC, put_down, wait_for
 from noise_cancelling.live_ears_holds import Remeasure, hold_ears
-from noise_cancelling.live_ears_measure import check, realign
+from noise_cancelling.live_ears_measure import check, keep_noise_level, realign
 from noise_cancelling.live_ears_raw import quick_ears
 from noise_cancelling.live_ears_saved import reuse, save
 from noise_cancelling.live_ears_sweep import sweep_ears
@@ -110,6 +111,7 @@ class LiveEars:
         self.take_raw = take_raw  # records the phone's raw sound for the quick measurement (`live_ears_raw.py`)
         self.follower = follower  # how the noise is followed at the ears
         self.store = store  # where a measurement is kept for later runs (`live_ears_saved.py`)
+        self.noise_level = None  # of each tone at the Mac, as it was when the ears were measured
         self.use_saved = True  # until it is asked to measure, or what is saved does not fit
         self.sweep = sweep and head is not None  # one sweep of the phone instead of holds (`live_ears_sweep.py`)
         if sweep and head is None:
@@ -257,6 +259,7 @@ class LiveEars:
             rig = Faded(self.rig)  # no clicks when the sound comes and goes
             seat = ears_at(self.positions, np.zeros(3)) if len(self.positions) > 1 else self.positions[0].tones
             followers = start_following(self.args, rig, self.references, self.chosen(seat), self.follower)
+            keep_noise_level(self, rig, followers, fresh)
             if fresh:
                 back_off_if_distorting(rig, followers)
             return self._follow(rig, followers)
@@ -303,7 +306,7 @@ class LiveEars:
         if any(factor is None for factor in factors):
             self.say("The speakers now sound too different, so the ears are measured again.")
             return None
-        self.references = fresh
+        self.references = [replace(new, drift=old.drift) for old, new in zip(self.references, fresh, strict=True)]
         return [_turned(position, factors) for position in positions]
 
     def _count_stall(self, problem: str) -> None:
