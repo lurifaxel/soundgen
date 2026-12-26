@@ -1,7 +1,8 @@
 """`live_cancel.py --ears` on the Mac: open the sound and the camera, run `live_ears.py`, keep what happened.
 
 The sound is made and heard in Python, so other Python work in this process can make it stall. So threads
-take turns often, no sound is recorded, the volume is asked for seldom and the camera looks seldom.
+take turns often, no sound is recorded, the volume is asked for seldom, and the camera looks seldom and from a
+process of its own (`see/apart.py`).
 
 With `--unattended 180` nobody is needed: leave the phone where it is. It goes to "the ears" (that one spot,
 aimed as one ear: two ears in one place cannot be told apart, and aiming at both then goes badly), measures
@@ -27,7 +28,7 @@ from noise_cancelling.play.closing import close_or_exit
 from noise_cancelling.play.devices import resolve_input_device
 from noise_cancelling.play.mac_audio import SAMPLE_RATE, MacAudio
 from noise_cancelling.play.players import ToneSet
-from noise_cancelling.see.debug_view import DebugView
+from noise_cancelling.see.apart import WatchApart
 from noise_cancelling.solve.steady_follow import LiveFollower
 
 CAMERA_EVERY_SEC = 1 / 12  # faces looked for this often at most
@@ -84,14 +85,13 @@ def run(args: Namespace) -> None:
     sys.setswitchinterval(SWITCH_SEC)
     mac = MacAudio(ToneSet(SAMPLE_RATE, args.max_tones))
     anti_device = resolve_output_device(args.speakers, role="anti")[0]
-    stream = noise = head = session = view = None
+    stream = noise = head = session = None
     try:
         stream = mac.open(resolve_input_device(args.microphone), anti_device)
         noise = TestNoise(args, anti_device) if args.source_wav else None
         phone = Phone(args.server_url, args.server_root, STEADY_MIC)
         if not (args.no_camera or args.unattended):
-            view = DebugView(sound=dict)
-            head = _camera(log, args.lid_deg, view)
+            head = _camera(log, args.lid_deg)
         settings = ear_session.parse_args([])
         settings.speakers, settings.microphone = args.speakers, args.microphone
         stream.start()
@@ -112,7 +112,7 @@ def run(args: Namespace) -> None:
     except KeyboardInterrupt:
         pass
     finally:
-        _finish(args, log, session, [stream, noise and noise.stream], [head, view])
+        _finish(args, log, session, [stream, noise and noise.stream], [head])
 
 
 def _finish(args: Namespace, log: SessionLog, session: LiveEars | None, streams: list, others: list) -> None:
@@ -126,12 +126,10 @@ def _finish(args: Namespace, log: SessionLog, session: LiveEars | None, streams:
     close_or_exit(*closers, *[other.close for other in others if other], log.close)
 
 
-def _camera(log: SessionLog, lid_deg: float, view):
+def _camera(log: SessionLog, lid_deg: float):
     try:
-        from noise_cancelling.first_run.camera import HeadWatch
-
-        return HeadWatch(log, lid_deg=lid_deg, view=view, every_sec=CAMERA_EVERY_SEC)
-    except (ImportError, RuntimeError, OSError) as problem:
+        return WatchApart(log.folder / "camera", lid_deg=lid_deg, every_sec=CAMERA_EVERY_SEC)
+    except (RuntimeError, OSError) as problem:
         print(f"warning: no camera, so the aim will not follow your head: {problem}. "
               "For the camera: pip install -r requirements-camera.txt", flush=True)
         return None

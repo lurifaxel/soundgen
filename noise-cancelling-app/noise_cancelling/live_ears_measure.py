@@ -68,7 +68,7 @@ def _gain(off: list[float], on: list[float]) -> float:
 def realign(session, rig, followers: list) -> str:
     """Measure one ear again and turn every measured place by what changed. Returns where to go next."""
     hush(rig, followers)
-    session.positions = session.mend_speakers(session.positions)
+    session.positions = session.mend_speakers(session.positions) or []
     if not session.positions:
         return "ears"  # too different: everything is measured anew
     side = 1 if session.aimed == "r" else 0

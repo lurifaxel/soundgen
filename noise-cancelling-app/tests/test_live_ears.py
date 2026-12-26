@@ -269,3 +269,23 @@ def test_the_camera_says_how_far_the_phone_is_from_the_ear() -> None:
     room.session.ask("Hold the phone at your RIGHT ear again and press Enter.")
     assert any("4 cm from your left ear" in words and "far" not in words for words in said), said
     assert any("20 cm from your right ear. That is far" in words for words in said), said
+
+
+def test_a_stall_redoes_one_ear_and_many_stalls_do_not_end_a_calibration_that_gets_on() -> None:
+    room = Room(["e", "q"], positions=5)
+    room.rig = room.session.rig = StallingRig()
+    asked: list[str] = []
+
+    def tell(words: str) -> None:
+        Room.tell(room, words)
+        if words.startswith("asked: Hold"):
+            asked.append(words)
+            if "RIGHT" in words and "LEFT" in asked[-2]:  # once at every head position
+                room.rig.stall()
+
+    room.session.say = tell
+    room.session.run()
+
+    kinds = [e["kind"] for e in room.session.history]
+    assert kinds.count("measured") == 1 and kinds.count("stall") == 5, kinds
+    assert sum("LEFT" in words for words in asked) == 5 and sum("RIGHT" in words for words in asked) == 10, asked

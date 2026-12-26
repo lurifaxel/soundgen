@@ -292,12 +292,12 @@ class LiveEars:
         """After a stall or a volume change: count it, then `mend_speakers`. None if that is not enough."""
         self._count_stall(problem)
         self.note("mending", why=problem)
-        return self.mend_speakers(positions) or None
+        return self.mend_speakers(positions)
 
-    def mend_speakers(self, positions: list[MeasuredPosition]) -> list[MeasuredPosition]:
+    def mend_speakers(self, positions: list[MeasuredPosition]) -> list[MeasuredPosition] | None:
         """Play the speaker test again and turn what was measured by how the speakers now sound.
 
-        Empty if they sound too different for that. The phone is not needed.
+        None if they sound too different for that. The phone is not needed.
         """
         while True:
             try:
@@ -311,7 +311,7 @@ class LiveEars:
         self.note("mended", factors=[f for f in factors if f is not None])
         if any(factor is None for factor in factors):
             self.say("The speakers now sound too different, so the ears are measured again.")
-            return []
+            return None
         self.references = fresh
         return [_turned(position, factors) for position in positions]
 
@@ -344,14 +344,19 @@ class LiveEars:
 
     def _hold_both(self, positions: list) -> tuple[list, list]:
         """Both ears where the head now is, and the earlier places, turned if a stall changed the speakers."""
-        while True:
+        ears: list = []
+        while len(ears) < len(SIDES):
             try:
-                return [hold_at(self.args, self.rig, self.references, side, self.ask) for side in SIDES], positions
-            except Spoiled as problem:  # this place is measured again
-                mended = self.mend(str(problem), positions)
+                ears.append(hold_at(self.args, self.rig, self.references, SIDES[len(ears)], self.ask))
+                self.stalls = []  # it is getting somewhere, so the earlier stalls do not count against it
+            except Spoiled as problem:  # only this ear is measured again
+                here = [MeasuredPosition(np.zeros(3), list(zip(*ears, strict=True)))] if ears else []
+                mended = self.mend(str(problem), positions + here)
                 if mended is None:
                     raise _Remeasure from problem
-                positions = mended
+                positions = mended[:len(positions)]
+                ears = [[tone[side] for tone in mended[-1].tones] for side in range(len(ears))]
+        return ears, positions
 
     def calibrate(self) -> None:
         """Measure the speakers, then both ears at each head position."""

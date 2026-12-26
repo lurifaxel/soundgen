@@ -116,6 +116,8 @@ the phone and says how far its microphone is from each ear, also after each hold
 once to get the marker. Its size on screen and the microphone's place are guesses (`see/phone_marker.py`): check the
 distance against a ruler before trusting it.
 
+The camera runs in a process of its own, so that it does not stall the sound; its log is in the run folder under
+`camera/`. A stall during the holds redoes only that ear.
 If the phone stops sending, live mode silences the anti-tone, says so and goes on when the phone is back. Starting
 `web_phone.py` a second time leaves the running one alone (`--restart` replaces it).
 
