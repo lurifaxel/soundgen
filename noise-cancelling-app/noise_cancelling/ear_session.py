@@ -340,7 +340,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--max-anti-amplitude", type=float, default=0.06,
                         help="per tone; the MacBook speakers seem to compress above this")
     parser.add_argument("--max-volume", type=int, default=40, choices=range(101), metavar="0-100",
-                        help="the Mac's volume is turned down to this before anything plays")
+                        help="the Mac's volume limit; if not given, first_run.py raises it for a loud noise")
     parser.add_argument("--window-sec", type=float, default=0.4, help="length of each MacBook test reading")
     parser.add_argument("--listen-sec", type=float, default=3.0, help="used to find the tone")
     parser.add_argument("--hold-sec", type=float, default=20.0, help="how long to cancel before checking the ears")

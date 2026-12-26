@@ -96,6 +96,13 @@ class RecordingRig:
         self.log.event("wait_for_phone", back=back)
         return back
 
+    def turn_up(self, reach: float) -> tuple[int, int] | None:
+        turn_up = getattr(self.rig, "turn_up", None)
+        turned = turn_up(reach) if turn_up else None
+        if turned:
+            self.log.event("turn_up", reach=reach, turned=list(turned))
+        return turned
+
     def watch(self) -> None:
         """From now on, `sleep` raises `Spoiled` as soon as the calibration no longer holds."""
         getattr(self.rig, "watch", lambda: None)()  # a made-up room has nothing to watch

@@ -35,6 +35,7 @@ from noise_cancelling.first_run.checks import (
 )
 from noise_cancelling.first_run.ear_check import check_ear
 from noise_cancelling.first_run.listen import listen_after_checks, random_pick, typed
+from noise_cancelling.first_run.loudness import TooQuiet, turn_up_if_weak
 from noise_cancelling.first_run.outlook import expected_db, outlook, ratio_note, self_over_noise, self_warning, verdict
 from noise_cancelling.first_run.phone_spot import PhoneSpot, phone_on_shoulder
 from noise_cancelling.first_run.recording import Spoiled
@@ -286,11 +287,16 @@ def _calibrate(session: Session, report: dict, noise: np.ndarray) -> tuple[list,
 
 
 def _redone_if_spoiled(session: Session, what: str, calibrate: Callable[[], tuple]) -> tuple:  # stall or volume
-    for attempt in range(1, CALIBRATION_TRIES + 1):
+    attempt = 0
+    while True:
         try:
             session.rig.watch()
             return calibrate()
+        except TooQuiet as louder:  # not a failed try: the volume only rises, up to its ceiling
+            session.rig.play(np.zeros((len(session.rig.frequencies), 2), dtype=complex))
+            session.tell(str(louder))
         except Spoiled as problem:
+            attempt += 1
             session.rig.play(np.zeros((len(session.rig.frequencies), 2), dtype=complex))
             session.log.event("problem", step="the calibration", problem=str(problem))
             if attempt == CALIBRATION_TRIES:
@@ -447,6 +453,8 @@ def _judge_hold(session: Session, found: list, earlier: list, noise: np.ndarray)
     if not problem and faint:
         session.tell("warning: the speakers are quieter than the noise at this ear, so expect only a small "
                      "reduction there.")
+    if not problem:
+        turn_up_if_weak(session.rig, float(np.min(heard / np.maximum(at_ear, 1e-12))))
     if problem.startswith("the readings are unsteady"):
         problem += (" The speakers are also quieter than the noise here, so another try is unlikely to help."
                     if faint else " One more try is worth it if something moved or made a noise.")

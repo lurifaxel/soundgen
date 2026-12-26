@@ -7,12 +7,17 @@ import time
 
 import numpy as np
 
+from noise_cancelling.first_run.loudness import louder
 from noise_cancelling.listen.readings import bank_measurements
 from noise_cancelling.listen.tones import find_tones
 from noise_cancelling.phone.client import Phone
 from noise_cancelling.play.mac_audio import SAMPLE_RATE, MacAudio
 from noise_cancelling.solve.calibrate import wait_for_reading
-from noise_cancelling.testbed.mac_audio import get_macos_output_volume, lower_output_volume
+from noise_cancelling.testbed.mac_audio import (
+    ensure_macos_output_volume,
+    get_macos_output_volume,
+    lower_output_volume,
+)
 
 SETTLE_SEC = 0.8
 VOLUME_CHECK_SEC = 1.0  # asking for the Mac's volume starts a program, so not at every reading
@@ -28,6 +33,8 @@ class Rig:
         self._slips_before = 0
         self._volume: int | None = None  # as `watch` found it
         self._volume_checked = 0.0
+        self.may_turn_up = False  # only where the user gave no volume limit of their own
+        self.volume_set: int | None = None  # what `turn_up` last chose
 
     @property
     def slips(self) -> int:
@@ -43,6 +50,15 @@ class Rig:
             lower_output_volume(self._volume)
         self._volume = get_macos_output_volume().get("volume")
         self._slips_before = self.mac.slips
+
+    def turn_up(self, reach: float) -> tuple[int, int] | None:
+        """Raise the volume if the speakers reach too little against the noise: the old and new volume."""
+        now = get_macos_output_volume().get("volume")
+        percent = louder(now, reach) if self.may_turn_up and now is not None else None
+        if percent is None or not ensure_macos_output_volume(percent).get("ok"):
+            return None
+        self._volume, self.volume_set = None, percent  # or `watch` would turn it down again
+        return now, percent
 
     def spoiled(self) -> str:
         """Why what was measured since `watch` no longer holds, or "" if it still does."""
