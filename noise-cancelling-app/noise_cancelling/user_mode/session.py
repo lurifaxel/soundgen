@@ -28,26 +28,26 @@ SCREENS = {
                 "I can't help with rushing air, voices or music.", []),
     "found": ("Found your hum", "", []),
     "testing": ("A few test sounds", "Sit as you usually do.", []),
-    "phone": ("Scan with your phone", "Point its camera here, then tap Start the microphone.\n"
+    "phone": ("Scan with your phone", "Point its camera here, then tap Start microphone.\n"
               "If it warns you, tap Advanced, then continue.", []),
     "left": ("Phone to your left ear", "Hold it there.", []),
     "right": ("Now your right ear", "Hold it there.", []),
     "quiet": ("It's quiet now", "Nothing else to do.", [OFF_BUTTON, MEASURE_AGAIN]),
-    "off": ("Quiet is off", "", [ON_BUTTON]),
+    "off": ("Quiet is off", "Turn it back on whenever you like.", [ON_BUTTON]),
     "hum_gone": ("The hum stopped", "I'll carry on when it comes back.", [OFF_BUTTON]),
 }
 NO_HUM = "I can't hear a steady hum any more."
 SHORT_TURNS = REFERENCE_TURNS[:8] + REFERENCE_TURNS[-1:]  # two rounds in place of three
 # What ear mode's reasons for giving up mean to the user.
 REASONS = (
-    ("no phone", "The phone never connected. Is it on the same Wi-Fi as the Mac?"),
+    ("no phone", "Your phone never connected. Check it's on the same Wi-Fi as this Mac."),
     ("no steady tone", NO_HUM),
-    ("could not be measured", "I couldn't get it quieter at your ears. Check that the hum is on and the room is "
-                              "quiet, and hold the phone right at your ear."),
-    ("microphone restarted", "The phone's microphone restarted. Keep its page open and try again."),
-    ("louder", "It was getting louder instead of quieter, so I turned it off."),
-    ("stalled", "The Mac is too busy to keep the sound steady. Close other programs and try again."),
-    ("distort", "The speakers distort at the level this hum needs."),
+    ("could not be measured", "I couldn't make it quieter. Keep the hum on and the room quiet, and hold the "
+                              "phone right at your ear."),
+    ("microphone restarted", "Your phone's microphone restarted. Keep its page open and try again."),
+    ("louder", "It was getting louder, so I switched off."),
+    ("stalled", "Your Mac got too busy. Close some apps and try again."),
+    ("distort", "This hum needs more than your speakers can play cleanly."),
 )
 
 
@@ -159,7 +159,7 @@ class QuietSession(LiveEars):
     def off(self) -> str:
         """Off because the user asked waits for them. Off because it failed ends the run."""
         if not (self.turned_off or self.muted):
-            self.why = self.why or "I lost track of the hum, so I turned off."
+            self.why = self.why or "I lost the hum, so I switched off."
             return "q"
         to = super().off()
         self.turned_off = False
