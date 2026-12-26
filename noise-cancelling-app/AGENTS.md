@@ -28,6 +28,16 @@ production, so an occasional error matters less than waiting: ship the smallest 
 run, run only the tests that touch a change, and merge without waiting. The volume limit and the runaway stop
 are not part of this trade: they protect the listener's ears.
 
+Minimize calendar waiting time by default, without being asked:
+
+- Split work that can run side by side right away. Never queue independent tasks behind each other.
+- Use the shortest test that can answer the question, and go longer only if the result is unclear.
+- While waiting for a person, a device or a test, do the next useful silent work.
+- Merge small changes as soon as they work. Rehearse changes to sound or flow in simulation before axel tries
+  them. Trivial changes, such as graphics and text, go straight to axel, who will just look.
+- Prepare everything before asking axel for a real test, so it can start at once.
+- After each round, name the biggest remaining delay and remove it.
+
 ## Before Runs
 
 Before starting the GUI, phone app, or experiments, verify prerequisites from `docs/runbook.md`.
