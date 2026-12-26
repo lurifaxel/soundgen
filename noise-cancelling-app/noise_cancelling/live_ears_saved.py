@@ -6,7 +6,8 @@ camera says the head now sits from where it was.
 
 Whether it still fits is checked without the phone, by `changed`: another pitch, or speakers that sound
 different at the MacBook microphone (the Mac, its lid or something beside it has moved). Nothing moved, the two
-speakers' paths agreed within 0.05 from run to run on the Macs; a lid or a desk change gave 0.3 to 0.7. A noise
+speakers' paths agreed within 0.05 from run to run on the Macs, mostly within 0.03; a slide of the Mac by 20 cm gave
+0.084, and a lid or a desk change 0.3 to 0.7. A noise
 source moved across the desk need not change either, so a noise much louder or quieter at the Mac is said too,
 and `m` measures again. How long one really lasts is not known yet, so it is kept for a month and its age is noted.
 
@@ -32,7 +33,7 @@ MAX_AGE_SEC = 30 * 24 * 3600.0
 KEPT = 8  # pitches
 TESTS = 2  # speaker tests that must all disagree with what is saved before it is refused
 VOLUME_TIMES = 4.0  # how much louder or quieter the speakers may be than when it was saved: the volume
-SAVED_APART = 0.08  # how far the speakers' paths now may be from the saved ones times one common factor
+SAVED_APART = 0.05  # how far the speakers' paths now may be from the saved ones times one common factor
 OTHER_LEVEL = 1.5  # the noise at the Mac this many times louder or quieter than saved: worth saying
 LEVEL_SEC = 0.4
 SEEN_SEC = 3.0  # to wait for the camera to see where the head is

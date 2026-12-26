@@ -13,3 +13,9 @@ having moved. The noise at the MacBook was the same (2.02 and 1.97 thousandths).
 - A refusal needs two speaker tests that both disagree, and each logs how far apart and how many times as large.
 
 Not tried with sound.
+
+## Later the same evening (axel's runs, volume 70)
+
+Unmoved, the reuse was 0.020 apart. After the Mac was slid about 20 cm, 0.084, just over the limit, with the right
+speaker's path up 16% and turned 13 degrees against the left. The limit is now 0.05: unmoved runs gave 0.01 to 0.048,
+mostly under 0.03, and a refusal takes two tests.
