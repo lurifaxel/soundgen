@@ -59,6 +59,7 @@ class QuietSession(LiveEars):
         self.began = self.clock() if began is None else began
         self.screen = ""
         self.why = ""  # why it turned itself off, in plain words
+        self.changed = ""  # why what was measured before no longer holds
         self.turned_off = False  # by the user
         self.quiet_after: float | None = None  # seconds from the start until quiet was first on
         self.steps: list[tuple[float, str]] = []  # everything the user had to do
@@ -77,6 +78,8 @@ class QuietSession(LiveEars):
         print(words, flush=True)  # for the log
         if words.startswith(ASKED):
             self._asked(words)
+        elif words.endswith("so they are measured again."):
+            self.changed = "Something has changed since last time, so your ears are measured again."
         elif words.startswith("Sit as you will sit"):
             self.put("testing")
         elif words.startswith(NOW + "at the ears"):
@@ -134,7 +137,8 @@ class QuietSession(LiveEars):
     def need_phone(self) -> None:
         if not self.phone_ready():
             self.did("scan the code and start the microphone")
-            self.put("phone", qr=self.address())
+            text = SCREENS["phone"][1]
+            self.put("phone", qr=self.address(), text=f"{self.changed}\n{text}" if self.changed else text)
             deadline = self.clock() + PHONE_WAIT_SEC
             while not self.phone_ready():
                 if (line := self.read()) is not None:
