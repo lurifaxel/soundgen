@@ -90,6 +90,7 @@ def test_a_sweep_measures_the_ears_well_enough_to_cancel_there() -> None:
     session.calibrate()
 
     assert len(session.positions) == 5 and any("cm from the ear" in words for words in said)
+    assert said.count("that is enough") == 2  # it stopped by itself at both ears
     spread = np.ptp([p.offset for p in session.positions], axis=0)
     assert spread[0] > 0.03 and spread[1] > 0.08
     for tone, frequency in enumerate(rig.frequencies):
