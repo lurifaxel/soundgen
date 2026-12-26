@@ -34,6 +34,7 @@ MOVED = 0.25  # rad from the held phase, for `RECENT_SEC`, and the noise is take
 RECENT_SEC = 3.0
 FIT_SEC = 10.0  # at a move, the noise's turning is fitted over this much
 FIT_LEAST_SEC = 4.0  # before this much has been heard, the pitch is kept as it was
+LEVELS = 9  # silent readings, the middle one of which is the level played: one louder moment does not set it
 SILENCES_SEC = 60.0  # silences this recent give the pitch,
 APART_SEC = 5.0  # once the first and last of them are this far apart
 SILENT_RIPPLE = 0.2  # rad at most that they may be off a straight line,
@@ -63,6 +64,7 @@ class SteadyFollower(LiveFollower):
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self._silences: list[tuple[float, float]] = []  # time, the noise's phase, unwrapped
+        self._loudness: deque[float] = deque(maxlen=LEVELS)  # of the noise in the latest silences
         self._lock = (0.0, 0.0)  # time, and the phase held from then on at the pitch `drift`
         self._since: float | None = None  # when following began
         self._offsets: list[float] = []  # of what is heard from the held phase, at the start
@@ -88,6 +90,7 @@ class SteadyFollower(LiveFollower):
         """What is heard now is the noise alone: hold its phase, and take the pitch from the silences so far."""
         if abs(heard) <= self.gone_share * self.level:
             return
+        self._note_loudness(abs(heard))
         phase = cmath.phase(heard)
         while self._silences and self._silences[0][0] < time_sec - SILENCES_SEC:
             self._silences.pop(0)
@@ -106,6 +109,11 @@ class SteadyFollower(LiveFollower):
                 change = np.clip(slope - self.reference.drift, -SILENT_CHANGE, SILENT_CHANGE)
                 self.drift = self._within(self.reference.drift + float(change))
 
+    def _note_loudness(self, loudness: float) -> None:
+        if self._loudness and not LOW < loudness / float(np.median(self._loudness)) < HIGH:
+            self._loudness.clear()  # a new level, not a louder moment
+        self._loudness.append(loudness)
+
     def _within(self, drift: float) -> float:
         lowest, highest = (self.reference.drift + sign * self.max_drift_change for sign in (-1.0, 1.0))
         return float(np.clip(drift, lowest, highest))
@@ -116,7 +124,8 @@ class SteadyFollower(LiveFollower):
             self._play_at(self._readings[-1].time, self._held(self._readings[-1].time))
 
     def _play_at(self, time_sec: float, phase: float) -> None:
-        turned_back = self.heard_level * cmath.exp(1j * (phase - self.drift * time_sec))
+        level = float(np.median(self._loudness)) if self._loudness else self.heard_level
+        turned_back = level * cmath.exp(1j * (phase - self.drift * time_sec))
         self.previous = (time_sec, turned_back)
         self._play(self.aim * turned_back)
 
