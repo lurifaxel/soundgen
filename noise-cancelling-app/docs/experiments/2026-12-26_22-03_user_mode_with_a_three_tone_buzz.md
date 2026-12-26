@@ -19,6 +19,9 @@ tones are taken. Nothing in the flow needed a change.
 
 The holds' misfit was 0.38 and 0.57 here, without any warning, much as axel's 0.48 and 0.43.
 
+Run again after ear mode began taking fainter tones and leaving out those that do not get quieter (PR 256): the
+tests pass, and all three tones are kept, each over 30 dB on the fake desk.
+
 ## Limits
 The fake desk keeps every tone well above ear mode's floor; at axel's, 450 Hz was under it. If the number or the
 loudest of the tones heard differs between starts, the saved measurement may be refused and the phone asked for:
@@ -28,4 +31,4 @@ seen in the code, not in this run.
 `keep`
 
 ## Next Step
-axel tries the buzz from `Quiet.command` once the tone choice is merged.
+axel tries the buzz from `Quiet.command`.
