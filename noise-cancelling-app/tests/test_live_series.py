@@ -5,6 +5,7 @@ import wave
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
@@ -73,3 +74,17 @@ def test_switches_press_enter_three_times_then_q():
         if line is not None:
             pressed.append((t, line))
     assert pressed == [(25, ""), (33, ""), (48, ""), (56, "q")]
+
+
+def test_whole_sound_is_recorded_on_and_off_and_compared():
+    class FakePhone:
+        def record(self, label, seconds):
+            tone = np.sin(2 * np.pi * 200 * np.arange(4800) / 48_000)
+            return tone * (0.1 if label == "on" else 1.0), 48_000
+
+    now, recordings = [0.0], live_series.Recordings(FakePhone())
+    key = live_series.switches(lambda: now[0], recordings.start)
+    for t in range(60):
+        now[0] = t
+        key()
+    assert recordings.quieter_dba() == 20.0
