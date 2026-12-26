@@ -47,7 +47,7 @@ def test_the_guided_run_works_from_the_sound_devices_to_the_replay(tmp_path, mon
     assert sorted(round(f) for f in report["frequencies_hz"]) == [150, 300]
     print([(ear["side"], round(ear["reduction_db"], 1)) for ear in report["ears"]])
     assert min(ear["reduction_db"] for ear in report["ears"]) > 10.0, report["ears"]
-    assert "phone_audio_missing" not in kinds and kinds.count("phone_audio") == kinds.count("phone_tones")
+    assert "phone_audio" not in kinds  # raw phone sound takes about 3 s a reading, so only with --phone-audio
     again = replay(folder)
     assert again["different_plays"] == 0 and again["calls_left"] == 0
     assert again["audio_windows"] > 10 and again["audio_worst_difference"] < 1e-3

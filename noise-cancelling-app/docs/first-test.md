@@ -99,7 +99,7 @@ When a step fails it says why. Press Enter to try again, `c` to go on anyway, or
 What was measured up to then is kept. At the end it prints what it saw next to what the
 simulator assumed, and `yes` where they agree.
 
-Options: `--positions`, `--no-camera`, `--save-video`, `--debug` (a browser page showing what the camera
+Options: `--positions`, `--no-camera`, `--save-video`, `--phone-audio`, `--debug` (a browser page showing what the camera
 sees and the sound levels), and any
 option of `scripts/run_ears.py`. To check the camera by itself first, see
 [the ruler check](experiments/2026-12-23_07-35_ruler_check.md).
@@ -179,7 +179,7 @@ One folder per run, `runs/sessions/<UTC time>/`. It stays on the Mac and is not 
 | `session.json` | code version, options and settings, your answers, sample rate, camera setup |
 | `events.jsonl` | every test tone, command and reading in order, with times; problems; head and ear positions |
 | `mac_audio.f32` | all sound from the MacBook microphone and what each speaker was given: float32, three columns, 48 kHz |
-| `phone/` | the phone's raw sound, 3 s for each reading it took, not the whole run |
+| `phone/` | only with `--phone-audio`: the phone's raw sound, 3 s for each reading it took. It adds about 3 s to every reading, so leave it off unless a reading is in doubt |
 | `report.json` | results for each ear and the comparison with the simulator |
 | `video.mp4` | only with `--save-video` |
 
