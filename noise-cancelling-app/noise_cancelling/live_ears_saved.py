@@ -4,9 +4,15 @@ A later run finds the tone and plays the speaker test, which hears the sound sys
 The saved speaker paths are turned by that, as after a stall. The saved places are shifted by how far the
 camera says the head now sits from where it was.
 
-That the measurement still fits can only partly be told without the phone: another pitch, or speakers that
-sound different at the MacBook microphone (lid, something moved next to it). A Mac or a noise source moved
-across the desk changes neither, which `m` and space are for. A measurement older than half a day is not used.
+Whether it still fits is checked without the phone, by `changed`: another pitch, or speakers that sound
+different at the MacBook microphone (the Mac, its lid or something beside it has moved). Nothing moved, the two
+speakers' paths agreed within 0.05 from run to run on the Macs, mostly within 0.03; a slide of the Mac by 20 cm gave
+0.084, and a lid or a desk change 0.3 to 0.7. A noise
+source moved across the desk need not change either, so a noise much louder or quieter at the Mac is said too,
+and `m` measures again. How long one really lasts is not known yet, so it is kept for a month and its age is noted.
+
+One is kept for each pitch: what the noise does on its way to the ears can only be measured with that noise on,
+so a hum heard before needs no phone and a new one does.
 """
 
 from __future__ import annotations
@@ -17,24 +23,44 @@ from pathlib import Path
 
 import numpy as np
 
-from noise_cancelling.first_run.recover import _common_factor, _turned
+from noise_cancelling.first_run.recover import _turned
 from noise_cancelling.first_run.session_log import decode, encode
 from noise_cancelling.solve.ear_aim import EarResponse
 from noise_cancelling.solve.ear_positions import MeasuredPosition
 
 SAME_PITCH_HZ = 1.0
-MAX_AGE_SEC = 12 * 3600.0
+MAX_AGE_SEC = 30 * 24 * 3600.0
+KEPT = 8  # pitches
+TESTS = 2  # speaker tests that must all disagree with what is saved before it is refused
+VOLUME_TIMES = 4.0  # how much louder or quieter the speakers may be than when it was saved: the volume
+SAVED_APART = 0.05  # how far the speakers' paths now may be from the saved ones times one common factor
+OTHER_LEVEL = 1.5  # the noise at the Mac this many times louder or quieter than saved: worth saying
+LEVEL_SEC = 0.4
 SEEN_SEC = 3.0  # to wait for the camera to see where the head is
 
 
 def save(path: Path, session) -> None:
     """Keep what `session` just measured, with where the head was."""
     content = {"saved_at": time.time(), "head": _head(session), "frequencies": list(session.rig.frequencies),
+               "noise_at_mac": _noise_at_mac(session),
                "paths": [reference.paths for reference in session.references],
                "positions": [{"offset": p.offset, "tones": [[{"noise": e.noise, "paths": e.paths} for e in tone]
                                                             for tone in p.tones]} for p in session.positions]}
+    others = [one for one in _kept(path) if not _same_pitch(one, content["frequencies"][0])]
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(encode(content)), encoding="utf-8")
+    path.write_text(json.dumps({"measurements": [encode(content), *map(encode, others)][:KEPT]}), encoding="utf-8")
+
+
+def _kept(path: Path) -> list[dict]:
+    """The saved measurements, the latest first. A file from before there were several holds just one."""
+    if not path.is_file():
+        return []
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    return [decode(one) for one in stored.get("measurements", [stored])]
+
+
+def _same_pitch(saved: dict, frequency: float) -> bool:
+    return abs(saved["frequencies"][0] - frequency) <= SAME_PITCH_HZ
 
 
 def reuse(session) -> list[MeasuredPosition] | None:
@@ -42,18 +68,56 @@ def reuse(session) -> list[MeasuredPosition] | None:
 
     Call with the tones found and the speaker test done.
     """
-    if not (session.use_saved and session.store and session.store.is_file()):
+    if not (session.use_saved and session.store and (kept := _kept(session.store))):
         return None
-    saved = decode(json.loads(session.store.read_text(encoding="utf-8")))
-    if time.time() - saved["saved_at"] > MAX_AGE_SEC:
+    saved = next((one for one in kept if _same_pitch(one, session.rig.frequencies[0])), None)
+    if saved is None:
+        return _no(session, "the noise has another pitch than when your ears were measured")
+    age = (time.time() - saved["saved_at"]) / 60.0
+    if age * 60.0 > MAX_AGE_SEC:
         return _no(session, "your ears were last measured long ago")
+    session.note("saved found", age_min=age)  # with "reused" or "not reused", how long one lasts
     positions = _fitted_to_now(session, saved)
     if positions is None:
         return None
-    age = (time.time() - saved["saved_at"]) / 60.0
-    session.say(f"using the ears as measured {age:.0f} minutes ago. No quieter, or louder? Press m to measure again.")
+    session.say(f"using the ears as measured {_how_long(age)} ago. No quieter, or louder? Press m to measure again.")
     session.note("reused", age_min=age)
     return positions
+
+
+def _how_long(minutes: float) -> str:
+    if minutes < 90:
+        return f"{minutes:.0f} minutes"
+    return f"{minutes / 60:.0f} hours" if minutes < 48 * 60 else f"{minutes / 1440:.0f} days"
+
+
+def compare(saved_paths: list, paths: list) -> list[tuple[complex, float]]:
+    """For each tone, the one factor the speakers' paths were multiplied by since, and how far they are from that."""
+    found = []
+    for old, new in zip(saved_paths, paths, strict=True):
+        old, new = np.asarray(old), np.asarray(new)
+        factor = complex(np.vdot(old, new) / max(float(np.vdot(old, old).real), 1e-24))
+        found.append((factor, float(np.linalg.norm(new - factor * old) / max(float(np.linalg.norm(new)), 1e-12))))
+    return found
+
+
+def changed(saved_paths: list, paths: list) -> tuple[list[complex], float] | None:
+    """What the speakers' paths at the Mac were each multiplied by since, and how far they are from that.
+
+    None if the Mac or what is around it has changed, so that what was measured no longer holds. The factor's size
+    is the volume, which may be another: only both speakers changing alike matters.
+    """
+    found = compare(saved_paths, paths)
+    if any(apart > SAVED_APART or not 1 / VOLUME_TIMES <= abs(factor) <= VOLUME_TIMES for factor, apart in found):
+        return None
+    return [factor for factor, _ in found], max(apart for _, apart in found)
+
+
+def _noise_at_mac(session) -> np.ndarray:
+    """The noise's size at the MacBook microphone, with the speakers silent."""
+    session.rig.play(np.zeros((len(session.rig.frequencies), 2), dtype=complex))
+    session.sleep(2 * LEVEL_SEC)
+    return np.abs(session.rig.mac_tones(LEVEL_SEC)[0])
 
 
 def _fitted_to_now(session, saved: dict) -> list[MeasuredPosition] | None:
@@ -61,11 +125,26 @@ def _fitted_to_now(session, saved: dict) -> list[MeasuredPosition] | None:
     nearest = [int(np.argmin([abs(f - old) for old in saved["frequencies"]])) for f in now]
     if any(abs(f - saved["frequencies"][i]) > SAME_PITCH_HZ for f, i in zip(now, nearest, strict=True)):
         return _no(session, "the noise has another pitch than when your ears were measured")
-    factors = [_common_factor(np.asarray(saved["paths"][i]), reference.paths)
-               for i, reference in zip(nearest, session.references, strict=True)]
-    if any(factor is None for factor in factors):
+    saved_paths = [saved["paths"][i] for i in nearest]
+    for attempt in range(TESTS):
+        if attempt:
+            session.references = session._test_speakers()  # once more: one test can be off
+        now_paths = [reference.paths for reference in session.references]
+        if (found := changed(saved_paths, now_paths)) is not None:
+            break
+        off = compare(saved_paths, now_paths)
+        session.note("speakers differ", apart=[apart for _, apart in off], times=[abs(factor) for factor, _ in off])
+    if found is None:
         return _no(session, "the speakers sound different at the MacBook than when your ears were measured "
                             "(the Mac, its lid or something beside it has moved)")
+    factors, apart = found
+    louder = None
+    if "noise_at_mac" in saved:  # not in what was saved before it was kept
+        louder = float(_noise_at_mac(session)[0] / max(float(np.asarray(saved["noise_at_mac"])[nearest[0]]), 1e-12))
+        if not 1 / OTHER_LEVEL <= louder <= OTHER_LEVEL:
+            session.say(f"the noise is {louder:.1f} times as loud at the MacBook as when your ears were measured. "
+                        "If it has moved, press m.")
+    session.note("saved fits", apart=apart, noise_times=louder)
     head, shift = _head(session), np.zeros(3)
     if head is not None and saved["head"] is not None:
         shift = head - np.asarray(saved["head"])

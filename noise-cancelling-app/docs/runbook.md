@@ -24,6 +24,14 @@ checkout is old: run `git pull`.
 - Phone: Node `22.13.0` or another supported version, USB debugging on, and the app installed
   as a development build. See [the app's README](../mobile/phone-noise-source/README.md).
 
+## As a user would get it
+
+Double-click `Quiet.command` in Finder, or run `./.venv/bin/python scripts/quiet.py`. One window does the rest:
+it listens for a hum, shows a code for the phone, says where to hold it, and goes quiet. Later starts need no
+phone while nothing has moved (checked again after 12 hours at the latest). `--first-time` forgets what was
+measured, `--no-camera` replaces the camera with a button. What each start asked of you is in
+`runs/user/<time>/report.json`. Read the [notice](first-test.md) before playing it through real speakers.
+
 ## One command for a run at the ears
 
 Connect the phone, unlock it, and run:
@@ -118,9 +126,10 @@ python scripts/live_cancel.py --ears --unattended 30 --volume 55
 
 It measures, cancels and prints how much quieter the phone hears it, within about two minutes.
 
-The measurement is kept in `runs/ears_saved.json`, and a run within half a day starts cancelling on it by itself
-after the speaker test. It notices another pitch or speakers that sound different (lid, something beside the Mac),
-but not a Mac or a noise source moved across the desk: if it is no quieter, or louder, press `m` to measure anew.
+The measurement is kept in `runs/ears_saved.json`, one for each pitch, and a run within a month starts cancelling
+on it by itself after the speaker test. It notices a pitch not measured before or speakers that sound different
+(lid, something beside the Mac), but not a noise source moved across the desk: if it is no quieter, or louder,
+press `m` to measure anew.
 
 Further out than the ears were measured it goes on while that still looks worth it, and says how far out you are
 and what it guesses.
