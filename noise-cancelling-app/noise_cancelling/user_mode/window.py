@@ -2,6 +2,8 @@
 
 It starts the phone's server and `run.py` by itself and shows the screens `run.py` prints. Closing it
 switches the sound off.
+
+D shows and hides what the camera sees, beside the screen; the window is wider while it shows.
 """
 
 from __future__ import annotations
@@ -13,6 +15,7 @@ import tkinter as tk
 from collections.abc import Callable
 
 from noise_cancelling.paths import APP_ROOT
+from noise_cancelling.user_mode.camera_view import VIEW_WIDTH, CameraView
 from noise_cancelling.user_mode.phone_page import start_server
 from noise_cancelling.user_mode.run import SCREEN_LINE
 from noise_cancelling.user_mode.session import SCREENS
@@ -20,6 +23,7 @@ from noise_cancelling.window.app import BACKGROUND, BLUE, FAINT, GREEN, INK, POL
 from noise_cancelling.window.process import Run
 
 WIDTH, HEIGHT, CODE_PX = 560, 660, 300
+SIDE, TOP = 20, 36  # the space around
 QUIET_MARGIN = 4  # white modules around the code, without which a camera may not find it
 FIRST = dict(zip(("title", "text", "buttons"), SCREENS["starting"], strict=True), screen="starting")
 ENDED = {"screen": "stopped", "title": "Quiet is off", "text": "Something went wrong. Give it another go.",
@@ -65,20 +69,26 @@ class UserWindow(tk.Tk):
                      APP_ROOT / "runs" / "user" / "phone_server.log")) -> None:
         super().__init__()
         self.title("Quiet")
-        self.configure(bg=BACKGROUND, padx=20, pady=36)
+        self.configure(bg=BACKGROUND, padx=SIDE, pady=TOP)
         self.geometry(f"{WIDTH}x{HEIGHT}")
         self.resizable(False, False)
         self.options, self._start = options, start
         self.log = APP_ROOT / "runs" / "user" / "app.log"
         self.run: Run | None = None
         self.screen: dict = FIRST
-        self.heading = tk.Label(self, bg=BACKGROUND, fg=INK, font=("Helvetica", 28, "bold"), wraplength=WIDTH - 40)
+        screen = tk.Frame(self, bg=BACKGROUND, width=WIDTH - 2 * SIDE, height=HEIGHT - 2 * TOP)
+        screen.pack(side="left")
+        screen.pack_propagate(False)  # the same place whether or not the camera shows beside it
+        self.view = CameraView(self)
+        self.bind("<KeyPress-d>", lambda _: self.toggle_view())
+        self.bind("<KeyPress-D>", lambda _: self.toggle_view())
+        self.heading = tk.Label(screen, bg=BACKGROUND, fg=INK, font=("Helvetica", 28, "bold"), wraplength=WIDTH - 40)
         self.heading.pack()
-        self.words = tk.Label(self, bg=BACKGROUND, fg=INK, font=("Helvetica", 16), wraplength=WIDTH - 60, pady=16)
+        self.words = tk.Label(screen, bg=BACKGROUND, fg=INK, font=("Helvetica", 16), wraplength=WIDTH - 60, pady=16)
         self.words.pack()
-        self.code = tk.Canvas(self, width=CODE_PX, height=CODE_PX, bg="white", highlightthickness=0)
-        self.address = tk.Label(self, bg=BACKGROUND, fg=FAINT, font=("Helvetica", 12))
-        self.buttons = tk.Frame(self, bg=BACKGROUND)
+        self.code = tk.Canvas(screen, width=CODE_PX, height=CODE_PX, bg="white", highlightthickness=0)
+        self.address = tk.Label(screen, bg=BACKGROUND, fg=FAINT, font=("Helvetica", 12))
+        self.buttons = tk.Frame(screen, bg=BACKGROUND)
         self.buttons.pack(side="bottom")
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.bind("<space>", lambda _: self.press("t") if self._offers("t") else None)
@@ -90,6 +100,7 @@ class UserWindow(tk.Tk):
     def start(self) -> None:
         command = run_command([word for word in self.options if word != "--first-time" or self.run is None])
         self.show(FIRST)
+        self.view.forget()
         self.run = self._start(command)
         self.after(POLL_MS, self.poll)
 
@@ -99,6 +110,7 @@ class UserWindow(tk.Tk):
         for line in run.output():
             print(line, flush=True)  # for the terminal it was started from
             self._keep(line)
+            self.view.heard(line)
             if line.startswith(SCREEN_LINE):
                 self.show(json.loads(line[len(SCREEN_LINE):]))
         run.overdue()
@@ -106,6 +118,16 @@ class UserWindow(tk.Tk):
             self.after(POLL_MS, self.poll)
         elif self.screen["screen"] != "stopped":
             self.show(ENDED)
+
+    def toggle_view(self) -> None:
+        if self.view.pictures:
+            self.view.close()
+            self.view.pack_forget()
+            self.geometry(f"{WIDTH}x{HEIGHT}")
+        else:
+            self.geometry(f"{WIDTH + VIEW_WIDTH + SIDE}x{HEIGHT}")
+            self.view.pack(side="left", padx=(SIDE, 0))
+            self.view.open()
 
     def _keep(self, line: str) -> None:
         """Everything the sound side and the camera say, to find out later why something did not work."""
@@ -157,6 +179,7 @@ class UserWindow(tk.Tk):
 
     def close(self) -> None:
         """Switch the sound off before the window goes."""
+        self.view.close()
         if self.run and self.run.running():
             self.run.stop()
             try:

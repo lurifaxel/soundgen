@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import io
 import json
+import time
 
 import pytest
 
+from noise_cancelling.see.debug_view import DebugView
 from noise_cancelling.user_mode.run import SCREEN_LINE
+from noise_cancelling.window.live import CAMERA_LINE
 
 tk = pytest.importorskip("tkinter")
 
@@ -40,14 +44,18 @@ class FakeRun:
         self.sent.append(line)
 
 
-def test_screens_buttons_and_the_code() -> None:
+def test_screens_buttons_the_code_and_the_camera() -> None:
     pytest.importorskip("segno")
+    Image = pytest.importorskip("PIL.Image")
     try:
         from noise_cancelling.user_mode.window import UserWindow
 
         window = UserWindow([], start=FakeRun, server=lambda: None)
     except tk.TclError as problem:
         pytest.skip(f"no display: {problem}")
+    out = io.BytesIO()
+    Image.new("RGB", (1280, 720), "gray").save(out, format="JPEG")
+    jpeg, pictures = out.getvalue(), DebugView(open_page=False)
     try:
         run = window.run
         run.say("phone", [], qr="https://192.168.1.2:8443/?k=abc")
@@ -60,6 +68,22 @@ def test_screens_buttons_and_the_code() -> None:
         window.press("t")
         assert run.sent == ["t"]
 
+        window.toggle_view()
+        window.update()
+        assert window.winfo_width() > 1000 and window.view.cget("text").startswith("Waiting")
+        run.lines = [f"{CAMERA_LINE}{pictures.url}"]
+        window.poll()
+        with pictures._changed:
+            pictures._latest = jpeg
+            pictures._changed.notify_all()
+        deadline = time.monotonic() + 10
+        while not window.view.cget("image") and time.monotonic() < deadline:
+            window.update()
+        assert window.view.cget("image")
+        window.toggle_view()
+        window.update()
+        assert window.winfo_width() == 560 and window.view.pictures is None
+
         run.over = True
         window.poll()
         assert window.screen["screen"] == "stopped"
@@ -67,3 +91,4 @@ def test_screens_buttons_and_the_code() -> None:
         assert window.run is not run
     finally:
         window.close()
+        pictures.close()
