@@ -5,7 +5,7 @@ import time
 from datetime import UTC, datetime
 from itertools import groupby
 
-from noise_cancelling.window.process import Run, run_options
+from noise_cancelling.window.process import ROOM, Run, noise_choices, noise_options, run_options
 from noise_cancelling.window.start import web_phone_problem
 from noise_cancelling.window.state import State
 
@@ -91,3 +91,10 @@ def test_the_camera_is_on_with_ears_or_several_positions():
     assert run_options([]) == ["--no-camera", "--max-tones", "1"]
     assert run_options(["--ears"]) == ["--max-tones", "1", "--debug"]
     assert run_options(["--positions", "5"]) == ["--max-tones", "1", "--debug", "--positions", "5"]
+
+
+def test_live_mode_can_play_a_recorded_hum(tmp_path):
+    (tmp_path / "fan.wav").write_bytes(b"")
+    assert noise_choices(tmp_path) == [ROOM, "fan.wav"]
+    assert noise_options(ROOM, tmp_path) == []
+    assert noise_options("fan.wav", tmp_path) == ["--source-wav", str(tmp_path / "fan.wav")]

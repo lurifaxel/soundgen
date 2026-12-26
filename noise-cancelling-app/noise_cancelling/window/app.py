@@ -16,7 +16,7 @@ import tkinter as tk
 from noise_cancelling.window.live import SERVER, Live
 from noise_cancelling.window.live_mode import SPEAKERS_LINE
 from noise_cancelling.window.panels import Panels
-from noise_cancelling.window.process import Run, run_options
+from noise_cancelling.window.process import ROOM, Run, noise_choices, noise_options, run_options
 from noise_cancelling.window.state import SIDES, State
 
 # After a normal run, switching on and off by hand. No blind rounds.
@@ -67,6 +67,7 @@ class Window(tk.Tk):
         self.live_command = None if practice else live_command()  # it needs the real desk
         self.mode = "run"  # or "check" for a hum check, or "live" for live cancelling
         self.run: Run | None = None
+        self.noise = tk.StringVar(self, value=ROOM)  # what Live mode cancels
         self.live: Live | None = None
         self.server = None if practice else SERVER  # where the phone's readings are
         os.environ["NOISE_VIEW_IN_WINDOW"] = "1"  # the camera page is shown here, not in a browser
@@ -90,7 +91,9 @@ class Window(tk.Tk):
         if mode == "check":
             self.state_.title = "Listening"
             self.state_.detail = "About 20 seconds. Nothing is played. Keep quiet and leave things as they are."
-        self.run = Run({"run": self.run_command, "check": self.check_command, "live": self.live_command}[mode])
+        commands = {"run": self.run_command, "check": self.check_command, "live": self.live_command}
+        extra = noise_options(self.noise.get()) if mode == "live" else []
+        self.run = Run(commands[mode] + extra)
         self._end_live()
         if mode != "check":
             self.live = Live(self.server)
@@ -218,6 +221,7 @@ class Window(tk.Tk):
         self.entry = tk.Entry(left, font=("Helvetica", 14), width=40, bg=CARD, fg=INK, insertbackground=INK)
         self.buttons = tk.Frame(left, bg=BACKGROUND, height=52)
         self.buttons.pack(fill="x", pady=8)
+        self.noise_choice = tk.Frame(left, bg=BACKGROUND)
 
         ears = tk.Frame(left, bg=BACKGROUND)
         ears.pack(fill="x", pady=8)
@@ -264,6 +268,7 @@ class Window(tk.Tk):
     def _show_buttons(self, running: bool) -> None:
         for old in self.buttons.winfo_children():
             old.destroy()
+        self.noise_choice.pack_forget()
         self.entry.pack_forget()
         if self.state_.asks_text:
             self.entry.pack(before=self.buttons, anchor="w")
@@ -276,6 +281,20 @@ class Window(tk.Tk):
             Button(self.buttons, "Check for a hum", lambda: self.start("check"), FAINT).pack(side="left", padx=10)
             if self.live_command:
                 Button(self.buttons, "Live mode", lambda: self.start("live"), FAINT).pack(side="left")
+                self._show_noise_choice()
+
+    def _show_noise_choice(self) -> None:
+        """Under the buttons, only when there are recorded hums to pick from."""
+        choices = noise_choices()
+        self.noise_choice.pack_forget()
+        if len(choices) == 1:
+            return
+        for old in self.noise_choice.winfo_children():
+            old.destroy()
+        tk.Label(self.noise_choice, text="Live mode cancels", bg=BACKGROUND, fg=INK,
+                 font=("Helvetica", 12)).pack(side="left")
+        tk.OptionMenu(self.noise_choice, self.noise, *choices).pack(side="left", padx=8)
+        self.noise_choice.pack(after=self.buttons, fill="x")
 
     def _press_first(self) -> None:
         if self.state_.choices:
