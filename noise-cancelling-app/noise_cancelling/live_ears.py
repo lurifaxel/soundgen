@@ -105,7 +105,7 @@ class LiveEars:
         self.stalls: list[float] = []  # when each was mended
         self.check_due = False  # a check that a stall cut short
         self.check_sides = check_sides  # which ears a check asks for
-        self.voice = voice  # says aloud what to do, while nothing is measured (`live_ears_hands.py`)
+        self.voice = voice  # shows large what to do next; nothing is spoken (`live_ears_hands.py`)
         self.start = start  # where it begins: "phone" or "ears"
         self.take_raw = take_raw  # records the phone's raw sound for the quick measurement (`live_ears_raw.py`)
         self.follower = follower  # how the noise is followed at the ears

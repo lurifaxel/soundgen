@@ -1,12 +1,11 @@
 """Measuring with nothing to press: the camera says when the phone is where it should be. Start at `wait_for`.
 
-The Mac says aloud what comes next, as the eyes are not on the terminal while the phone is at an ear. It speaks
-only between measurements, and waits until it has finished.
+What comes next is shown large in the terminal and in the window. Nothing is spoken: a voice from the Mac was
+loud and unwelcome, and waiting for it to finish slowed every step.
 """
 
 from __future__ import annotations
 
-import subprocess
 import sys
 from collections.abc import Callable
 
@@ -18,13 +17,10 @@ AWAY_M, AWAY_SEC = 0.25, 2.0  # further than this from both ears, for this long:
 REMIND_SEC = 20.0
 
 
-def speak(words: str) -> None:
-    """Say it on the Mac's speakers. Silent elsewhere, and where the Mac cannot."""
-    if sys.platform == "darwin":
-        try:
-            subprocess.run(["say", words], check=False, timeout=15)
-        except (OSError, subprocess.TimeoutExpired):
-            pass
+def show_large(words: str) -> None:
+    """In double-height letters, to read from where the phone is held. Only in a terminal: the window shows its own."""
+    if sys.stdout.isatty():
+        print(f"\n\x1b#3\x1b[1m{words}\x1b[0m\n\x1b#4\x1b[1m{words}\x1b[0m\n", flush=True)
 
 
 def seen_at_ear(head, side: int) -> Callable[[], bool] | None:
