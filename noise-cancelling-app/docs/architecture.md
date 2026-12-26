@@ -47,6 +47,7 @@ Start at [`session.py`](../noise_cancelling/session.py): `cancel_noise` is the w
 | `solve/ear_aim.py`, `solve/ear_follow.py` | Aim at the ears after a calibration. |
 | `solve/speaker_paths.py` | Notice when the MacBook microphone comes to hear the speakers differently. |
 | `live_ears.py`, `live_ears_measure.py`, `live_ears_run.py` | Live mode that moves the quiet spot between the phone and the ears, one ear or both, and its setup on the Mac; `scripts/live_cancel.py --ears`. |
+| `live_ears_sweep.py`, `solve/sweep_fit.py` | Measure the ears by one slow sweep of the phone beside each, placed by the camera (`--sweep`). |
 | `solve/steady_follow.py` | How live mode follows the noise at the ears: by its turning alone, at a held level. |
 | `ear_session.py`, `ear_rig.py`, `play/mac_audio.py` | The session that does that on hardware; `scripts/run_ears.py` starts it. |
 | `simulate_bands.py` | How much of a band of noise can be cancelled, by delay. |

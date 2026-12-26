@@ -49,6 +49,7 @@ from noise_cancelling.first_run.recover import _common_factor, _turned
 from noise_cancelling.first_run.session_log import encode
 from noise_cancelling.live import Live, live
 from noise_cancelling.live_ears_measure import check, realign
+from noise_cancelling.live_ears_sweep import sweep_ears
 from noise_cancelling.solve.ear_aim import aim
 from noise_cancelling.solve.ear_positions import HeadAim, MeasuredPosition, ears_at
 from noise_cancelling.solve.steady_follow import SteadyFollower
@@ -124,7 +125,8 @@ class LiveEars:
     def __init__(self, rig, phone, player, *, args: Namespace | None = None, positions: int = 5, head=None,
                  max_tones: int = 5, read: Callable[[], str | None] = typed, tell: Callable[[str], object] = print,
                  clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep,
-                 check_sides: tuple[str, ...] = ("left", "right"), follower: type = SteadyFollower) -> None:
+                 check_sides: tuple[str, ...] = ("left", "right"), follower: type = SteadyFollower,
+                 sweep: bool = False) -> None:
         self.rig, self.phone, self.player = rig, phone, player
         self.args = args or ear_session.parse_args([])
         self.args.max_tones = self.max_tones = max_tones
@@ -140,6 +142,9 @@ class LiveEars:
         self.check_due = False  # a check that a stall cut short
         self.check_sides = check_sides  # which ears a check asks for
         self.follower = follower  # how the noise is followed at the ears
+        self.sweep = sweep and head is not None  # one sweep of the phone instead of holds (`live_ears_sweep.py`)
+        if sweep and head is None:
+            tell("--sweep needs the camera, so the ears are measured by holds")
 
     def run(self) -> None:
         mode = "phone"
@@ -368,6 +373,9 @@ class LiveEars:
         self.references = self._test_speakers()
         if self.head:
             self.head.restart()
+        if self.sweep:
+            self._measured(sweep_ears(self))
+            return
         positions = []
         for words, asked in [("", (0.0, 0.0, 0.0)), *PLACES[: self.places - 1]]:
             if words:
@@ -378,6 +386,9 @@ class LiveEars:
                 self.say("the camera did not see your face, so the position is taken to be as asked")
             positions.append(MeasuredPosition(np.array(asked) if seen is None else seen,
                                               list(zip(*ears, strict=True))))
+        self._measured(positions)
+
+    def _measured(self, positions: list[MeasuredPosition]) -> None:
         self.ask("Put the phone down, sit as before and press Enter to start cancelling.")
         self.positions = positions
         self.note("measured", frequencies_hz=list(self.rig.frequencies),
