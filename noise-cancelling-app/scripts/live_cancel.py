@@ -57,6 +57,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--ears", action="store_true", help="allow moving the quiet spot to your ears (e and Enter)")
     parser.add_argument("--positions", type=int, default=5, choices=range(1, 6),
                         help="with --ears: head positions to measure; 1 is quickest and does not follow the head")
+    parser.add_argument("--adaptive", action="store_true",
+                        help="with --ears: also adjust level and speaker paths while following, as the guided run does")
     parser.add_argument("--no-camera", action="store_true", help="with --ears: do not follow the head")
     parser.add_argument("--unattended", type=float, default=0.0, metavar="SEC",
                         help="with --ears: nobody is there; measure at the phone's spot after 10 s and after SEC")
