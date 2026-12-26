@@ -7,6 +7,7 @@ import numpy as np
 from noise_cancelling.solve.ear_aim import aim
 from noise_cancelling.solve.ear_positions import HeadAim, MeasuredPosition
 
+FAR_M = 0.1  # from the only measured place
 MOVED_M = 0.005  # the aim is worked out again once the head has moved this far
 
 
@@ -25,12 +26,25 @@ class Pointer:
         # Which ears the aim was last worked out for. Without the head followed, it starts out worked out.
         self.aimed = "" if moving else session.aimed
         self.offset: np.ndarray | None = None  # and where the head was then
+        self.far = False  # said that the head is far from the one measured place
 
     def outside(self) -> dict:
         """For the log: how far past the measured places the head is, and what is guessed there."""
         if self.head is None:
-            return {}
+            return self._from_measured()
         return {"outside_m": self.head.past_m, "expected_db": self.head.expected_db, "quiet": self.head.quiet}
+
+    def _from_measured(self) -> dict:
+        """With one measured place there is nothing to guess from: the aim stays, and says how far it is from it."""
+        offset = self.session.head.offset() if self.session.head and self.session.positions else None
+        if offset is None:
+            return {}
+        away = float(np.linalg.norm((offset - self.session.positions[0].offset)[:2]))
+        if away > FAR_M and not self.far:
+            self.session.say(f"your head is {away * 100:.0f} cm from where your ears were measured: the anti-tones "
+                             "stay on, but may help less. w measures a wider area.")
+        self.far = away > (FAR_M / 2 if self.far else FAR_M)
+        return {"outside_m": away}
 
     def __call__(self, followers: list) -> None:
         if self.head is None:

@@ -141,6 +141,7 @@ def test_the_command_runs_unattended_on_a_fake_desk(tmp_path, monkeypatch) -> No
     checks = [e for e in json.loads(report.read_text())["history"] if e["kind"] == "check"]
     assert len(checks) == 3 and min(e["reduction_db"] for e in checks) > 6.0, checks
     assert {e["aim"] for e in checks} == {"l"}, checks
+    assert any(e["kind"] == "raw hold" for e in json.loads(report.read_text())["history"])  # no long holds
 
 
 class StallingRig(SimulatedRig):

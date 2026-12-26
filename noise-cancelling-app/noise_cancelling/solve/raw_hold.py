@@ -11,9 +11,11 @@ from dataclasses import dataclass
 
 import numpy as np
 
+TURN_SEC = 0.33
+TURNS = ((0, 0), (0, 0), (1, 0), (0, 1))  # silent twice, so that a delay a turn out cannot fit as well
+DELAYS = np.arange(-4.0, 1.0, 0.01)  # from the Mac switching to the recording's clock, which starts when asked for
 BLOCK_PERIODS = 3  # one reading of the tone: 20 ms at 150 Hz
 SETTLE_SEC, BEFORE_SEC = 0.18, 0.01  # left out after a switch, while the room's echo builds or fades, and just before
-DELAY_STEP_SEC = 0.01
 DRIFTS_RAD_S = np.linspace(-0.4, 0.4, 41)  # how fast the noise can turn against the pitch played
 
 
