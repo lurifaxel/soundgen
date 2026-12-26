@@ -227,7 +227,7 @@ def _set_volume(percent: int) -> None:
 def _hardware(args, settings, log: SessionLog, closing: contextlib.ExitStack):
     """Open the sound, the noise, the phone and the camera, and note how to close each."""
     warn_if_busy()
-    phone = RecordingPhone(settings.server_url, settings.server_root, log)
+    phone = RecordingPhone(settings.server_url, settings.server_root, log, keep_audio=args.phone_audio)
     mac = RecordingMacAudio(ToneSet(SAMPLE_RATE, settings.max_tones), log)
     closing.callback(mac.close)
     anti = resolve_output_device(settings.speakers, role="anti")[0]
@@ -310,6 +310,8 @@ def parse_args(argv: list[str] | None = None) -> tuple[argparse.Namespace, list[
     parser.add_argument("--distance-cm", default="", help="camera to the bridge of your nose, if you know it; "
                         "only makes the saved positions truer in size")
     parser.add_argument("--debug", action="store_true", help="show the camera and sound levels in the browser")
+    parser.add_argument("--phone-audio", action="store_true", help="also keep the phone's raw sound of every reading, "
+                        "to check a doubtful one; adds about 3 s to each")
     parser.add_argument("--save-video", action="store_true", help="also keep the camera's video, which shows you")
     noise = parser.add_mutually_exclusive_group()
     noise.add_argument("--source-wav", type=Path, help="play this noise on a second speaker")

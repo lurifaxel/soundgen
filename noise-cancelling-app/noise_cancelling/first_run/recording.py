@@ -1,8 +1,9 @@
 """Record everything that passes between a session and the hardware.
 
 `RecordingRig` stands in front of a `Rig` and logs each call with what went in and came out.
-`RecordingMacAudio` keeps all the sound, and `RecordingPhone` the phone's raw recordings. None of
-them changes what the session does.
+`RecordingMacAudio` keeps all the sound. `RecordingPhone` can also keep the phone's raw sound, which
+adds about 3 s to every reading, so a guided run asks for it only with `--phone-audio`. None of them
+changes what the session does.
 """
 
 from __future__ import annotations
@@ -161,17 +162,21 @@ def read_audio(folder: Path) -> np.ndarray:
 
 
 class RecordingPhone(Phone):
-    """Asks the phone for its raw sound along with every tone reading."""
+    """With `keep_audio`, asks the phone for its raw sound along with every tone reading."""
 
-    def __init__(self, server_url: str, server_root: Path, log: SessionLog) -> None:
+    def __init__(self, server_url: str, server_root: Path, log: SessionLog, keep_audio: bool = True) -> None:
         super().__init__(server_url, server_root, STEADY_MIC)
         self.log = log
+        self.keep_audio = keep_audio
         self.count = 0
         self.wanted = ""
         self.pending = False
         self.recording_sec = PHONE_RECORDING_SEC
 
     def listen_for(self, frequencies: list[float]) -> None:
+        if not self.keep_audio:
+            super().listen_for(frequencies)
+            return
         self.frequencies = frequencies
         self.count += 1
         self.wanted = f"{self.log.folder.name}-{self.count:03d}"
