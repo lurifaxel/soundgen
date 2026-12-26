@@ -289,3 +289,57 @@ def test_a_stall_redoes_one_ear_and_many_stalls_do_not_end_a_calibration_that_ge
     kinds = [e["kind"] for e in room.session.history]
     assert kinds.count("measured") == 1 and kinds.count("stall") == 5, kinds
     assert sum("LEFT" in words for words in asked) == 5 and sum("RIGHT" in words for words in asked) == 10, asked
+
+
+class QuietRig(SimulatedRig):
+    """The made-up room, where the noise can be switched off, leaving a little hum of the room."""
+
+    loudness = 1.0
+
+    def _hear(self, frequency_hz: float) -> np.ndarray:
+        sound = super()._hear(frequency_hz)
+        sound[:, 0] *= self.loudness
+        return sound
+
+    def switch(self, loudness: float) -> None:
+        if loudness == self.loudness:
+            return
+        self.loudness = loudness
+        self._paths = [self._hear(frequency) for frequency in self.frequencies]
+
+
+def _stop_the_noise_for_a_while(room: Room) -> tuple[list[tuple[float, str]], list[float]]:
+    """From 5 to 15 s after cancelling began. Returns what was said, and how loud the speakers were late in that."""
+    events: list[tuple[float, str]] = []
+    louds: list[float] = []
+    real_sleep = room.rig.sleep
+
+    def sleep(seconds: float) -> None:
+        real_sleep(seconds)
+        since = room.rig.now - next((at for at, words in events if words == "began"), room.rig.now)
+        room.rig.switch(0.15 if 5.0 < since < 15.0 else 1.0)
+        if 10.0 < since < 15.0:
+            louds.append(float(np.abs(room.rig.commands).sum()))
+
+    def tell(words: str) -> None:
+        Room.tell(room, words)
+        if words.startswith("Quiet at your ears"):
+            events.append((room.rig.now, "began"))
+        if words.startswith("the noise"):
+            events.append((room.rig.now, words))
+
+    room.session.say, room.rig.sleep = tell, sleep
+    return events, louds
+
+
+def test_it_falls_silent_when_the_noise_stops_says_so_and_comes_back() -> None:
+    room = Room(["e", "c", "q"], camera=False)
+    room.rig = room.session.rig = QuietRig()
+    events, louds = _stop_the_noise_for_a_while(room)
+
+    room.session.run()
+
+    said = [words for _, words in events]
+    assert any("has stopped" in words for words in said) and "the noise is back" in said, said
+    assert louds and max(louds) == 0.0, max(louds)
+    assert min(db for _, _, db in room.checks()) > 10.0, room.checks()

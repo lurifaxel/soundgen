@@ -31,8 +31,14 @@ def check(session, rig, followers: list, side: str) -> None:
     on, off, cycles = [], [], []
     for _ in range(CYCLES):
         heard = _heard_on(rig, followers)
+        stopped = any(f.noise_gone for f in followers)
         hush(rig, followers)
         rig.sleep(SETTLE_SEC)
+        at_mac = np.abs(rig.mac_tones(SETTLE_SEC)[0])
+        if stopped or any(level <= f.gone_share * f.level for level, f in zip(at_mac, followers, strict=True)):
+            session.say(f"{side} ear: the noise stopped during the check, so no figure. Type c when it is back.")
+            session.note("check cut short", side=side)
+            return
         quiet = [float(np.linalg.norm(rig.phone_tones()[0])) for _ in range(OFF_READINGS)]
         on += heard
         off += quiet
