@@ -145,6 +145,13 @@ python scripts/make_hum_wav.py hum.wav
 python scripts/run_quiet.py --source-wav hum.wav --source-peak 0.07 --max-tones 8 --hold-sec 60
 ```
 
+To play a real recording instead of the made-up hum, first make a loop of it that joins up. It also says
+which of its tones the app could reduce:
+
+```bash
+python scripts/make_hum_loop.py fridge.mp3 --out hum.wav
+```
+
 Leave out `--source-wav` to work on the noise already in the room. `--mode reuse` measures
 the speaker path first; nothing may move after that. Each run writes `runs/quiet/<time>/report.json`.
 
