@@ -408,3 +408,19 @@ def test_space_during_a_question_does_not_answer_it() -> None:
     room.session.read = lambda: next(keys)
     assert room.session.ask("Sit and press Enter.") == ""
     assert "anti-tones OFF until you press space again" in room.said and not room.session.muted
+
+
+def test_the_steady_follower_holds_still_through_misreadings_and_takes_up_a_real_move() -> None:
+    reference = Reference(paths=np.array([0.5, 0.4 + 0.1j]), drift=0.0)
+    follower, rng = SteadyFollower(reference, np.array([3.0, 2.0j]), limit=0.1), np.random.default_rng(1)
+    jump, phases = 0.0, []
+    for step in range(120):
+        t = 0.6 * step
+        noise = 0.002 * np.exp(1j * jump)
+        misread = np.exp(1j * rng.normal(0.0, 0.15)) if step > 6 else 1.0
+        follower.update(t, noise * misread + follower.commands(t) @ reference.paths)
+        phases.append(float(np.angle(follower.commands(t)[0])))
+        if step == 60:
+            jump = 0.6
+    assert np.ptp(phases[20:60]) == pytest.approx(0.0, abs=1e-9)  # held exactly, whatever was misread
+    assert np.mean(phases[-20:]) - phases[50] == pytest.approx(0.6, abs=0.15)  # and the move is followed
