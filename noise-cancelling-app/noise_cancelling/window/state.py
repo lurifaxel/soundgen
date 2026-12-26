@@ -93,7 +93,8 @@ class State:
         self.choices = [Choice("Turn off" if self.cancelling else "Turn on", ""),
                         Choice("To the phone", "p") if at_ears else Choice("To my ears", "e"),
                         Choice("Both ears", "b"), Choice("Left", "l"), Choice("Right", "r"),
-                        *([Choice("Check ears", "c")] if at_ears else []), Choice("Finish", "q")]
+                        *([Choice("Check ears", "c"), Choice("Aim again", "a")] if at_ears else []),
+                        Choice("Finish", "q")]
 
     def end(self, stopped: str) -> None:
         """The run is over. `stopped` says why, "" if it ran to the end."""
