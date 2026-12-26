@@ -15,12 +15,13 @@ from noise_cancelling import ear_session
 from noise_cancelling.ear_rig import STALLED
 from noise_cancelling.ear_session import SETTLE_SEC, follow, hush, learn_ear
 from noise_cancelling.first_run.recording import Spoiled
+from noise_cancelling.live_ears_raw import ear_from, quieter_db, silent_level
 from noise_cancelling.solve.ear_positions import MeasuredPosition, ears_at
 
 CYCLES = 2  # of on and off in a check
 ON_SEC, SKIP_STEPS = 8.0, 5  # how long the anti-tones play in a cycle, and how many first corrections do not count
 OFF_READINGS = 3
-AGREE = 0.25  # two readings of the noise against the speakers this close say the same
+TRIALS, BETTER_DB = 2, 1.0  # the old aim against the new, on and off, and by how much the new must win
 PLAUSIBLE = (0.5, 2.0)  # how much the noise can plausibly have changed against the speakers, for a re-aim
 
 
@@ -74,7 +75,11 @@ def _gain(off: list[float], on: list[float]) -> float:
 
 
 def realign(session, rig, followers: list) -> str:
-    """Measure one ear again and turn every measured place by what changed. Returns where to go next."""
+    """Measure one ear again, and take what it says only if that is quieter there. Returns where to go next.
+
+    On the real Macs aiming again made it worse three times out of three, so the two aims are tried one
+    against the other with the phone still there.
+    """
     hush(rig, followers)
     session.positions = session.mend_speakers(session.positions) or []
     if not session.positions:
@@ -82,32 +87,42 @@ def realign(session, rig, followers: list) -> str:
     side = 1 if session.aimed == "r" else 0
     name = ("LEFT", "RIGHT")[side]
     session.ask(f"Hold the phone at your {name} ear, keep still and press Enter.")
-    session.rig.phone_clock = ""
-    new = learn_ear(session.args, session.rig, session.references)
+    new = _again(session, side)
     offset = session.head.offset() if session.head else None
-    old = ears_at(session.positions, np.zeros(3) if offset is None else offset) \
-        if len(session.positions) > 1 else session.positions[0].tones
-    changes = [_change(tone[side], ear) for tone, ear in zip(old, new, strict=True)]
-    unsteady = max(ear.misfit for ear in new) > ear_session.MAX_MISFIT
-    fits = not unsteady and all(PLAUSIBLE[0] < abs(change) < PLAUSIBLE[1] for change in changes)
-    replaced = False
-    if not fits:  # the new reading against the old one: a third one says which to believe
-        session.say("that differs a lot from before, so once more. Keep the phone there.")
-        third = learn_ear(session.args, session.rig, session.references)
-        if all(abs(_change(one, two) - 1.0) < AGREE for one, two in zip(new, third, strict=True)):
-            replaced = True
-            session.positions = [_replaced(position, side, third) for position in session.positions]
-    session.note("realigned", side=name.lower(), changes=changes, used=fits or replaced)
-    if fits:
-        session.positions = [_changed(position, changes) for position in session.positions]
-        session.say("aimed anew")
-    elif replaced:
-        session.say(f"the two new readings agree, so they replace the old one of your {name.lower()} ear")
+    offset = np.zeros(3) if offset is None else offset
+    old = _here(session.positions, offset, side)
+    changes = [_change(one, ear) for one, ear in zip(old, new, strict=True)]
+    if all(PLAUSIBLE[0] < abs(change) < PLAUSIBLE[1] for change in changes):
+        candidate = [_changed(position, changes) for position in session.positions]
     else:
-        session.say("that reading differs too much to be used, so the aim stays. Hold the phone where you "
-                    "measured, or type m to measure everything again.")
+        candidate = [_replaced(position, side, new) for position in session.positions]
+    tried = [(quieter_db(session, old), quieter_db(session, _here(candidate, offset, side))) for _ in range(TRIALS)]
+    was, now = (float(db) for db in np.mean(tried, axis=0))
+    better = now > was + BETTER_DB
+    session.note("realigned", side=name.lower(), changes=changes, used=better, old_db=was, new_db=now)
+    if better:
+        session.positions = candidate
+        session.say(f"aimed anew: {now:.0f} dB quieter there, against {was:.0f} with the old aim")
+    else:
+        session.say(f"the new aim was no better ({now:.0f} dB against {was:.0f}), so the old one stays")
     session.ask("Put the phone down, sit as before and press Enter.")
     return "ears"
+
+
+def _again(session, side: int) -> list:
+    """The ear the phone is at, the way it was first measured where that can be done."""
+    if session.take_raw:
+        level = silent_level(session)
+        found = ear_from(session.take_raw(len(session.references), True), session.rig.frequencies, level)
+        if found:
+            return found[0]
+    session.rig.phone_clock = ""
+    return learn_ear(session.args, session.rig, session.references)
+
+
+def _here(positions: list[MeasuredPosition], offset: np.ndarray, side: int) -> list:
+    tones = ears_at(positions, offset) if len(positions) > 1 else positions[0].tones
+    return [tone[side] for tone in tones]
 
 
 def _replaced(position: MeasuredPosition, side: int, new: list) -> MeasuredPosition:
