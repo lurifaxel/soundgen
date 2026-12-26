@@ -8,7 +8,10 @@ Whether it still fits is checked without the phone, by `changed`: another pitch,
 different at the MacBook microphone (the Mac, its lid or something beside it has moved). Nothing moved, the two
 speakers' paths agreed within 0.05 from run to run on the Macs; a lid or a desk change gave 0.3 to 0.7. A noise
 source moved across the desk need not change either, so a noise much louder or quieter at the Mac is said too,
-and `m` measures again. A measurement older than half a day is not used.
+and `m` measures again. How long one really lasts is not known yet, so it is kept for a month and its age is noted.
+
+One is kept for each pitch: what the noise does on its way to the ears can only be measured with that noise on,
+so a hum heard before needs no phone and a new one does.
 """
 
 from __future__ import annotations
@@ -25,7 +28,8 @@ from noise_cancelling.solve.ear_aim import EarResponse
 from noise_cancelling.solve.ear_positions import MeasuredPosition
 
 SAME_PITCH_HZ = 1.0
-MAX_AGE_SEC = 12 * 3600.0
+MAX_AGE_SEC = 30 * 24 * 3600.0
+KEPT = 8  # pitches
 SAVED_APART = 0.08  # how far the speakers' paths now may be from the saved ones times one common factor
 OTHER_LEVEL = 1.5  # the noise at the Mac this many times louder or quieter than saved: worth saying
 LEVEL_SEC = 0.4
@@ -39,8 +43,21 @@ def save(path: Path, session) -> None:
                "paths": [reference.paths for reference in session.references],
                "positions": [{"offset": p.offset, "tones": [[{"noise": e.noise, "paths": e.paths} for e in tone]
                                                             for tone in p.tones]} for p in session.positions]}
+    others = [one for one in _kept(path) if not _same_pitch(one, content["frequencies"][0])]
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(encode(content)), encoding="utf-8")
+    path.write_text(json.dumps({"measurements": [encode(content), *map(encode, others)][:KEPT]}), encoding="utf-8")
+
+
+def _kept(path: Path) -> list[dict]:
+    """The saved measurements, the latest first. A file from before there were several holds just one."""
+    if not path.is_file():
+        return []
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    return [decode(one) for one in stored.get("measurements", [stored])]
+
+
+def _same_pitch(saved: dict, frequency: float) -> bool:
+    return abs(saved["frequencies"][0] - frequency) <= SAME_PITCH_HZ
 
 
 def reuse(session) -> list[MeasuredPosition] | None:
@@ -48,18 +65,27 @@ def reuse(session) -> list[MeasuredPosition] | None:
 
     Call with the tones found and the speaker test done.
     """
-    if not (session.use_saved and session.store and session.store.is_file()):
+    if not (session.use_saved and session.store and (kept := _kept(session.store))):
         return None
-    saved = decode(json.loads(session.store.read_text(encoding="utf-8")))
-    if time.time() - saved["saved_at"] > MAX_AGE_SEC:
+    saved = next((one for one in kept if _same_pitch(one, session.rig.frequencies[0])), None)
+    if saved is None:
+        return _no(session, "the noise has another pitch than when your ears were measured")
+    age = (time.time() - saved["saved_at"]) / 60.0
+    if age * 60.0 > MAX_AGE_SEC:
         return _no(session, "your ears were last measured long ago")
+    session.note("saved found", age_min=age)  # with "reused" or "not reused", how long one lasts
     positions = _fitted_to_now(session, saved)
     if positions is None:
         return None
-    age = (time.time() - saved["saved_at"]) / 60.0
-    session.say(f"using the ears as measured {age:.0f} minutes ago. No quieter, or louder? Press m to measure again.")
+    session.say(f"using the ears as measured {_how_long(age)} ago. No quieter, or louder? Press m to measure again.")
     session.note("reused", age_min=age)
     return positions
+
+
+def _how_long(minutes: float) -> str:
+    if minutes < 90:
+        return f"{minutes:.0f} minutes"
+    return f"{minutes / 60:.0f} hours" if minutes < 48 * 60 else f"{minutes / 1440:.0f} days"
 
 
 def changed(saved_paths: list, paths: list) -> tuple[list[complex], float] | None:

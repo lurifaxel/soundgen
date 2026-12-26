@@ -118,9 +118,10 @@ python scripts/live_cancel.py --ears --unattended 30 --volume 55
 
 It measures, cancels and prints how much quieter the phone hears it, within about two minutes.
 
-The measurement is kept in `runs/ears_saved.json`, and a run within half a day starts cancelling on it by itself
-after the speaker test. It notices another pitch or speakers that sound different (lid, something beside the Mac),
-but not a Mac or a noise source moved across the desk: if it is no quieter, or louder, press `m` to measure anew.
+The measurement is kept in `runs/ears_saved.json`, one for each pitch, and a run within a month starts cancelling
+on it by itself after the speaker test. It notices a pitch not measured before or speakers that sound different
+(lid, something beside the Mac), but not a noise source moved across the desk: if it is no quieter, or louder,
+press `m` to measure anew.
 
 Further out than the ears were measured it goes on while that still looks worth it, and says how far out you are
 and what it guesses.
