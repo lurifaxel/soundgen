@@ -12,7 +12,7 @@ commands need a second command for the phone, key presses and options.
 server itself and runs ear mode (`live_ears.py`) unchanged underneath, turning its lines into one screen at a time.
 
 - The phone is asked for only when the ears must be measured. The saved measurement (`runs/user/ears.json`,
-  apart from the developer's) is used while the check of `live_ears_saved.py` passes, for at most 12 hours.
+  apart from the developer's) is used as long as `live_ears_saved.py` allows: its check passing, up to a month.
 - A failure ends the run with a plain reason and "Try again", instead of waiting for a key.
 - What the user had to do, and how long until quiet, is kept in `runs/user/<time>/report.json`.
 

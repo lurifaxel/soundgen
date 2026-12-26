@@ -125,6 +125,7 @@ def _session(args, mac: MacAudio, head, store: Path, read, began: float) -> Quie
     rig = Rig(mac, phone)
     rig.volume_check_sec = live_ears_run.VOLUME_EVERY_SEC
     rig.tone_floor_db = live_ears_run.FAINTEST_TONE_DB
+    rig.listen_ahead = True  # the sound has been on since before the camera started
     return QuietSession(rig, phone, mac.player, args=settings, positions=1, head=head, max_tones=MAX_TONES,
                         take_raw=recorder(rig, phone, settings), store=store, read=read, began=began, show=show,
                         phone_ready=lambda: phone_ready(args.server_url), address=address)
