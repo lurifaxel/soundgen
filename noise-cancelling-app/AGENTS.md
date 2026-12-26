@@ -10,9 +10,9 @@ Use `docs/runbook.md` as the source of truth for milestones, prerequisites, and 
 - Keep experiment setup, inputs, outputs, and calibration explicit.
 - Reduce runtime, supervision, and token cost when possible.
 - Improve noisy manual procedures instead of working around them.
-- Verify code changes with the relevant test suite and `tools/lint.sh` before completion.
-  `python -m pytest` runs 4 tests at a time (`pytest.ini`; needs `requirements-dev.txt`). CI is off, so
-  these local runs are the only check.
+- Before merging a code change, run the test files that touch it, such as
+  `python -m pytest tests/test_window.py`, and `tools/lint.sh`. The full `python -m pytest` takes minutes:
+  run it only for a change that many tests depend on, and never while someone is waiting for that change.
 - Write outline first: a file opens with what it does and its main function; details follow.
 - Put code in the folder of the step it serves; see `docs/architecture.md`.
 - Nothing may import from `archive/`.
@@ -23,7 +23,7 @@ Use `docs/runbook.md` as the source of truth for milestones, prerequisites, and 
 
 Optimise for progress in calendar time, and keep looking for ways to move the project faster. Nothing is in
 production, so an occasional error matters less than waiting: ship the smallest version that unblocks the next
-run, run the tests that matter for a change, and merge without waiting. The volume limit and the runaway stop
+run, run only the tests that touch a change, and merge without waiting. The volume limit and the runaway stop
 are not part of this trade: they protect the listener's ears.
 
 ## Before Runs
