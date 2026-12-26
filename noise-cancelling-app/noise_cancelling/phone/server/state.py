@@ -8,6 +8,7 @@ import weakref
 from pathlib import Path
 
 from noise_cancelling.phone.files import utc_timestamp, write_json
+from noise_cancelling.phone.server.feed import AudioFeed
 from noise_cancelling.phone.server.incoming import phone_status, save_raw_audio, unknown_phone_status
 from noise_cancelling.phone.server.requested import build_command
 
@@ -20,6 +21,7 @@ class PhoneNoiseLabState:
         self.base_url = base_url
         self.sample_rate = int(sample_rate)
         self.lock = threading.RLock()
+        self.feed = AudioFeed()
         self.revision = 0
         self.command_count = 0
         self.phone_client_status: dict[str, object] = unknown_phone_status()

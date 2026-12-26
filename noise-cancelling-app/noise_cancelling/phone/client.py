@@ -42,6 +42,14 @@ class Phone:
         """The latest report on those tones."""
         return self._get("/api/tone-bank", timeout=2).get("telemetry")
 
+    def stream(self, clock: str, after: int) -> tuple[str, float, int, np.ndarray]:
+        """The sound that came after sample `after`: the phone's clock, rate, first number and samples."""
+        url = f"{self.server_url}/api/stream?clock={clock}&after={after}"
+        with urllib.request.urlopen(url, timeout=2) as response:
+            head = response.headers
+            samples = np.frombuffer(response.read(), dtype="<f4").astype(float)
+            return head["X-Clock"], float(head["X-Rate"]), int(head["X-Start"]), samples
+
     def mic_meter(self) -> dict:
         return fetch_phone_heartbeat(self.server_url).get("mic_meter") or {}
 

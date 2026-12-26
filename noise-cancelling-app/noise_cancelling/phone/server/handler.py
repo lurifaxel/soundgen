@@ -8,7 +8,7 @@ import weakref
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from noise_cancelling.phone.files import utc_timestamp
 
@@ -23,6 +23,8 @@ class PhoneNoiseLabHandler(BaseHTTPRequestHandler):
             self._send_artifact(Path(path.removeprefix("/artifacts/")).name)
         elif path == "/api/state-stream":
             self._stream_state()
+        elif path == "/api/stream":
+            self._send_audio()
         elif path in self._READS:
             self._send_json(HTTPStatus.OK, self._READS[path](self))
         else:
@@ -35,6 +37,9 @@ class PhoneNoiseLabHandler(BaseHTTPRequestHandler):
             self.server.tone_bank = self._read_json()
             self._send_json(HTTPStatus.OK, {"ok": True})
             return
+        if path == "/api/stream":
+            self._take_audio()
+            return
         write = self._WRITES.get(path)
         if write is None:
             self.send_error(HTTPStatus.NOT_FOUND, "unknown endpoint")
@@ -46,6 +51,25 @@ class PhoneNoiseLabHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
             return
         self._send_json(HTTPStatus.OK, {"ok": True, **reply})
+
+    def _take_audio(self) -> None:
+        """A block of the phone's sound: raw float32, its place given in the address."""
+        query = {name: values[0] for name, values in parse_qs(urlparse(self.path).query).items()}
+        body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+        self.server.state.feed.put(query["clock"], float(query["rate"]), int(query["start"]), body)
+        self._send_json(HTTPStatus.OK, {"ok": True})
+
+    def _send_audio(self) -> None:
+        query = {name: values[0] for name, values in parse_qs(urlparse(self.path).query).items()}
+        clock, rate, start, body = self.server.state.feed.after(
+            query.get("clock", ""), int(query.get("after", 0)), 0.2)
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(len(body)))
+        for name, value in (("X-Clock", clock), ("X-Rate", rate), ("X-Start", start)):
+            self.send_header(name, str(value))
+        self.end_headers()
+        self.wfile.write(body)
 
     def log_message(self, format: str, *args) -> None:  # noqa: A002
         print(f"[phone-noise-lab] {self.address_string()} - {format % args}")

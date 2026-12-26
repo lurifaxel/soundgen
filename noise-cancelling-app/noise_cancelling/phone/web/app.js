@@ -6,6 +6,7 @@ import { toneBank } from "./bank.js";
 const DECIMATION = 6;
 const WINDOW_SEC = 0.4;
 const REPORT_EVERY_MS = 80;
+const STREAM_SAMPLES = 160; // 20 ms of the decimated sound, or more while the last block is on its way
 const RAW = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, voiceIsolation: false, channelCount: 1 };
 
 const show = (id, words) => {
@@ -32,7 +33,31 @@ async function post(path, body) {
   }
 }
 
+// Every sample, averaged down, goes to the Mac as it comes.
+const flow = { rest: [], pending: [], next: 0, sending: false, clock: "" };
+
+function streamOn(frames) {
+  if (flow.clock !== mic.clock) Object.assign(flow, { clock: mic.clock, rest: [], pending: [], next: 0 });
+  for (const value of frames) {
+    flow.rest.push(value);
+    if (flow.rest.length === DECIMATION) {
+      flow.pending.push(flow.rest.reduce((sum, x) => sum + x, 0) / DECIMATION);
+      flow.rest = [];
+    }
+  }
+  if (flow.sending || flow.pending.length < STREAM_SAMPLES) return;
+  const block = Float32Array.from(flow.pending);
+  const address = `/api/stream?clock=${flow.clock}&rate=${mic.rate / DECIMATION}&start=${flow.next}`;
+  flow.next += block.length;
+  flow.pending = [];
+  flow.sending = true;
+  fetch(address, { method: "POST", body: block })
+    .catch(() => null) // a lost block shows as a jump in the numbers
+    .finally(() => (flow.sending = false));
+}
+
 function hear(frames) {
+  streamOn(frames);
   const analysisRate = mic.rate / DECIMATION;
   let index = mic.offset;
   for (; index < frames.length; index += DECIMATION) {
