@@ -141,6 +141,10 @@ The camera runs in a process of its own, so that it does not stall the sound; it
 If the phone stops sending, live mode silences the anti-tone, says so and goes on when the phone is back. Starting
 `web_phone.py` a second time leaves the running one alone (`--restart` replaces it).
 
+The phone page sends its sound on as it hears it, which saves the upload of each ear's recording. After an
+update of this, start `web_phone.py --restart` and reload the page on the phone. An older page or server still
+works, a little slower.
+
 To see how long the quiet holds with nobody there, leave the phone where it is:
 `python scripts/live_cancel.py --ears --unattended 180 --volume 55`. It measures at that spot after 10 s and 180 s, aims again and measures once more.
 

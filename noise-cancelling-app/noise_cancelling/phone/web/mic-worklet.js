@@ -2,7 +2,7 @@
 class Tap extends AudioWorkletProcessor {
   constructor() {
     super();
-    this.block = new Float32Array(2048);
+    this.block = new Float32Array(512) /* 11 ms: the sound is streamed on as it comes */;
     this.filled = 0;
   }
 

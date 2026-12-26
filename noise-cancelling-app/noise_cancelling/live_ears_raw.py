@@ -25,6 +25,7 @@ FOLLOW_SEC = FOLLOW_SETTLE_SEC + FOLLOW_WINDOW_SEC  # for the Mac to hear the no
 RECORD_SEC, LONG_SEC = 2.4, 4.0  # one round of turns and a little; longer where that is not clear
 MAC_SEC = 0.25  # of each reading of the noise at the Mac, late in the silent turns
 AT_EAR_SEC = 0.4  # the camera sees it there this long, then it records
+STREAM_LATE_SEC = 1.5  # beyond the length asked for, before the stream is given up
 TRIES = 3
 # A reading of the turns counts when the next best one fits this much worse, and its first and last parts
 # (PART_SEC each) say the same of the speakers against the noise, to this share.
@@ -73,10 +74,34 @@ def recorder(rig, phone, args, seconds: float = RECORD_SEC) -> Callable[..., Tak
 
 
 def _record(phone, seconds: float):
+    """The sound at the phone from now on: as it comes, or else recorded there and uploaded afterwards."""
     try:
-        return phone.record("hold", seconds)
+        return _listen(phone, seconds) or phone.record("hold", seconds)
     except (RuntimeError, OSError) as problem:
         return problem
+
+
+def _listen(phone, seconds: float) -> tuple[np.ndarray, int] | None:
+    """Take the sound from the phone's stream, which saves the upload.
+
+    None if the phone does not stream, as before its page and server have been started anew, or if blocks
+    were lost or stopped coming.
+    """
+    if not hasattr(phone, "stream"):
+        return None
+    deadline = time.monotonic() + seconds + STREAM_LATE_SEC
+    try:
+        clock, rate, start, kept = phone.stream("", 0)  # what is there now, to begin after it
+        first, pieces, have = start + len(kept), [], 0
+        while clock and len(kept) and have < seconds * rate and time.monotonic() < deadline:
+            now, _, at, samples = phone.stream(clock, first + have)
+            if now != clock or at != first + have:
+                return None
+            pieces.append(samples)
+            have += len(samples)
+    except OSError:
+        return None
+    return (np.concatenate(pieces), int(rate)) if pieces and have >= seconds * rate else None
 
 
 def ear_from(take: Take, frequencies: list[float], level: float | None = None) -> tuple[list[EarResponse], str] | None:

@@ -6,7 +6,7 @@ import numpy as np
 from test_live_ears import Room
 
 from noise_cancelling.ear_session import _probe
-from noise_cancelling.live_ears_raw import Take
+from noise_cancelling.live_ears_raw import Take, _record
 from noise_cancelling.solve.raw_hold import DELAYS, TURN_SEC, TURNS, demodulate, solve_hold
 
 RATE = 4000
@@ -75,3 +75,27 @@ def test_speakers_that_cancel_alike_are_not_taken_for_silence() -> None:
         hold = solve_hold(*demodulate(audio, RATE, 150.0), switches, commands, DELAYS, noise)
         assert abs(abs(hold.noise) / noise - 1.0) < 0.15, (late, hold)
         assert np.abs(hold.paths / hold.noise * noise - path).max() < 0.2 * abs(path), (late, hold)
+
+
+class Streaming:
+    """A phone that streams: each ask gives the next tenth of a second."""
+
+    def __init__(self, lose: bool = False) -> None:
+        self.sent, self.lose, self.recorded = 500, lose, False
+
+    def stream(self, clock: str, after: int):
+        if not clock:
+            return "a", 8000.0, 0, np.zeros(self.sent)
+        samples = np.arange(after, after + 800, dtype=float)
+        return "a", 8000.0, after + (1 if self.lose else 0), samples
+
+    def record(self, label: str, seconds: float):
+        self.recorded = True
+        return np.zeros(int(seconds * 48000)), 48000
+
+
+def test_the_streamed_sound_is_taken_and_a_lost_block_falls_back_to_recording() -> None:
+    audio, rate = _record(Streaming(), 0.3)
+    assert rate == 8000 and np.array_equal(audio, np.arange(500, 2900))
+    broken = Streaming(lose=True)
+    assert _record(broken, 0.3)[1] == 48000 and broken.recorded

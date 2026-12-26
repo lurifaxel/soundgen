@@ -24,7 +24,7 @@ PAGE = Path(__file__).parent
 FILES = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
          "/bank.js": ("bank.js", "text/javascript"), "/mic-worklet.js": ("mic-worklet.js", "text/javascript")}
 READS = {"/api/state", "/api/state-stream"}
-WRITES = {"/api/tone-bank", "/api/phone-heartbeat", "/api/phone-raw-audio"}
+WRITES = {"/api/stream", "/api/tone-bank", "/api/phone-heartbeat", "/api/phone-raw-audio"}
 COOKIE = "phone_key"
 
 
