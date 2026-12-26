@@ -19,3 +19,8 @@ simulation only (`tests/test_phone_gone.py`).
 
 ## Next Step
 The camera in its own process.
+
+## Then
+The camera now runs in its own process (`see/apart.py`), and a stall during the holds redoes one ear. A bug made
+every stall at the first head position start the whole calibration over. Simulation only; whether the stalls are
+gone is for a run on the Mac with the camera.
