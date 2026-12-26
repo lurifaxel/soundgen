@@ -57,6 +57,9 @@ def main(argv: list[str] | None = None, ask: Callable[[str], str] | None = None,
          key: Callable[[], str | None] = typed) -> Path:
     args, rest = parse_args(argv)
     settings = ear_args(rest)
+    # A limit the user gave stands, and speakers with their own knob are never turned up.
+    given = any(word.startswith("--max-vo") for word in rest)
+    settings.volume_by_need = not given and settings.speakers == MAC_SPEAKERS
     saved = _saved(args)  # before anything opens, so that a wrong folder stops here
     log = SessionLog.new(args.sessions)
     print("This records sound, which may hold speech. It stays in", log.folder, flush=True)
@@ -105,7 +108,7 @@ def _run(args, rest, settings, log, rig, head, ask, report, saved, key) -> None:
         print("stopped; what was measured is saved", flush=True)
         return
     finally:
-        note_trouble(log, volume, report)
+        note_trouble(log, getattr(rig.rig, "volume_set", None) or volume, report)
     if args.mac_tone:
         print("The noise came from the Mac's own speaker: this shows the run works, not how much a noise "
               "from the room would be reduced.", flush=True)
@@ -252,7 +255,9 @@ def _hardware(args, settings, log: SessionLog, closing: contextlib.ExitStack):
         view = DebugView(sound=lambda: sound_levels(mac, phone))
         closing.callback(view.close)  # registered before the camera watch, so closed after it
     head = _camera(args, log, closing, view)
-    return Rig(mac, phone), head
+    rig = Rig(mac, phone)
+    rig.may_turn_up = settings.volume_by_need
+    return rig, head
 
 
 def _camera(args, log: SessionLog, closing: contextlib.ExitStack, view: DebugView | None = None):
