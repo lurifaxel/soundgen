@@ -23,6 +23,7 @@ dB quieter, built-in check, at 150 / 300 / 450 Hz.
 - 223945 reused the buzz calibration without the phone (apart 0.025), then all three tones were cancelled.
 - No anti-tone dropped out in 29 and 28 readings, no stalls; speakers below their limit.
 - Camera: the head moved 9 to 26 mm between takes; phone 1 to 3 cm within a take.
+- axel, after 223945: "I'm impressed, that's better".
 
 ## Limits
 Built-in readings, no `c` check. One reading every 1 to 2 s, so a shorter dropout would be missed.
