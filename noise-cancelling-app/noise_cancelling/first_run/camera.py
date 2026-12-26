@@ -115,15 +115,20 @@ class HeadWatch:
         with self._lock:
             return self._position.offset(time.monotonic())
 
-    def phone_to_ear(self, side: int) -> float | None:
-        """Metres from the phone's microphone to the left (0) or right (1) ear. None if either is not in view."""
+    def phone_from_ear(self, side: int) -> np.ndarray | None:
+        """From the left (0) or right (1) ear to the phone's microphone. None if either is not in view."""
         now = time.monotonic()
         with self._lock:
             if self._phone is None or now - self._phone[0] > LOST_SEC:
                 return None
             if self._ears is None or now - self._ears[0] > EARS_KEPT_SEC:
                 return None
-            return float(np.linalg.norm(self._phone[1].microphone - self._ears[1][side]))
+            return self._phone[1].microphone - self._ears[1][side]
+
+    def phone_to_ear(self, side: int) -> float | None:
+        """How far that is, in metres."""
+        away = self.phone_from_ear(side)
+        return None if away is None else float(np.linalg.norm(away))
 
     def close(self) -> None:
         self._running = False

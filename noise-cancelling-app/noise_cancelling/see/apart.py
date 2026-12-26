@@ -12,6 +12,7 @@ import multiprocessing
 import os
 import threading
 import time
+import traceback
 from collections.abc import Callable
 from pathlib import Path
 
@@ -39,6 +40,7 @@ class WatchApart:
         if kind == "failed":
             raise RuntimeError(value)
         self.phone_ever_seen = False
+        self._closing = False
         self._latest: tuple[float, dict] = (0.0, {})
         threading.Thread(target=self._listen, daemon=True).start()
 
@@ -58,6 +60,7 @@ class WatchApart:
         self._send("restart")
 
     def close(self) -> None:
+        self._closing = True
         self._send("close")
         self._process.join(timeout=5)
         if self._process.is_alive():
@@ -74,13 +77,20 @@ class WatchApart:
             pass  # the camera's process has gone, which shows as a face no longer seen
 
     def _listen(self) -> None:
+        why = "its process ended"
         try:
             while True:
-                _, state = self._pipe.recv()
+                kind, state = self._pipe.recv()
+                if kind == "failed":
+                    why = state
+                    break
                 self.phone_ever_seen = state["phone_ever_seen"]
                 self._latest = (time.monotonic(), state)
         except (EOFError, OSError):
             pass
+        if not self._closing:
+            print(f"the camera stopped ({why}). The sound goes on, but the aim no longer follows your head. "
+                  "Stop with q and start again to get it back, or add --no-camera.", flush=True)
 
 
 def _head_watch(folder: Path, lid_deg: float, every_sec: float):
@@ -112,7 +122,13 @@ def _watch(pipe, folder: Path, lid_deg: float, every_sec: float, make: Callable)
             ears = [watch.phone_from_ear(side) for side in (0, 1)]
             pipe.send(("state", {"offset": watch.offset(), "phone_ever_seen": watch.phone_ever_seen,
                                  "from_ear": None if ears[0] is None else ears}))
-    except (EOFError, OSError):
+    except (EOFError, BrokenPipeError, ConnectionResetError):
         pass  # the first process has gone
+    except Exception as problem:  # whatever it is, the run that goes on without the camera should say so
+        traceback.print_exc()
+        try:
+            pipe.send(("failed", f"{type(problem).__name__}: {problem}"))
+        except OSError:
+            pass
     finally:
         watch.close()
