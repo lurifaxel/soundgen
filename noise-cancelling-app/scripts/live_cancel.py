@@ -27,6 +27,7 @@ from noise_cancelling.first_run.listen import typed  # noqa: E402
 from noise_cancelling.live import Live, live  # noqa: E402
 from noise_cancelling.paths import APP_ROOT  # noqa: E402
 from noise_cancelling.phone.client import STEADY_MIC, Phone  # noqa: E402
+from noise_cancelling.play.closing import close_or_exit  # noqa: E402
 from noise_cancelling.play.devices import open_output, resolve_output_device  # noqa: E402
 from noise_cancelling.play.players import ToneSet  # noqa: E402
 from noise_cancelling.play.test_noise import TestNoise  # noqa: E402
@@ -88,19 +89,15 @@ def main(argv: list[str] | None = None) -> None:
     except KeyboardInterrupt:
         pass
     finally:
-        stream.stop()
-        stream.close()
-        if noise:
-            noise.stream.stop()
-            noise.stream.close()
-        view.close()
+        session.silence()
         folder = APP_ROOT / "runs" / "live" / started.strftime("%Y%m%d-%H%M%S")
         folder.mkdir(parents=True, exist_ok=True)
         report = {"volume": args.volume, "frequencies_hz": session.frequencies,
                   "source_wav": str(args.source_wav or ""), "history": session.history}
-        (folder / "report.json").write_text(json.dumps(report))
+        (folder / "report.json").write_text(json.dumps(report))  # before closing, which can hang
         print("saved", folder / "report.json", flush=True)
-
+        sounds = [stream, *([noise.stream] if noise else [])]
+        close_or_exit(*[close for sound in sounds for close in (sound.stop, sound.close)], view.close)
 
 if __name__ == "__main__":
     main()
