@@ -18,6 +18,8 @@ MEASURE_AGAIN = ("Still hear it? Measure again", "m")
 OFF_BUTTON, ON_BUTTON = ("Turn off", TOGGLE), ("Turn on", TOGGLE)
 READY = ("It's there", "")
 
+# Further out or less still, and what is measured there is several dB worse (simulated at 450 Hz).
+EAR_TEXT = "Within 2 cm of your ear, and still to 1 cm.\nMove the phone, not your head."
 # Screens: name, title, text, buttons as (label, the line it types).
 SCREENS = {
     "starting": ("Waking up", "One moment.", []),
@@ -28,8 +30,8 @@ SCREENS = {
     "testing": ("A few test sounds", "Sit as you usually do.", []),
     "phone": ("Scan with your phone", "Point its camera here, then tap Start microphone.\n"
               "If it warns you, tap Advanced, then continue.", []),
-    "left": ("Phone to your left ear", "Move the phone, not your head.", []),
-    "right": ("Now your right ear", "Move the phone, not your head.", []),
+    "left": ("Phone to your left ear", EAR_TEXT, []),
+    "right": ("Now your right ear", EAR_TEXT, []),
     "quiet": ("It's quiet now", "Nothing else to do.", [OFF_BUTTON, MEASURE_AGAIN]),
     "off": ("Quiet is off", "Turn it back on whenever you like.", [ON_BUTTON]),
     "hum_gone": ("The hum stopped", "I'll carry on when it comes back.", [OFF_BUTTON]),
@@ -95,7 +97,7 @@ class QuietSession(LiveEars):
             self.put("testing")
         elif again := re.match(r"your (left|right) ear again", words):
             self.retries += 1
-            self.put(again[1], title="Once more", text=f"Hold it at your {again[1]} ear, very still.")
+            self.put(again[1], title="Once more", text=f"Hold it at your {again[1]} ear, still to within 1 cm.")
         elif words.startswith("still waiting"):
             self._offer_button()
         else:
