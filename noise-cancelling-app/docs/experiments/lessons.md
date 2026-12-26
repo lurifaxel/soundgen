@@ -235,6 +235,9 @@ These are rough, device-specific `tone_mag_delta_db` ballparks for the LG_H870 s
 - A recording's main "tone" can be several tones a fraction of a hertz apart (the fridge: 195.15, 195.41,
   195.56 Hz). Live mode then gains nothing. Check the spectrum before choosing a test hum. (Measured, 2026-12-26.)
 
+- Better prediction does not make up for the live mode's 1.2 s delay: on unrepeated audio no predictor gained
+  2 dB(A) there. Only the fridge gains much from less delay (3.5 dB at 0.26 s). (Offline, 2026-12-26.)
+
 ## When to Add More
 
 - Add a new bullet when the finding is repeatable or changes a default assumption.
