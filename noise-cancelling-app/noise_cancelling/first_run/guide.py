@@ -457,8 +457,11 @@ def _bad_hold(found: list, earlier: list, probe: float, noise: np.ndarray, highe
     worst = max(response.misfit for response in found)
     at_phone = np.array([abs(e.noise) for e in found]) * noise
     heard = np.array([np.abs(e.paths) * probe for e in found])
+    # `noise` is the Mac's microphone, and a phone's browser can record 20 dB quieter than that. So it
+    # only stands in for a covered microphone, whose readings do not agree with each other either.
+    floor = at_phone if worst <= MAX_MISFIT else np.maximum(at_phone, noise)
     for column, side in enumerate(SIDES):
-        if np.all(heard[:, column] < 0.05 * np.maximum(at_phone, noise)):
+        if np.all(heard[:, column] <= 0.05 * floor):
             return f"the phone did not hear the {side} speaker. Is the phone's microphone uncovered?"
     alike = ALIKE_LOW if highest_hz < LOW_HZ else ALIKE
     if earlier and _alike(found, earlier[0], alike):

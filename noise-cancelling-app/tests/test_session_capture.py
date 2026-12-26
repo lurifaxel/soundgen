@@ -352,3 +352,11 @@ def test_a_low_hum_that_both_ears_hear_alike_is_not_taken_for_an_unmoved_phone()
 
     assert not _bad_hold(right, [left], 0.02, np.array([0.0005]))
     assert "same as for the other ear" in _bad_hold(left, [left], 0.02, np.array([0.0005]))
+
+
+def test_a_phone_that_records_quietly_is_not_taken_for_a_covered_one() -> None:
+    mac = np.array([0.0026])  # the Mac's microphone reads the noise 30 dB louder than the phone's browser does
+    quiet = EarResponse(0.026, np.array([0.003, 0.001j]), 0.05)
+
+    assert _bad_hold([quiet], [], 0.06, mac) == ""
+    assert "did not hear the left speaker" in _bad_hold([EarResponse(0.0, np.array([0.0, 0.0j]), 0.0)], [], 0.06, mac)

@@ -44,7 +44,7 @@ from noise_cancelling.play.mac_audio import SAMPLE_RATE
 from noise_cancelling.play.players import ToneSet
 from noise_cancelling.play.test_noise import TestNoise, mac_tone
 from noise_cancelling.see.debug_view import DebugView, sound_levels
-from noise_cancelling.testbed.mac_audio import lower_output_volume, route_macos_output
+from noise_cancelling.testbed.mac_audio import ensure_macos_output_volume, lower_output_volume, route_macos_output
 
 MAC_SPEAKERS = "MacBook Pro Speakers"
 WIRED_PROBE = 0.01  # the first test tones on speakers whose own volume is not known
@@ -214,6 +214,13 @@ def _use_wired_speakers(settings) -> None:
           flush=True)
 
 
+def _set_volume(percent: int) -> None:
+    """Start at the volume limit, up or down: a run started on a quiet Mac could not hear its own test tone."""
+    lower_output_volume(percent)  # first: this stops the run if a louder Mac cannot be turned down
+    if ensure_macos_output_volume(percent).get("ok"):
+        print(f"the Mac's volume is set to {percent} (change with --max-volume)", flush=True)
+
+
 def _hardware(args, settings, log: SessionLog, closing: contextlib.ExitStack):
     """Open the sound, the noise, the phone and the camera, and note how to close each."""
     warn_if_busy()
@@ -223,7 +230,7 @@ def _hardware(args, settings, log: SessionLog, closing: contextlib.ExitStack):
     anti = resolve_output_device(settings.speakers, role="anti")[0]
     if settings.speakers != MAC_SPEAKERS:
         _use_wired_speakers(settings)
-    lower_output_volume(settings.max_volume)
+    _set_volume(settings.max_volume)
     stream = mac.open(resolve_input_device(settings.microphone), anti)
     closing.callback(stream.close)
     closing.callback(stream.stop)

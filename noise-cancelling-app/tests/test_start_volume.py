@@ -20,3 +20,13 @@ def test_it_does_not_run_if_the_volume_cannot_be_lowered(monkeypatch) -> None:
     monkeypatch.setattr(mac_audio, "ensure_macos_output_volume", lambda _: {"ok": False})
     with pytest.raises(SystemExit, match="turn it down"):
         mac_audio.lower_output_volume(40)
+
+
+def test_the_guided_run_turns_a_quiet_mac_up_to_the_limit_and_no_further(monkeypatch) -> None:
+    from noise_cancelling.first_run import run as first_run
+
+    volume = [6]
+    monkeypatch.setattr(first_run, "lower_output_volume", lambda limit: None)
+    monkeypatch.setattr(first_run, "ensure_macos_output_volume", lambda percent: volume.append(percent) or {"ok": True})
+    first_run._set_volume(40)
+    assert volume[-1] == 40
