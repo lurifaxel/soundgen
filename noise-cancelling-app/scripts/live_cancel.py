@@ -29,6 +29,7 @@ from noise_cancelling.first_run.listen import typed  # noqa: E402
 from noise_cancelling.live import live  # noqa: E402
 from noise_cancelling.paths import APP_ROOT  # noqa: E402
 from noise_cancelling.phone.client import STEADY_MIC, Phone  # noqa: E402
+from noise_cancelling.play.closing import close_or_exit  # noqa: E402
 from noise_cancelling.play.devices import open_output, resolve_output_device  # noqa: E402
 from noise_cancelling.play.players import ToneSet  # noqa: E402
 from noise_cancelling.play.test_noise import TestNoise  # noqa: E402
@@ -61,6 +62,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--ears", action="store_true", help="allow moving the quiet spot to your ears (e and Enter)")
     parser.add_argument("--positions", type=int, default=5, choices=range(1, 6),
                         help="with --ears: head positions to measure; 1 is quickest and does not follow the head")
+    parser.add_argument("--adaptive", action="store_true",
+                        help="with --ears: also adjust level and speaker paths while following, as the guided run does")
     parser.add_argument("--no-camera", action="store_true", help="with --ears: do not follow the head")
     parser.add_argument("--unattended", type=float, default=0.0, metavar="SEC",
                         help="with --ears: nobody is there; measure at the phone's spot after 10 s and after SEC")
@@ -94,19 +97,15 @@ def main(argv: list[str] | None = None) -> None:
     except KeyboardInterrupt:
         pass
     finally:
-        stream.stop()
-        stream.close()
-        if noise:
-            noise.stream.stop()
-            noise.stream.close()
-        view.close()
+        session.silence()
         folder = APP_ROOT / "runs" / "live" / started.strftime("%Y%m%d-%H%M%S")
         folder.mkdir(parents=True, exist_ok=True)
         report = {"volume": args.volume, "frequencies_hz": session.frequencies,
                   "source_wav": str(args.source_wav or ""), "predictor": args.predictor, "history": session.history}
-        (folder / "report.json").write_text(json.dumps(report))
+        (folder / "report.json").write_text(json.dumps(report))  # before closing, which can hang
         print("saved", folder / "report.json", flush=True)
-
+        sounds = [stream, *([noise.stream] if noise else [])]
+        close_or_exit(*[close for sound in sounds for close in (sound.stop, sound.close)], view.close)
 
 if __name__ == "__main__":
     main()

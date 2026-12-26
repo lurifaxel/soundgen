@@ -23,10 +23,12 @@ from noise_cancelling.first_run.recording import RecordingRig
 from noise_cancelling.first_run.session_log import SessionLog
 from noise_cancelling.live_ears import ASKED, NOW, LiveEars
 from noise_cancelling.paths import APP_ROOT
+from noise_cancelling.play.closing import close_or_exit
 from noise_cancelling.play.devices import resolve_input_device
 from noise_cancelling.play.mac_audio import SAMPLE_RATE, MacAudio
 from noise_cancelling.play.players import ToneSet
 from noise_cancelling.see.debug_view import DebugView
+from noise_cancelling.solve.ear_follow import EarFollower
 
 CAMERA_EVERY_SEC = 1 / 12  # faces looked for this often at most
 SWITCH_SEC = 0.0005  # how long one thread may keep another waiting: the sound must not wait 5 ms at each turn
@@ -104,24 +106,24 @@ def run(args: Namespace) -> None:
         rig.volume_check_sec = VOLUME_EVERY_SEC
         session = LiveEars(RecordingRig(rig, log), phone, mac.player, args=settings,
                            positions=1 if args.unattended else args.positions, head=head,
-                           max_tones=args.max_tones, **typing)
+                           max_tones=args.max_tones, **typing,
+                           **({"follower": EarFollower} if args.adaptive else {}))
         session.run()
     except KeyboardInterrupt:
         pass
     finally:
-        for sound in (stream, noise and noise.stream):
-            if sound:
-                sound.stop()
-                sound.close()
-        if head:
-            head.close()
-        if view:
-            view.close()
-        log.write("report.json", {"started_utc": datetime.now(UTC).isoformat(), "volume": args.volume,
-                                  "positions": args.positions, "source_wav": str(args.source_wav or ""),
-                                  "history": session.history if session else []})
-        log.close()
-        print("saved", log.folder / "report.json", flush=True)
+        _finish(args, log, session, [stream, noise and noise.stream], [head, view])
+
+
+def _finish(args: Namespace, log: SessionLog, session: LiveEars | None, streams: list, others: list) -> None:
+    """Keep what happened, and only then close: stopping the sound can hang."""
+    log.write("report.json", {"started_utc": datetime.now(UTC).isoformat(), "volume": args.volume,
+                              "positions": args.positions, "source_wav": str(args.source_wav or ""),
+                              "adaptive": args.adaptive,
+                              "history": session.history if session else []})
+    print("saved", log.folder / "report.json", flush=True)
+    closers = [close for stream in streams if stream for close in (stream.stop, stream.close)]
+    close_or_exit(*closers, *[other.close for other in others if other], log.close)
 
 
 def _camera(log: SessionLog, lid_deg: float, view):

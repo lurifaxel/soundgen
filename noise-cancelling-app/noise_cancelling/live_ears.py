@@ -19,7 +19,8 @@ is only worked out again when it can have changed, threads take turns often, and
 A stall of the Mac's sound, or a changed volume, does not end it: the anti-tones go silent, the speakers
 play their short test again, and it goes on (as `first_run/recover.py` does for the guided run).
 
-The calibration and the following are those of the guided run (`ear_session.py`, `solve/ear_follow.py`).
+The calibration is that of the guided run (`ear_session.py`). The following is steadier (`solve/steady_follow.py`):
+only the noise's turn is followed. `--adaptive` uses the guided run's own (`solve/ear_follow.py`) instead.
 """
 
 from __future__ import annotations
@@ -50,6 +51,7 @@ from noise_cancelling.live import Live, live
 from noise_cancelling.live_ears_measure import check, realign
 from noise_cancelling.solve.ear_aim import aim
 from noise_cancelling.solve.ear_positions import HeadAim, MeasuredPosition, ears_at
+from noise_cancelling.solve.steady_follow import SteadyFollower
 
 AIMS = {"b": ("both ears", (0, 1)), "l": ("the left ear only", (0,)), "r": ("the right ear only", (1,))}
 SIDES = ("LEFT", "RIGHT")
@@ -121,7 +123,7 @@ class LiveEars:
     def __init__(self, rig, phone, player, *, args: Namespace | None = None, positions: int = 5, head=None,
                  max_tones: int = 5, read: Callable[[], str | None] = typed, tell: Callable[[str], object] = print,
                  clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep,
-                 check_sides: tuple[str, ...] = ("left", "right")) -> None:
+                 check_sides: tuple[str, ...] = ("left", "right"), follower: type = SteadyFollower) -> None:
         self.rig, self.phone, self.player = rig, phone, player
         self.args = args or ear_session.parse_args([])
         self.args.max_tones = self.max_tones = max_tones
@@ -136,6 +138,7 @@ class LiveEars:
         self.stalls: list[float] = []  # when each was mended
         self.check_due = False  # a check that a stall cut short
         self.check_sides = check_sides  # which ears a check asks for
+        self.follower = follower  # how the noise is followed at the ears
 
     def run(self) -> None:
         mode = "phone"
@@ -246,7 +249,7 @@ class LiveEars:
                 self.calibrate()
             rig = Faded(self.rig)  # no clicks when the sound comes and goes
             seat = ears_at(self.positions, np.zeros(3)) if len(self.positions) > 1 else self.positions[0].tones
-            followers = start_following(self.args, rig, self.references, self._chosen(seat))
+            followers = start_following(self.args, rig, self.references, self._chosen(seat), self.follower)
             if fresh:
                 back_off_if_distorting(rig, followers)
             return self._follow(rig, followers)

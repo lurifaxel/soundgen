@@ -11,6 +11,7 @@ import threading
 from pathlib import Path
 
 import numpy as np
+import pytest
 from fake_desk import Desk as ToneDesk
 from fake_desk import FakePhone, SoundDevices
 from test_live import Desk
@@ -23,6 +24,8 @@ from noise_cancelling.phone.server.app import PhoneNoiseLabServer
 from noise_cancelling.phone.server.handler import PhoneNoiseLabHandler
 from noise_cancelling.phone.server.state import PhoneNoiseLabState
 from noise_cancelling.play import devices, mac_audio
+from noise_cancelling.solve.ear_aim import Reference
+from noise_cancelling.solve.steady_follow import SteadyFollower
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import live_cancel  # noqa: E402
@@ -213,3 +216,21 @@ def test_aiming_again_takes_back_a_fade() -> None:
     fresh, faded, again = (min(db for _, _, db in room.checks()[i:i + 2]) for i in (0, 2, 4))
     assert faded < 12.0 and fresh > faded + 6.0 and again > faded + 6.0, room.checks()
     assert [e["used"] for e in room.session.history if e["kind"] == "realigned"] == [True]
+
+
+def test_the_steady_follower_takes_a_new_level_from_silence_and_never_grows() -> None:
+    reference = Reference(paths=np.array([0.5, 0.4 + 0.1j]), drift=0.02)
+    aim_ = np.array([3.0, 2.0j])
+    follower = SteadyFollower(reference, aim_, limit=0.1)
+    loudness, turning, levels = 0.002, 0.05, []
+    for step in range(200):
+        t = 0.6 * step
+        noise = loudness * np.exp(1j * turning * t)
+        follower.update(t, noise + follower.commands(t) @ reference.paths)
+        levels.append(np.abs(follower.commands(t)).sum())
+        if step == 100:
+            loudness = 0.006
+    assert not follower.lost
+    assert np.allclose(levels[60:100], 0.002 * 5.0)  # held, not wandering
+    assert np.allclose(levels[-20:], 0.006 * 5.0)
+    assert follower.drift == pytest.approx(turning, abs=0.005)
