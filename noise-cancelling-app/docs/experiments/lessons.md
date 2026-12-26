@@ -5,6 +5,7 @@ Some items below are from older LG_H870 phone-tone or phone-reference experiment
 
 ## Current Learnings
 
+- 2026-12-26, simulated: a Mac on a bedside table gains about 17 to 21 dB at 100 to 300 Hz at the upper ear of a side sleeper (9 to 11 after a 10 cm shift), but 5 to 7 dB on the worse ear on the back unless a speaker stands on the other side. It needs speakers well louder than the hum, and the Mac's microphone cannot tell that the head moved.
 - 2026-12-26, simulated: the recorded fridge, freezer and transformer can lose only 4 to 5 dB(A) as whole sounds, and the fans tried under 2 (except one rumbling at 62 Hz, below the Mac's speakers). A buzz at 150, 300 and 450 Hz loses about 20 dB(A) in ear mode with all three tones and under 2 with one. Test with `sounds/buzz-150Hz.wav`; ear mode's following, not its calibration, is what holds it back on wandering recordings.
 - 2026-12-26, simulated and one real run: one ear measurement keeps 6 dB (median room) to about 25 cm of head movement up to 150 Hz, 16 cm at 200 Hz, 13 cm at 250 to 300 Hz. Correcting the speaker paths by camera distance gains nothing. Separate holds have unrelated common phases: turn them by their speaker paths before blending.
 - 2026-12-26: the phone's browser over Wi-Fi does the microphone's job (22.5 dB at 200 Hz, 16.9 dB at 100 Hz, one spot), though it records about 20 dB quieter than the native app: compare the phone only with itself, never with the Mac's microphone level.
