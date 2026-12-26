@@ -27,7 +27,9 @@ checkout is old: run `git pull`.
 ## As a user would get it
 
 Double-click `Quiet.command` in Finder, or run `./.venv/bin/python scripts/quiet.py`. One window does the rest:
-it listens for a hum, shows a code for the phone, says where to hold it, and goes quiet. Later starts need no
+it listens for a hum, shows a code for the phone, says where to hold it, and goes quiet. At each ear hold the phone
+sideways, straight out, screen towards the Mac, bottom edge at the ear opening, as the window draws it. Its page
+stays upright on the phone: Android Chrome locks it (full screen), elsewhere the page turns itself back. Later starts need no
 phone while nothing has moved and the hum is one it has measured (ear mode keeps one for each pitch for a
 month). It sets the Mac to volume 55. `--first-time` forgets what was
 measured, `--no-camera` replaces the camera with a button. What each start asked of you is in

@@ -16,7 +16,14 @@
   dt { color: #666; margin-top: 12px; }
   dd { margin: 0; }
   #problem { color: #b00; }
+  /* A phone held sideways: where its rotation is not locked, the content is turned back, so that the marker
+     stays beside the microphone. data-turned is the phone's angle, set by app.js. */
+  html[data-turned] body { margin: 0; overflow: hidden; }
+  html[data-turned] #page { position: fixed; top: 50%; left: 50%; box-sizing: border-box; width: 100dvh;
+    height: 100dvw; padding: 24px 24px 240px; overflow: auto; transform: translate(-50%, -50%) rotate(-90deg); }
+  html[data-turned="270"] #page { transform: translate(-50%, -50%) rotate(90deg); }
 </style>
+<main id="page">
 <h1>Phone microphone</h1>
 <p id="step">Tap the button, then allow the microphone.</p>
 <button id="start">Start microphone</button>
@@ -31,4 +38,5 @@
 </dl>
 </details>
 <svg id="marker" viewBox="0 0 8 8" shape-rendering="crispEdges" aria-label="marker for the Mac's camera"><rect width="8" height="8" fill="#fff"/><rect x="1" y="1" width="1" height="1"/><rect x="2" y="1" width="1" height="1"/><rect x="3" y="1" width="1" height="1"/><rect x="4" y="1" width="1" height="1"/><rect x="5" y="1" width="1" height="1"/><rect x="6" y="1" width="1" height="1"/><rect x="1" y="2" width="1" height="1"/><rect x="4" y="2" width="1" height="1"/><rect x="5" y="2" width="1" height="1"/><rect x="6" y="2" width="1" height="1"/><rect x="1" y="3" width="1" height="1"/><rect x="2" y="3" width="1" height="1"/><rect x="4" y="3" width="1" height="1"/><rect x="5" y="3" width="1" height="1"/><rect x="6" y="3" width="1" height="1"/><rect x="1" y="4" width="1" height="1"/><rect x="6" y="4" width="1" height="1"/><rect x="1" y="5" width="1" height="1"/><rect x="2" y="5" width="1" height="1"/><rect x="3" y="5" width="1" height="1"/><rect x="5" y="5" width="1" height="1"/><rect x="6" y="5" width="1" height="1"/><rect x="1" y="6" width="1" height="1"/><rect x="2" y="6" width="1" height="1"/><rect x="3" y="6" width="1" height="1"/><rect x="4" y="6" width="1" height="1"/><rect x="5" y="6" width="1" height="1"/><rect x="6" y="6" width="1" height="1"/></svg>
+</main>
 <script type="module" src="app.js"></script>

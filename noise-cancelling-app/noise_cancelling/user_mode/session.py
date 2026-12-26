@@ -28,8 +28,8 @@ SCREENS = {
     "testing": ("A few test sounds", "Sit as you usually do.", []),
     "phone": ("Scan with your phone", "Point its camera here, then tap Start microphone.\n"
               "If it warns you, tap Advanced, then continue.", []),
-    "left": ("Phone to your left ear", "Hold it there.", []),
-    "right": ("Now your right ear", "Hold it there.", []),
+    "left": ("Phone to your left ear", "Move the phone, not your head.", []),
+    "right": ("Now your right ear", "Move the phone, not your head.", []),
     "quiet": ("It's quiet now", "Nothing else to do.", [OFF_BUTTON, MEASURE_AGAIN]),
     "off": ("Quiet is off", "Turn it back on whenever you like.", [ON_BUTTON]),
     "hum_gone": ("The hum stopped", "I'll carry on when it comes back.", [OFF_BUTTON]),
