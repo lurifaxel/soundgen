@@ -4,6 +4,8 @@
     python scripts/web_phone.py          # in one terminal: the phone over Wi-Fi
     python scripts/live_cancel.py        # in another, then keep the phone by your ear
 
+To play a recording as the noise on a second speaker, add `--source-wav hum.wav`.
+
 A page opens with the level at the phone. Each run leaves `runs/live/<time>/report.json`.
 """
 
@@ -23,6 +25,7 @@ from noise_cancelling.paths import APP_ROOT  # noqa: E402
 from noise_cancelling.phone.client import STEADY_MIC, Phone  # noqa: E402
 from noise_cancelling.play.devices import open_output, resolve_output_device  # noqa: E402
 from noise_cancelling.play.players import ToneSet  # noqa: E402
+from noise_cancelling.play.test_noise import TestNoise  # noqa: E402
 from noise_cancelling.see.debug_view import DebugView, sound_levels  # noqa: E402
 from noise_cancelling.testbed.mac_audio import (  # noqa: E402
     ensure_macos_output_volume,
@@ -42,20 +45,28 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--speakers", default="MacBook Pro Speakers")
     parser.add_argument("--server-url", default="http://127.0.0.1:8765")
     parser.add_argument("--server-root", type=Path, default=APP_ROOT)
+    parser.add_argument("--source-wav", type=Path, help="play this noise on a second speaker")
+    parser.add_argument("--source-output-device", default="Huset JBL Flip 6")
+    parser.add_argument("--source-peak", type=float, default=0.07)
     args = parser.parse_args(argv)
+    args.source_tones, args.add_tones, args.replace = "", "", False  # what TestNoise also reads
 
     if not route_macos_output(args.speakers)["ok"]:  # the volume limit is on the Mac's current output
         print(f"warning: check that the Mac's sound output is {args.speakers}", flush=True)
     lower_output_volume(args.volume)  # first: this stops the run if a louder Mac cannot be turned down
     ensure_macos_output_volume(args.volume)
     anti = ToneSet(SAMPLE_RATE, args.max_tones)
-    stream = open_output(resolve_output_device(args.speakers, role="anti")[0], SAMPLE_RATE, anti)
+    anti_device = resolve_output_device(args.speakers, role="anti")[0]
+    stream = open_output(anti_device, SAMPLE_RATE, anti)
+    noise = TestNoise(args, anti_device) if args.source_wav else None
     phone = Phone(args.server_url, args.server_root, STEADY_MIC)
     session = Live(phone, anti, max_tones=args.max_tones)
     view = DebugView(sound=lambda: {**sound_levels(phone=phone), **session.levels})
     started = datetime.now(UTC)
     try:
         stream.start()
+        if noise:
+            noise.stream.start()
         print("Listening. Keep the phone by your ear.", flush=True)
         live(session, args.seconds, typed)
     except KeyboardInterrupt:
@@ -63,10 +74,14 @@ def main(argv: list[str] | None = None) -> None:
     finally:
         stream.stop()
         stream.close()
+        if noise:
+            noise.stream.stop()
+            noise.stream.close()
         view.close()
         folder = APP_ROOT / "runs" / "live" / started.strftime("%Y%m%d-%H%M%S")
         folder.mkdir(parents=True, exist_ok=True)
-        report = {"volume": args.volume, "frequencies_hz": session.frequencies, "history": session.history}
+        report = {"volume": args.volume, "frequencies_hz": session.frequencies,
+                  "source_wav": str(args.source_wav or ""), "history": session.history}
         (folder / "report.json").write_text(json.dumps(report))
         print("saved", folder / "report.json", flush=True)
 
