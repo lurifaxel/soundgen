@@ -58,7 +58,8 @@ def stopped(why: str) -> None:
 
 def parse(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--volume", type=int, default=55, choices=range(76), metavar="0-75", help="the Mac's volume")
+    parser.add_argument("--volume", type=int, default=live_ears_run.EARS_VOLUME, choices=range(76), metavar="0-75",
+                        help="the Mac's volume")
     parser.add_argument("--speakers", default="MacBook Pro Speakers")
     parser.add_argument("--microphone", default="MacBook Pro Microphone")
     parser.add_argument("--server-url", default="http://127.0.0.1:8765")

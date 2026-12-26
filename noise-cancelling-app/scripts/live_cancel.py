@@ -39,7 +39,7 @@ from noise_cancelling.testbed.mac_audio import (  # noqa: E402
 )
 
 SAMPLE_RATE = 48_000
-EARS_VOLUME, PHONE_VOLUME = 70, 40
+PHONE_VOLUME = 40
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -74,7 +74,7 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     args.source_tones, args.add_tones, args.replace = "", "", False  # what TestNoise also reads
     if args.volume is None:  # at 40 the speakers were often at their limit at the ears
-        args.volume = EARS_VOLUME if args.ears else PHONE_VOLUME
+        args.volume = live_ears_run.EARS_VOLUME if args.ears else PHONE_VOLUME
 
     if not route_macos_output(args.speakers)["ok"]:  # the volume limit is on the Mac's current output
         print(f"warning: check that the Mac's sound output is {args.speakers}", flush=True)
