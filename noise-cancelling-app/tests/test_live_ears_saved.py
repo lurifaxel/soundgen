@@ -7,6 +7,7 @@ from test_live_ears import Room
 
 from noise_cancelling import live_ears_saved
 from noise_cancelling.first_run.rehearsal import SimulatedRig
+from noise_cancelling.live_ears_saved import changed
 
 
 def measure_and_keep(tmp_path) -> None:
@@ -49,3 +50,9 @@ def test_an_old_measurement_is_not_used(tmp_path, monkeypatch) -> None:
     room = later(tmp_path, Restarted())
     assert any("long ago" in words for words in room.said), room.said
     assert min(db for _, _, db in room.checks()) > 10.0, room.checks()
+
+
+def test_a_moved_mac_is_told_apart_from_a_new_volume_or_delay() -> None:
+    paths = [np.array([0.08 + 0.01j, 0.02 - 0.03j])]
+    assert changed(paths, [paths[0] * 0.95 * np.exp(1.2j)]) is not None
+    assert changed(paths, [paths[0] * np.array([1.0, 1.25 * np.exp(0.3j)])]) is None
