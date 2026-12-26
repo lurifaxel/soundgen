@@ -28,7 +28,7 @@ from noise_cancelling.play.devices import resolve_input_device
 from noise_cancelling.play.mac_audio import SAMPLE_RATE, MacAudio
 from noise_cancelling.play.players import ToneSet
 from noise_cancelling.see.debug_view import DebugView
-from noise_cancelling.solve.ear_follow import EarFollower
+from noise_cancelling.solve.steady_follow import LiveFollower
 
 CAMERA_EVERY_SEC = 1 / 12  # faces looked for this often at most
 SWITCH_SEC = 0.0005  # how long one thread may keep another waiting: the sound must not wait 5 ms at each turn
@@ -107,7 +107,7 @@ def run(args: Namespace) -> None:
         session = LiveEars(RecordingRig(rig, log), phone, mac.player, args=settings,
                            positions=1 if args.unattended else args.positions, head=head,
                            max_tones=args.max_tones, **typing,
-                           **({"follower": EarFollower} if args.adaptive else {}))
+                           **({"follower": LiveFollower} if args.adaptive else {}))
         session.run()
     except KeyboardInterrupt:
         pass
