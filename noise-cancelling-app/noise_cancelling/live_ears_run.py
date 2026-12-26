@@ -106,7 +106,7 @@ def run(args: Namespace) -> None:
         rig.volume_check_sec = VOLUME_EVERY_SEC
         session = LiveEars(RecordingRig(rig, log), phone, mac.player, args=settings,
                            positions=1 if args.unattended else args.positions, head=head,
-                           max_tones=args.max_tones, **typing,
+                           max_tones=args.max_tones, sweep=args.sweep, **typing,
                            **({"follower": LiveFollower} if args.adaptive else {}))
         session.run()
     except KeyboardInterrupt:
@@ -119,7 +119,7 @@ def _finish(args: Namespace, log: SessionLog, session: LiveEars | None, streams:
     """Keep what happened, and only then close: stopping the sound can hang."""
     log.write("report.json", {"started_utc": datetime.now(UTC).isoformat(), "volume": args.volume,
                               "positions": args.positions, "source_wav": str(args.source_wav or ""),
-                              "adaptive": args.adaptive,
+                              "adaptive": args.adaptive, "sweep": args.sweep,
                               "history": session.history if session else []})
     print("saved", log.folder / "report.json", flush=True)
     closers = [close for stream in streams if stream for close in (stream.stop, stream.close)]

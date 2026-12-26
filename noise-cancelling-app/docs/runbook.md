@@ -105,6 +105,10 @@ phone. The first `e` measures: two short sets of test tones, then the phone held
 (ten holds, a few minutes). After that the phone can be put down, the MacBook microphone follows the noise and the
 camera moves the aim with your head. `--positions 1` is two holds and does not follow the head.
 
+With `--sweep` there are two Enter presses instead of the holds: at each ear, hold the phone there, then move it
+slowly about within a hand's width for half a minute, its screen towards the camera and your head still. Never yet
+run on the Mac.
+
 `b`, `l`, `r` aim at both ears, the left one or the right one, at any time. `c` measures what each ear gains, with
 the phone held there again, on and off twice (half a minute an ear). Over minutes the quiet fades: `a` aims
 again with the phone at one ear for a few seconds (the left, or the right after `r`). `m` measures the ears anew, needed after the Mac, the noise or the volume moved.
