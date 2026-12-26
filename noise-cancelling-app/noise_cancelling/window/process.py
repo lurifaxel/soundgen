@@ -15,6 +15,16 @@ from noise_cancelling.paths import APP_ROOT
 
 FOLDER_LINE = "It stays in "  # first_run.py says where the run is kept
 KILL_AFTER_SEC = 5.0  # if Stop has not ended the run by then. Ending the process ends its sound
+DEFAULT_OPTIONS = ["--no-camera", "--max-tones", "1"]  # a normal live run
+
+
+def run_options(options: list[str]) -> list[str]:
+    """The usual options, then yours, which win. The camera is on with `--ears` or several head positions,
+    and then its picture, with the ears it tracks, shows in the window."""
+    given = " ".join(options)
+    camera = "--ears" in options or any(f"--positions{by}{n}" in given for by in " =" for n in (3, 4, 5))
+    defaults = [word for word in DEFAULT_OPTIONS if not (camera and word == "--no-camera")]
+    return [*defaults, *(["--debug"] if camera else []), *(word for word in options if word != "--ears")]
 
 
 class Run:

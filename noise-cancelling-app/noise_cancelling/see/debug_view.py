@@ -8,6 +8,7 @@ read on a background thread and macOS only lets the main thread open windows. No
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 import webbrowser
@@ -56,7 +57,7 @@ class DebugView:
         self.url = f"http://127.0.0.1:{self._server.server_address[1]}/"
         threading.Thread(target=self._server.serve_forever, daemon=True).start()
         print("what the system sees and hears:", self.url, flush=True)
-        if open_page:
+        if open_page and not os.environ.get("NOISE_VIEW_IN_WINDOW"):  # the app's window shows it itself
             webbrowser.open(self.url)
 
     def update(self, frame: np.ndarray, pixels: np.ndarray | None, viewer: Viewer,

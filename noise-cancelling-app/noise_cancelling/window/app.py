@@ -1,18 +1,22 @@
 """The window: one instruction at a time, the reduction at each ear, and a Stop that is always there.
 
+Beside it, while a run goes, is what is sounding right now (`panels.py`).
+
 It can also just listen and say whether there is a hum it could reduce (`listen/hum_check.py`).
 """
 
 from __future__ import annotations
 
+import os
 import sys
 import tkinter as tk
 
-from noise_cancelling.window.process import Run
+from noise_cancelling.window.live import SERVER, Live
+from noise_cancelling.window.panels import Panels
+from noise_cancelling.window.process import Run, run_options
 from noise_cancelling.window.state import SIDES, State
 
-# A normal live run, then switching on and off by hand. No blind rounds.
-DEFAULT_OPTIONS = ["--no-camera", "--max-tones", "1"]
+# After a normal run, switching on and off by hand. No blind rounds.
 LISTEN = ["--listen", "--listen-rounds", "0"]
 BACKGROUND, INK, FAINT, CARD = "#f4f4f2", "#1c1c1e", "#6b6b70", "#ffffff"
 BLUE, RED, GREEN, GREY = "#1f5fbf", "#c62828", "#2e7d32", "#d5d5d2"
@@ -22,7 +26,7 @@ POLL_MS = 100
 
 def command(options: list[str], practice: bool) -> list[str]:
     module = "noise_cancelling.window.practice" if practice else "noise_cancelling.window.start"
-    return [sys.executable, "-m", module, *(options or DEFAULT_OPTIONS), *LISTEN]
+    return [sys.executable, "-m", module, *run_options(options), *LISTEN]
 
 
 def check_command(practice: bool) -> list[str]:
@@ -55,6 +59,9 @@ class Window(tk.Tk):
         self.check_command = check_command(practice)
         self.checking = False  # the run is a hum check, not a cancelling run
         self.run: Run | None = None
+        self.live: Live | None = None
+        self.server = None if practice else SERVER  # where the phone's readings are
+        os.environ["NOISE_VIEW_IN_WINDOW"] = "1"  # the camera page is shown here, not in a browser
         self.state_ = State(title="Ready", detail="Turn the hum on and sit as you will sit. Plug in and unlock the "
                                                   "phone, or connect it over Wi-Fi with web_phone.py.")
         self.printed: list[str] = []
@@ -73,6 +80,11 @@ class Window(tk.Tk):
             self.state_.title = "Listening"
             self.state_.detail = "About 20 seconds. Nothing is played. Keep quiet and leave things as they are."
         self.run = Run(self.check_command if checking else self.run_command)
+        self._end_live()
+        if not checking:
+            self.live = Live(self.server)
+            self.panels.clear()
+            self.panels.grid()
         self.show()
         self.after(POLL_MS, self.poll)
 
@@ -99,7 +111,13 @@ class Window(tk.Tk):
                 self.run.process.wait(5.0)
             except Exception:  # noqa: BLE001 - whatever happens, the sound must not outlive the window
                 self.run.process.kill()
+        self._end_live()
         self.destroy()
+
+    def _end_live(self) -> None:
+        if self.live:
+            self.live.close()
+            self.live = None
 
     def poll(self) -> None:
         run = self.run
@@ -109,9 +127,13 @@ class Window(tk.Tk):
             return
         self._take_output(run)
         for event in run.events():
+            self.live.event(event)
             if run.stopping_since is None:  # after Stop, nothing more is asked
                 self.state_.take(event)
         run.overdue()
+        self.live.follow(run.folder)
+        self.live.sample(bool(self.state_.cancelling))
+        self.panels.draw(self.live)
         if ended:
             self._finish(run)
         self.show()
@@ -142,6 +164,7 @@ class Window(tk.Tk):
         """Warnings and the phone setup are only printed, not events."""
         for line in run.output():
             self.printed.append(line)
+            self.live.line(line)
             if line.startswith(("Not started:", "getting the phone ready")):
                 self.state_.detail = line
             if line.startswith("Not started:"):
@@ -159,7 +182,13 @@ class Window(tk.Tk):
     # Layout
 
     def _build(self) -> None:
-        def label(size: int, colour: str = INK, weight: str = "normal", parent=self, **more) -> tk.Label:
+        left = tk.Frame(self, bg=BACKGROUND)
+        left.grid(row=0, column=0, sticky="n")
+        self.panels = Panels(self)  # shown from the first run on
+        self.panels.grid(row=0, column=1, sticky="n", padx=(20, 0))
+        self.panels.grid_remove()
+
+        def label(size: int, colour: str = INK, weight: str = "normal", parent=left, **more) -> tk.Label:
             return tk.Label(parent, bg=parent["bg"], fg=colour, font=("Helvetica", size, weight), **more)
 
         self.heading = label(22, weight="bold", anchor="w")
@@ -167,14 +196,14 @@ class Window(tk.Tk):
         self.detail = label(14, anchor="nw", justify="left", wraplength=WIDTH, height=4)
         self.detail.pack(fill="x", pady=(6, 8))
 
-        self.head = tk.Canvas(self, width=WIDTH, height=150, bg=BACKGROUND, highlightthickness=0)
+        self.head = tk.Canvas(left, width=WIDTH, height=150, bg=BACKGROUND, highlightthickness=0)
         self.head.pack()
 
-        self.entry = tk.Entry(self, font=("Helvetica", 14), width=40, bg=CARD, fg=INK, insertbackground=INK)
-        self.buttons = tk.Frame(self, bg=BACKGROUND, height=52)
+        self.entry = tk.Entry(left, font=("Helvetica", 14), width=40, bg=CARD, fg=INK, insertbackground=INK)
+        self.buttons = tk.Frame(left, bg=BACKGROUND, height=52)
         self.buttons.pack(fill="x", pady=8)
 
-        ears = tk.Frame(self, bg=BACKGROUND)
+        ears = tk.Frame(left, bg=BACKGROUND)
         ears.pack(fill="x", pady=8)
         self.tiles = {}
         for column, side in enumerate(SIDES):
@@ -190,7 +219,7 @@ class Window(tk.Tk):
 
         self.message = label(12, FAINT, anchor="nw", justify="left", wraplength=WIDTH, height=5)
         self.message.pack(fill="x", pady=(4, 8))
-        self.stop_button = Button(self, "STOP (Esc)", self.stop, RED, size=17)
+        self.stop_button = Button(left, "STOP (Esc)", self.stop, RED, size=17)
         self.stop_button.pack(fill="x")
 
     def show(self) -> None:

@@ -93,8 +93,10 @@ it close to the ear: a low tone such as 100 Hz forgives much more distance than 
 ```
 
 It sets up the phone as above, says when to hold it at which ear, shows the reduction at each ear, and after
-the checks switches cancelling off and on. STOP (or Esc, or closing the window) ends it. It runs `first_run.py
---no-camera --max-tones 1 --listen --listen-rounds 0`; options you give replace the first three.
+the checks switches cancelling off and on. STOP (or Esc, or closing the window) ends it. Beside the steps it
+draws what each speaker is playing and the hum at the phone, now and over the last minute. It runs `first_run.py
+--no-camera --max-tones 1 --listen --listen-rounds 0`, with your options on top. `--ears` (or `--positions 5`)
+turns the camera on and shows the ears it tracks.
 `--practice` tries the window without sound or phone.
 Without the cable, start `web_phone.py` ([below](#without-the-cable)) and tap **Start the microphone** first:
 the window then uses that phone and skips the USB setup.
