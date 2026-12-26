@@ -1,7 +1,8 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>Noise player</title>
-<!-- Plays one sound at a time, on a loop with no gap. Served by scripts/noise_player.py. -->
+<!-- Plays one sound at a time, with no gap. A recorded hum is by default spliced into ten minutes that never
+     repeat exactly (see `vary`), so that a canceller cannot learn a loop. Served by scripts/noise_player.py. -->
 <style>
   body { font: 16px system-ui, sans-serif; max-width: 32em; margin: 2em auto; padding: 0 1em; }
   button { font: inherit; padding: .5em .9em; margin: 0 .3em .5em 0; cursor: pointer; }
@@ -12,6 +13,7 @@
 <p>Sound goes to this computer's current output. Start quiet and turn up.</p>
 <p><label>Volume <input id="volume" type="range" min="0" max="100" value="20"> <span id="shown">20%</span></label></p>
 <h2>Recorded hums</h2>
+<p><label><input id="varied" type="checkbox" checked> Never repeat exactly (random pieces of the original)</label></p>
 <div id="hums"></div>
 <h2>Steady tones</h2>
 <div id="tones"></div>
@@ -22,6 +24,7 @@
 <script>
 const RAMP = 0.3;  // seconds to fade in or out, so that nothing clicks
 const TONE_PEAK = 0.3;  // a steady sine sounds much louder than a recording with the same peak
+const VARIED_SEC = 600, FADE_SEC = 0.3, SEARCH_SEC = 0.2, EDGE_SEC = 0.5, PEAK = 0.9;
 const buffers = {};
 let context, master, playing = null, asked = 0;
 const $ = id => document.getElementById(id);
@@ -61,17 +64,78 @@ function start(source, peak, button, label) {
   $("status").textContent = "Playing " + label;
 }
 
+// Random pieces of `data`, `seconds` long in all. Each next piece is one that starts the way the last one was
+// about to go on, so that the tones keep their phase, and the two are crossfaded.
+function vary(data, rate, seconds) {
+  const fade = Math.round(FADE_SEC * rate), search = Math.round(SEARCH_SEC * rate);
+  const shortest = Math.min(2 * rate, Math.floor((data.length - search) / 3));
+  const out = new Float32Array(Math.round(seconds * rate));
+  const upTo = most => Math.floor(Math.random() * Math.max(1, most));
+  const match = (a, b, step) => {
+    let dot = 0, energy = 1e-12;
+    for (let i = 0; i < fade; i += step) { dot += data[a + i] * data[b + i]; energy += data[b + i] ** 2; }
+    return dot / Math.sqrt(energy);
+  };
+  let from = upTo(data.length - shortest - fade), written = 0;
+  while (written < out.length) {
+    const room = data.length - fade - from;  // the piece and the way it goes on must both fit
+    const length = Math.min(room, shortest + upTo(2 * shortest), out.length - written);
+    for (let i = written ? fade : 0; i < length; i++) out[written + i] = data[from + i];
+    written += length;
+    if (written >= out.length) break;
+    const next = from + length, start = upTo(data.length - search - shortest - fade);
+    let best = start, score = -Infinity;
+    for (let at = start; at < start + search; at += 8) {
+      const s = match(next, at, 8);
+      if (s > score) { score = s; best = at; }
+    }
+    let fine = match(next, best, 1);
+    for (let at = Math.max(0, best - 7), end = best + 8; at < end; at++) {
+      const s = match(next, at, 1);
+      if (s > fine) { fine = s; best = at; }
+    }
+    for (let i = 0; i < fade && written + i < out.length; i++) {
+      const r = i / fade;
+      out[written + i] = data[next + i] * (1 - r) + data[best + i] * r;
+    }
+    from = best;  // the next piece starts with the crossfade just written
+  }
+  return out;
+}
+
+async function load(path) {
+  buffers[path] ??= await context.decodeAudioData(await (await fetch(path)).arrayBuffer());
+  return buffers[path];
+}
+
+async function variedBuffer(name) {
+  const original = await load("/sounds/originals/" + name.replace(".wav", ".mp3"));
+  const edge = Math.round(EDGE_SEC * original.sampleRate);  // the ends often hold handling noise
+  const mono = new Float32Array(original.length - 2 * edge);
+  for (let c = 0; c < original.numberOfChannels; c++) {
+    const channel = original.getChannelData(c);
+    for (let i = 0; i < mono.length; i++) mono[i] += channel[edge + i] / original.numberOfChannels;
+  }
+  const made = vary(mono, original.sampleRate, VARIED_SEC);
+  let peak = 1e-9;
+  for (const v of made) peak = Math.max(peak, Math.abs(v));
+  const buffer = context.createBuffer(1, made.length, original.sampleRate);
+  buffer.copyToChannel(made.map(v => v * PEAK / peak), 0);
+  return buffer;
+}
+
 async function hum(name, button) {
   stop();
   audio();
   const mine = asked;
   $("status").textContent = "Loading " + name;
-  buffers[name] ??= await context.decodeAudioData(await (await fetch("/sounds/" + name)).arrayBuffer());
+  const varied = $("varied").checked;
+  const buffer = await (varied ? variedBuffer(name) : load("/sounds/" + name));
   if (mine !== asked) return;  // something else was pressed while it loaded
   const source = context.createBufferSource();
-  source.buffer = buffers[name];
+  source.buffer = buffer;
   source.loop = true;
-  start(source, 1, button, name);
+  start(source, 1, button, name + (varied ? ", never repeating" : ", looped"));
 }
 
 function tone(hz, button) {
