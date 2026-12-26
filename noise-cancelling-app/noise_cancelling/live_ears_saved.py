@@ -84,13 +84,17 @@ def speakers_then_saved(session) -> list[MeasuredPosition] | None:
     """
     quiet = session.use_saved and has_saved(session.store, session.rig.frequencies[0])
     if not quiet:
-        session.say("Sit as you will sit and keep still: the speakers play two short sets of test tones.")
-        session.voice("Sit still. Test tones.")
-        session.sleep(session.sit_sec())
+        _announce(session)
     session.references = session._test_speakers(quiet)
     if session.head:
         session.head.restart()
     return reuse(session)
+
+
+def _announce(session) -> None:
+    session.say("Sit as you will sit and keep still: the speakers play two short sets of test tones.")
+    session.voice("Sit still. Test tones.")
+    session.sleep(session.sit_sec())
 
 
 def speaker_test(session, quiet: bool) -> tuple:
@@ -174,6 +178,7 @@ def _fitted_to_now(session, saved: dict) -> list[MeasuredPosition] | None:
     saved_paths = [saved["paths"][i] for i in nearest]
     for attempt in range(TESTS):
         if attempt:
+            _announce(session)  # the first test was the quiet one and asked nothing
             session.references = session._test_speakers()  # once more: one test can be off
         now_paths = [reference.paths for reference in session.references]
         if (found := changed(saved_paths, now_paths)) is not None:
