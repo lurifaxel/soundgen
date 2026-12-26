@@ -221,6 +221,13 @@ class SteadyFollower(LiveFollower):
         self.drift = self._within(slope)
         self._lock = (time_sec, float(at_now))
 
+    def aim_to(self, aim: np.ndarray) -> None:
+        """Another aim while following: it changes what is heard, so the offset of that is learnt anew."""
+        self.aim = aim
+        self._offsets.clear()
+        self._turns.clear()
+        self._since = None
+
     def _fall_silent(self, wait: int = 0) -> None:
         self._turns.clear()
         self._levels.clear()
