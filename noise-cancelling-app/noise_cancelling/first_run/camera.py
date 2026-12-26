@@ -115,6 +115,13 @@ class HeadWatch:
         with self._lock:
             return self._position.offset(time.monotonic())
 
+    def middle(self) -> np.ndarray | None:
+        """Where the middle of the two ears is now, or was lately. None without a face."""
+        with self._lock:
+            if self._ears is None or time.monotonic() - self._ears[0] > LOST_SEC:
+                return None
+            return self._ears[1].mean(axis=0)
+
     def phone_from_ear(self, side: int) -> np.ndarray | None:
         """From the left (0) or right (1) ear to the phone's microphone. None if either is not in view."""
         now = time.monotonic()

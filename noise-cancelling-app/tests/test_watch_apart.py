@@ -20,6 +20,9 @@ class MadeUpWatch:
     def offset(self):
         return np.array([self.moved, 0.0, 0.0])
 
+    def middle(self):
+        return np.array([0.0, -0.5, 0.45])
+
     def phone_from_ear(self, side: int):
         return np.array([0.0, 0.0, 0.03 * (side + 1)])
 

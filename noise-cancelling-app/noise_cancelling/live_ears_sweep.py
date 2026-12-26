@@ -49,7 +49,8 @@ def _sweep(session, name: str) -> Swept:
     for cycle in range(AT_EAR_CYCLES + MOVING_CYCLES):
         if cycle == AT_EAR_CYCLES:
             at_ear = len(rows)
-            session.say(f"now move the phone slowly about, up to a hand's width from your {name.lower()} ear")
+            session.say(f"now move the phone slowly about your {name.lower()} ear: a hand's width out, up and forward, "
+                        "and as far back as you might lean")
         for turn in TURNS:
             if (row := _reading(session, side, turn)) is not None:
                 rows.append(row)

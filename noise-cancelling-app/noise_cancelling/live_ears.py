@@ -13,6 +13,7 @@ Type a letter and Enter:
     a  aim again, when the quiet has faded: the phone at one ear for a few seconds
     m  measure the ears again   Enter  cancelling off and on    q  stop
 
+What is measured is kept, and the next run uses it again if it still fits (`live_ears_saved.py`).
 The sound is made and heard in Python, so other Python work in this process can make it stall. So the aim
 is only worked out again when it can have changed, threads take turns often, and no sound is recorded.
 
@@ -28,6 +29,7 @@ from __future__ import annotations
 import time
 from argparse import Namespace
 from collections.abc import Callable
+from pathlib import Path
 
 import numpy as np
 
@@ -49,6 +51,7 @@ from noise_cancelling.first_run.recover import _common_factor, _turned
 from noise_cancelling.first_run.session_log import encode
 from noise_cancelling.live import Live, live
 from noise_cancelling.live_ears_measure import check, realign
+from noise_cancelling.live_ears_saved import reuse, save
 from noise_cancelling.live_ears_sweep import sweep_ears
 from noise_cancelling.solve.ear_aim import aim
 from noise_cancelling.solve.ear_positions import HeadAim, MeasuredPosition, ears_at
@@ -61,6 +64,7 @@ HELP = "e ears, p phone, b both, l left, r right, c check, a aim again, m measur
 FOREVER_SEC = 8 * 3600.0
 MOST_STALLS, STALLS_WITHIN_SEC = 4, 120.0  # more than this, and the Mac is too busy to go on
 FAR_M = 0.08  # the phone's microphone this far from the ear is not at it; the camera is off by a few cm itself
+FADE_M = 0.08  # further out than the ears were measured, the anti-tones weaken over this far, then stop
 MOVED_M = 0.005  # the aim is worked out again once the head has moved this far
 # Lines the app's window reads (`window/state.py`).
 NOW, ASKED = "now: ", "asked: "
@@ -88,6 +92,8 @@ class _Pointer:
         self.session = session
         moving = session.head is not None and len(session.positions) > 1
         self.head = HeadAim(session.positions, session.head.offset, session.say) if moving else None
+        if self.head:
+            self.head.fade_m = FADE_M
         # Which ears the aim was last worked out for. Without the head followed, it starts out worked out.
         self.aimed = "" if moving else session.aimed
         self.offset: np.ndarray | None = None  # and where the head was then
@@ -126,7 +132,7 @@ class LiveEars:
                  max_tones: int = 5, read: Callable[[], str | None] = typed, tell: Callable[[str], object] = print,
                  clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep,
                  check_sides: tuple[str, ...] = ("left", "right"), follower: type = SteadyFollower,
-                 sweep: bool = False) -> None:
+                 sweep: bool = False, store: Path | None = None) -> None:
         self.rig, self.phone, self.player = rig, phone, player
         self.args = args or ear_session.parse_args([])
         self.args.max_tones = self.max_tones = max_tones
@@ -142,6 +148,8 @@ class LiveEars:
         self.check_due = False  # a check that a stall cut short
         self.check_sides = check_sides  # which ears a check asks for
         self.follower = follower  # how the noise is followed at the ears
+        self.store = store  # where a measurement is kept for later runs (`live_ears_saved.py`)
+        self.use_saved = True  # until it is asked to measure, or what is saved does not fit
         self.sweep = sweep and head is not None  # one sweep of the phone instead of holds (`live_ears_sweep.py`)
         if sweep and head is None:
             tell("--sweep needs the camera, so the ears are measured by holds")
@@ -171,7 +179,7 @@ class LiveEars:
         elif line in ("c", "a") and at == "ears":
             return "check" if line == "c" else "realign"
         elif line == "m":
-            self.positions = []
+            self.positions, self.use_saved = [], False
             return "remeasure" if at == "ears" else "ears"
         elif line == "":
             return self.last if at == "off" else "off"
@@ -279,10 +287,10 @@ class LiveEars:
         except Spoiled as problem:
             return self._recover(str(problem))
         except _Remeasure:
-            self.positions = []
+            self.positions, self.use_saved = [], False
             return "ears"
         except Runaway as problem:
-            self.positions = []
+            self.positions, self.use_saved = [], False
             self.say(f"{problem} Type e to measure your ears again, or p for the phone.")
             self.note("stopped", why=str(problem))
         except (SystemExit, RuntimeError, OSError) as problem:  # no tone, a silent phone, distortion
@@ -373,6 +381,10 @@ class LiveEars:
         self.references = self._test_speakers()
         if self.head:
             self.head.restart()
+        if (saved := reuse(self)) is not None:
+            self.ask("Put the phone down, sit as before and press Enter to start cancelling.")
+            self.positions = saved
+            return
         if self.sweep:
             self._measured(sweep_ears(self))
             return
@@ -395,6 +407,8 @@ class LiveEars:
                   positions_m=[p.offset for p in positions],
                   ears=[[[{"noise": ear.noise, "paths": ear.paths} for ear in tone] for tone in p.tones]
                         for p in positions])
+        if self.store:
+            save(self.store, self)
 
     def _chosen(self, tones: list) -> list:
         """Of each tone's two ears, those aimed at."""

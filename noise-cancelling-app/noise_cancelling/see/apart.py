@@ -47,6 +47,9 @@ class WatchApart:
     def offset(self) -> np.ndarray | None:
         return self._now("offset")
 
+    def middle(self) -> np.ndarray | None:
+        return self._now("middle")
+
     def phone_from_ear(self, side: int) -> np.ndarray | None:
         ears = self._now("from_ear")
         return None if ears is None else ears[side]
@@ -120,8 +123,9 @@ def _watch(pipe, folder: Path, lid_deg: float, every_sec: float, make: Callable)
                 watch.restart()
                 continue
             ears = [watch.phone_from_ear(side) for side in (0, 1)]
-            pipe.send(("state", {"offset": watch.offset(), "phone_ever_seen": watch.phone_ever_seen,
-                                 "from_ear": None if ears[0] is None else ears}))
+            state = {"offset": watch.offset(), "middle": watch.middle(), "phone_ever_seen": watch.phone_ever_seen,
+                     "from_ear": None if ears[0] is None else ears}
+            pipe.send(("state", state))
     except (EOFError, BrokenPipeError, ConnectionResetError):
         pass  # the first process has gone
     except Exception as problem:  # whatever it is, the run that goes on without the camera should say so
