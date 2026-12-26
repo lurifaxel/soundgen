@@ -182,12 +182,13 @@ def _clock_drifts(rig, heard: list[Readings], at_mac: np.ndarray, references: li
     return [drift * frequency / frequencies[best] for frequency in frequencies]
 
 
-def start_following(args, rig, references: list[Reference], tones: list) -> list[EarFollower]:
+def start_following(args, rig, references: list[Reference], tones: list,
+                    kind: type[EarFollower] = EarFollower) -> list[EarFollower]:
     """One follower per tone. `tones` holds each tone's two ear responses."""
     rig.sleep(FOLLOW_SETTLE_SEC + FOLLOW_WINDOW_SEC)
     noise, _ = rig.mac_tones(FOLLOW_WINDOW_SEC)
     limit = args.max_anti_amplitude
-    return [EarFollower(reference, aim(list(ears), level, limit), limit)
+    return [kind(reference, aim(list(ears), level, limit), limit)
             for reference, ears, level in zip(references, tones, noise, strict=True)]
 
 
