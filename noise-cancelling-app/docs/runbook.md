@@ -115,8 +115,8 @@ the checks switches cancelling off and on. STOP (or Esc, or closing the window) 
 draws what each speaker is playing and the hum at the phone, now and over the last minute. It runs `first_run.py
 --no-camera --max-tones 1 --listen --listen-rounds 0`, with your options on top. `--ears` (or `--positions 5`)
 turns the camera on and shows the ears it tracks. **Live mode** runs `live_cancel.py` instead (cancelling at the
-phone, no calibration), with the same speaker and phone graphs. With recordings in `runs/hums/`, a menu under the
-buttons picks one to play on the JBL speaker as the noise (`--source-wav`); STOP stops it too.
+phone, no calibration), with the same speaker and phone graphs. It cancels whatever steady tones it hears; test noises are
+played from elsewhere.
 `--practice` tries the window without sound or phone.
 Without the cable, start `web_phone.py` ([below](#without-the-cable)) and tap **Start the microphone** first:
 the window then uses that phone and skips the USB setup.
