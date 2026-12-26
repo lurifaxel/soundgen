@@ -50,3 +50,9 @@ built: at most about 4 dB(A), which is hardly a clear difference.
 
 ## Next Step
 On the Macs: `buzz-150Hz` from the other one, `live_cancel.py --ears`, then `c`.
+
+## Added: no louder than silence
+The fridge came out louder because its tone swells and turns faster than `SteadyFollower` follows. It now judges,
+over its latest 10 readings, how much of the held tone would have been best, and plays that share (none under 0.4).
+Fridge: -1.9 to -0.3 dB(A); buzz, freezer, transformer and fans unchanged. The rest comes before there are readings
+to judge by and from the tries after a silence. Rehearsal passed (4 of 4). Not tried on the Macs.

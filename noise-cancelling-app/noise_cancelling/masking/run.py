@@ -5,7 +5,7 @@ heard, closes the microphone and fades the first one in. From then on only the k
 
     python -m noise_cancelling.masking.run          # or double-click Mask.command
 
-The Mac is set to its own speakers at volume 60, and back to the volume it had on the way out. The room
+The Mac is set to its own speakers at volume 40, and back to the volume it had on the way out. The room
 is not recorded to disk, only its level in each band.
 """
 
@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import signal
 import time
 from pathlib import Path
 
@@ -23,10 +24,10 @@ from noise_cancelling.masking.sounds import BANDS_HZ, RATE, make_sounds, pink_sh
 from noise_cancelling.play.keys import single_keys
 
 APP = Path(__file__).resolve().parents[2]
-VOLUME = 60
+VOLUME = 40
 LISTEN_SEC, SETTLE_SEC = 5.0, 0.5
 SILENCE_DB = -100  # a microphone this quiet is one the Mac has not allowed
-KEYS = "space: on/off    + / -: louder/softer    1: soft noise    2: rain    3: waves    q: quit"
+KEYS = "1 / 2 / 3: that sound on or off    space: all off (again: back)    + / -: louder/softer    q: quit"
 
 
 def heard_shape(recording: np.ndarray) -> np.ndarray:
@@ -39,8 +40,11 @@ def heard_shape(recording: np.ndarray) -> np.ndarray:
 
 
 def status(player: Player) -> str:
-    return (f"{'on ' if player.on else 'off'}  {player.names[player.chosen]:<10}  "
-            f"loudness {player.level_db - START_DB:+.0f} dB from the start")
+    """What is on now, and how loud."""
+    sounds = "   ".join(f"{i + 1} {name}: {'ON ' if i in player.playing else 'off'}"
+                        for i, name in enumerate(player.names))
+    silent = "" if player.playing else "   ALL OFF"
+    return f"{sounds}   loudness {player.level_db - START_DB:+.0f} dB{silent}"
 
 
 def play(player: Player, stream, read) -> list[tuple[float, str]]:
@@ -92,7 +96,10 @@ def main(argv: list[str] | None = None) -> int:
     shape = heard_shape(recording.astype(float))
     player = Player(make_sounds(shape))
     if not ensure_macos_output_volume(VOLUME).get("ok"):
-        print(f"Could not set the Mac's volume. Turn it to about {VOLUME} percent.")
+        print(f"Nothing played: could not set the Mac's volume to {VOLUME}.")
+        return 1
+    for gone in (signal.SIGHUP, signal.SIGTERM):  # a closed window still gets the old volume back
+        signal.signal(gone, signal.default_int_handler)
     stream = sd.OutputStream(device=speakers, channels=2, samplerate=RATE, dtype="float32", callback=player)
     try:
         with single_keys() as read:
