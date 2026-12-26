@@ -14,7 +14,7 @@ import argparse
 from pathlib import Path
 
 import numpy as np
-from scipy.signal import resample_poly
+from scipy.signal import resample_poly, sosfilt
 
 from noise_cancelling.play.players import ToneSet
 from noise_cancelling.simulate_live import CLOCK_PPM, MIC_NOISE, NOISE_RMS, PATH, PLAY_RATE, RATE, _decibels
@@ -33,7 +33,9 @@ class Desk:
 
     def __init__(self, noise: np.ndarray, rate: int, max_tones: int, seconds: float, loop_sec: float,
                  echoes: tuple[tuple[float, float], ...] = (), hiss: float = MIC_NOISE,
-                 jumps: tuple[tuple[float, float], ...] = ()) -> None:
+                 jumps: tuple[tuple[float, float], ...] = (), speaker: np.ndarray | None = None) -> None:
+        self.speaker = speaker  # a filter (at the phone's rate) on what the speakers put out
+        self.ringing = None if speaker is None else np.zeros((len(speaker), 2))
         self.jumps = list(jumps)  # (at this second, the loop grows by this many seconds): sound gone missing
         self.echoes = ((0.0, 1.0), *echoes)  # how much later, in seconds, and how strong each arrival is
         noise = resample_poly(noise - np.mean(noise), RATE, rate)
@@ -68,6 +70,8 @@ class Desk:
                 low = np.floor(at).astype(int)
                 part = at - low
                 sound += strength * np.where(low >= 0, (1 - part) * self.out[low] + part * self.out[low + 1], 0.0)
+            if self.speaker is not None:
+                sound, self.ringing = sosfilt(self.speaker, sound, zi=self.ringing)
             self.anti[self.mixed : ready] = PATH * sound
             self.mixed = ready
 

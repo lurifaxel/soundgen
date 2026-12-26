@@ -33,9 +33,14 @@ def output_device_names() -> list[str]:
     return [str(d.get("name") or "") for d in sd.query_devices() if _can_play(d)]
 
 
+# Short, for the fast live mode, but not the shortest: Python misses those deadlines, and each miss moves the
+# sound by some milliseconds.
+STREAMING_LATENCY_SEC = 0.04
+
+
 def open_output(device: int, sample_rate: int, callback) -> sd.OutputStream:
     return sd.OutputStream(device=device, channels=2, samplerate=sample_rate, dtype="float32", callback=callback,
-                           latency="low" if getattr(callback, "ramp", False) else None)
+                           latency=STREAMING_LATENCY_SEC if getattr(callback, "ramp", False) else None)
 
 
 def resolve_input_device(spec: int | str) -> int:

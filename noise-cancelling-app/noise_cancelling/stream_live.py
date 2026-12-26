@@ -24,8 +24,9 @@ from noise_cancelling.listen.tones import find_tones
 
 LIMIT = 0.12  # of full scale, all tones together: the same as live mode's, and what the window shows as full
 # Test tones sit a little to each side of a tone, where the noise itself is weak, so that they are not confused
-# with it. What the speakers do at the tone is taken to be halfway between.
-PROBE_OFF_HZ, PROBE_SEC, PROBE_LEAD_SEC = 5.0, 1.0, 0.3
+# with it. What the speakers do at the tone is read off a straight line through how they arrive.
+PROBE_OFFSETS_HZ, PROBE_SEC, PROBE_LEAD_SEC = (-8.0, -4.0, 4.0, 8.0), 1.5, 0.3
+PROBE_APART_HZ = 1.5  # a test tone closer than this to a hum or another test tone is not played
 HOP_SEC, WINDOW_SEC = 0.02, 0.25
 BURST_SEC, BURST_RMS = 0.3, 0.02
 SEARCH_SEC = 1.5  # within which the hiss must have arrived
@@ -36,7 +37,9 @@ PILOT_SEC, TRACK_EVERY_SEC = 1.0, 0.25
 SHIFT_SEC, FAR_SHIFT_SEC = 0.003, 0.012  # looked for near by; farther only when nothing near fits
 JUMP_SEC = 0.0004  # more than this at once is a gap in the sound, not the clocks drifting
 AGREE, FAR_AGREE = 0.85, 0.9  # of the timing tones' weight that must fit a shift before it is believed
-SIDES_DEG, SIDES_RATIO = 60.0, 2.5  # the two test tones beside a hum must arrive this alike
+# The test tones must lie near one line: phase and level changing evenly with pitch. Speakers near their low end
+# turn the phase fast, which is fine; scattered readings are not.
+OFF_LINE_DEG, OFF_LINE_DB, MOST_GROUP_SEC = 35.0, 4.0, 0.05
 TAP_HOPS, TAPS = 5, 5  # the predictor looks back half a second, in steps of 0.1 s
 FIT_SEC, REFIT_SEC = 15.0, 0.5
 STALL_SEC = 0.3  # no sound from the phone for this long: fall silent
@@ -74,9 +77,35 @@ def _phasors(turns: np.ndarray, part: np.ndarray) -> np.ndarray:
     return fit[: len(turns)] + 1j * fit[len(turns) :]
 
 
-def _alike(low: complex, high: complex) -> bool:
-    ratio = high / low
-    return bool(abs(np.degrees(np.angle(ratio))) < SIDES_DEG and 1 / SIDES_RATIO < abs(ratio) < SIDES_RATIO)
+def _probes(hz: list[float]) -> tuple[list[float], list[int]]:
+    """The test tones' pitches, and which hum each is for."""
+    probes: list[float] = []
+    owner: list[int] = []
+    for offset in sorted(PROBE_OFFSETS_HZ, key=abs):  # the near ones of every hum first
+        for i, f in enumerate(hz):
+            if all(abs(f + offset - other) >= PROBE_APART_HZ for other in hz + probes):
+                probes.append(f + offset)
+                owner.append(i)
+    return probes, owner
+
+
+def _path_at(offsets: np.ndarray, paths: np.ndarray, weights: np.ndarray) -> tuple[complex | None, str]:
+    """What the speakers do at the hum, from how the test tones beside it arrived, or None; and why."""
+    if not (np.any(offsets < 0) and np.any(offsets > 0)):
+        return None, "not on both sides, so it is left alone"
+    order = np.argsort(offsets)
+    offsets, paths, weights = offsets[order], paths[order], weights[order]
+    phase = np.unwrap(np.angle(paths))
+    level = np.log(np.abs(paths))
+    fits = [np.polyfit(offsets, values, 1, w=weights) for values in (phase, level)]
+    off_phase, off_level = (values - np.polyval(fit, offsets) for values, fit in zip((phase, level), fits, strict=True))
+    degrees = float(np.degrees(np.sqrt(np.mean(off_phase**2))))
+    decibels = float(20 / math.log(10) * np.sqrt(np.mean(off_level**2)))
+    group = -fits[0][0] / (2 * np.pi)  # how much later this pitch arrives than the hiss did
+    said = f"{1000 * group:.0f} ms late, {degrees:.0f} degrees and {decibels:.1f} dB off a line"
+    if degrees > OFF_LINE_DEG or decibels > OFF_LINE_DB or abs(group) > MOST_GROUP_SEC:
+        return None, said + ", too uneven, so it is left alone"
+    return complex(np.exp(fits[1][1] + 1j * fits[0][1])), said
 
 
 class Tone:
@@ -109,6 +138,7 @@ class StreamLive:
         self.first, self.sound = 0, np.zeros(0)  # the phone's sound: sample number of sound[0]
         self.pilot_from: tuple[np.ndarray, float] | None = None  # their phasors and the delay when learned
         self.lag_learned = 0.0
+        self.unsure = False  # the delay has just changed and is not yet known again
         self.jump: float | None = None  # a large shift seen once, waiting to be seen again
         self.track_due = math.inf
         self.probe_shapes: list[tuple[float, float, float]] = []  # pitch, phase and size of each test tone
@@ -219,11 +249,11 @@ class StreamLive:
 
     def _learn(self) -> None:
         self._silence_commands()
-        self.pilot_from = None
+        self.pilot_from, self.unsure, self.jump = None, False, None
         self.anti.pilots = [(f, PILOT) for f in PILOTS_HZ]
         self._wait_until(self.end + 1.8 * self.rate)  # the last command has died away, then a second of the room
         hz = [tone.hz for tone in self.tones]
-        probes = [f + side for f in hz for side in (-PROBE_OFF_HZ, PROBE_OFF_HZ)]
+        probes, owner = _probes(hz)
         room = self._fit(hz + probes, self.end, PROBE_SEC)
         for i, tone in enumerate(self.tones):
             tone.off_level, tone.quiet = abs(room[i]), np.zeros(0, dtype=complex)
@@ -242,20 +272,14 @@ class StreamLive:
         end = int(heard_from + PROBE_SEC * self.rate)
         self._wait_until(end)
         added = self._fit(hz + probes, end, PROBE_SEC)[len(hz) :]
+        lagged = np.exp(-2j * np.pi * np.array(probes) / self.rate * self._lag_of(end))
         for i, tone in enumerate(self.tones):
-            paths, clear = [], True
-            for k in (2 * i, 2 * i + 1):
-                command = commands[k]
-                lagged = np.exp(-2j * np.pi * probes[k] / self.rate * self._lag_of(end))
-                paths.append(added[k] / (command * lagged))
-                clear = clear and abs(added[k]) > 4 * abs(room[len(hz) + k])
-            low, high = paths
-            alike = clear and _alike(low, high)
-            tone.path = complex(sum(paths) / 2) if alike else None
-            if not clear:
-                self.tell(f"{tone.hz:.0f} Hz: the test tone was not heard, so it is left alone")
-            elif not alike:
-                self.tell(f"{tone.hz:.0f} Hz: the speakers sound too uneven around it, so it is left alone")
+            mine = [k for k, of in enumerate(owner) if of == i]
+            seen = [k for k in mine if abs(added[k]) > 4 * abs(room[len(hz) + k])]
+            offsets = np.array([probes[k] - tone.hz for k in seen])
+            tone.path, said = _path_at(offsets, np.array([added[k] / (commands[k] * lagged[k]) for k in seen]),
+                                       np.array([abs(added[k]) for k in seen]))
+            self.tell(f"{tone.hz:.0f} Hz: {len(seen)} of {len(mine)} test tones heard, {said}")
         self.done = self.end
         self.lag_learned, self.lag_at = self._lag_of(end), end
         self.lag = self.lag_learned
@@ -376,7 +400,7 @@ class StreamLive:
         commands = []
         for i, tone in enumerate(self.tones):
             command = 0j
-            if self.on and tone.path is not None and len(tone.quiet):
+            if self.on and not self.unsure and tone.path is not None and len(tone.quiet):
                 audible = now + self._lag_of(self.done) + hop / 2
                 ahead = max(1, round((audible - (self.done - WINDOW_SEC * self.rate / 2)) / hop))
                 guess = predict(tone.quiet, ahead, self.predictor)
@@ -413,11 +437,13 @@ class StreamLive:
             if fit[best] >= agree * np.abs(then).sum():
                 break
         else:
+            self.unsure = True  # a wrong delay makes the noise louder: silence does not
             return
         shift, lag = float(shifts[best]), self._lag_of(middle)
         if abs(shift) > JUMP_SEC:  # believed once two looks in a row agree on it
             seen, self.jump = self.jump, shift
             if seen is None or abs(shift - seen) > JUMP_SEC / 2:
+                self.unsure = True
                 return
             self.lag, self.jump = lag + shift * self.rate, None
         else:
@@ -426,7 +452,7 @@ class StreamLive:
             since = middle - self.lag_at
             if since > 0:
                 self.drift = float(np.clip(self.drift + 0.01 * shift * self.rate / since, -60e-6, 60e-6))
-        self.lag_at = middle
+        self.lag_at, self.unsure = middle, False
 
     def _learn_again_if_it_fails(self) -> None:
         for tone in self.tones:
