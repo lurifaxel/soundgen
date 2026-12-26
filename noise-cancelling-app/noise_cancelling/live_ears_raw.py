@@ -10,8 +10,7 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
-from pathlib import Path
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -28,6 +27,7 @@ MAC_SEC = 0.25  # of each reading of the noise at the Mac, late in the silent tu
 AT_EAR_SEC = 0.4  # the camera sees it there this long, then it records
 STREAM_LATE_SEC = 1.5  # beyond the length asked for, before the stream is given up
 TRIES = 3
+TONE_DB = 6.0  # a tone that does not get this much quieter at each ear is left out: its anti-tone would be heard
 # A reading of the turns counts when the next best one fits this much worse, and its first and last parts
 # (PART_SEC each) say the same of the speakers against the noise, to this share.
 CLEAR, AGREE, PART_SEC = 1.25, 0.25, 1.9
@@ -45,11 +45,8 @@ class Take:
     mac: np.ndarray  # silent readings of the MacBook microphone: readings by tones
 
 
-def recorder(rig, phone, args, seconds: float = RECORD_SEC, folder: Path | None = None) -> Callable[..., Take]:
-    """Record on the phone while the speakers take turns. `tones` is how many tones are played.
-
-    With `folder`, each take is kept in it, so that a poor fit can be replayed: see `load_take`.
-    """
+def recorder(rig, phone, args, seconds: float = RECORD_SEC) -> Callable[..., Take]:
+    """Record on the phone while the speakers take turns. `tones` is how many tones are played."""
 
     def take(tones: int, long: bool = False) -> Take:
         got: list = []
@@ -72,29 +69,9 @@ def recorder(rig, phone, args, seconds: float = RECORD_SEC, folder: Path | None 
         if isinstance(got[0], Exception):
             raise got[0]
         audio, rate = got[0]
-        taken = Take(np.asarray(audio), rate, np.array(switches), np.array(commands), np.array(mac))
-        if folder:
-            _keep(folder, taken, rig.frequencies)
-        return taken
+        return Take(np.asarray(audio), rate, np.array(switches), np.array(commands), np.array(mac))
 
     return take
-
-
-def _keep(folder: Path, take: Take, frequencies: list[float]) -> None:
-    """Uncompressed, which takes milliseconds. A full disk must not end the measurement."""
-    try:
-        folder.mkdir(parents=True, exist_ok=True)
-        np.savez(folder / f"take-{time.time_ns() // 1_000_000}.npz", frequencies=np.array(frequencies), **asdict(take))
-    except OSError as problem:
-        print("could not keep the phone's sound:", problem, flush=True)
-
-
-def load_take(path: Path) -> tuple[Take, list[float]]:
-    """A kept take and the tones it was for, to give to `ear_from`."""
-    with np.load(path) as kept:
-        values = {name: kept[name] for name in kept.files}
-    frequencies = values.pop("frequencies").tolist()
-    return Take(**{**values, "rate": int(values["rate"])}), frequencies
 
 
 def _record(phone, seconds: float):
@@ -162,68 +139,132 @@ def _doubt(take: Take, tone: int, times: np.ndarray, heard: np.ndarray, whole, l
     return ""
 
 
-def silent_level(session) -> tuple[float, float]:
-    """The speakers silent: the noise's size at the phone, at the loudest tone and at all of them together.
+def silent_level(session) -> np.ndarray:
+    """The speakers silent: each tone's size at the phone.
 
-    The first is what a reading of the turns must agree with, the second the "off" of the check.
+    The loudest one's is what a reading of the turns must agree with, and all of them are the "off" of the check.
     """
     session.rig.play(np.zeros((len(session.references), 2), dtype=complex))
     session.rig.phone_clock = ""
-    heard = session.rig.phone_tones()[0]
-    return float(abs(heard[0])), float(np.linalg.norm(heard))
+    return np.abs(session.rig.phone_tones()[0])
 
 
-def quieter_db(session, ears: list[EarResponse], off: float | None = None) -> float:
+def quieter_db(session, ears: list[EarResponse]) -> float:
+    """How much quieter all the tones together get, as `quieter_by_tone`."""
+    return quieter_by_tone(session, ears)[0]
+
+
+def quieter_by_tone(session, ears: list[EarResponse], off: np.ndarray | None = None) -> tuple[float, np.ndarray]:
     """Play the anti-tones this measurement asks for, at the ear the phone is still at, against silence.
 
-    `off` is the level there in silence, if it was just read.
+    All of them together, and each tone by itself. `off` is each tone's level there in silence, if it was just read.
     """
     rig, limit = session.rig, session.args.max_anti_amplitude
     silent = np.zeros((len(ears), 2), dtype=complex)
     rig.play(silent)
     if off is None:
         rig.sleep(FOLLOW_SEC)
-        off = silent_level(session)[1]
+        off = silent_level(session)
     noise = rig.mac_tones(MAC_SEC)[0]
     rig.phone_clock = ""
     caution = session.follower.caution
-    rig.play(np.array([aim([ear], abs(one), limit, caution) * one for ear, one in zip(ears, noise, strict=True)]))
-    on = np.linalg.norm(rig.phone_tones()[0])
+    commands = np.array([aim([ear], abs(one), limit, caution) * one for ear, one in zip(ears, noise, strict=True)])
+    commands[list(session.left_out)] = 0.0
+    rig.play(commands)
+    on = np.abs(rig.phone_tones()[0])
     rig.play(silent)
-    return float(20.0 * np.log10(max(off, 1e-12) / max(on, 1e-12)))
+    each = 20.0 * np.log10(np.maximum(off, 1e-12) / np.maximum(on, 1e-12))
+    together = 20.0 * np.log10(max(np.linalg.norm(off), 1e-12) / max(np.linalg.norm(on), 1e-12))
+    return float(together), each
 
 
 def quick_ears(session) -> list[MeasuredPosition]:
-    ears = [_one_ear(session, side, name) for side, name in enumerate(("LEFT", "RIGHT"))]
+    found = [_one_ear(session, side, name) for side, name in enumerate(("LEFT", "RIGHT"))]
+    _leave_out(session, [each for _, each in found])
     seen = session.head.offset() if session.head else None
-    pairs = [list(pair) for pair in zip(*ears, strict=True)]
+    pairs = [list(pair) for pair in zip(*(ears for ears, _ in found), strict=True)]
     return [MeasuredPosition(np.zeros(3) if seen is None else seen, pairs)]
 
 
-def _one_ear(session, side: int, name: str) -> list[EarResponse]:
-    """Measure until the anti-tone it asks for really is quieter there, keeping the best."""
+def _leave_out(session, gains: list[np.ndarray]) -> None:
+    """Leave out every tone that did not get clearly quieter at both ears, and say which."""
+    worst = np.min(gains, axis=0)
+    session.left_out = {i for i, db in enumerate(worst) if db < TONE_DB}
+    for i in sorted(session.left_out):
+        each = " and ".join(f"{one[i]:.0f}" for one in gains)
+        session.say(f"{session.rig.frequencies[i]:.0f} Hz is left out: its anti-tone did not make it clearly "
+                    f"quieter at both ears ({each} dB, left and right)")
+    session.note("tones", frequencies_hz=list(session.rig.frequencies), quieter_db=[list(one) for one in gains],
+                 left_out=sorted(session.left_out))
+    if len(session.left_out) == len(worst):
+        raise SystemExit("the ears could not be measured well enough to be quieter there. Is the noise on, the "
+                         "phone at each ear and the room quiet?")
+
+
+def leave_out(session, followers: list) -> None:
+    """Nothing is played on the tones that were left out."""
+    for i in session.left_out:
+        followers[i].aim = np.zeros(2, dtype=complex)
+        followers[i].mute()
+
+
+def _keep(session, take: Take, name: str) -> None:
+    """Save what the phone recorded, so that a poor measurement can be worked on again."""
+    if session.takes:
+        np.savez_compressed(session.takes / f"take-{name}-{time.time_ns()}.npz", audio=take.audio, rate=take.rate,
+                            switches=take.switches, commands=take.commands, mac=take.mac,
+                            frequencies=np.array(session.rig.frequencies))
+
+
+def _try_at_ear(session, name: str, long: bool) -> tuple[list[EarResponse], np.ndarray, float | None, str]:
+    """One recording, solved and tried: the ear's responses, what each tone gained, what the kept ones gained
+    together, and why the recording is not to be trusted, or ""."""
+    take = session.take_raw(len(session.references), long)
+    _keep(session, take, name)
+    off = silent_level(session)  # after the turns: this is the check's "off" too
+    found = ear_from(take, session.rig.frequencies, float(off[0]))
+    ears, doubt = found or ([], "it could not be solved")
+    together, each = quieter_by_tone(session, ears, off) if ears else (None, np.zeros(0))
+    kept = each >= TONE_DB
+    if np.any(kept):  # the others are left out, so they do not count for or against
+        on = off[kept] * 10.0 ** (-each[kept] / 20.0)
+        together = float(20.0 * np.log10(np.linalg.norm(off[kept]) / max(np.linalg.norm(on), 1e-12)))
+    session.note("raw hold", side=name, doubt=doubt, quieter_db=together,
+                 misfit=max((ear.misfit for ear in ears), default=None))
+    return ears, each, together, doubt
+
+
+def _one_ear(session, side: int, name: str) -> tuple[list[EarResponse], np.ndarray]:
+    """Measure until each anti-tone it asks for really is quieter there, keeping the best."""
     wait_for(session, f"Hold the phone at your {name} ear until you hear got it.", f"Phone at your {name.lower()} ear.",
              seen_at_ear(session.head, side), AT_EAR_SEC, "asked: ")
-    best, best_db = [], -np.inf
+    best, best_each, best_score = [], np.zeros(0), (0, -np.inf)  # tones that are quieter, and by how much together
     for attempt in range(TRIES):
-        take = session.take_raw(len(session.references), attempt > 0)
-        level, off = silent_level(session)  # after the turns: this is the check's "off" too
-        found = ear_from(take, session.rig.frequencies, level)
-        ears, doubt = found or ([], "it could not be solved")
-        db = quieter_db(session, ears, off) if ears else None
-        session.note("raw hold", side=name.lower(), doubt=doubt, quieter_db=db, level=level,
-                     misfit=max((ear.misfit for ear in ears), default=None))
-        if db is not None and db > best_db:
-            best, best_db = ears, db
-        if best_db >= CLEARLY_DB and not doubt:  # doubted, it is heard longer even so, and the best is kept
+        ears, each, db, doubt = _try_at_ear(session, name.lower(), attempt > 0)
+        if db is not None and (score := (int(np.sum(each >= TONE_DB)), db)) > best_score:
+            best, best_each, best_score = ears, each, score
+        clear = best_score[0] == len(best_each) > 0
+        # Doubted, or with a tone not clear yet, it is heard longer once, and the best is kept.
+        if best_score[1] >= CLEARLY_DB and not doubt and (attempt or clear):
             break
-        why = doubt or f"only {db:.0f} dB quieter there"
         if attempt < TRIES - 1:
-            session.say(f"your {name.lower()} ear again ({why}). Hold still.")
+            session.say(f"your {name.lower()} ear again ({doubt or _short_of(db)}). Hold still.")
             session.voice("Once more. Hold still.")
-    if best_db < USABLE_DB:
+    if best_score[1] < USABLE_DB:
         raise SystemExit(f"the {name.lower()} ear could not be measured well enough to be quieter there. Is the noise "
                          "on, the phone still at the ear and the room quiet?")
-    session.say(f"{name.lower()} ear measured: {best_db:.0f} dB quieter there with the phone held")
+    session.say(f"{name.lower()} ear measured: {best_score[1]:.0f} dB quieter there with the phone held")
+    _warn_of_misfit(session, name.lower(), best)
     session.voice("Got it.")
-    return best
+    return best, best_each
+
+
+def _short_of(db: float) -> str:
+    return "one tone is not clearly quieter yet" if db >= CLEARLY_DB else f"only {db:.0f} dB quieter there"
+
+
+def _warn_of_misfit(session, name: str, ears: list[EarResponse]) -> None:
+    for frequency, ear in zip(session.rig.frequencies, ears, strict=True):
+        if ear.misfit > MAX_MISFIT:
+            session.say(f"warning: the {name} ear's reading at {frequency:.0f} Hz fits poorly ({ear.misfit:.0%} "
+                        "unexplained), so it may not hold. Type c to check what you get.")

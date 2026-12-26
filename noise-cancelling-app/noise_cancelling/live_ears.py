@@ -54,7 +54,7 @@ from noise_cancelling.live_ears_aim import Pointer
 from noise_cancelling.live_ears_hands import AWAY_SEC, put_down, wait_for
 from noise_cancelling.live_ears_holds import Remeasure, hold_ears
 from noise_cancelling.live_ears_measure import check, keep_noise_level, realign
-from noise_cancelling.live_ears_raw import quick_ears
+from noise_cancelling.live_ears_raw import leave_out, quick_ears
 from noise_cancelling.live_ears_saved import save, speaker_test, speakers_then_saved
 from noise_cancelling.live_ears_sweep import sweep_ears
 from noise_cancelling.play.keys import TOGGLE
@@ -117,6 +117,7 @@ class LiveEars:
         if sweep and head is None:
             tell("--sweep needs the camera, so the ears are measured without it")
         self.sweep_asked = self.sweep  # what m goes back to after w
+        self.left_out, self.takes = set(), None  # tones not played, and where the phone's sound is kept
 
     def run(self) -> None:
         mode = self.start
@@ -260,6 +261,7 @@ class LiveEars:
             seat = ears_at(self.positions, np.zeros(3)) if len(self.positions) > 1 else self.positions[0].tones
             followers = start_following(self.args, rig, self.references, self.chosen(seat), self.follower)
             keep_noise_level(self, rig, followers, fresh)
+            leave_out(self, followers)
             if fresh:
                 back_off_if_distorting(rig, followers)
             return self._follow(rig, followers)
@@ -347,7 +349,7 @@ class LiveEars:
 
     def calibrate(self) -> None:
         """Measure the speakers, then both ears at each head position."""
-        self.rig.phone_clock = ""
+        self.rig.phone_clock, self.left_out = "", set()
         getattr(self.rig, "watch", lambda: None)()
         frequencies = self._find_tones()
         self.say("the MacBook hears " + ", ".join(f"{f:.1f} Hz" for f in frequencies))

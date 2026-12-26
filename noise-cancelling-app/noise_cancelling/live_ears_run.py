@@ -36,7 +36,7 @@ from noise_cancelling.solve.steady_follow import LiveFollower
 
 CAMERA_EVERY_SEC = 1 / 12  # faces looked for this often at most
 SWITCH_SEC = 0.0005  # how long one thread may keep another waiting: the sound must not wait 5 ms at each turn
-FAINTEST_TONE_DB = 20.0
+FAINTEST_TONE_DB = 35.0  # at the Mac: 450 Hz at 20 dB under was heard at the ear. The check there decides
 VOLUME_EVERY_SEC = 10.0  # asking for the Mac's volume starts a program
 EARS_VOLUME = 70  # of the Mac, at the ears: at 40 the speakers were often at their limit
 
@@ -109,17 +109,17 @@ def run(args: Namespace) -> None:
             typing = {"read": nobody.read, "tell": nobody.tell, "check_sides": ("left",)}  # there is one spot
         rig = Rig(mac, phone)
         rig.volume_check_sec = VOLUME_EVERY_SEC
-        rig.tone_floor_db = FAINTEST_TONE_DB  # a very faint second tone spoils the readings of the first
-        take = None if args.holds else recorder(rig, phone, settings, args.pause, log.folder / "takes")
+        rig.tone_floor_db = FAINTEST_TONE_DB
         with single_keys() as read:
             session = LiveEars(RecordingRig(rig, log), phone, mac.player, args=settings,
                                positions=1 if args.unattended else args.positions, head=head,
                                max_tones=args.max_tones, sweep=args.sweep, voice=show_large,
-                               take_raw=take,
+                               take_raw=None if args.holds else recorder(rig, phone, settings, args.pause),
                                start="phone" if args.unattended else "ears",
                                **{"read": read, **typing},
                                store=None if args.unattended else APP_ROOT / "runs" / "ears_saved.json",
                                **({"follower": LiveFollower} if args.adaptive else {}))
+            session.takes = log.folder
             session.run()
     except KeyboardInterrupt:
         pass

@@ -132,7 +132,8 @@ def run(args: argparse.Namespace, read: Callable[[], str | None]) -> None:
         camera = None if args.no_camera else Camera(log)
         listen = not store.is_file()  # with ears saved, ear mode finds the tone itself
         while not listen or wait_for_hum(mac, read):
-            session = _session(args, mac, camera, store, read, began, log.folder / "takes")
+            session = _session(args, mac, camera, store, read, began)
+            session.takes = log.folder
             session.run()
             if session.why != NO_HUM:
                 break
@@ -148,8 +149,7 @@ def run(args: argparse.Namespace, read: Callable[[], str | None]) -> None:
         _finish(args, log, session, stream, camera and camera())
 
 
-def _session(args, mac: MacAudio, camera: Camera | None, store: Path, read, began: float,
-             takes: Path) -> QuietSession:
+def _session(args, mac: MacAudio, camera: Camera | None, store: Path, read, began: float) -> QuietSession:
     settings = ear_session.parse_args([])
     settings.speakers, settings.microphone = args.speakers, args.microphone
     phone = Phone(args.server_url, args.server_root, STEADY_MIC)
@@ -159,9 +159,8 @@ def _session(args, mac: MacAudio, camera: Camera | None, store: Path, read, bega
     rig.volume_check_sec = live_ears_run.VOLUME_EVERY_SEC
     rig.tone_floor_db = live_ears_run.FAINTEST_TONE_DB
     rig.listen_ahead = True  # the sound has been on since before the camera started
-    take = recorder(rig, phone, settings, folder=takes)
     return QuietSession(rig, phone, mac.player, args=settings, positions=1, camera=camera, max_tones=MAX_TONES,
-                        take_raw=take, store=store, read=read, began=began, show=show,
+                        take_raw=recorder(rig, phone, settings), store=store, read=read, began=began, show=show,
                         phone_ready=lambda: phone_ready(args.server_url), address=address)
 
 
