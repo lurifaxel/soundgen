@@ -13,6 +13,12 @@ it has heard, or else from a fit at such a move.
 A noise that swells and turns faster than that can be followed would be made louder by its anti-tone. So each
 reading says how well the held tone fits the noise, and where the fit is poor it plays less, down to nothing.
 
+The MacBook does not hear its speakers quite alike at every loudness, and it hears them far louder than a faint
+tone's noise: a path a fifth off made such a noise read as 1.8 times too loud, so its anti-tone cut out, tried
+again and cut out (axel's buzz, 2026-12-26). So each try after a silence says how the speakers are heard now,
+and a level counts as changed only beyond what a path still a little off would explain. `why` says what
+silenced a tone.
+
 The level cannot grow, so it cannot run away. A noise that stays much louder or quieter for a few seconds is
 listened to in silence again, which sets the level anew.
 
@@ -55,6 +61,9 @@ LIVE_DRIFT_CHANGE = 0.5
 FIT_READINGS = 10  # how well the held tone fits the noise is judged over this many,
 FULL_FIT = 0.85  # and from this fit up it is played in full: a misread phase alone takes a steady tone to 0.9
 LEAST_FIT = 0.4  # below this it is not played
+HEARD_TRUST = 0.4  # how far from the speaker test a try may say the speakers are heard, and be believed
+TRIES_KEPT = 5  # whose middle is taken
+PATH_DOUBT = 0.1  # of what the speakers add, that a reading of the noise may be off by while they play
 
 
 class LiveFollower(EarFollower):
@@ -78,6 +87,8 @@ class SteadyFollower(LiveFollower):
         self._levels: deque[float] = deque(maxlen=AWAY_READINGS)  # of the noise, as a share of that in silence
         # Of the held tone, the share that would have left least of each latest reading of the noise.
         self._fits: deque[float] = deque(maxlen=FIT_READINGS)
+        self._heard_as: deque[complex] = deque(maxlen=TRIES_KEPT)  # of the speaker test's paths, as tries said
+        self.why = ""  # what silenced it last, or "" while it plays
 
     def _trim_drift(self, time_sec: float, turned_back: complex) -> None:
         """Nothing: the pitch follows from the silences and `_move` alone."""
@@ -126,13 +137,28 @@ class SteadyFollower(LiveFollower):
         lowest, highest = (self.reference.drift + sign * self.max_drift_change for sign in (-1.0, 1.0))
         return float(np.clip(drift, lowest, highest))
 
+    def _learn_how_heard(self) -> None:
+        """What the try added, against what the speaker test says it would: the paths are turned by that."""
+        before, now = (reading.turned_back(self.drift) for reading in list(self._readings)[-2:])
+        expected = now.played @ self.reference.paths
+        if abs(expected) > 0.0 and abs((ratio := (now.heard - before.heard) / expected) - 1.0) <= HEARD_TRUST:
+            self._heard_as.append(complex(ratio))
+        if self._heard_as:
+            middle = complex(np.median(np.real(self._heard_as)), np.median(np.imag(self._heard_as)))
+            self.paths.calibrated = self.reference.paths * middle
+            self.paths.now = self.paths.calibrated.copy()
+
     def _heard_at_part_strength(self) -> None:
+        self._learn_how_heard()
         super()._heard_at_part_strength()
-        if self.state == FOLLOWING:
+        if self.state != FOLLOWING:
+            self.why = "the speakers were not heard as at the speaker test"
+        else:
             self._play_at(self._readings[-1].time, self._held(self._readings[-1].time))
 
     def _play_at(self, time_sec: float, phase: float) -> None:
         level = float(np.median(self._loudness)) if self._loudness else self.heard_level
+        self.why = "" if self._worth() else "the tone does not fit the noise"
         turned_back = level * cmath.exp(1j * (phase - self.drift * time_sec))
         self.previous = (time_sec, turned_back)
         self._play(self.aim * turned_back, self._worth())
@@ -152,9 +178,12 @@ class SteadyFollower(LiveFollower):
         self._levels.append(abs(noise) / self.heard_level)
         lately = list(self._levels)[-GONE_READINGS:]
         if len(lately) == GONE_READINGS and max(lately) * self.heard_level <= self.gone_share * self.level:
+            self.why = "the noise has gone"
             self._fall_silent()
             return
-        if len(self._levels) == AWAY_READINGS and not LOW < float(np.median(self._levels)) < HIGH:
+        doubt = PATH_DOUBT * abs(latest.played @ self.paths.now) / self.heard_level
+        if len(self._levels) == AWAY_READINGS and not LOW - doubt < float(np.median(self._levels)) < HIGH + doubt:
+            self.why = f"the noise reads {float(np.median(self._levels)):.1f} times as loud as in silence"
             self._fall_silent()
             return
         self._note_fit(latest.time, noise)  # against what was playing, so before the held phase moves

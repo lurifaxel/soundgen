@@ -50,7 +50,7 @@ class Faded:
     def play(self, commands: np.ndarray, drifts: np.ndarray | None = None) -> None:
         commands = np.asarray(commands, dtype=complex)
         before = np.zeros_like(commands) if self.last is None else self.last
-        if before.any() != commands.any():
+        if np.any(before.any(axis=-1) != commands.any(axis=-1)):  # any one tone: each cuts in and out by itself
             turning = drifts if commands.any() else self.drifts
             for step in range(1, FADE_STEPS):
                 self.rig.play(before + (commands - before) * step / FADE_STEPS, turning)
