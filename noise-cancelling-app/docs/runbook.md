@@ -279,3 +279,23 @@ in [ADR 0007](adrs/0007-aim-with-the-mac-microphone.md#when-the-speakers-come-to
 
 For the first test on real hardware use the [guided, recorded run](first-test.md) instead: the same
 steps, checked one by one, with everything saved.
+
+## Fast live mode (branch `claude/fast-loop`, not for merging)
+
+The phone streams its sound and the anti-noise is worked out all the time (`noise_cancelling/stream_live.py`).
+It lives in its own checkout, so the main one is untouched:
+
+    cd ~/Dev/soundgen && git fetch origin claude/fast-loop
+    git worktree add -b claude/fast-loop ../soundgen-fast origin/claude/fast-loop
+    ln -s ~/Dev/soundgen/noise-cancelling-app/.venv ~/Dev/soundgen-fast/noise-cancelling-app/.venv
+    cd ../soundgen-fast/noise-cancelling-app
+    ./.venv/bin/python scripts/web_phone.py       # scan the code again: this checkout has its own
+    ./.venv/bin/python scripts/live_cancel.py     # second terminal; the window works too
+
+`git pull` in that folder gets later versions. To compare with main, with the noise from another computer
+(`python3 scripts/noise_player.py --remote` there) and the phone by your ear:
+
+    ./.venv/bin/python scripts/benchmark_live.py --player http://other-mac.local:8766 --main ~/Dev/soundgen
+
+It takes about 20 minutes and prints both versions' dB quieter for each noise.
+

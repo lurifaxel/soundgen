@@ -278,8 +278,7 @@ class StreamLive:
         start, self.sync_from = self.sync_from, None
         if self.anti.burst_at is None:
             return False
-        ratio = int(round(self.anti.sample_rate / self.rate))
-        wanted = signal.resample_poly(self._burst(), 1, ratio)
+        wanted = signal.resample_poly(self._burst(), int(self.rate), int(self.anti.sample_rate))
         heard = self.sound[start - self.first : start - self.first + int(SEARCH_SEC * self.rate)]
         band = signal.butter(4, (200, 1500), "bandpass", fs=self.rate, output="sos")
         heard, wanted = signal.sosfiltfilt(band, heard), signal.sosfiltfilt(band, wanted)
