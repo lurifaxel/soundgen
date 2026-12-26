@@ -333,7 +333,10 @@ class LiveEars:
         """The first speaker test, again after anything that spoiled it. `quiet` is enough to check what is saved."""
         while True:
             try:
-                return tune_in(self.rig, learn_speakers(*speaker_test(self, quiet)))
+                references = tune_in(self.rig, learn_speakers(*speaker_test(self, quiet)))
+                if getattr(self.rig, "slips", 0):
+                    self.note("stall in speaker test")  # to tell where stalls come from
+                return references
             except Spoiled as problem:
                 self._count_stall(str(problem))
                 self.rig.watch()
