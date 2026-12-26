@@ -32,3 +32,9 @@ The same command again.
   limit, the likely reason for the low figures. A guess, not proven: the sound callback waited for Python.
 - Changed: the aim is worked out only when it can change, threads take turns every 0.5 ms, unattended aims as
   one ear, no sound is recorded, no web page without a camera, the volume is asked every 10 s.
+
+## Third round, 16:36 UTC (`runs/live-ears/20261226-163612-307885`, commit `269cfa2`, after PR 181)
+- No stalls in the whole run, although a VS Code helper was using 78% of a processor just before it.
+- All checks at the phone's one spot, aimed as one ear. About 10 s after reaching the ears: 17.6 and 17.7 dB.
+  After 180 s with only the Mac's microphone following: 15.6 dB, and 40.1 dB a few seconds later.
+- Two checks of one spot 25 dB apart: a single check says little. The hold test had 25 dB at 3 min.
