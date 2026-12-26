@@ -58,15 +58,26 @@ def test_it_fades_in_gets_no_louder_by_itself_and_stops_quietly():
     assert player.silent
 
 
-def test_keys_switch_sounds_and_off_is_silent():
+def test_each_digit_turns_its_own_sound_on_and_off():
     player = Player(make_sounds(room_shape(fan())))
-    block(player, 6.0)
+    alone = block(player, 8.0)[-RATE:]
     assert player.key("3") and not player.key("9") and not player.key("x")
-    block(player, 1.5)
-    assert list(player.mix) == [0, 0, 1]
+    block(player, 2.0)
+    assert list(player.mix) == [0.5, 0, 0.5]
+    assert block(player, 4.0).std() < 1.4 * alone.std()  # two are no louder than one
+    player.key("1")
+    player.key("3")
+    block(player, 1.0)
+    assert np.abs(block(player, 0.1)).max() == 0
+    player.key("2")
+    block(player, 1.0)
+    assert list(player.mix) == [0, 1, 0]
+    assert block(player, 0.5).std() > 0
     player.key("t")
     block(player, 1.0)
     assert np.abs(block(player, 0.1)).max() == 0
+    player.key("t")
+    assert player.playing == {1}
 
 
 def test_a_rumbling_room_does_not_clip_at_the_loudest():
@@ -88,6 +99,6 @@ def test_the_keys_are_logged_until_quit(tmp_path, monkeypatch):
 
     monkeypatch.setattr(run.time, "sleep", sleep)
     log = run.play(player, contextlib.nullcontext(), lambda: next(keys, None))
-    assert [what.split()[1] for _, what in log[1:-1]] == ["rain", "rain"]
+    assert ["2 rain: ON" in what for _, what in log[1:-1]] == [True, True]
     assert log[-1][1] == "quit"
     assert run.save(room_shape(fan()), log, tmp_path).exists()

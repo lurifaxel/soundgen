@@ -36,9 +36,11 @@ measured, `--no-camera` replaces the camera with a button. What each start asked
 ## Masking a fan's rush
 
 Double-click `Mask.command`, or run `./.venv/bin/python scripts/mask.py`. No phone. It listens for 5 seconds,
-then fades in a soft sound shaped to the room's noise. It covers the noise up and cancels nothing. Space turns
-it off and on, `+` and `-` change the loudness, `1` to `3` pick soft noise, rain or waves, `q` quits. It sets
-the Mac to volume 60 and puts it back afterwards.
+then fades in a soft sound shaped to the room's noise. It covers the noise up and cancels nothing. `1`, `2` and
+`3` turn soft noise, rain and waves on and off (several on are no louder than one), space turns everything off
+and back, `+` and `-` change the loudness, `q` quits. It sets the Mac to volume 40 and puts it back afterwards.
+For a fan to try it on, play `bathroom-fan` or `bathroom-vent` from another computer
+([below](#play-the-noise-from-another-computer)).
 
 ## One command for a run at the ears
 
