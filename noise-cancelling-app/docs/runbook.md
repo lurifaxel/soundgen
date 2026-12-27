@@ -48,6 +48,8 @@ fade in at half strength. A hum that wavers too much to measure is tried again l
 
 - `y`: it got quieter. The playing anti-tone goes to full strength over about 4 s.
 - `n`: it got worse. `o`: off and on. `q`: stop.
+- If a hum seems to grow, everything is silenced and listened to. It fades back in; a tone that grows twice is
+  left alone, and after four such times the app stops.
 - After a stall or a volume change it is silent for a moment and fades back in; no new test.
 - With the camera (on by default) it is quiet after 10 s with nobody in view, once someone has been seen.
   `--no-camera` leaves the camera off.
