@@ -380,3 +380,20 @@ def test_tones_are_weighed_as_ears_hear_them() -> None:
     weighed, share_left = heard_tones(tones, 260.0)
     assert [one["frequency_hz"] for one in weighed] == [210.0, 105.0, 315.0] and share_left > 0.5
     assert a_weighting_db(1000.0) == pytest.approx(0.0, abs=0.1) and a_weighting_db(100.0) == pytest.approx(-19.1, abs=0.2)
+
+
+@pytest.mark.parametrize("loudest_hz, tested_again", [(150.0, False), (210.0, True)])
+def test_a_speaker_test_at_another_tone_than_the_loudest_is_not_reused(monkeypatch, loudest_hz, tested_again) -> None:
+    class Rig:
+        frequencies = [150.0]
+
+        def find_tones(self, listen_sec: float, max_tones: int) -> list[float]:
+            self.frequencies = [loudest_hz]
+            return self.frequencies
+
+    reused = []
+    monkeypatch.setattr(ByEar, "_test_speakers", lambda self: reused.append(self.references) or ([], []))
+    session = QuietByEar(Rig(), ear_session.parse_args([]), read=lambda: None, show=lambda screen: None,
+                         references=["measured"])
+    session._test_speakers()
+    assert reused == [None if tested_again else ["measured"]]

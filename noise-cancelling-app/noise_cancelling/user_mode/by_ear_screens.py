@@ -40,6 +40,7 @@ SOUND_M_PER_SEC = 343.0
 SILENT_READINGS, SILENT_APART_SEC, SILENT_WINDOW_SEC = 20, 0.5, 0.3
 PITCH_DOUBT_HZ, LISTEN_MORE = 0.0005, 2  # a pitch less sure than this is listened to again, at most so often
 SLEW = math.radians(8.0)  # per second, of a correction while the person listens
+SAME_TONE_HZ = 1.0
 CHECK_READINGS = 6  # between two sliders, to see that the hum is still where it is taken to be
 FOLLOWED_SEC = 1.0  # how often the followed phase is logged
 TOO_LOUD = "This hum may be too loud for the speakers to match. Turn the noise down if you can."
@@ -89,6 +90,20 @@ class QuietByEar(ByEar):
 
     def _screen(self, name: str, title: str, text: str, buttons: list, **more: object) -> None:
         self.show({"screen": name, "title": title, "text": text, "buttons": list(buttons), **more})
+
+    def _test_speakers(self) -> tuple[list, list]:
+        """A speaker test just made serves only if it was at the tone that is loudest to ears."""
+        if self.references:
+            tested = list(self.rig.frequencies)
+            try:
+                chosen = self.rig.find_tones(self.args.listen_sec, self.max_tones)
+            except SystemExit:  # nothing steady just now: go by the test
+                chosen = tested
+            if abs(chosen[0] - tested[0]) < SAME_TONE_HZ:
+                self.rig.frequencies = tested
+            else:
+                self.references = None
+        return super()._test_speakers()
 
     def _put_question(self) -> None:
         title, text, buttons = SCREENS["ask"]
