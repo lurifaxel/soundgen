@@ -40,7 +40,8 @@ from noise_cancelling.testbed.mac_audio import (
     lower_output_volume,
     route_macos_output,
 )
-from noise_cancelling.user_mode.bed import SIDE_NAMES, BedSession
+from noise_cancelling.user_mode.bed import OTHER_SIDE, SIDE_NAMES, BedSession
+from noise_cancelling.user_mode.by_ear_screens import QuietByEar
 from noise_cancelling.user_mode.phone_page import address, phone_ready, wait_for_server
 from noise_cancelling.user_mode.session import NO_HUM, SCREENS, QuietSession
 
@@ -70,6 +71,8 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--first-time", action="store_true", help="forget what was measured before")
     parser.add_argument("--no-camera", action="store_true", help="press a button instead of being seen")
     parser.add_argument("--bed", action="store_true", help="quiet at the upper ear of someone lying down")
+    parser.add_argument("--try-again", action="store_true",
+                        help="with --bed: after the safety stop, wait and start again instead of ending")
     return parser.parse_args(argv)
 
 
@@ -126,12 +129,48 @@ class Camera:
         return self.head
 
 
-def saved_ears(args: argparse.Namespace, side: str) -> Path:
-    """Where the measurement is kept: one ear in bed is kept apart from the day's two. `--first-time` forgets."""
-    store = APP_ROOT / "runs" / "user" / (f"bed-{SIDE_NAMES[side]}.json" if side else "ears.json")
-    if args.first_time:
-        store.unlink(missing_ok=True)
-    return store
+def saved_ears(side: str) -> Path:
+    """Where the measurement is kept: one ear in bed is kept apart from the day's two."""
+    return APP_ROOT / "runs" / "user" / (f"bed-{SIDE_NAMES[side]}.json" if side else "ears.json")
+
+
+def forget(side: str) -> None:
+    """For `--first-time`: in bed, both sides."""
+    for one in (OTHER_SIDE if side else [""]):
+        saved_ears(one).unlink(missing_ok=True)
+
+
+def by_ear_store() -> Path:
+    """Where what was found with no phone is kept."""
+    return APP_ROOT / "runs" / "user" / "by_ear.json"
+
+
+def _without_phone(session: QuietSession, read) -> None:
+    """Go on by ear, where that is what was chosen."""
+    if session.by_ear:
+        session.without_phone = QuietByEar(session.rig, session.args, read=read, show=show, store=by_ear_store())
+        session.without_phone.run()
+
+
+def _why_it_stopped(session: QuietSession) -> str:
+    """In plain words, or "" where the user turned it off."""
+    return (session.without_phone and session.without_phone.why) or session.why
+
+
+def quiet(args, log: SessionLog, mac: MacAudio, camera: Camera | None, store: Path, read, began: float,
+          side: str) -> QuietSession | None:
+    """Keep it quiet until told to stop, listening for a hum first where none has been measured."""
+    session = None
+    listen = not store.is_file()  # with ears saved, ear mode finds the tone itself
+    while not listen or wait_for_hum(mac, read):
+        session = _session(args, mac, camera, store, read, began, side)
+        session.takes = log.folder
+        session.run()
+        _without_phone(session, read)
+        if session.why != NO_HUM:
+            break
+        listen = True
+    return session
 
 
 def run(args: argparse.Namespace, read: Callable[[], str | None]) -> None:
@@ -145,21 +184,23 @@ def run(args: argparse.Namespace, read: Callable[[], str | None]) -> None:
         side = which_ear(read) if args.bed else ""
         if side == "q":
             return
-        store = saved_ears(args, side)
+        if args.first_time:
+            forget(side)
+            by_ear_store().unlink(missing_ok=True)
         stream = mac.open(resolve_input_device(args.microphone),
                           resolve_output_device(args.speakers, role="anti")[0])
         stream.start()
-        camera = None if args.no_camera else Camera(log)
-        listen = not store.is_file()  # with ears saved, ear mode finds the tone itself
-        while not listen or wait_for_hum(mac, read):
-            session = _session(args, mac, camera, store, read, began, side)
-            session.takes = log.folder
-            session.run()
-            if session.why != NO_HUM:
+        while True:
+            store = saved_ears(side)
+            # The camera only says where the phone is: after turning over, a side measured before needs neither.
+            if not args.no_camera and (camera is None or not store.is_file()):
+                camera = Camera(log)
+            session = quiet(args, log, mac, camera, store, read, began, side)
+            if not getattr(session, "turned_over", False):
                 break
-            listen = True
-        if session and session.why:
-            stopped(session.why)
+            side = OTHER_SIDE[side]
+        if why := session and _why_it_stopped(session):
+            stopped(why)
     except (RuntimeError, OSError, SystemExit) as problem:
         print("problem:", problem, flush=True)
         stopped(f"Something went wrong: {problem}")
@@ -180,10 +221,14 @@ def _session(args, mac: MacAudio, camera: Camera | None, store: Path, read, bega
     rig.volume_check_sec = live_ears_run.VOLUME_EVERY_SEC
     rig.tone_floor_db = live_ears_run.FAINTEST_TONE_DB
     rig.listen_ahead = True  # the sound has been on since before the camera started
-    kind = partial(BedSession, side=side) if side else QuietSession
+    kind = partial(BedSession, side=side, try_again=args.try_again) if side else QuietSession
     return kind(rig, phone, mac.player, args=settings, positions=1, camera=camera, max_tones=MAX_TONES,
                         take_raw=recorder(rig, phone, settings), store=store, read=read, began=began, show=show,
                         phone_ready=lambda: phone_ready(args.server_url), address=address)
+
+
+def _by_ear_history(session: QuietSession | None) -> dict:
+    return {"by_ear": session.without_phone.history} if session and session.without_phone else {}
 
 
 def _finish(args, log: SessionLog, session: QuietSession | None, stream, head) -> None:
@@ -191,7 +236,8 @@ def _finish(args, log: SessionLog, session: QuietSession | None, stream, head) -
     hassle = session.hassle() if session else {}
     log.write("report.json", {"started_utc": datetime.now(UTC).isoformat(), "volume": args.volume,
                               "camera": "off" if args.no_camera else "open" if head else "not opened, see events.jsonl",
-                              "hassle": hassle, "history": session.history if session else []})
+                              "hassle": hassle, "history": session.history if session else [],
+                              **_by_ear_history(session)})
     print("saved", log.folder / "report.json", flush=True)
     closers = [close for close in (stream.stop, stream.close)] if stream else []
     close_or_exit(*closers, *([head.close] if head else []), log.close)

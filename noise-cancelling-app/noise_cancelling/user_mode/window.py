@@ -96,6 +96,8 @@ class UserWindow(tk.Tk):
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.bind("<space>", lambda _: self.press("t") if self._offers("t") else None)
         self.night = NightScreen(self) if "--bed" in options else None
+        if self.night:  # one key each, to find in the dark
+            self.bind("<KeyPress-s>", lambda _: self.press("x") if self._offers("x") else None)
         self.server = server()
         self.start()
         self.lift()
@@ -151,11 +153,14 @@ class UserWindow(tk.Tk):
         return any(one == line for _, one in self.screen.get("buttons", []))
 
     def show(self, screen: dict) -> None:
+        same_buttons = screen["buttons"] == self.screen.get("buttons") and self.buttons.winfo_children()
         self.screen = screen
         self.heading.config(text=screen["title"], fg=GREEN if screen["screen"] == "quiet" else INK)
         self.words.config(text=screen["text"])
         self.ear.draw(screen["screen"])
         self._draw_code(screen.get("qr", ""))
+        if same_buttons:  # redrawn, a button being pressed would be lost
+            return
         for old in self.buttons.winfo_children():
             old.destroy()
         for i, (label, line) in enumerate(screen["buttons"]):

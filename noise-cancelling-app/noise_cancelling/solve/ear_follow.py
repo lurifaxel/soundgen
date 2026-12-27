@@ -85,14 +85,14 @@ class EarFollower:
         self.drift_gain = drift_gain
         self.drift = reference.drift
         self.level = 0.0  # of the noise when following began
-        self.held = np.zeros(2, dtype=complex)
+        self.held = np.zeros(len(reference.paths), dtype=complex)
         self.previous: tuple[float, complex] | None = None  # time and noise, turned back by the drift
         self.lost = ""  # why it fell silent for good
         self.muted = False  # left alone from here on, while other tones go on
         self.state = SILENT
         self.paths = SpeakerPaths(reference.paths)
         self.heard_level = 0.0  # of the noise, when last heard without the speakers' help
-        self._wanted = np.zeros(2, dtype=complex)  # `held` without the ripple
+        self._wanted = np.zeros_like(self.held)  # `held` without the ripple
         self._readings: deque[Reading] = deque(maxlen=4)
         self._turning: deque[float] = deque(maxlen=3)  # rad/s the noise turned within each window
         self._ripple = np.random.default_rng(1)
@@ -131,7 +131,7 @@ class EarFollower:
     def mute(self) -> None:
         """Play nothing on this tone from here on. Unlike `stop`, it says nothing is wrong with the desk."""
         self.muted = True
-        self._play(np.zeros(2, dtype=complex))
+        self._play(np.zeros_like(self.held))
 
     def update(self, time_sec: float, heard: complex, late: tuple[float, complex] | None = None) -> None:
         """`heard` is the tone over a window centred at `time_sec`, `late` the time and tone of its end.
@@ -306,7 +306,7 @@ class EarFollower:
     def _play(self, wanted: np.ndarray, share: float = 1.0) -> None:
         room = self.limit / (1.0 + RIPPLE)
         if self.muted:
-            wanted = np.zeros(2, dtype=complex)
+            wanted = np.zeros_like(self.held)
         self._wanted = wanted * np.minimum(1.0, room / np.maximum(np.abs(wanted), 1e-12))
         self.held = share * self._wanted
 
@@ -315,4 +315,4 @@ class EarFollower:
         self.state = SILENT
         self._wait = wait
         self._dying_away = self._dying_away or bool(self.held.any())
-        self._play(np.zeros(2, dtype=complex))
+        self._play(np.zeros_like(self.held))

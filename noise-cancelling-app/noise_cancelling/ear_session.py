@@ -24,8 +24,6 @@ from noise_cancelling.play.devices import resolve_input_device, resolve_output_d
 from noise_cancelling.play.mac_audio import SAMPLE_RATE, MacAudio
 from noise_cancelling.play.players import ToneSet
 from noise_cancelling.solve.ear_aim import (
-    REFERENCE_TURNS,
-    TURNS,
     EarResponse,
     Readings,
     Reference,
@@ -34,6 +32,9 @@ from noise_cancelling.solve.ear_aim import (
     level_spread,
     measure_ear,
     measure_reference,
+    only,
+    reference_turns,
+    turns,
 )
 from noise_cancelling.solve.ear_follow import RIPPLE, EarFollower
 from noise_cancelling.solve.spill import spill_shares
@@ -84,10 +85,16 @@ def cancel_at_ears(args, rig, report: dict, ask: Callable[[str], object] = input
     report["lost"] = followers[0].lost
 
 
-def learn_speakers(args, rig, tones: int, turns: tuple = REFERENCE_TURNS) -> list[Reference]:
+def speaker_count(rig) -> int:
+    """The MacBook's two, or three with `extra_speaker.py`."""
+    return getattr(rig, "speakers", 2)
+
+
+def learn_speakers(args, rig, tones: int, turns: tuple = ()) -> list[Reference]:
     """How the MacBook microphone hears each speaker, at each tone."""
+    silent = only(-1, speaker_count(rig))
     times, heard, commands = [], [], []
-    for turn in turns:
+    for turn in turns or reference_turns(speaker_count(rig)):
         command = _probe(args, turn, tones)
         rig.play(command)
         rig.sleep(REFERENCE_SETTLE_SEC + args.window_sec)
@@ -95,7 +102,7 @@ def learn_speakers(args, rig, tones: int, turns: tuple = REFERENCE_TURNS) -> lis
         times.append(at)
         heard.append(phasors)
         commands.append(command)
-    rig.play(_probe(args, (0, 0), tones))
+    rig.play(_probe(args, silent, tones))
     heard, commands = np.array(heard), np.array(commands)  # turn, tone (, speaker)
     return [measure_reference(Readings(np.array(times), heard[:, i], commands[:, i])) for i in range(tones)]
 
@@ -152,7 +159,7 @@ def learn_ear(args, rig, references: list[Reference], rates: list[float] | None 
     """
     tones = len(references)
     times, at_phone, at_mac, commands = [], [], [], []
-    for turn in TURNS:
+    for turn in turns(speaker_count(rig)):
         command = _probe(args, turn, tones)
         rig.play(command)
         rig.sleep(SETTLE_SEC)
@@ -161,7 +168,7 @@ def learn_ear(args, rig, references: list[Reference], rates: list[float] | None 
         at_phone.append(phasors)
         at_mac.append(rig.mac_tones(seconds)[0])  # the same moment, on the Mac
         commands.append(command)
-    rig.play(_probe(args, (0, 0), tones))
+    rig.play(_probe(args, only(-1, speaker_count(rig)), tones))
     at_phone, at_mac, commands = np.array(at_phone), np.array(at_mac), np.array(commands)
     heard = [Readings(np.array(times), at_phone[:, i], commands[:, i]) for i in range(tones)]
     clocks = rates or _clock_drifts(rig, heard, at_mac, references)
@@ -266,6 +273,9 @@ def follow(rig, followers: list[EarFollower], seconds: float,
     (see `solve/ear_positions.py`).
     """
     hush(rig, followers)
+    loop = getattr(followers[0], "loop", None)  # `solve/continuous_follow.py`, where it suits the desk
+    if loop and loop(rig, followers, seconds, reaim):
+        return
     planned = max(1, int(seconds / (FOLLOW_SETTLE_SEC + FOLLOW_WINDOW_SEC)))
     for reading in range(planned + MAX_CHECK_READINGS):
         if followers[0].lost or (reading >= planned and not any(f.checking for f in followers)):
@@ -323,8 +333,8 @@ def check_ear(rig, followers: list[EarFollower], side: str, ask: Callable[[str],
     return {"side": side, "reduction_db": reduction}
 
 
-def _probe(args, turn: tuple[int, int], tones: int) -> np.ndarray:
-    """Test tones for one window: a row per tone, left and right."""
+def _probe(args, turn: tuple, tones: int) -> np.ndarray:
+    """Test tones for one window: a row per tone, a column per speaker."""
     return min(args.probe_amplitude, args.max_anti_amplitude) * np.tile(np.array(turn, dtype=complex), (tones, 1))
 
 

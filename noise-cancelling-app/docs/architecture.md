@@ -55,17 +55,20 @@ Start at [`session.py`](../noise_cancelling/session.py): `cancel_noise` is the w
 | `ear_session.py`, `ear_rig.py`, `play/mac_audio.py` | The session that does that on hardware; `scripts/run_ears.py` starts it. |
 | `simulate_bands.py` | How much of a band of noise can be cancelled, by delay. |
 | `simulate_reference.py` | A fan's rush with a microphone next to the fan, by lead, delay and speakers. |
+| `simulate_airy.py` | The recorded hums' airy noise: ceilings by delay, and a filter learned with a microphone by the noise. |
 | `simulate_setups.py` | Steady tones with more speakers, or microphones by the ears. |
 | `simulate_night.py` | Bed mode through a made-up night: rustling, turning over, a fridge, a voice, a louder hum. |
 | `simulate_bed.py` | A Mac on a bedside table and a head on a pillow: shifting, rolling over, one more speaker, a volume limit. |
 | `simulate_next_try.py` | Which speaker setup to try next, with levels from real runs. |
 | `simulate_drift.py` | Microphones near the ears against speakers beside the head, when the Mac's microphone drifts. |
 | `simulate_devices.py` | What a Bluetooth speaker, a second MacBook or phones beside the head would add as speakers. |
+| `extra_speaker.py`, `live_ears_extra.py` | A third speaker on its own clock in ear mode (`--extra-speaker`): followed by two pilot tones, dropped if it stops fitting. |
 | `join_check.py` | Whether another device is loud enough and its clock steady enough to join as a speaker. Plays quiet tones, or listens to them. |
 | `simulate_home_hums.py` | How much quieter a home hum or a recording would sound with its tones taken down. |
 | `simulate_sweep.py` | Saving the speaker-to-ear paths at every pitch, and what that is worth. |
 | `simulate_reuse.py` | A saved calibration used again, with the Mac or noise moved. |
 | `by_ear.py`, `solve/by_ear_search.py` | Cancel at the ears with no phone: the listener says which setting is quieter; `scripts/by_ear.py`. |
+| `user_mode/by_ear_screens.py` | The same as two buttons in the user app, where it asks for the phone. |
 | `simulate_by_ear.py`, `replay_by_ear.py` | What a made-up listener finds that way, in made-up rooms and on ears measured in real runs. |
 | `simulate_calibration.py` | That calibration and what follows, in the made-up room. |
 | `first_run/` | The session above, guided and recorded, and its replay. See [first-test.md](first-test.md). |

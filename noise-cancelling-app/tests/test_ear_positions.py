@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 
+from noise_cancelling.live_ears_aim import Pointer
 from noise_cancelling.solve.ear_aim import EarResponse
 from noise_cancelling.solve.ear_positions import (
     UNSEEN_CORRECTIONS,
@@ -13,6 +16,7 @@ from noise_cancelling.solve.ear_positions import (
     aim_for,
     blend_weights,
     ears_at,
+    turn_down_high_tones,
 )
 
 CROSS = np.array([(0, 0, 0), (-0.08, 0, 0), (0.08, 0, 0), (0, -0.08, 0), (0, 0.08, 0)])
@@ -119,3 +123,27 @@ def test_a_hold_with_another_common_phase_blends_the_same() -> None:
               MeasuredPosition(np.array([0.1, 0.0, 0.0]), [[turned]])]
     halfway = ears_at(places, np.array([0.05, 0.0, 0.0]))[0][0]
     assert halfway.noise == pytest.approx(one.noise) and np.allclose(halfway.paths, one.paths)
+
+
+def test_high_tones_are_turned_down_as_the_head_leaves_and_come_back() -> None:
+    followers = [SimpleNamespace(aim=np.array([1.0 + 0j, 1.0])) for _ in range(2)]
+    assert turn_down_high_tones(followers, [300.0, 900.0], 0.02) == [1.0, 1.0]
+    assert turn_down_high_tones(followers, [300.0, 900.0], 0.2) == [1.0, 0.0]
+    assert not followers[1].aim.any() and followers[0].aim[0] == 1.0
+    turn_down_high_tones(followers, [300.0, 900.0], 0.02)  # back again: all of it, not a share of a share
+    assert followers[1].aim[0] == 1.0
+    followers[1].aim = np.array([2.0 + 0j, 0.0])  # aimed anew while turned down
+    share = turn_down_high_tones(followers, [300.0, 900.0], 0.08)[1]
+    assert 0.0 < share < 1.0 and followers[1].aim[0] == 2.0 * share
+
+
+def test_the_pointer_turns_high_tones_down_by_what_the_camera_sees() -> None:
+    seen, said = [np.zeros(3)], []
+    session = SimpleNamespace(head=SimpleNamespace(offset=lambda: seen[0]), aimed="b", say=said.append,
+                              positions=[MeasuredPosition(np.zeros(3), [])], rig=SimpleNamespace(frequencies=[800.0]))
+    point, followers = Pointer(session), [SimpleNamespace(aim=np.array([1.0 + 0j, 1.0]), level=1.0)]
+    for offset, expected in (((0.0, 0.02, 0.0), 1.0), ((0.15, 0.0, 0.0), 0.0), (None, 0.0), ((0.0, 0.0, 0.0), 1.0)):
+        seen[0] = None if offset is None else np.array(offset)
+        point(followers)
+        assert followers[0].aim[0] == expected
+    assert len([words for words in said if "turned down" in words]) == 1

@@ -4,7 +4,8 @@ The MacBook finds the hum, plays its short speaker test and then offers a new se
 Space switches between the best so far and the new one, as often as you like. y says the new one is quieter, n
 that it is not. `KnobSearch` (`solve/by_ear_search.py`) chooses what to try next; about ten answers are enough
 where it works at all. Both speakers play the same anti-tone. The MacBook microphone follows the noise, as in ear
-mode, so what was found stays. What was found is kept, and offered first the next time at that pitch.
+mode, so what was found stays. The runaway stop of ear mode (`first_run/checks.py`) silences everything if the noise
+seems to grow. What was found is kept, and offered first the next time at that pitch.
 
 In simulation this gains 6 dB or more at both ears in the median room at 100 and 150 Hz, not at 200 Hz and up
 (`docs/experiments/2026-12-26_22-55_find_the_anti_tone_by_ear.md`). It has not been tried with sound.
@@ -21,6 +22,8 @@ from pathlib import Path
 import numpy as np
 
 from noise_cancelling.ear_session import follow, learn_speakers, tune_in
+from noise_cancelling.first_run.checks import Runaway, RunawayGuard
+from noise_cancelling.first_run.recording import Spoiled
 from noise_cancelling.first_run.session_log import encode
 from noise_cancelling.play.keys import TOGGLE
 from noise_cancelling.solve.by_ear_search import KnobSearch
@@ -61,14 +64,19 @@ class ByEar:
         self.note("start", frequencies_hz=list(frequencies), speakers=[one.paths for one in references])
         self.say(HELP)
         try:
-            follow(self.rig, self.followers, FOREVER_SEC, self._steer)
-            self.say(f"the anti-tone is off: {self.followers[0].lost}. Start again.")
-            self.note("lost", why=self.followers[0].lost)
+            follow(self.rig, self.followers, FOREVER_SEC, RunawayGuard(self.rig, self._steer))
+            self._stopped(self.followers[0].lost)
+        except (Runaway, Spoiled) as stop:  # the guard has silenced the speakers, or `finally` does
+            self._stopped(str(stop))
         except _Stop:
             pass
         finally:
             self._keep()
             self.rig.play(np.zeros((len(self.followers), 2), dtype=complex))
+
+    def _stopped(self, why: str) -> None:
+        self.say(f"the anti-tone is off: {why}. Start again.")
+        self.note("lost", why=why)
 
     def note(self, kind: str, **values: object) -> None:
         self.history.append(encode({"t": self.clock(), "kind": kind, **values}))

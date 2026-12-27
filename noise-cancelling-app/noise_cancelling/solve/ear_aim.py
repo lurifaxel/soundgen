@@ -22,9 +22,26 @@ from noise_cancelling.room.speaker import best_commands
 # how fast the tone turns; the last one, later on, pins it down. Each speaker plays twice, the
 # second time a quarter turn on (1j): a bad window shows, and so does a microphone or speaker
 # whose gain depends on the level, which would answer the two differently.
-TURNS = ((0, 0), (0, 0), (1, 0), (0, 1), (1j, 0), (0, 1j), (0, 0))
 # The MacBook alone can switch quickly, so each of its test windows sits between two silent ones.
-REFERENCE_TURNS = ((0, 0), (1, 0), (0, 0), (0, 1)) * 3 + ((0, 0),)
+
+
+def only(speaker: int, speakers: int, command: complex = 1) -> tuple:
+    """One speaker playing `command`, the others silent. A speaker of -1 is none."""
+    return tuple(command if i == speaker else 0 for i in range(speakers))
+
+
+def turns(speakers: int = 2) -> tuple:
+    silent = only(-1, speakers)
+    return (silent, silent, *(only(i, speakers, c) for c in (1, 1j) for i in range(speakers)), silent)
+
+
+def reference_turns(speakers: int = 2) -> tuple:
+    silent = only(-1, speakers)
+    return tuple(turn for i in range(speakers) for turn in (silent, only(i, speakers))) * 3 + (silent,)
+
+
+TURNS = turns()
+REFERENCE_TURNS = reference_turns()
 # An ear with less noise than this share of the louder ear's counts no more than one with this share.
 QUIET_EAR = 0.3
 
@@ -42,7 +59,7 @@ class Readings:
 class Reference:
     """The speakers as the MacBook microphone hears them, and how fast the tone turns there."""
 
-    paths: np.ndarray  # left, right
+    paths: np.ndarray  # left, right (, extra)
     drift: float  # rad/s
 
     def noise(self, heard: np.ndarray, commands: np.ndarray) -> np.ndarray:
@@ -145,7 +162,8 @@ def _levelling(readings: Readings, columns: np.ndarray, solved: np.ndarray) -> f
         real = np.block([[columns.real, -columns.imag], [columns.imag, columns.real]])
         real = np.column_stack([real, np.concatenate([image.real, image.imag])])
         found = np.linalg.lstsq(real, np.concatenate([readings.heard.real, readings.heard.imag]), rcond=None)[0]
-        paths, bend = found[1:3] + 1j * found[4:6], float(found[-1])
+        count = columns.shape[1]  # real parts of the noise and each path, then imaginary parts, then `bend`
+        paths, bend = found[1:count] + 1j * found[count + 1:2 * count], float(found[-1])
     return -2.0 * bend / (1.0 - bend) if bend < 0.5 else -2.0
 
 

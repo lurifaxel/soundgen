@@ -14,6 +14,7 @@ from noise_cancelling.phone.server.app import PhoneNoiseLabServer
 from noise_cancelling.phone.server.handler import PhoneNoiseLabHandler
 from noise_cancelling.phone.server.state import PhoneNoiseLabState
 from noise_cancelling.play import devices, mac_audio
+from noise_cancelling.user_mode import by_ear_screens
 from noise_cancelling.user_mode import run as user_run
 from noise_cancelling.user_mode.session import plain_reason
 
@@ -123,6 +124,49 @@ def test_a_buzz_of_three_tones_goes_the_same_way(desk, monkeypatch) -> None:
 
     assert late.names()[-1] == "quiet" and "waiting" in late.names(), (late.screens, hassle)
     assert hassle["reused_saved_ears"] and not hassle["turned_itself_off"], hassle
+
+
+class NoPhone(Person):
+    """Has no phone at hand, and answers each question once both settings have played."""
+
+    def __init__(self, desk: Desk) -> None:
+        super().__init__(desk)
+        self.answers, self.waiting = 0, None
+
+    def see(self, screen: dict) -> None:
+        super().see(screen)
+        if screen["screen"] == "ask" and self.waiting is None:
+            self.waiting = time.monotonic()
+
+    def read(self) -> str | None:
+        shown = self.names()[-1] if self.screens else ""
+        if shown == "phone" and not self.pressed:
+            self.pressed = True
+            return "e"
+        if self.waiting and time.monotonic() - self.waiting > 2.5 * by_ear_screens.HEAR_SEC:
+            self.waiting = None
+            self.answers += 1
+            return "y" if self.answers % 3 else "n"
+        return super().read()
+
+
+def test_with_no_phone_it_asks_which_is_quieter(desk, monkeypatch) -> None:
+    monkeypatch.setattr(by_ear_screens, "HEAR_SEC", 0.2)
+    monkeypatch.setattr(by_ear_screens, "ROUND", 3)
+    monkeypatch.setattr(user_run, "phone_ready", lambda url: False)
+    monkeypatch.setattr(user_run, "address", lambda: "https://mac.local:8443")
+    person = NoPhone(desk)
+    monkeypatch.setattr(user_run, "show", person.see)
+    user_run.run(user_run.parse(["--no-camera", "--server-url", desk.url, "--server-root", str(desk.root)]),
+                 person.read)
+
+    names = person.names()
+    assert names[:4] == ["listening", "found", "testing", "phone"] and names[-1] == "quiet", person.screens
+    assert names.count("ask") >= 6 and person.answers >= 3, person.screens
+    [report] = (desk.root / "runs" / "user").glob("*/report.json")
+    report = json.loads(report.read_text())
+    assert [event["kind"] for event in report["by_ear"]] == ["start", "answer", "answer", "answer"], report
+    assert report["hassle"]["steps"][-1][1] == "no phone" and not report["hassle"]["turned_itself_off"]
 
 
 def test_with_no_hum_it_waits_and_starts_by_itself(desk, monkeypatch) -> None:
