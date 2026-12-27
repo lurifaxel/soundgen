@@ -255,4 +255,5 @@ def test_in_a_dip_the_hum_is_found_by_level_first_and_quietens() -> None:
     session.run()
     assert session.faint and not session.why, session.history
     assert screens[1]["title"] == "Slide right until the hum changes" and "move it about" in screens[1]["text"]
+    assert [label for label, _ in screens[1]["buttons"]] == ["I hear a change"]
     assert np.mean(-20.0 * np.log10(seen[-1])) > 6.0, -20.0 * np.log10(seen[-1])
