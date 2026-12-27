@@ -40,7 +40,7 @@ and after the Mac was moved at +3.1 dB, 39 degrees.
 `solve/start_guess.py` looks the table up by `sysctl -n hw.model`, with the main Mac's table as the general entry. The
 model identifier is now in each by-ear run's `report.json`. The main Mac is MacBookPro18,3, which has its own entry, the same as the general one. A profile needs the phone measurement at both ears once
 for a hum holding 100, 150 and 200 Hz: `quiet.py --first-time` with such a test tone, about 2 minutes. Two sittings
-(the Mac put down anew) would show whether it holds. The other Mac (Mac17,2) can be the second model if its speakers and
+(the Mac put down anew) would show whether it holds. The other Mac can be the second model if its speakers and
 microphone work in `quiet.py`, which has not been tried.
 
 ## Next Step

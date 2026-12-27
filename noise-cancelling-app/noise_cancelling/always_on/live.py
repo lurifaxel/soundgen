@@ -27,7 +27,7 @@ SLOTS = len(AROUND)  # tones the player needs: a test uses them all
 SPEAKERS_APART_DB = 13.0  # one speaker this much weaker than the other at the microphone: a dip
 SAME_TEST = 0.2  # how far two speaker tests may differ, as a share of the paths
 RETRY_SEC = 20.0
-ASK = "Quieter? y gives it full strength, n tries another setting"
+ASK = "Quieter? y gives it full strength, n stops it"
 KEPT_SEC = 8.0  # of the microphone, the most taken in one step
 
 
@@ -175,7 +175,6 @@ class Live:
         tones = [{"hz": t.hum.hz, "level": abs(t.hum.z), "command": t.command, "lost": t.hum.lost}
                  for t in self.app.tones]
         self._log("second", tones=tones, silent=self.app.silent_because, confirmed=list(self.app.confirmed),
-                  moved_on=list(self.app.moved_on),
                   worse=context.worse)
         now = ", ".join(f"{t.played_hz:.0f} Hz" for t in self.app.tones if t.command) or "nothing"
         if now != self.said:
