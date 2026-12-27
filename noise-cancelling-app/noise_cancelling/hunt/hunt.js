@@ -61,7 +61,7 @@ function show(state) {
   $("recording").textContent = recording ? `● Recording “${recording.name}”, ${recording.left} s left. Hold still and stay quiet.` : "";
   $("save").disabled = !!recording;
   $("said").textContent = state.said;
-  const words = { clearly: "worth trying, clearly quieter", partly: "worth trying", try: "worth trying, fainter drone", maybe: "maybe", no: "nothing to gain", waiting: "?" };
+  const words = { clearly: "worth trying, clearly quieter", partly: "worth trying", try: "worth trying, fainter hum", maybe: "maybe", no: "nothing to gain", waiting: "?" };
   $("spots").replaceChildren(...state.spots.map((s) => element("li", `${s.name}: ${words[s.level]}`)));
 }
 

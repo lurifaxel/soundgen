@@ -59,11 +59,11 @@ def _verdict(samples: np.ndarray, sample_rate: int, quieter: float, steady: list
     if quieter >= CLEARLY_DB:
         return "clearly", "Worth trying: this could get clearly quieter."
     if quieter >= PARTLY_DB:
-        return "partly", "Worth trying: the drone could get fainter, and it all a bit quieter."
+        return "partly", "Worth trying: the steady hum could get fainter, and it all a bit quieter."
     if any(_within(hz) and stands_out_db(samples, hz, sample_rate) >= DRONE_DB for hz in steady):
-        return "try", "Worth trying: the drone could get fainter; the rest stays."
+        return "try", "Worth trying: the steady hum could get fainter; the rushing sound stays."
     if _wandering_drone(samples, sample_rate):
-        return "maybe", "Maybe worth a try: there is a drone, but it wanders or is high, so it may not work."
+        return "maybe", "Maybe worth a try: there is a hum, but it wanders or is high, so it may not work."
     return "no", _why_not(samples, sample_rate, steady)
 
 
@@ -86,12 +86,12 @@ def _wandering_drone(samples: np.ndarray, sample_rate: int) -> bool:
 def _why_not(samples: np.ndarray, sample_rate: int, steady: list[float]) -> str:
     drones = _drones(samples, sample_rate)
     if any(hz < PITCH_LOW_HZ for hz in drones):
-        return "Not this one: its drone is too deep for the Mac's speakers."
+        return "Not this one: its hum is too deep for the Mac's speakers."
     if any(hz > HIGHEST_HZ for hz in drones):
         return "Not this one: its tone is too high to cancel."
     if not steady and drones:
         return "Not yet: the tone comes and goes. If you just moved, hold still and look again."
-    return "Nothing to gain here: no drone that stands out. Try where a hum bothers you."
+    return "Nothing to gain here: no hum that stands out. Try where a hum bothers you."
 
 
 def reachable_share(result: Result) -> float:
