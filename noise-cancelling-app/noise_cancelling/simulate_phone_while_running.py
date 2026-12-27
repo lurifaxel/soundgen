@@ -10,7 +10,7 @@ drifts, the hand moves a little, and each reading carries noise.
 
 from __future__ import annotations
 
-from functools import lru_cache
+from functools import cache
 
 import numpy as np
 
@@ -24,7 +24,7 @@ HAND_DEG = 1.0  # the phase of everything at the ear, per window, as a random wa
 ROOMS = 150
 
 
-@lru_cache(maxsize=None)
+@cache
 def room(hz: float, case: int):
     """Noise at each ear and at the Mac, and each speaker to them."""
     rng = np.random.default_rng((1, case))
