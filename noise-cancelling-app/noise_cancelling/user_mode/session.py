@@ -11,12 +11,17 @@ import re
 from collections.abc import Callable
 
 from noise_cancelling.live_ears import ASKED, NOW, LiveEars, _Leave
+from noise_cancelling.live_ears_saved import turn_saved
 from noise_cancelling.play.keys import TOGGLE
+from noise_cancelling.user_mode.fine_tune import FineTune
 
 PHONE_WAIT_SEC = 600.0
 MEASURE_AGAIN = ("Still hear it? Measure again", "m")
 OFF_BUTTON, ON_BUTTON = ("Turn off", TOGGLE), ("Turn on", TOGGLE)
 READY = ("It's there", "")
+FINE_TUNE = ("Still hear it? Fine-tune", "f")
+SLID = "v "  # a line that says where the slider stands
+CONFIRM = ("That's the quietest", "y")
 NO_PHONE = ("No phone? Do it by ear", "e")
 
 # Further out or less still, and what is measured there is several dB worse (simulated at 450 Hz).
@@ -35,6 +40,7 @@ SCREENS = {
               "If it warns you, tap Advanced, then continue.", [NO_PHONE]),
     "left": ("Phone to your left ear", EAR_TEXT, []),
     "right": ("Now your right ear", EAR_TEXT, []),
+    "slide": ("Slide until it's quietest", "", [CONFIRM]),
     "quiet": ("It's quiet now", "Nothing else to do.", [OFF_BUTTON, MEASURE_AGAIN]),
     "off": ("Quiet is off", "Turn it back on whenever you like.", [ON_BUTTON]),
     "paused": ("Paused", "Something got louder, so I stopped. I'll try again in a few minutes.", [OFF_BUTTON]),
@@ -75,6 +81,7 @@ class QuietSession(LiveEars):
         self.speaker_differs = False
         self.changed = ""  # why what was measured before no longer holds
         self.turned_off = False  # by the user
+        self.fine: FineTune | None = None  # two slides on top of saved ears, once asked for
         self.by_ear = False  # the user would do without the phone (`by_ear_screens.py`)
         self.without_phone = None  # that way, once it has been gone (`run.py`)
         self.quiet_after: float | None = None  # seconds from the start until quiet was first on
@@ -124,8 +131,22 @@ class QuietSession(LiveEars):
         elif words.startswith("one speaker is "):  # corrected for, so quiet starts anyway
             self.speaker_differs = True
 
+    def _can_fine_tune(self) -> bool:
+        """On saved ears and one tone: turning one tone's timing would not suit another's."""
+        saved = not self.measured_now and any(event["kind"] == "reused" for event in self.history)
+        return saved and self.fine is None and len(self.rig.frequencies) == 1
+
+    def _put_slide(self) -> None:
+        slides = self.fine.slides
+        self.put("slide", text=f"Step {slides.done + 1} of {len(slides.slides)}. Go slowly, all the way to both "
+                 "ends, then back to the best spot.", slider=slides.done + 1)
+
     def _put_quiet(self) -> None:
-        if self.speaker_differs:
+        if self.fine and not self.fine.slides.over:
+            self._put_slide()
+        elif self._can_fine_tune():
+            self.put("quiet", buttons=[OFF_BUTTON, FINE_TUNE])
+        elif self.speaker_differs:
             self.put("quiet", text="Your speakers sound a little different. Measuring again may help.")
         elif self.noise_differs:
             self.put("quiet", text="The hum sounds different from last time.")
@@ -163,7 +184,49 @@ class QuietSession(LiveEars):
             self.did("turn off" if at == "ears" else "turn on")
         elif line == "m":
             self.did("measure again")
+            self.fine = None
+        elif at == "ears" and self._fine_tuning(line):
+            return ""
         return super().command(line, at)
+
+    def _fine_tuning(self, line: str) -> bool:
+        """Whether `line` belonged to the two slides."""
+        if line == FINE_TUNE[1] and self._can_fine_tune():
+            self.fine = FineTune()
+            self.did("fine-tune")
+        elif not self.fine or self.fine.slides.over:
+            return False
+        elif line.startswith(SLID):
+            self.fine.slid(float(line[len(SLID):]))
+            return True
+        elif line == CONFIRM[1]:
+            self.fine.slides.confirm()
+            if self.fine.slides.over:
+                self._keep_fine_tuning()
+        else:
+            return False
+        self._put_quiet()
+        return True
+
+    def _keep_fine_tuning(self) -> None:
+        factor = complex(self.fine.slides.best[0])
+        self.note("fine tuned", factor=factor)
+        if self.store:
+            turn_saved(self.store, self.rig.frequencies[0], factor)
+
+    def _steer(self) -> Callable[[list], None]:
+        steer = super()._steer()
+
+        def tuned(followers: list) -> None:
+            steer(followers)
+            while self.fine and not self.fine.slides.over and (line := self.read()) is not None:
+                if not self._fine_tuning(line):  # a moving slider says many lines between two readings
+                    self.typed_ahead.append(line)
+                    break
+            if self.fine:
+                self.fine.turn(followers)
+
+        return tuned
 
     def off(self) -> str:
         """Off because the user asked waits for them. Off because it failed ends the run."""

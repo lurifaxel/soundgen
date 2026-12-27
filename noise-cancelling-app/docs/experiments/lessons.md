@@ -5,6 +5,7 @@ Some items below are from older LG_H870 phone-tone or phone-reference experiment
 
 ## Current Learnings
 
+- 2026-12-27, simulated: a saved measurement plus two slides (timing, strength) is within 2 dB of a fresh one after the Mac moved up to 10 cm (150 Hz) or for a pitch 1 Hz off, not for a pitch 10 Hz off. On saved ear data, measurements at other pitches give no usable first guess.
 - 2026-12-27, simulated and measured ears: by ear, sliding until quietest (timing, level, timing) beats answering "which is quieter", above all for a listener who only notices a 3 dB step. Measuring one ear, or one neutral spot, and using it for both is not worth it.
 - 2026-12-27, simulated: tones to 900 Hz can follow a moving head if about 5 to 9 guided places per ear are measured with the head moved there (not the phone swept about a still head): 4 to 9 dB within 8 cm at 900 Hz; moving without stopping does not work well. Camera error past 2 cm and lag cost most (`live_cancel.py --ears --spots`).
 - 2026-12-27, simulated: a microphone by the noise into the Mac itself helps 6 to 13 of 48 at the delays measured (114 to 192 ms), 25 to 34 at 10 ms, which no one has measured on the Mac (`scripts/delay_probe.py`). The airy ten need about 3 ms.

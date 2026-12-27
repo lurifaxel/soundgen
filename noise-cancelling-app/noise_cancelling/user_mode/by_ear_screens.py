@@ -11,10 +11,8 @@ from collections.abc import Callable
 from noise_cancelling.by_ear import ByEar, _Stop
 from noise_cancelling.play.keys import TOGGLE
 from noise_cancelling.solve.by_ear_slide import Slides
-from noise_cancelling.user_mode.session import MEASURE_AGAIN, OFF_BUTTON, SCREENS
+from noise_cancelling.user_mode.session import CONFIRM, MEASURE_AGAIN, OFF_BUTTON, SCREENS, SLID
 
-SLID = "v "  # a line that says where the slider stands
-CONFIRM = ("That's the quietest", "y")
 ASK_MORE = ("Still hear it? Fine-tune", MEASURE_AGAIN[1])
 MOST_LINES = 200  # taken between two readings: a moving slider says many
 

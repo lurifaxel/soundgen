@@ -15,7 +15,7 @@ from noise_cancelling.phone.server.handler import PhoneNoiseLabHandler
 from noise_cancelling.phone.server.state import PhoneNoiseLabState
 from noise_cancelling.play import devices, mac_audio
 from noise_cancelling.user_mode import run as user_run
-from noise_cancelling.user_mode.session import plain_reason
+from noise_cancelling.user_mode.session import FINE_TUNE, MEASURE_AGAIN, plain_reason
 
 QUIET_FOR_SEC = 2.0
 
@@ -94,6 +94,49 @@ def test_a_new_user_holds_the_phone_at_each_ear_and_later_needs_no_phone(desk, m
     assert again.names() == ["quiet"], again.screens  # no test tones to announce on a saved start
     assert hassle["reused_saved_ears"] and not hassle["steps"], hassle
     assert again.screens[-1]["text"] == "Nothing else to do."
+
+
+class Tuner(Person):
+    """Still hears it on the saved ears, so slides twice."""
+
+    def __init__(self, desk: Desk) -> None:
+        super().__init__(desk)
+        self.asked, self.step, self.lines = False, 0, []
+
+    def see(self, screen: dict) -> None:
+        super().see(screen)
+        if screen["screen"] == "slide" and screen["slider"] != self.step:
+            self.step, self.lines = screen["slider"], ["v 0.9", "v 0.6", "y"]
+
+    def read(self) -> str | None:
+        shown = self.screens[-1] if self.screens else {}
+        if not self.asked and FINE_TUNE in shown.get("buttons", []):
+            self.asked = True
+            return "f"
+        if shown.get("screen") == "slide":
+            return self.lines.pop(0) if self.lines else None
+        return super().read()
+
+
+def test_two_slides_fine_tune_saved_ears_and_are_kept(desk, monkeypatch) -> None:
+    monkeypatch.setattr(fake_desk, "HUM_HZ", fake_desk.HUM_HZ[:1])  # one tone: with more it is not offered
+    monkeypatch.setattr(fake_desk, "HUM", {place: hum[:1] for place, hum in fake_desk.HUM.items()})
+    phone = FakePhone(desk, desk.url)
+    try:
+        use(desk, monkeypatch)
+    finally:
+        phone.close()
+    store = desk.root / "runs" / "user" / "ears.json"
+    before = store.read_text()
+
+    person = Tuner(desk)
+    monkeypatch.setattr(user_run, "show", person.see)
+    user_run.run(user_run.parse(["--no-camera", "--server-url", desk.url, "--server-root", str(desk.root)]),
+                 person.read)
+
+    assert [one["slider"] for one in person.screens if one["screen"] == "slide"][-1] == 2, person.screens
+    assert person.screens[-1]["screen"] == "quiet" and MEASURE_AGAIN in person.screens[-1]["buttons"]
+    assert store.read_text() != before
 
 
 def test_a_buzz_of_three_tones_goes_the_same_way(desk, monkeypatch) -> None:
