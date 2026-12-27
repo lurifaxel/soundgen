@@ -38,6 +38,7 @@ NOISE = {"mac": (1.0, 0.0030), "left": (0.8, 0.0041), "right": (0.9, 0.0052)}
 SPEAKERS = {"mac": ((0.8, 0.0008), (0.75, 0.0009)), "left": ((0.3, 0.0018), (0.16, 0.0026)),
             "right": ((0.15, 0.0026), (0.3, 0.0019))}
 EARS = ("left", "right")
+SOUND_M_S = 343.0
 TEST_LEVEL = 0.04  # a command above this is as loud as the speaker test's
 CEILING_HALF_WIDTH_HZ = 0.75  # cut out around each steady tone: room for a slow wander and swell
 CEILING_TONES = 30
@@ -105,8 +106,12 @@ class Rig:
         return (np.array([demodulate(heard, RATE, f, start) for f in self.frequencies]),
                 (start + self.done) / 2.0 / RATE)
 
-    def ears(self, path_error: float, seed: int = 2) -> list[list[EarResponse]]:
-        """Each tone's two ears as a calibration would find them, its paths off by `path_error` of their size."""
+    def ears(self, path_error: float, seed: int = 2, moved_m: float = 0.0) -> list[list[EarResponse]]:
+        """Each tone's two ears as a calibration would find them, its paths off by `path_error` of their size.
+
+        `moved_m` is how far the head has gone since: the noise's and each speaker's way to each ear change by
+        up to that, each by its own amount.
+        """
         rng = np.random.default_rng(seed)
         measured = []
         for frequency in self.frequencies:
@@ -116,7 +121,8 @@ class Rig:
                 noise = gain * np.exp(-2j * math.pi * frequency * (delay - NOISE["mac"][1]))
                 paths = self.path(place, frequency)
                 off = (rng.standard_normal(2) + 1j * rng.standard_normal(2)) / math.sqrt(2.0)
-                pair.append(EarResponse(complex(noise), paths * (1.0 + path_error * off)))
+                turned = np.exp(2j * math.pi * frequency / SOUND_M_S * moved_m * rng.uniform(-1.0, 1.0, 3))
+                pair.append(EarResponse(complex(noise * turned[0]), paths * (1.0 + path_error * off) * turned[1:]))
             measured.append(pair)
         return measured
 

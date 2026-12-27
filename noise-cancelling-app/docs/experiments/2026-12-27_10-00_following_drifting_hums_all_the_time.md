@@ -92,3 +92,73 @@ loud. "speakers 3x": it hears them 3 times as loud.
 ## Next Step
 In ear mode behind a switch, only where the speaker test shows the microphone hears the speakers no louder than
 the noise, with the runaway guard kept.
+
+## Added about 10:15 UTC: in ear mode behind a switch
+
+`live_cancel.py --ears --continuous` runs `solve/continuous_follow.py`, and the table's later columns are now the
+app's own loop with its runaway guard (`simulate_continuous` calls it). Two things were set from the recordings:
+
+- **Fallback:** where an anti-tone is heard at the MacBook more than 6 times as loud as the noise, ear mode follows
+  as today. 3.5 lost most of the gain (13 and 4 recordings at 1 and 3 dB instead of 19 and 9); "speakers 3x" (about 8)
+  made things louder without the fallback. The usual desk has about 3.
+- **Level:** the loudest heard in 3 s of silence at the start, not one reading, as the runaway guard stops at 1.6
+  times it and a swelling hum tripped it. The most an anti-tone may play is unchanged.
+
+Not run on a Mac: its delay is assumed to be 0.1 s (50 ms off cost little in simulation), and its real speakers' paths
+may be further off than tried here. This replaces "not in the app yet" and the worse-than-today limit above.
+
+| recording | ear mode today | ideal | paths off | delay off | mic near noise | speakers 3x |
+| --- | --- | --- | --- | --- | --- | --- |
+| 107213 | -0.0 | 0.3 | 0.2 | 0.1 | 0.3 | 0.0 |
+| 107216 | 1.1 | 3.1 | 2.5 | 2.5 | 3.0 | 0.8 |
+| 124284 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
+| 124285 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
+| 125168 | 0.1 | 0.4 | 0.0 | 0.1 | 0.4 | 0.1 |
+| 144550 | 1.3 | 4.3 | 3.3 | 1.9 | 4.6 | -0.3 |
+| 144559 | -0.1 | 9.3 | 7.1 | 4.9 | 8.7 | -0.1 |
+| 179356 | 0.0 | 0.6 | 0.4 | 0.4 | 0.6 | -0.0 |
+| 209148 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
+| 219247 | 0.0 | 0.4 | 0.3 | 0.3 | 0.4 | 0.2 |
+| 233308 | 0.0 | 0.9 | 0.7 | 0.7 | 0.8 | 0.0 |
+| 336387 | 0.0 | 7.5 | 7.4 | 6.9 | 7.7 | 0.0 |
+| 339980 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
+| 344713 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | -0.0 |
+| 349696 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
+| 365413 | -0.0 | 1.9 | 1.8 | 1.8 | 1.8 | -2.5 |
+| 370935 | 0.5 | 1.1 | 0.7 | 0.7 | 1.0 | 0.1 |
+| 432712 | 0.0 | 0.1 | 0.1 | 0.1 | 0.1 | -0.0 |
+| 433998 | 0.3 | 0.6 | 0.4 | 0.3 | 0.6 | 0.3 |
+| 434344 | 0.0 | 0.9 | 0.8 | 0.8 | 0.9 | 0.0 |
+| 440122 | -0.0 | 0.1 | 0.1 | 0.1 | 0.1 | -0.1 |
+| 452485 | -0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
+| 453445 | 0.1 | 2.6 | 0.2 | 1.2 | 2.5 | -0.0 |
+| 501131 | -0.3 | 1.8 | 1.7 | 1.9 | 1.8 | -0.1 |
+| 515859 | 0.3 | 0.3 | 0.3 | 0.3 | 0.3 | 0.2 |
+| 524286 | 0.1 | 0.1 | 0.1 | 0.1 | 0.1 | 0.1 |
+| 540305 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
+| 573932 | 0.4 | 0.4 | 0.4 | 0.4 | 0.4 | -0.3 |
+| 573933 | 0.3 | 0.8 | 0.7 | 0.7 | 0.8 | 0.2 |
+| 587617 | 0.9 | 3.1 | 2.4 | 2.4 | 3.0 | 1.0 |
+| 593986 | 1.3 | 2.5 | 2.3 | 2.3 | 2.7 | 1.3 |
+| 616829 | 0.3 | 0.5 | 0.4 | 0.4 | 0.5 | 0.3 |
+| 641208 | 1.8 | 3.6 | 2.0 | 2.0 | 2.2 | 1.6 |
+| 648726 | 2.0 | 3.2 | 2.8 | 2.7 | 3.2 | 2.4 |
+| 649260 | -0.2 | 0.6 | 0.5 | 0.3 | 0.6 | -0.4 |
+| 688898 | 0.3 | 0.4 | 0.3 | 0.3 | 0.4 | 0.3 |
+| 703671 | 2.6 | 3.2 | 1.5 | 1.5 | 2.9 | 2.3 |
+| 717437 | 1.5 | 1.3 | 1.1 | 1.1 | 1.3 | 1.5 |
+| 721812 | 0.5 | 0.9 | 0.7 | 0.7 | 0.8 | 0.7 |
+| 721813 | 1.0 | 6.9 | 4.9 | 3.0 | 6.4 | 2.0 |
+| 753296 | -0.1 | 0.6 | 0.6 | 0.6 | 0.5 | -0.6 |
+| 753297 | -0.2 | 1.4 | 1.0 | 1.0 | 1.3 | -0.2 |
+| 753298 | -0.0 | 1.1 | 0.7 | 0.7 | 1.0 | -0.2 |
+| 754556 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
+| 804956 | 0.0 | 1.5 | 1.1 | 0.8 | 1.5 | -0.7 |
+| 828770 | 0.1 | 0.5 | 0.4 | 0.4 | 0.5 | -0.0 |
+| 855983 | 2.0 | 2.4 | 2.1 | 2.1 | 2.3 | 2.1 |
+| 870769 | -0.0 | 0.0 | 0.0 | -0.0 | 0.0 | 0.0 |
+| mean | 0.37 | 1.48 | 1.12 | 1.01 | 1.42 | 0.25 |
+| at least 1 dB | 9 | 19 | 16 | 16 | 19 | 8 |
+| at least 3 dB | 0 | 9 | 4 | 3 | 7 | 0 |
+
+The whole app was rehearsed with `--continuous` on the made-up desk (`tests/rehearsal.py`), with real timing: passed.

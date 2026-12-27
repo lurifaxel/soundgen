@@ -32,7 +32,9 @@ sideways, straight out, screen towards the Mac, bottom edge at the ear opening, 
 stays upright on the phone: Android Chrome locks it (full screen), elsewhere the page turns itself back. Later starts need no
 phone while nothing has moved and the hum is one it has measured (ear mode keeps one for each pitch for a
 month). It sets the Mac to volume 55. `--first-time` forgets what was
-measured, `--no-camera` replaces the camera with a button. What each start asked of you is in
+measured, `--no-camera` replaces the camera with a button.
+Where it asks for the phone, "No phone? Do it by ear" does without: two settings take turns and you say which is
+quieter, about ten times. In simulation that works at 100 and 150 Hz, not from 200 Hz up. What each start asked of you is in
 `runs/user/<time>/report.json`. Press D to see what the camera sees. Read the [notice](first-test.md) before playing it through real speakers.
 
 ## Bed mode
@@ -43,8 +45,9 @@ The words go black after 10 seconds; move the pointer to see them. The anti-tone
 down when the Mac hears a rustle or a voice, and never play more than 1.5 times what was measured. The Mac stays
 awake. Turn on Do Not Disturb yourself. It does not follow the head, and the Mac cannot hear that you turned over:
 press S (or "I turned over") and it switches to the other ear, which needs the phone only the first time. So measure
-both sides before sleep: press S, hold the phone, and press S again. With `--try-again`, the safety stop against a
-noise that grows does not end the night: it stays silent for 2 minutes (then 4, then 8) and starts again. Each ear's measurement is kept apart from the day's (`runs/user/bed-left.json`, `bed-right.json`).
+both sides before sleep: press S, hold the phone, and press S again. The safety stop against a noise that grows does
+not end the night: it stays silent for 2 minutes (then 4, then 8) and starts again, then stays off.
+`--no-try-again` makes the first stop final. Each ear's measurement is kept apart from the day's (`runs/user/bed-left.json`, `bed-right.json`).
 
 ## Masking a fan's rush
 
@@ -141,6 +144,13 @@ head was then. `--pause 4` records longer at each ear.
 little up and down) until it says that is enough, keeping your head still. `--holds` measures by long holds, at
 five head positions with the camera (`--positions`).
 
+`--continuous` follows a drifting hum every 0.1 s instead of every 0.6 s. It is tried in simulation only; where the Mac
+hears the speakers more than 6 times as loud as the noise, it does as without it.
+
+To compare with and without it (the one real test): play `sounds/machine-hum-120Hz.wav` on the other Mac, prop the
+phone where an ear would be, with the phone server running, then `python scripts/compare_following.py`. It takes about
+7 minutes and nobody needs to be there.
+
 To check the gain on and off with the phone propped where an ear would be, and nobody there:
 
 ```bash
@@ -234,7 +244,8 @@ behind "Check for a hum".
 On the phone (same Wi-Fi as the Mac), scan the code, accept the warning about the certificate and tap **Start
 listening**. Walk around: each steady tone has a bar that grows as you get closer to it. Hold still for 8 s for the
 verdict: can the sound at this spot be made clearly quieter (3 dB(A) or more, with each tone from 90 to 450 Hz
-taken down 10 dB), partly, or not? The verdict is a ceiling: live mode may get less on a wandering hum. **Save spot**
+taken down 10 dB), partly, or not? The verdict is a ceiling: live mode may get less on a wandering hum. After a "no", a second line says when a tone
+heard by itself can still be made fainter. **Save spot**
 records the next 10 s. It plays nothing and leaves the Mac's microphone and volume alone. Saved spots stay on the
 Mac in `home-recordings/` (not in git, not backed up). To try them without any hardware:
 

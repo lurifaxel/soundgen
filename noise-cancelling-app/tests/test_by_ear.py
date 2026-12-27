@@ -101,3 +101,19 @@ def test_the_search_stays_within_its_largest_setting() -> None:
         search.answer(i % 2 == 0)
         assert abs(search.candidate()[0]) <= 1.5 + 1e-9
         assert abs(search.best[0]) <= 1.5 + 1e-9
+
+
+def test_it_silences_everything_if_the_noise_seems_to_grow() -> None:
+    rig = SimulatedRig()
+    reads: list = []
+
+    def read() -> str | None:
+        reads.append(None)
+        if len(reads) == 20:
+            rig._paths[0][0, 0] *= 3.0  # the noise at the Mac, three times as loud
+        return "q" if len(reads) > 400 else None
+
+    session = ByEar(rig, ear_session.parse_args([]), read=read, say=lambda words: None, clock=lambda: rig.now)
+    session.run()
+    assert session.history[-1]["kind"] == "lost" and len(reads) < 100, session.history
+    assert np.abs(rig.commands).max() == 0.0

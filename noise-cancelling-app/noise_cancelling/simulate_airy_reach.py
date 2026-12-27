@@ -41,7 +41,8 @@ def main(argv: list[str] | None = None) -> None:
     paths = sorted(args.folder.glob("*.mp3")) + sorted(args.folder.glob("*.wav"))
     with ProcessPoolExecutor() as pool:
         noises = list(pool.map(airy.recorded, paths))
-        jobs = [(distance, room, noises, tuple(args.delays)) for distance, room in product(DISTANCES_M, range(args.rooms))]
+        places = product(DISTANCES_M, range(args.rooms))
+        jobs = [(distance, room, noises, tuple(args.delays)) for distance, room in places]
         found = np.array(list(pool.map(one, jobs)))
     found = np.median(found.reshape(len(DISTANCES_M), args.rooms, len(paths), len(args.delays)), axis=1)
     print(f"recordings of {len(paths)} with {airy.CLEARLY_DB:g} dB(A) or more (and with {airy.PARTLY_DB:g} or more)")

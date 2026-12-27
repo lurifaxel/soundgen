@@ -16,6 +16,7 @@ anti-tones are worked out by the app's own `solve/ear_aim.aim`, holding the spea
   taking turns as at a hold)
 - sweep: the phone moved about beside each ear, fitted as a straight line in space (`solve/sweep_fit.py`)
 - five: held at each ear at five head positions and blended (`solve/ear_positions.py`)
+- guarded: fixed, with high tones turned down by how far the camera saw the head move (`high_tone_share`)
 
 The room is made up (`room/`): a ball for a head, echoes off six walls. The camera's error in the movement it
 sees is `--camera-cm` (root mean square), and each level and phase read is off by `--reading`.
@@ -38,11 +39,11 @@ from noise_cancelling.simulate_ears import Scene, noise_position, random_room, r
 from noise_cancelling.simulate_phone_sweep import field, outside_head, rms
 from noise_cancelling.simulate_reaim import PLACES_M
 from noise_cancelling.solve.ear_aim import TURNS, EarResponse, aim
-from noise_cancelling.solve.ear_positions import MeasuredPosition, ears_at
+from noise_cancelling.solve.ear_positions import MeasuredPosition, ears_at, high_tone_share
 from noise_cancelling.solve.steady_follow import LIVE_CAUTION
 from noise_cancelling.solve.sweep_fit import Swept, _fit_tone
 
-WAYS = ("plain", "fixed", "speakers", "walk", "sweep", "five")
+WAYS = ("plain", "fixed", "speakers", "walk", "sweep", "five", "guarded")
 MOVES_CM = (0, 2, 4, 6, 8, 10, 13, 16, 20, 25, 30)
 ECHO_SEC = (0.25, 0.4, 0.6)  # a furnished, an ordinary and a bare room
 OFF_EAR_M = 0.03  # the phone's microphone, outwards from the ear
@@ -158,6 +159,8 @@ def one_case(case: int, frequency_hz: float, args: argparse.Namespace) -> list[l
                     ears_at(five, moved)[0]]
         rows.append([reduction_db(true[:, 0], true[:, 1:] @ aim(ears_believed, 1.0, limit, caution))
                      for ears_believed, caution in zip(believed, [0.0] + [LIVE_CAUTION] * 5, strict=True)])
+        kept = high_tone_share(tone_hz, float(np.linalg.norm(moved)))
+        rows[-1].append(reduction_db(true[:, 0], true[:, 1:] @ (kept * aim(as_ears(one), 1.0, limit, LIVE_CAUTION))))
     return rows
 
 

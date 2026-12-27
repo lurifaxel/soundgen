@@ -29,6 +29,7 @@ LEVEL_RANGE_DB = 6.0
 # to median, cut down where few hardware runs reached the median. Below 90 Hz the speakers are weak.
 EXPECTED = ((90.0, 0.0, 6.0), (130.0, 3.0, 10.0), (400.0, 6.0, 15.0), (700.0, 3.0, 12.0), (1000.0, 0.0, 10.0))
 SILENT = 1e-6
+BAND_HZ = 100.0  # the ear's critical band at low pitches
 LIVE_TONES = 5  # the most a live run takes
 
 
@@ -90,6 +91,20 @@ def _tones(parts: list[np.ndarray], sample_rate: int) -> list[Tone]:
         amplitude = float(np.sqrt(np.mean(10.0 ** (np.array(level) / 10.0))))
         tones.append(Tone(float(np.median(pitch)), amplitude, steady))
     return sorted(tones, key=lambda tone: -tone.amplitude)
+
+
+def stands_out_db(samples: np.ndarray, pitch: float, sample_rate: int = SAMPLE_RATE) -> float:
+    """A tone's level over what the noise in its critical band would mask; below 0 it is hardly heard.
+
+    After ISO/TS 20065, simplified: the noise is the median of the spectrum near the tone.
+    """
+    window = np.hanning(samples.size)
+    power = np.abs(np.fft.rfft(samples * window)) ** 2 * 2 / np.sum(window**2) / samples.size
+    hz = np.fft.rfftfreq(samples.size, 1 / sample_rate)
+    off = np.abs(hz - pitch)
+    tone = power[off <= 1.0].sum()
+    noise = np.median(power[(off > 2.0) & (off <= BAND_HZ / 2)]) / np.log(2) * BAND_HZ * samples.size / sample_rate
+    return float(10 * np.log10(tone / max(noise, 1e-30)) + 2.0)
 
 
 def a_weight(hz):

@@ -78,6 +78,34 @@ def _blend(responses: list[EarResponse], weights: np.ndarray) -> EarResponse:
     return EarResponse(noise, weights @ (turns[:, None] * np.array([r.paths for r in responses])))
 
 
+# Above this pitch, a tone is turned down as the head leaves the places where the ears were measured: its anti-tone
+# then soon adds instead of taking away. The two figures are head movement times pitch, in cm x kHz, up to which the
+# tone stays as it is and from which it is off (docs/experiments/2026-12-27_10-00_how_high_can_a_tone_go.md).
+GUARDED_ABOVE_HZ = 500.0
+FULL_CM_KHZ, OFF_CM_KHZ = 4.0, 10.0
+
+
+def high_tone_share(frequency_hz: float, away_m: float) -> float:
+    """How much of its anti-tone a tone keeps with the head `away_m` from where the ears were measured."""
+    if frequency_hz <= GUARDED_ABOVE_HZ:
+        return 1.0
+    moved = away_m * 100.0 * frequency_hz / 1000.0
+    return float(np.clip((OFF_CM_KHZ - moved) / (OFF_CM_KHZ - FULL_CM_KHZ), 0.0, 1.0))
+
+
+def turn_down_high_tones(followers: list, frequencies_hz: list[float], away_m: float) -> list[float]:
+    """Give each follower that share of its aim, and return the shares.
+
+    Whoever sets `aim` anew sets it in full, so what was last set here is kept apart from that.
+    """
+    shares = [high_tone_share(hz, away_m) for hz in frequencies_hz]
+    for follower, share in zip(followers, shares, strict=True):
+        if getattr(follower, "turned_down", None) is not follower.aim:
+            follower.full_aim = follower.aim
+        follower.aim = follower.turned_down = share * follower.full_aim
+    return shares
+
+
 def reaim(followers: list, positions: list[MeasuredPosition], moved: np.ndarray) -> None:
     """Point each tone's `EarFollower` at where the ears are now."""
     if any(follower.level == 0.0 for follower in followers):

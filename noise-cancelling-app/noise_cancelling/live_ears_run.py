@@ -35,6 +35,7 @@ from noise_cancelling.play.keys import single_keys
 from noise_cancelling.play.mac_audio import SAMPLE_RATE, MacAudio
 from noise_cancelling.play.players import ToneSet
 from noise_cancelling.see.apart import WatchApart
+from noise_cancelling.solve.continuous_follow import ContinuousFollower
 from noise_cancelling.solve.steady_follow import LiveFollower
 
 CAMERA_EVERY_SEC = 1 / 12  # faces looked for this often at most
@@ -122,7 +123,7 @@ def run(args: Namespace) -> None:
                                start="phone" if args.unattended else "ears",
                                **{"read": read, **typing},
                                **_how_to_measure(args, bool(more), rig, phone, settings),
-                               **({"follower": LiveFollower} if args.adaptive else {}))
+                               **_follower(args))
             session.takes = log.folder
             session.extra = rig if more else None
             session.run()
@@ -160,7 +161,7 @@ def _finish(args: Namespace, log: SessionLog, session: LiveEars | None, streams:
     """Keep what happened, and only then close: stopping the sound can hang."""
     log.write("report.json", {"started_utc": datetime.now(UTC).isoformat(), "volume": args.volume,
                               "positions": args.positions, "source_wav": str(args.source_wav or ""),
-                              "adaptive": args.adaptive, "sweep": args.sweep,
+                              "adaptive": args.adaptive, "continuous": args.continuous, "sweep": args.sweep,
                               "history": session.history if session else []})
     print("saved", log.folder / "report.json", flush=True)
     closers = [close for stream in streams if stream for close in (stream.stop, stream.close)]
@@ -175,3 +176,10 @@ def _camera(log: SessionLog, lid_deg: float):
         print(f"warning: no camera, so the aim will not follow your head: {problem}. "
               "For the camera: pip install -r requirements-camera.txt", flush=True)
         return None
+
+
+def _follower(args) -> dict:
+    """How the noise is followed at the ears, where not as `LiveEars` does by itself."""
+    if args.continuous:
+        return {"follower": ContinuousFollower}
+    return {"follower": LiveFollower} if args.adaptive else {}
