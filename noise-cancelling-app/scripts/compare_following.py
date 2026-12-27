@@ -2,11 +2,11 @@
 
     python scripts/compare_following.py
 
-Play `sounds/machine-hum-120Hz.wav` on the other Mac, prop the phone where an ear would be, start the phone server
-as usual and run this. It runs `live_cancel.py --ears --unattended` without and with, each measuring anew and checking
-the gain once, at the phone by switching the anti-tones on and off. If the two are less than `CLEAR_DB` apart, it runs them
-again the other way round, so a noise or desk that changes counts for neither. Nobody needs to be there. About 3
-minutes, 5 if unclear. Further arguments go to `live_cancel.py`.
+Play `sounds/machine-hum-120Hz.wav` on the other Mac, prop the phone where an ear would be, start the phone
+server as usual and run this. It runs `live_cancel.py --ears --unattended` without and with, each measuring
+anew and checking the gain once, at the phone by switching the anti-tones on and off. If the two are less than
+`CLEAR_DB` apart, it runs them again the other way round, so a noise or desk that changes counts for neither.
+Nobody needs to be there. About 3 minutes, 5 if unclear. Further arguments go to `live_cancel.py`.
 """
 
 from __future__ import annotations
