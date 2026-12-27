@@ -10,6 +10,7 @@ import pytest
 from noise_cancelling import ear_session
 from noise_cancelling.by_ear import ByEar
 from noise_cancelling.first_run.rehearsal import SimulatedRig
+from noise_cancelling.listen.tones import a_weighting_db, heard_tones
 from noise_cancelling.solve import start_guess
 from noise_cancelling.solve.by_ear_search import KnobSearch
 from noise_cancelling.solve.by_ear_slide import Slides
@@ -344,3 +345,38 @@ def test_in_a_dip_the_hum_is_found_by_level_first_and_quietens(off_pitch_hz: flo
     assert first["title"] == "Slide right until the hum changes" and "move it about" in first["text"]
     assert [label for label, _ in first["buttons"]] == ["I hear a change"]
     assert np.mean(-20.0 * np.log10(seen[-1])) > 6.0, -20.0 * np.log10(seen[-1])
+
+
+@pytest.mark.parametrize("times_the_noise, steady", [(1.5, False), (16.0, True)])
+def test_a_loud_anti_tone_is_not_retimed_on_what_is_left_of_itself(times_the_noise: float, steady: bool) -> None:
+    """axel, 100 Hz: 16 times the hum at the Mac, the speakers heard a little unlike at the test, timing jumping."""
+    paths = np.array([0.11, 0.10], dtype=complex)
+    follower = SteadyFollower(Reference(paths, 0.0), np.zeros(2, dtype=complex), 0.06)
+    early = np.arange(0.0, 11.0, 0.5)
+    follower.hold_from(early, np.full(len(early), 4e-4 + 0j))
+    follower.aim_to(np.full(2, times_the_noise / abs(paths.sum()), dtype=complex))
+    follower.holding = follower.drowns()
+    assert follower.holding == steady
+    if steady:
+        for at in np.arange(11.0, 40.0, 0.6):
+            follower.update(at, 4e-4 + follower.commands(at) @ paths * 1.2 * np.exp(0.3j))
+        assert follower.followed_phase(40.0) == pytest.approx(0.0, abs=1e-6) and not follower.why
+
+
+def test_a_correction_heard_in_silence_is_taken_up_gently() -> None:
+    follower = SteadyFollower(Reference(np.ones(2), 0.0), np.ones(2, dtype=complex) * 0.1, 0.06)
+    early = np.arange(0.0, 11.0, 0.5)
+    follower.hold_from(early, np.full(len(early), 4e-4 + 0j))
+    follower.slew = np.radians(8.0)
+    follower.update(11.0, 4e-4 + 0j)
+    follower._lock = (11.0, np.radians(40.0))  # as a check would find it
+    follower.update(12.0, 4e-4 + 0j)
+    assert np.angle(follower.previous[1], deg=True) == pytest.approx(8.0)
+
+
+def test_tones_are_weighed_as_ears_hear_them() -> None:
+    """axel, 105 Hz from a phone's speaker: the overtones are what one hears."""
+    tones = [{"frequency_hz": hz, "magnitude_dbfs": db} for hz, db in ((105.0, -73.0), (210.0, -74.0), (315.0, -76.0))]
+    weighed, share_left = heard_tones(tones, 260.0)
+    assert [one["frequency_hz"] for one in weighed] == [210.0, 105.0, 315.0] and share_left > 0.5
+    assert a_weighting_db(1000.0) == pytest.approx(0.0, abs=0.1) and a_weighting_db(100.0) == pytest.approx(-19.1, abs=0.2)

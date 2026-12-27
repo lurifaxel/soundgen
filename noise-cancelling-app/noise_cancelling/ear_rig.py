@@ -9,7 +9,7 @@ import numpy as np
 
 from noise_cancelling.first_run.loudness import louder
 from noise_cancelling.listen.readings import bank_measurements
-from noise_cancelling.listen.tones import find_tones
+from noise_cancelling.listen.tones import find_tones, heard_tones
 from noise_cancelling.phone.client import Phone
 from noise_cancelling.play.mac_audio import SAMPLE_RATE, START_SEC, MacAudio
 from noise_cancelling.solve.calibrate import wait_for_reading
@@ -22,6 +22,7 @@ from noise_cancelling.testbed.mac_audio import (
 
 SETTLE_SEC = 0.8
 OTHER_SEC = 0.4
+WEIGHED_TONES, WEIGHED_UP_TO_HZ = 3, 260.0  # by ear: tones weighed, and the highest that can be cancelled that way
 VOLUME_CHECK_SEC = 1.0  # asking for the Mac's volume starts a program, so not at every reading
 STALLED = "the Mac's sound stalled, which shifts the timing that everything was measured with"
 
@@ -41,6 +42,9 @@ class Rig:
         self.listen_ahead = False  # nothing has been played yet, so the first listening may use what was heard
         self.may_turn_up = False  # only where the user gave no volume limit of their own
         self.volume_set: int | None = None  # what `turn_up` last chose
+        self.weigh_tones = False  # choose among the tones by how loud they sound to ears, not to the microphone
+        self.tones_heard: list[dict[str, float]] = []  # as weighed, the one chosen first,
+        self.share_left_heard = 0.0  # and the share of what ears hear of them that the others make
 
     @property
     def slips(self) -> int:
@@ -87,8 +91,12 @@ class Rig:
             early = self.mac.heard_samples / SAMPLE_RATE - START_SEC
             wait = max(0.0, listen_sec - max(0.0, early))
         time.sleep(wait)
-        found = find_tones(self.mac.recent(listen_sec)[0], SAMPLE_RATE, max_tones=max_tones,
+        found = find_tones(self.mac.recent(listen_sec)[0], SAMPLE_RATE,
+                           max_tones=max(max_tones, WEIGHED_TONES) if self.weigh_tones else max_tones,
                            max_below_strongest_db=self.tone_floor_db)
+        if self.weigh_tones and found:
+            self.tones_heard, self.share_left_heard = heard_tones(found, WEIGHED_UP_TO_HZ)
+            found = self.tones_heard[:max_tones]
         if not found:
             raise SystemExit("no steady tone to cancel")
         self.frequencies = [tone["frequency_hz"] for tone in found]

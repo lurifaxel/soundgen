@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 
 
@@ -36,6 +38,23 @@ def find_tones(
         if prominence >= min_prominence_db:
             found.append(_tone_at(db, index, bin_hz, prominence))
     return found
+
+
+def a_weighting_db(frequency_hz: float) -> float:
+    """How much louder or softer than at 1 kHz a level at this pitch sounds (the A curve, IEC 61672)."""
+    squared = frequency_hz**2
+    gain = 12194.0**2 * squared**2 / ((squared + 20.6**2) * (squared + 12194.0**2)
+                                      * math.sqrt((squared + 107.7**2) * (squared + 737.9**2)))
+    return 20.0 * math.log10(gain) + 2.0
+
+
+def heard_tones(tones: list[dict[str, float]], most_hz: float) -> tuple[list[dict[str, float]], float]:
+    """`tones` with `heard_db` added, the one to cancel first: the loudest to ears among those up to `most_hz`.
+    And the share of what ears hear of all these tones that the others make."""
+    weighed = [{**one, "heard_db": one["magnitude_dbfs"] + a_weighting_db(one["frequency_hz"])} for one in tones]
+    weighed.sort(key=lambda one: (one["frequency_hz"] <= most_hz, one["heard_db"]), reverse=True)
+    powers = [10.0 ** (one["heard_db"] / 10.0) for one in weighed]
+    return weighed, 1.0 - powers[0] / sum(powers)
 
 
 def _spectrum_db(samples: np.ndarray, sample_rate: int) -> tuple[np.ndarray, float]:
