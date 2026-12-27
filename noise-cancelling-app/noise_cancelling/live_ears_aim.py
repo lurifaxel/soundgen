@@ -5,10 +5,11 @@ from __future__ import annotations
 import numpy as np
 
 from noise_cancelling.solve.ear_aim import aim
-from noise_cancelling.solve.ear_positions import HeadAim, MeasuredPosition, turn_down_high_tones
+from noise_cancelling.solve.ear_positions import HeadAim, MeasuredPosition, ears_at_spots, turn_down_high_tones
 
 FAR_M = 0.1  # from the only measured place
 MOVED_M = 0.005  # the aim is worked out again once the head has moved this far
+NEAR_SPOTS = 4  # measured spots blended, where many were measured (`live_ears_spots.py`)
 
 
 class Pointer:
@@ -48,18 +49,32 @@ class Pointer:
         return {"outside_m": away}
 
     def __call__(self, followers: list) -> None:
-        if self.head is None:
+        if getattr(self.session, "spots", None):
+            self._on_the_spots(followers)
+        elif self.head is None:
             self._once(followers)
         else:
             self._on_the_head(followers)
         self._guard_high_tones(followers)
+
+    def _on_the_spots(self, followers: list) -> None:
+        offset = self.session.head.offset()
+        if offset is None or not all(follower.level for follower in followers):
+            return  # as it was
+        each = [ears_at_spots(spots, offset, NEAR_SPOTS) for spots in self.session.spots]
+        pairs = self.session.chosen([list(pair) for pair in zip(*each, strict=True)])
+        for follower, pair in zip(followers, pairs, strict=True):
+            follower.aim = aim(pair, follower.level, follower.limit, follower.caution)
 
     def _guard_high_tones(self, followers: list) -> None:
         """Turn the high tones down as the head leaves the measured places (`high_tone_share`)."""
         offset = self.session.head.offset() if self.session.head and self.session.positions else None
         if offset is None:
             return  # as it was: the phone at an ear can hide the face
-        away = min(float(np.linalg.norm(offset - position.offset)) for position in self.session.positions)
+        if spots := getattr(self.session, "spots", None):  # measured all about: only past them is it far
+            away = max(float(np.linalg.norm(one.places - offset, axis=1).min()) for one in spots)
+        else:
+            away = min(float(np.linalg.norm(offset - position.offset)) for position in self.session.positions)
         shares = turn_down_high_tones(followers, self.session.rig.frequencies, away)
         least = min(shares, default=1.0)
         if least < 0.5 and not self.turned_down:
