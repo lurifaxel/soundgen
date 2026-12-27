@@ -26,7 +26,7 @@ from noise_cancelling.extra_speaker import ExtraPlayer, ExtraRig
 from noise_cancelling.first_run.recording import RecordingRig
 from noise_cancelling.first_run.session_log import SessionLog
 from noise_cancelling.live_ears import ASKED, NOW, LiveEars
-from noise_cancelling.live_ears_beside import BesideEars
+from noise_cancelling.live_ears_beside import BesideEars, verdict
 from noise_cancelling.live_ears_hands import show_large
 from noise_cancelling.live_ears_raw import recorder
 from noise_cancelling.live_ears_spots import SpotEars
@@ -46,6 +46,7 @@ CAMERA_EVERY_SEC = 1 / 12  # faces looked for this often at most
 SWITCH_SEC = 0.0005  # how long one thread may keep another waiting: the sound must not wait 5 ms at each turn
 FAINTEST_TONE_DB = 35.0  # at the Mac: 450 Hz at 20 dB under was heard at the ear. The check there decides
 VOLUME_EVERY_SEC = 10.0  # asking for the Mac's volume starts a program
+PHONE_WAIT_SEC = 120.0  # with nobody there, a phone page not sending by then ends the run
 EARS_VOLUME = 70  # of the Mac, at the ears: at 40 the speakers were often at their limit
 
 
@@ -102,6 +103,7 @@ def run(args: Namespace) -> None:
     mac = MacAudio(ToneSet(SAMPLE_RATE, args.max_tones))
     anti_device = resolve_output_device(args.speakers, role="anti")[0]
     stream = noise = head = session = None
+    stopped = ""
     more: list = []
     try:
         stream = mac.open(resolve_input_device(args.microphone), anti_device)
@@ -112,17 +114,14 @@ def run(args: Namespace) -> None:
         settings = ear_session.parse_args([])
         settings.speakers, settings.microphone = args.speakers, args.microphone
         if args.beside:
-            connect_phone(args.server_url, APP_ROOT / "runs" / "web_phone" / "server.log", lambda: None)
+            _connect_beside(args)
         stream.start()
         if noise:
             noise.stream.start()
         phone.prepare()
         if args.phone_by_noise or args.beside:
             wait_until_answering(phone, show_large)
-        typing = {}
-        if args.unattended:
-            nobody = Unattended(args.unattended, once=args.one_check)
-            typing = {"read": nobody.read, "tell": nobody.tell, "check_sides": ("left",)}  # there is one spot
+        typing = _nobody_types(args)
         rig = Rig(mac, phone)
         rig.volume_check_sec = VOLUME_EVERY_SEC
         rig.tone_floor_db = FAINTEST_TONE_DB
@@ -140,9 +139,54 @@ def run(args: Namespace) -> None:
             session.extra = rig if more else None
             session.run()
     except KeyboardInterrupt:
-        pass
+        stopped = "interrupted"
+    except (SystemExit, RuntimeError, OSError) as problem:
+        stopped = str(problem)
+        raise
     finally:
-        _finish(args, log, session, [stream, noise and noise.stream, *more], [head])
+        result = _judge(args, log, session, stopped)
+        _finish(args, log, session, [stream, noise and noise.stream, *more], [head], result)
+    if result and not result[1]["passed"]:
+        raise SystemExit(1)
+
+
+def _connect_beside(args: Namespace) -> None:
+    """Start the phone's page for `--beside` and wait for it, saying its address if no phone is there."""
+    connect_phone(args.server_url, APP_ROOT / "runs" / "web_phone" / "server.log",
+                  _give_up_after(PHONE_WAIT_SEC) if args.unattended else lambda: None)
+
+
+def _nobody_types(args: Namespace) -> dict:
+    """What `LiveEars` gets so that it runs with nobody there, or nothing."""
+    if args.beside:
+        if not args.unattended:
+            return {}
+        no_input = {} if sys.stdin.isatty() else {"read": lambda: None}  # no input at all would read as q
+        return {"unattended": args.unattended, **no_input}
+    if not args.unattended:
+        return {}
+    nobody = Unattended(args.unattended, once=args.one_check)
+    return {"read": nobody.read, "tell": nobody.tell, "check_sides": ("left",)}  # there is one spot
+
+
+def _judge(args: Namespace, log: SessionLog, session: LiveEars | None, stopped: str) -> tuple[str, dict] | None:
+    """The verdict of a `--beside --yes` run, logged, or None for any other."""
+    if not (args.beside and args.unattended):
+        return None
+    result = verdict(session, stopped)
+    log.event("verdict", **result[1])
+    return result
+
+
+def _give_up_after(seconds: float) -> Callable[[], None]:
+    """What `connect_phone` reads where nobody can type q."""
+    until = time.monotonic() + seconds
+
+    def read() -> None:
+        if time.monotonic() > until:
+            raise SystemExit(f"the phone's page did not send in {seconds:.0f} s. Is it open, with the microphone on?")
+
+    return read
 
 
 def _with_extra(rig, name: str) -> tuple:
@@ -169,15 +213,18 @@ def _how_to_measure(args: Namespace, extra: bool, rig, phone, settings: Namespac
             "store": None if args.unattended or extra or args.spots else APP_ROOT / "runs" / "ears_saved.json"}
 
 
-def _finish(args: Namespace, log: SessionLog, session: LiveEars | None, streams: list, others: list) -> None:
+def _finish(args: Namespace, log: SessionLog, session: LiveEars | None, streams: list, others: list,
+            result: tuple[str, dict] | None = None) -> None:
     """Keep what happened, and only then close: stopping the sound can hang."""
     log.write("report.json", {"started_utc": datetime.now(UTC).isoformat(), "volume": args.volume,
                               "positions": args.positions, "source_wav": str(args.source_wav or ""),
                               "adaptive": args.adaptive, "continuous": args.continuous,
                               "phone_by_noise": args.phone_by_noise, "sweep": args.sweep,
-                              "spots": args.spots, "beside": args.beside,
+                              "spots": args.spots, "beside": args.beside, "result": result and result[1],
                               "history": session.history if session else []})
     print("saved", log.folder / "report.json", flush=True)
+    if result:
+        print(result[0], flush=True)  # last but for closing, which can hang
     closers = [close for stream in streams if stream for close in (stream.stop, stream.close)]
     close_or_exit(*closers, *[other.close for other in others if other], log.close)
 

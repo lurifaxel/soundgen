@@ -42,6 +42,14 @@ SAMPLE_RATE = 48_000
 PHONE_VOLUME = 40
 
 
+def _beside_unattended(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """`--beside --yes` runs for `--seconds`, a minute if none is given, an hour at most."""
+    if args.beside and args.yes:
+        args.unattended = min(args.seconds, 3600.0) if args.seconds != parser.get_default("seconds") else 60.0
+    elif args.beside and args.unattended:
+        parser.error("--beside runs unattended with --yes")
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--max-tones", type=int, default=5, choices=range(1, 6),
@@ -72,6 +80,8 @@ def main(argv: list[str] | None = None) -> None:
                         help="with --ears: after measuring, lay the phone by the noise and follow it from there")
     parser.add_argument("--beside", action="store_true",
                         help="with --ears: measure once, with the phone lying beside your head")
+    parser.add_argument("--yes", action="store_true",
+                        help="with --beside: ask nothing, run --seconds (60), and print a RESULT line")
     parser.add_argument("--adaptive", action="store_true",
                         help="with --ears: also adjust level and speaker paths while following, as the guided run does")
     parser.add_argument("--no-camera", action="store_true", help="with --ears: do not follow the head")
@@ -85,6 +95,7 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     if args.phone_by_noise and args.unattended:
         parser.error("--phone-by-noise needs someone to move the phone, so it cannot run --unattended")
+    _beside_unattended(parser, args)
     args.source_tones, args.add_tones, args.replace = "", "", False  # what TestNoise also reads
     if args.volume is None:  # at 40 the speakers were often at their limit at the ears
         args.volume = live_ears_run.EARS_VOLUME if args.ears else PHONE_VOLUME
