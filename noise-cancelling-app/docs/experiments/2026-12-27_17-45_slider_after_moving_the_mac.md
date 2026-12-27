@@ -24,6 +24,10 @@ The user: "Worked quite well. But did I crash the app by pressing D ?"
   1.8 dB lower than the start.
 - No stalls or safety stops while in use.
 
+The player on the other Mac was found ended afterwards, at a time not known. Asked whether the tone got louder when
+the quiet was turned off at the end, the user said: "yes it very obviously got louder when I stopped, I tried several
+times". So the tone was still playing and the result holds.
+
 ### The D key
 D, which shows the camera view, ended the window. The sound process was left behind, stuck while exiting: its main
 thread waited in `Pa_Terminate` for a CoreAudio lock that did not come free. No error was saved and no crash report
