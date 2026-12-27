@@ -65,6 +65,9 @@ head does not move. Not wired to any sound: a live version needs the speaker tes
 "is something playing" and "is the microphone in use" signals, the camera, and the existing runaway stop.
 Talk no louder than the background is missed.
 
+One real run since: [at 100 Hz](2026-12-27_17-55_slider_at_100_and_200_hz.md) the guess's timing held at axel's desk.
+That is the same desk the guess comes from.
+
 ## Decision
 `tune`. Do not build a live always-on yet.
 
