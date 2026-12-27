@@ -23,6 +23,8 @@ QUIET_FOR_SEC = 2.0
 class Person:
     """Does what the screens say."""
 
+    picks = ""  # how to tune it, where not the kept measurement or else the phone
+
     def __init__(self, desk: Desk) -> None:
         self.desk, self.screens, self.pressed, self.quiet_since = desk, [], False, None
 
@@ -34,6 +36,9 @@ class Person:
         self.quiet_since = time.monotonic() if screen["screen"] == "quiet" else None
 
     def read(self) -> str | None:
+        if self.screens and self.names()[-1] == "how":  # asked at each start: the kept measurement, else the phone
+            keys = [key for _, key in self.screens[-1]["buttons"]]
+            return self.picks or ("k" if "k" in keys else "p")
         if self.quiet_since and time.monotonic() - self.quiet_since > QUIET_FOR_SEC:
             return "q"
         if not self.pressed and self.screens and ("It's there", "") in self.screens[-1]["buttons"]:
@@ -86,14 +91,24 @@ def test_a_new_user_holds_the_phone_at_each_ear_and_later_needs_no_phone(desk, m
     finally:
         phone.close()
 
-    assert first.names() == ["listening", "found", "testing", "left", "right", "quiet"], first.screens
+    assert first.names() == ["how", "listening", "found", "testing", "left", "right", "quiet"], first.screens
     assert not hassle["turned_itself_off"] and hassle["seconds_to_quiet"] and not hassle["reused_saved_ears"]
 
     again, hassle = use(desk, monkeypatch)  # the phone is gone
 
-    assert again.names() == ["quiet"], again.screens  # no test tones to announce on a saved start
+    assert again.names() == ["how", "quiet"], again.screens  # no test tones to announce on a saved start
     assert hassle["reused_saved_ears"] and not hassle["steps"], hassle
     assert again.screens[-1]["text"] == "Nothing else to do."
+
+    monkeypatch.setattr(Person, "picks", "p")  # with the phone, although there is a measurement to use
+    phone = FakePhone(desk, desk.url)
+    try:
+        anew, hassle = use(desk, monkeypatch)
+    finally:
+        phone.close()
+
+    assert [n for n in anew.names() if n in ("left", "right")] == ["left", "right"], anew.screens
+    assert not hassle["reused_saved_ears"], hassle
 
 
 class Tuner(Person):
@@ -153,8 +168,8 @@ def test_a_buzz_of_three_tones_goes_the_same_way(desk, monkeypatch) -> None:
         phone.close()
     again, saved = use(desk, monkeypatch)
 
-    assert first.names() == ["listening", "found", "testing", "left", "right", "quiet"], (first.screens, hassle)
-    assert again.names() == ["quiet"], (again.screens, saved)
+    assert first.names() == ["how", "listening", "found", "testing", "left", "right", "quiet"], (first.screens, hassle)
+    assert again.names() == ["how", "quiet"], (again.screens, saved)
     assert saved["reused_saved_ears"] and not saved["turned_itself_off"], saved
 
     desk.noise_on = 0.0  # opened before the buzz is on
@@ -205,7 +220,7 @@ def test_with_no_phone_it_asks_to_slide(desk, monkeypatch) -> None:
                  person.read)
 
     names = person.names()
-    assert names[:4] == ["listening", "found", "testing", "phone"] and names[-1] == "quiet", person.screens
+    assert names[:5] == ["how", "listening", "found", "testing", "phone"] and names[-1] == "quiet", person.screens
     assert [s["slider"] for s in person.screens if s["screen"] == "slide"] == [1, 2], person.screens
     [report] = (desk.root / "runs" / "user").glob("*/report.json")
     report = json.loads(report.read_text())
@@ -255,6 +270,25 @@ def test_the_phone_still_on_it_can_be_left_out_at_the_ear_or_from_the_start(desk
         names = person.names()
         assert [n for n in names if n in ("phone", "left", "right")] == shown and names[-1] == "quiet", names
         assert names.count("slide") == 2, names
+
+
+def test_each_start_offers_sliders_or_the_phone_also_with_ears_saved(desk, monkeypatch) -> None:
+    class Picks(NoPhone):
+        def read(self) -> str | None:
+            if self.screens and self.names()[-1] == "how":
+                assert [key for _, key in self.screens[-1]["buttons"]] == ["k", "p", "e"], self.screens
+                return "e"
+            return super().read()
+
+    user_run.saved_ears("").parent.mkdir(parents=True, exist_ok=True)
+    user_run.saved_ears("").write_text("{}", encoding="utf-8")
+    person = Picks(desk)
+    person.answer = "y"
+    monkeypatch.setattr(user_run, "show", person.see)
+    user_run.run(user_run.parse(["--no-camera", "--server-url", desk.url, "--server-root", str(desk.root)]),
+                 person.read)
+
+    assert person.names()[:2] == ["how", "listening"] and person.names()[-2:] == ["ask", "quiet"], person.screens
 
 
 def test_said_to_be_quieter_it_stays_without_a_slider(desk, monkeypatch) -> None:

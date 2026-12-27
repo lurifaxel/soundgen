@@ -31,6 +31,8 @@ SCREENS = {
     "starting": ("Waking up", "One moment.", []),
     "which_ear": ("Which ear is up?", "Lie as you will sleep.\nOn your back, pick the ear nearer the Mac.",
                   [("Left ear", "l"), ("Right ear", "r")]),
+    "how": ("How shall I tune it?", "By ear, you slide until it's quietest.\n"
+            "With your phone, you hold it at each ear.", []),  # the buttons come from `run.py`
     "listening": ("Listening", "Stay as you are. I'm finding the hum.", []),
     "waiting": ("Waiting for a hum", "Switch on whatever hums. I'll start by myself.\n"
                 "I can't help with rushing air, voices or music.", []),

@@ -26,14 +26,16 @@ checkout is old: run `git pull`.
 
 ## As a user would get it
 
-Double-click `Quiet.command` in Finder, or run `./.venv/bin/python scripts/quiet.py`. One window does the rest:
-it listens for a hum, shows a code for the phone, says where to hold it, and goes quiet. At each ear hold the phone
+Double-click `Quiet.command` in Finder, or run `./.venv/bin/python scripts/quiet.py`. Every start asks how to tune it: with your
+phone, by ear with sliders, or, once the phone has measured your ears, the same as last time. With the phone, one
+window does the rest: it listens for a hum, shows a code for the phone, says where to hold it, and goes quiet. At each ear hold the phone
 sideways, straight out, screen towards the Mac, bottom edge at the ear opening, as the window draws it. Its page
-stays upright on the phone: Android Chrome locks it (full screen), elsewhere the page turns itself back. Later starts need no
+stays upright on the phone: Android Chrome locks it (full screen), elsewhere the page turns itself back. "Same as last time" needs no
 phone while nothing has moved and the hum is one it has measured (ear mode keeps one for each pitch for a
 month). It sets the Mac to volume 55. `--first-time` forgets what was
 measured, `--no-camera` replaces the camera with a button.
-Where it asks for the phone, "No phone? Do it by ear" (or `--by-ear` when testing) does without: it plays the likely setting
+"By ear, with sliders" (also offered where the phone is asked for; `--by-ear` when testing, which skips the question)
+needs no phone: it plays the likely setting
 at once and asks "Is it quieter?" (space plays it off and on). Only if not, you slide until it is quietest, twice. "Hardly any difference?"
 adds a first slide that raises the level until the hum changes at all.
 In simulation that works at 100 and 150 Hz, not from 200 Hz up. What each start asked of you is in
