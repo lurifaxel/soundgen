@@ -49,10 +49,12 @@ class Unattended:
     """Types for a person who is not there: go to the ears, answer each question, check twice, stop."""
 
     def __init__(self, seconds: float, tell: Callable[[str], object] = print,
-                 clock: Callable[[], float] = time.monotonic, first_sec: float = 10.0) -> None:
+                 clock: Callable[[], float] = time.monotonic, first_sec: float = 10.0, once: bool = False) -> None:
         self.say, self.clock = tell, clock
         # When to do what, in seconds from when cancelling began.
         self.due = [(first_sec, "c"), (max(seconds, first_sec), "c"), (0.0, "a"), (0.0, "c")]
+        if once:
+            self.due = self.due[:1]
         self.lines = ["l", "e"]
         self.since: float | None = None  # when cancelling at the ears began
 
@@ -110,7 +112,7 @@ def run(args: Namespace) -> None:
         phone.prepare()
         typing = {}
         if args.unattended:
-            nobody = Unattended(args.unattended)
+            nobody = Unattended(args.unattended, once=args.one_check)
             typing = {"read": nobody.read, "tell": nobody.tell, "check_sides": ("left",)}  # there is one spot
         rig = Rig(mac, phone)
         rig.volume_check_sec = VOLUME_EVERY_SEC

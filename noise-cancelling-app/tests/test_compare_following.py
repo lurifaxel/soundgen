@@ -14,4 +14,16 @@ def test_each_way_gets_the_middle_of_its_checks(capsys) -> None:
     compare["main"]([], run)
 
     said = capsys.readouterr().out
-    assert "without: 3.5 dB (middle of 4 checks)" in said and "with: 8.5 dB" in said and "nothing" not in said
+    assert "without: 3.5 dB (middle of 2 checks)" in said and "with: 8.5 dB" in said and "nothing" not in said
+
+
+def test_a_close_result_is_measured_once_more() -> None:
+    ran = []
+
+    def run(options: tuple, more: list) -> dict:
+        ran.append(options)
+        return {"checks_db": [5.0], "followed": "continuously" if options else "as today", "report": "r"}
+
+    compare["main"]([], run)
+
+    assert ran == [(), ("--continuous",), ("--continuous",), ()]
