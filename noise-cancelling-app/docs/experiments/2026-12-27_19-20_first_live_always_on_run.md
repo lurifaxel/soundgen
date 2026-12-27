@@ -62,4 +62,25 @@ stall, `n`), at its made-up ears: -4 dB soft, -3 with the changed path, -10 afte
 each stall with no test, 0 when off and after `n`. These decibels show the logic, not a room.
 
 ## Next Step
-One more real run with the same tone. Listen for: loudness of the test, crackling, and whether `y` is quieter.
+Done: see the second run below.
+
+## Second run, after the fixes
+2026-12-27 19:53 UTC, main at 2cdd725, same tone, run `runs/always-on/20261227-195221-335342`. Read afterwards.
+The listener: "tone off. It was good".
+
+| Seconds | What happened |
+| --- | --- |
+| 18 | took 150.00 Hz, -47 dBFS |
+| 26 | speaker test done, nothing left alone |
+| 28 to 44 | soft anti-tone, up to 0.016; the wave within 7 degrees of one timing |
+| 45 | `y`: up to 0.032, steady to 53 |
+| 54 to 58 | the hold ended; the wave moved about 12 degrees and shrank to 0.025 |
+| 59 to 63 | off |
+| 65 on | on again, 0.034, at the same timing as before off |
+
+- No stall, safety stop or `n`. The predicted drop is logged per second (`expected_db`): -10 dB after `y`.
+- The logged command angle jumps from about 155 to -121 degrees after off and on. It is referenced to the start of
+  the run at the current pitch estimate; told at 150 Hz the wave is at -152 before and -151 to -154 after.
+- The move at 54 s: the path corrected during `y`'s hold went from 0.22 at 63 degrees to 0.30 at 74, mostly in
+  its last reading, which counts 60%. A guess: single 0.6 s readings are noisy, so average them all.
+- The command referenced path and the sound at the ears were not measured.
