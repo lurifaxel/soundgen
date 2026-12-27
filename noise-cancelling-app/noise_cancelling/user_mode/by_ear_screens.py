@@ -21,6 +21,7 @@ from noise_cancelling.by_ear import ByEar, _Stop
 from noise_cancelling.play.keys import TOGGLE
 from noise_cancelling.solve.by_ear_slide import Slides
 from noise_cancelling.solve.start_guess import mac_model, profile, start_guess
+from noise_cancelling.solve.steady_follow import FAINT_AT_MAC, SLEW, listen_in_silence, silent_readings
 from noise_cancelling.user_mode.session import CONFIRM, MEASURE_AGAIN, OFF_BUTTON, SCREENS, SLID
 
 ASK_MORE = ("Still hear it? Fine-tune", MEASURE_AGAIN[1])
@@ -32,14 +33,9 @@ NOTHING = ("Hardly any difference?", "w")  # on a timing slide that already goes
 CHANGED = ("I hear a change", CONFIRM[1])  # on the level slide, where nothing is the quietest yet
 # The MacBook is a poor guide where it hears the hum this faintly, or one speaker this much weaker than the other:
 # it probably sits in a dip of the pitch. At 100 to 300 Hz, moving it an eighth of a wavelength leaves the dip's bottom.
-FAINT_AT_MAC = 10.0 ** (-70.0 / 20.0)  # amplitude, of full scale
 MOSTLY_ELSEWHERE = 0.5  # share of what ears hear that is in other tones, to say so from
 SPEAKERS_APART = 10.0 ** (13.0 / 20.0)
 SOUND_M_PER_SEC = 343.0
-# Listened to in silence where the hum is heard badly, to know its pitch well enough to play against it unheard.
-SILENT_READINGS, SILENT_APART_SEC, SILENT_WINDOW_SEC = 20, 0.5, 0.3
-PITCH_DOUBT_HZ, LISTEN_MORE = 0.0005, 2  # a pitch less sure than this is listened to again, at most so often
-SLEW = math.radians(8.0)  # per second, of a correction while the person listens
 SAME_TONE_HZ = 1.0
 CHECK_READINGS = 6  # between two sliders, to see that the hum is still where it is taken to be
 FOLLOWED_SEC = 1.0  # how often the followed phase is logged
@@ -184,29 +180,15 @@ class QuietByEar(ByEar):
     def _listen_in_silence(self, tone: int) -> None:
         self._screen("testing", "Listening", "Keep it quiet for ten seconds.", [])
         follower = self.followers[tone]
-        follower.hold_from(*self._silent_readings(tone, SILENT_READINGS))
-        for _ in range(LISTEN_MORE):
-            if follower.pitch_doubt_hz() <= PITCH_DOUBT_HZ:
-                break
-            follower.hear_again(*self._silent_readings(tone, SILENT_READINGS))
+        listen_in_silence(self.rig, self.followers, tone)
         self.note("held", off_pitch_hz=follower.drift / (2.0 * math.pi), noise_at_mac=follower.heard_level,
                   doubt_hz=follower.pitch_doubt_hz())
 
     def _check_hum(self, tone: int) -> None:
         self._screen("testing", "Listening", "A few seconds of quiet.", [])
         follower = self.followers[tone]
-        slipped = follower.hear_again(*self._silent_readings(tone, CHECK_READINGS))
+        slipped = follower.hear_again(*silent_readings(self.rig, self.followers, tone, CHECK_READINGS))
         self.note("checked", slipped_deg=math.degrees(slipped), off_pitch_hz=follower.drift / (2.0 * math.pi))
-
-    def _silent_readings(self, tone: int, count: int) -> tuple[np.ndarray, np.ndarray]:
-        self.rig.play(np.zeros((len(self.followers), 2), dtype=complex))
-        times, heard = [], []
-        for _ in range(count + 2):
-            self.rig.sleep(SILENT_APART_SEC)
-            phasors, at = self.rig.mac_tones(SILENT_WINDOW_SEC)
-            times.append(at)
-            heard.append(phasors[tone])
-        return np.array(times[2:]), np.array(heard[2:])  # not the sound still dying away
 
     def _steer(self, followers: list) -> None:
         if self.searches[0] is None and self._begin(0) is None:

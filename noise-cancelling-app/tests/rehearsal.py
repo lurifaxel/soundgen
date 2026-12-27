@@ -24,6 +24,7 @@ from dataclasses import replace
 from functools import partial
 from pathlib import Path
 
+import fake_desk
 import numpy as np
 import pytest
 import rehearsal_camera
@@ -412,10 +413,10 @@ def test_beside_one_enter_then_quiet_where_the_phone_lies(app, monkeypatch) -> N
         return time.monotonic() - began["at"] > 3.0
 
     def silent() -> bool:
-        return person.heard("cancelling OFF") and float(np.abs(desk.played[desk.heard - RATE // 2 : desk.heard]).max()) < 1e-3
+        return person.heard("anti-tone OFF") and float(np.abs(desk.played[desk.heard - RATE // 2 : desk.heard]).max()) < 1e-3
 
     person.plan = [quiet, person.type(TOGGLE), silent, person.type(TOGGLE),
-                   person.wait_until("cancelling beside your head"), person.type("q")]
+                   person.wait_until("anti-tone ON"), person.type("q")]
     started = time.monotonic()
 
     history = app(person, "--beside")
@@ -427,3 +428,27 @@ def test_beside_one_enter_then_quiet_where_the_phone_lies(app, monkeypatch) -> N
     assert hold["quieter_db"] > 10.0, hold  # at full strength, as the measurement tries it
     assert any(np.abs(np.array(e["commands"]["complex"] if isinstance(e["commands"], dict) else e["commands"])).max() > 0
                for e in history if e["kind"] == "following"), history
+
+
+def test_beside_with_nobody_there_and_a_hum_faint_at_the_mac(app, monkeypatch, capfd) -> None:
+    """`--yes`: nothing asked, the tone far weaker at the MacBook than its anti-tone, a RESULT line at the end.
+
+    As in the 100 Hz run that ducked in and out: the noise is then held from silence, not followed as it plays.
+    """
+    monkeypatch.setattr(live_ears_run, "connect_phone", lambda *args: None)  # its page is open already
+    monkeypatch.setitem(fake_desk.HUM, "mac", ((0.0004, 0.3), (0.0002, 1.0)))  # -68 dBFS
+    monkeypatch.setattr(live_ears_beside, "FIRST_CHECK_SEC", 2.0)
+    monkeypatch.setattr(live_ears_beside, "CHECK_EVERY_SEC", 10.0)
+    monkeypatch.setattr(live_ears_beside, "RECHECK_SEC", 8.0)
+    person = Person(app.desk, app.folder, camera=False)
+    monkeypatch.setattr(live_ears_run, "BesideEars", partial(live_ears_run.BesideEars, tell=person.tell))
+
+    history = app(person, "--beside", "--yes", "--seconds", "25")
+
+    said = capfd.readouterr().out
+    assert not [w for w in person.said if w.startswith("asked: ")], person.said
+    assert [e for e in history if e["kind"] == "held"], person.said
+    assert [e for e in history if e["kind"] == "checked"], person.said
+    checks = [e["quieter_db"] for e in history if e["kind"] == "phone check"]
+    assert len(checks) >= 2 and min(checks) > 6.0, (checks, person.said)
+    assert "RESULT: PASS" in said, said[-600:]

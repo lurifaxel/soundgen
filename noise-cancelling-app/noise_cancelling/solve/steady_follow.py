@@ -77,6 +77,35 @@ WANDER_APART_SEC = 3.0  # silences this close say how much it does,
 WANDER_KEPT = 9  # the middle of this many of them
 
 
+# Listened to in silence where the hum is heard badly, to know its pitch well enough to play against it unheard.
+SILENT_READINGS, SILENT_APART_SEC, SILENT_WINDOW_SEC = 20, 0.5, 0.3
+PITCH_DOUBT_HZ, LISTEN_MORE = 0.0005, 2  # a pitch less sure than this is listened to again, at most so often
+SLEW = math.radians(8.0)  # per second, of a correction while the person listens
+FAINT_AT_MAC = 10.0 ** (-70.0 / 20.0)  # amplitude, of full scale
+
+
+def silent_readings(rig, followers: list, tone: int, count: int) -> tuple[np.ndarray, np.ndarray]:
+    """Silence every speaker, then `count` readings of the noise alone: when, and what."""
+    rig.play(np.zeros((len(followers), 2), dtype=complex))
+    times, heard = [], []
+    for _ in range(count + 2):
+        rig.sleep(SILENT_APART_SEC)
+        phasors, at = rig.mac_tones(SILENT_WINDOW_SEC)
+        times.append(at)
+        heard.append(phasors[tone])
+    return np.array(times[2:]), np.array(heard[2:])  # not the sound still dying away
+
+
+def listen_in_silence(rig, followers: list, tone: int) -> None:
+    """Have the follower hold the noise as heard in silence, listening longer while its pitch is unsure."""
+    follower = followers[tone]
+    follower.hold_from(*silent_readings(rig, followers, tone, SILENT_READINGS))
+    for _ in range(LISTEN_MORE):
+        if follower.pitch_doubt_hz() <= PITCH_DOUBT_HZ:
+            break
+        follower.hear_again(*silent_readings(rig, followers, tone, SILENT_READINGS))
+
+
 class LiveFollower(EarFollower):
     max_drift_change = LIVE_DRIFT_CHANGE
     caution = LIVE_CAUTION

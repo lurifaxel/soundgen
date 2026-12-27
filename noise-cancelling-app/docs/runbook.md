@@ -191,6 +191,11 @@ the whole check, with the anti-tone steady, and per tone.
 waits for the tone, asks for one Enter, measures where the phone lies and cancels there. Space off and on, `q` stops;
 judge by ear. Tried in simulation only.
 
+`python scripts/phone_beside.py --yes --seconds 3600` does it with nobody there: the phone stays where it was left
+(plugged in, its page in front, screen on), nothing is asked, how much quieter the phone hears the tone is measured off
+against on early, every 5 minutes and at the end, and the last line says `RESULT: PASS` (3 dB or more at the phone) or
+`FAIL` and why. Without `--seconds` it runs a minute. It says nothing about the ears.
+
 `--phone-by-noise` follows the noise from the phone instead of the Mac's microphone: the ears are measured as usual,
 then you lay the phone by the noise, well away from the Mac. It helps with tones the Mac cannot hear under its own
 anti-tones (tried once, then fixed). To try it: `python scripts/phone_by_noise.py`, wait for QUIET NOW, then space for
