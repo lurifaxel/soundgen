@@ -167,13 +167,15 @@ def _why_it_stopped(session: QuietSession) -> str:
 
 
 def quiet(args, log: SessionLog, mac: MacAudio, camera: Camera | None, store: Path, read, began: float,
-          side: str) -> QuietSession | None:
-    """Keep it quiet until told to stop, listening for a hum first where none has been measured."""
+          side: str, begun: list[QuietSession]) -> QuietSession | None:
+    """Keep it quiet until told to stop, listening for a hum first where none has been measured. Each session
+    is in `begun` from the start, as closing the window interrupts this before it returns."""
     session = None
     listen = not store.is_file()  # with ears saved, ear mode finds the tone itself
     while not listen or wait_for_hum(mac, read):
         session = _session(args, mac, camera, store, read, began, side)
         session.takes = log.folder
+        begun.append(session)
         if args.by_ear:
             session.by_ear = True
         else:
@@ -191,7 +193,8 @@ def run(args: argparse.Namespace, read: Callable[[], str | None]) -> None:
     log = SessionLog.new(APP_ROOT / "runs" / "user")
     sys.setswitchinterval(live_ears_run.SWITCH_SEC)
     mac = MacAudio(ToneSet(SAMPLE_RATE, MAX_TONES))
-    stream = camera = session = None
+    stream = camera = None
+    begun: list[QuietSession] = []
     watched = leaving.watch(mac.hush)
     try:
         side = which_ear(read) if args.bed else ""
@@ -208,7 +211,7 @@ def run(args: argparse.Namespace, read: Callable[[], str | None]) -> None:
             # The camera only says where the phone is: after turning over, a side measured before needs neither.
             if not (args.no_camera or args.by_ear) and (camera is None or not store.is_file()):
                 camera = Camera(log)
-            session = quiet(args, log, mac, camera, store, read, began, side)
+            session = quiet(args, log, mac, camera, store, read, began, side, begun)
             if not getattr(session, "turned_over", False):
                 break
             side = OTHER_SIDE[side]
@@ -221,7 +224,7 @@ def run(args: argparse.Namespace, read: Callable[[], str | None]) -> None:
         pass
     finally:
         mac.hush()
-        _finish(args, log, session, stream, camera and camera.ready())
+        _finish(args, log, begun, stream, camera and camera.ready())
         watched()
 
 
@@ -246,8 +249,9 @@ def _by_ear_history(session: QuietSession | None) -> dict:
     return {"by_ear": session.without_phone.history} if session and session.without_phone else {}
 
 
-def _finish(args, log: SessionLog, session: QuietSession | None, stream, head) -> None:
+def _finish(args, log: SessionLog, begun: list[QuietSession], stream, head) -> None:
     """Keep what happened, and only then close: stopping the sound can hang."""
+    session = begun[-1] if begun else None
     hassle = session.hassle() if session else {}
     log.write("report.json", {"started_utc": datetime.now(UTC).isoformat(), "volume": args.volume,
                               "camera": "off" if args.no_camera else "open" if head else "not opened, see events.jsonl",

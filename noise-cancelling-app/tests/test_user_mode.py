@@ -209,6 +209,27 @@ def test_with_no_phone_it_asks_to_slide(desk, monkeypatch) -> None:
     assert report["hassle"]["steps"][-1][1] == "no phone" and not report["hassle"]["turned_itself_off"]
 
 
+def test_closing_the_window_keeps_what_was_done_by_ear(desk, monkeypatch) -> None:
+    """The window closes with Ctrl+C to the run, in the middle of the session."""
+
+    class Closes(NoPhone):
+        def read(self) -> str | None:
+            if self.screens and self.names()[-1] == "quiet":
+                raise KeyboardInterrupt
+            return super().read()
+
+    monkeypatch.setattr(user_run, "phone_ready", lambda url: False)
+    monkeypatch.setattr(user_run, "address", lambda: "https://mac.local:8443")
+    person = Closes(desk)
+    monkeypatch.setattr(user_run, "show", person.see)
+    user_run.run(user_run.parse(["--no-camera", "--server-url", desk.url, "--server-root", str(desk.root)]),
+                 person.read)
+    [report] = (desk.root / "runs" / "user").glob("*/report.json")
+    report = json.loads(report.read_text())
+    assert [event["kind"] for event in report["by_ear"]].count("answer") == 2, report
+    assert report["hassle"]["steps"][-1][1] == "no phone"
+
+
 def test_the_phone_still_on_it_can_be_left_out_at_the_ear_or_from_the_start(desk, monkeypatch) -> None:
     class AtTheEar(NoPhone):
         def read(self) -> str | None:

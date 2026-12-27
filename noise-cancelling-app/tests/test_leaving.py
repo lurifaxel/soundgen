@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import signal
 import time
 
 import numpy as np
@@ -23,6 +24,16 @@ def test_a_window_that_has_gone_hushes_and_interrupts_the_run() -> None:
     finally:
         done()
     assert hushed
+
+
+def test_a_second_ctrl_c_does_not_cut_off_the_saving() -> None:
+    done = leaving.watch(lambda: None, leave=lambda _: None)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            signal.raise_signal(signal.SIGINT)
+        signal.raise_signal(signal.SIGINT)
+    finally:
+        done()
 
 
 def test_a_hushed_stream_plays_nothing() -> None:
