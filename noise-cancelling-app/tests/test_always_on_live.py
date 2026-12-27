@@ -4,36 +4,59 @@ from noise_cancelling.always_on.decide import Context
 from noise_cancelling.always_on.rehearse_live import at_ears_db, looped, made_up
 
 
-def run(live, seconds: int, **context) -> None:
-    for _ in range(seconds):
-        live.step(Context(**context))
+def run(live, seconds: int, **context) -> list[float]:
+    """Step for `seconds`, and the change at the 100 Hz hum's ears after each."""
+    changes = []
+    for i in range(seconds):
+        live.step(Context(**{key: value and (key == "off" or i == 0) for key, value in context.items()}))
+        changes.append(at_ears_db(live, 100.0))
+    return changes
+
+
+def trials(live) -> int:
+    return sum(entry["kind"] == "tested" for entry in live.history)
 
 
 def test_live_quiets_a_hum_and_leaves_one_in_a_dead_spot() -> None:
     live = made_up()
-    run(live, 45)
+    run(live, 70)
     assert at_ears_db(live, 100.0) < -3
     assert at_ears_db(live, 150.0) == 0.0
-    assert len(live.tested) == 2
-    assert np.abs(live.rig.played).max() < 0.5  # test tones and all
+    assert sorted(bool(t.bad) for t in live.tested) == [False, True]
+    assert np.abs(live.rig.played).max() < 0.1  # test tones and all
     live.rig.other = looped(np.random.default_rng(1).standard_normal(8000), 0.02)
     run(live, 10)
     assert at_ears_db(live, 100.0) < -3 and not live.stopped
-    live.step(Context(off=True))
-    assert not np.abs(live.rig.played[live.rig.mac.heard_samples - 4800 : live.rig.mac.heard_samples]).max() > 1e-3 \
-        or at_ears_db(live, 100.0) == 0.0
+
+
+def test_the_first_real_run_again() -> None:
+    """A mic that hears the speakers 30% off the test, then `y`, a stall, off, and a second stall."""
+    live = made_up({100.0: 0.0042}, dead_hz=None)
+    run(live, 45)
+    assert at_ears_db(live, 100.0) < -3
+    live.rig.moved = (1.3, 40)
+    run(live, 12)
+    assert max(run(live, 20, quieter=True)[10:]) < -8 and not live.stopped
+    for late in (240, 90):
+        live.rig.moved, live.rig.trouble = (1.3, late), "the Mac's sound stalled"
+        changes = run(live, 25)
+        assert max(changes) < 5 and max(changes[12:]) < -8 and not live.stopped
+        assert max(run(live, 4, off=True)[1:]) == 0.0
+        run(live, 12)
+    assert trials(live) == 1  # no new test tones after a stall
+    assert max(run(live, 4, worse=True)[1:]) == 0.0
 
 
 def test_live_stops_if_its_own_sound_makes_the_noise_grow() -> None:
     live = made_up({100.0: 0.01}, dead_hz=None)
-    run(live, 40)
+    run(live, 45)
     assert at_ears_db(live, 100.0) < -3
-    live.rig.moved = (1.8, 92)
+    live.rig.moved = (1.8, 250)
     run(live, 30)
     assert live.stopped or at_ears_db(live, 100.0) == 0.0
 
 
-def test_the_script_runs_keys_and_stops(monkeypatch, tmp_path) -> None:
+def test_the_script_runs_keys_and_stops() -> None:
     import scripts.always_on as script
 
     live = made_up({100.0: 0.01}, dead_hz=None)
@@ -42,18 +65,13 @@ def test_the_script_runs_keys_and_stops(monkeypatch, tmp_path) -> None:
     assert not keys and live.app.confirmed and at_ears_db(live, 100.0) == 0.0
 
 
-def test_other_sound_during_the_speaker_test_and_a_stall() -> None:
+def test_other_sound_during_the_speaker_test() -> None:
     live = made_up({100.0: 0.01}, dead_hz=None)
-    loud = looped(np.random.default_rng(2).standard_normal(8000), 0.3)
-    live.say = lambda words: setattr(live.rig, "other", loud) if "testing" in words else None  # it starts with the test
-    run(live, 18)
+    loud = looped(np.random.default_rng(2).standard_normal(8000), 1.0)
+    live.say = lambda words: setattr(live.rig, "other", loud) if "trying each speaker" in words else None
+    run(live, 19)
     assert not live.tested and any(e["kind"] == "test spoiled" for e in live.history)
     live.say = lambda words: None
     live.rig.other = looped(np.random.default_rng(2).standard_normal(8000), 1e-5)
     run(live, 70)
     assert live.tested and at_ears_db(live, 100.0) < -3
-    live.rig.trouble = "the Mac's sound stalled"
-    live.step()
-    assert not live.tested
-    run(live, 40)
-    assert at_ears_db(live, 100.0) < -3
