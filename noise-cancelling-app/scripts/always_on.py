@@ -19,6 +19,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from noise_cancelling import ear_session  # noqa: E402
+from noise_cancelling.always_on.chair import Chair  # noqa: E402
 from noise_cancelling.always_on.decide import Context  # noqa: E402
 from noise_cancelling.always_on.live import SLOTS, Live  # noqa: E402
 from noise_cancelling.ear_rig import Rig  # noqa: E402
@@ -29,6 +30,7 @@ from noise_cancelling.play.devices import resolve_input_device, resolve_output_d
 from noise_cancelling.play.keys import TOGGLE, single_keys  # noqa: E402
 from noise_cancelling.play.mac_audio import SAMPLE_RATE, MacAudio  # noqa: E402
 from noise_cancelling.play.players import ToneSet  # noqa: E402
+from noise_cancelling.see.apart import WatchApart  # noqa: E402
 from noise_cancelling.solve.start_guess import mac_model, profile  # noqa: E402
 from noise_cancelling.testbed.mac_audio import (  # noqa: E402
     ensure_macos_output_volume,
@@ -36,10 +38,23 @@ from noise_cancelling.testbed.mac_audio import (  # noqa: E402
     route_macos_output,
 )
 
+CAMERA_EVERY_SEC = 0.2  # whether anyone is there needs no more
 HELP = "y: that got quieter   n: worse, leave that hum   o: off / on   q: stop"
 
 
-def run(live: Live, read, seconds: float) -> None:
+def open_camera(folder: Path) -> Chair:
+    """The camera, to go quiet when the chair is empty. Without it everything else works."""
+    try:
+        chair = Chair(WatchApart(folder, every_sec=CAMERA_EVERY_SEC))
+    except Exception as problem:  # whatever is wrong with the camera, the hum is still quieted
+        print(f"no camera ({problem}): it will not go quiet when you leave", flush=True)
+        return Chair()
+    print("the camera is on: quiet after 10 s with nobody in view, back when you are", flush=True)
+    return chair
+
+
+def run(live: Live, read, seconds: float, chair: Chair | None = None) -> None:
+    chair = chair or Chair()
     off = False
     while not live.stopped and live.at < seconds * SAMPLE_RATE:
         key = read()
@@ -54,7 +69,7 @@ def run(live: Live, read, seconds: float) -> None:
             print("leaving that hum", flush=True)
         elif key is not None:
             print(HELP, flush=True)
-        live.step(Context(off=off, quieter=key == "y", worse=key == "n"))
+        live.step(Context(face=chair.face(), off=off, quieter=key == "y", worse=key == "n"))
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -63,6 +78,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--minutes", type=float, default=60.0)
     parser.add_argument("--speakers", default="MacBook Pro Speakers")
     parser.add_argument("--microphone", default="MacBook Pro Microphone")
+    parser.add_argument("--no-camera", action="store_true", help="do not go quiet when the chair is empty")
     args = parser.parse_args(argv)
     if not route_macos_output(args.speakers)["ok"]:
         print(f"warning: check that the Mac's sound output is {args.speakers}", flush=True)
@@ -72,22 +88,23 @@ def main(argv: list[str] | None = None) -> None:
     log = SessionLog.new(APP_ROOT / "runs" / "always-on")
     mac = MacAudio(ToneSet(SAMPLE_RATE, SLOTS))
     stream = mac.open(resolve_input_device(args.microphone), resolve_output_device(args.speakers, role="anti")[0])
-    live = None
+    live, chair = None, Chair()
     try:
+        chair = chair if args.no_camera else open_camera(log.folder / "camera")  # before the sound starts
         stream.start()
         live = Live(Rig(mac, None), ear_session.parse_args([]), mac_model(), say=lambda words: print(words, flush=True))
         live.delay_sec = float(np.sum(getattr(stream, "latency", 0.0)))
         print(f"profile: {profile()} ({mac_model() or 'unknown Mac'}). Listening; a new hum takes about 20 s.\n{HELP}",
               flush=True)
         with single_keys() as read:
-            run(live, read, args.minutes * 60.0)
+            run(live, read, args.minutes * 60.0, chair)
     except KeyboardInterrupt:
         pass
     finally:
         log.write("report.json", encode({"started_utc": datetime.now(UTC).isoformat(), "volume": args.volume,
                                          "model": mac_model(), "history": live.history if live else []}))
         print("saved", log.folder / "report.json", flush=True)
-        close_or_exit(stream.stop, stream.close, log.close)
+        close_or_exit(stream.stop, stream.close, chair.close, log.close)
 
 
 if __name__ == "__main__":
