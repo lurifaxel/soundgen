@@ -10,7 +10,7 @@ It says what to set up and waits for Enter. Then, one after the other:
 3. JBL: `noise_cancelling.join_check`, only if the JBL is connected: could it join as a third speaker?
 
 A step that fails does not stop the next. It ends with a few lines for each, also saved with everything that was
-printed in `runs/real-tests/<time>/`. About 5 minutes, 8 if the hum comparison is close.
+printed in `runs/real-tests/<time>/`. About 5 minutes.
 """
 
 from __future__ import annotations

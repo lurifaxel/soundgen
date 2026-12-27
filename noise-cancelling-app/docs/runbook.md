@@ -148,7 +148,8 @@ five head positions with the camera (`--positions`).
 hears the speakers more than 6 times as loud as the noise, it does as without it.
 
 To compare with and without it: `python scripts/compare_following.py`, with `sounds/machine-hum-120Hz.wav` playing
-on the other Mac and the phone server running. About 3 minutes, 5 if the two come out close.
+on the other Mac and the phone server running. About 4 minutes; `--twice` runs both again the other way round. It reports the gain over
+the whole check, with the anti-tone steady, and per tone.
 
 ### All the real tests in one sitting
 
@@ -157,7 +158,7 @@ python scripts/real_tests.py
 ```
 
 It says what to set up and waits for Enter, then runs the delay probe, the comparison above and, if the JBL is
-connected, its join check (you are asked to stop the hum for that one). About 5 minutes, 8 at most. A step that
+connected, its join check (you are asked to stop the hum for that one). About 5 minutes. A step that
 fails does not stop the next; the summary is in `runs/real-tests/<time>/summary.txt`.
 
 To check the gain on and off with the phone propped where an ear would be, and nobody there:
