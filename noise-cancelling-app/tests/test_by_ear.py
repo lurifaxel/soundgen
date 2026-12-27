@@ -15,6 +15,7 @@ from noise_cancelling.solve.by_ear_search import KnobSearch
 from noise_cancelling.solve.by_ear_slide import Slides
 from noise_cancelling.solve.ear_aim import Reference
 from noise_cancelling.solve.steady_follow import SteadyFollower
+from noise_cancelling.user_mode import by_ear_screens
 from noise_cancelling.user_mode.by_ear_screens import QuietByEar
 
 
@@ -213,6 +214,60 @@ def test_the_timing_goes_all_round_and_the_strength_from_nothing_to_the_limit() 
     slides.confirm()
     assert abs(slides.best[0]) == pytest.approx(100.0) and slides.done == 4 - 2  # not put up again
     assert len(slides.slides) == 4  # but so far off that both come once more
+
+
+def test_one_speaker_at_a_time_helps_ears_that_need_different_settings(monkeypatch) -> None:
+    rig = SimulatedRig()
+    hear = rig._hear
+
+    # Measured at axel's ears at 200 Hz, 2026-12-27: the noise and the two speakers at each ear, and the speakers
+    # at the Mac. One setting for both gives 2 dB there.
+    noise_at_ears = np.array([0.000908 + 0.060326j, 0.03293 + 0.024516j])
+    at_ears = np.array([[-0.000484 + 0.000577j, -0.00027 + 0.000219j], [-0.000297 + 0.000223j, -0.000293 - 0.00021j]])
+    at_mac = np.array([-0.027901 - 0.016408j, -0.006548 + 0.001251j])
+
+    def apart(frequency: float) -> np.ndarray:
+        sound = hear(frequency)
+        sound[1:3, 0] = noise_at_ears * sound[0, 0]
+        sound[1:3, 1:] = at_ears * (sound[0, 1:].sum() / at_mac.sum())
+        return sound
+
+    rig._hear = apart
+    monkeypatch.setattr(by_ear_screens, "EARS_DIFFER_HZ", 100.0)  # the made-up hum is 150 Hz
+    ears = Listener(rig, 0)
+    screens, tried, loud, lines, reads, together, apart_ = [], [], [], [], [], [], []
+
+    def read() -> str | None:
+        reads.append(None)
+        if len(reads) % 24:
+            return None
+        if lines:
+            return lines.pop(0)
+        slides = session.searches[0]
+        if session.asking:
+            return "n"
+        if slides.over:
+            (together if session.sides is None else apart_).append(float(np.sum(ears.level() ** 2)))
+            if session.sides is None:
+                return "1" if len(together) > 20 else None
+            return "q" if len(apart_) > 20 else None
+        if tried:
+            loud.append((float(np.sum(ears.level() ** 2)), tried[-1]))
+        if len(loud) < 21:
+            tried.append(len(loud) / 20)
+            return f"v {tried[-1]}"
+        lines.append("y")
+        best = min(loud)[1]
+        loud.clear()
+        tried.clear()
+        return f"v {best}"
+
+    session = QuietByEar(rig, ear_session.parse_args([]), read=read, say=lambda words: None, show=screens.append,
+                         clock=lambda: rig.now)
+    session.run()
+    assert not session.why, session.history
+    assert any("Left speaker" in one["text"] for one in screens)
+    assert 10.0 * np.log10(together[-1] / apart_[-1]) > 3.0, (together[-1], apart_[-1])
 
 
 def test_hearing_the_hum_again_corrects_a_pitch_read_wrong() -> None:
