@@ -1,7 +1,7 @@
 # Experiment: can a strong tone's phase steer related weak tones? (recordings and today's runs)
 
 ## Status
-- `done`. Cloud container; nothing was played. 2026-12-27, about 15:30 to 15:40 UTC. Written after the runs.
+- `done`. Cloud container; nothing was played. 2026-12-27, about 15:28 to 15:30 UTC. Written after the runs.
 
 ## Purpose
 The weak tones' anti-tones drown their noise at the Mac
