@@ -15,7 +15,7 @@ from noise_cancelling.phone.server.handler import PhoneNoiseLabHandler
 from noise_cancelling.phone.server.state import PhoneNoiseLabState
 from noise_cancelling.play import devices, mac_audio
 from noise_cancelling.user_mode import run as user_run
-from noise_cancelling.user_mode.session import FINE_TUNE, MEASURE_AGAIN, plain_reason
+from noise_cancelling.user_mode.session import FINE_TUNE, MEASURE_AGAIN, NO_PHONE, plain_reason
 
 QUIET_FOR_SEC = 2.0
 
@@ -207,6 +207,28 @@ def test_with_no_phone_it_asks_to_slide(desk, monkeypatch) -> None:
     assert [event["kind"] for event in report["by_ear"]] == ["start", "slides", "slid", "slid", "slid", "answer", "slid", "slid",
                                                       "slid", "answer"], report
     assert report["hassle"]["steps"][-1][1] == "no phone" and not report["hassle"]["turned_itself_off"]
+
+
+def test_the_phone_still_on_it_can_be_left_out_at_the_ear_or_from_the_start(desk, monkeypatch) -> None:
+    class AtTheEar(NoPhone):
+        def read(self) -> str | None:
+            if not self.pressed and self.screens and self.names()[-1] == "left":
+                self.pressed = True
+                assert NO_PHONE in self.screens[-1]["buttons"], self.screens
+                return "e"
+            return super().read()
+
+    for options, person, shown in (([], AtTheEar(desk), ["left"]), (["--by-ear"], NoPhone(desk), [])):
+        phone = FakePhone(desk, desk.url)
+        monkeypatch.setattr(user_run, "show", person.see)
+        try:
+            user_run.run(user_run.parse(["--no-camera", "--server-url", desk.url, "--server-root", str(desk.root),
+                                         *options]), person.read)
+        finally:
+            phone.close()
+        names = person.names()
+        assert [n for n in names if n in ("phone", "left", "right")] == shown and names[-1] == "quiet", names
+        assert names.count("slide") == 2, names
 
 
 def test_with_no_hum_it_waits_and_starts_by_itself(desk, monkeypatch) -> None:

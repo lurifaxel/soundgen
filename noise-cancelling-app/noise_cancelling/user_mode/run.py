@@ -70,6 +70,7 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--server-root", type=Path, default=APP_ROOT)
     parser.add_argument("--first-time", action="store_true", help="forget what was measured before")
     parser.add_argument("--no-camera", action="store_true", help="press a button instead of being seen")
+    parser.add_argument("--by-ear", action="store_true", help="for tests: straight to the slider, with no phone")
     parser.add_argument("--bed", action="store_true", help="quiet at the upper ear of someone lying down")
     parser.add_argument("--try-again", action=argparse.BooleanOptionalAction, default=True,
                         help="with --bed: after the safety stop, wait and start again, three times at most")
@@ -166,7 +167,10 @@ def quiet(args, log: SessionLog, mac: MacAudio, camera: Camera | None, store: Pa
     while not listen or wait_for_hum(mac, read):
         session = _session(args, mac, camera, store, read, began, side)
         session.takes = log.folder
-        session.run()
+        if args.by_ear:
+            session.by_ear = True
+        else:
+            session.run()
         _without_phone(session, read)
         if session.why != NO_HUM:
             break
@@ -194,7 +198,7 @@ def run(args: argparse.Namespace, read: Callable[[], str | None]) -> None:
         while True:
             store = saved_ears(side)
             # The camera only says where the phone is: after turning over, a side measured before needs neither.
-            if not args.no_camera and (camera is None or not store.is_file()):
+            if not (args.no_camera or args.by_ear) and (camera is None or not store.is_file()):
                 camera = Camera(log)
             session = quiet(args, log, mac, camera, store, read, began, side)
             if not getattr(session, "turned_over", False):

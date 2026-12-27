@@ -147,22 +147,23 @@ def test_a_listener_who_slides_gets_both_ears_quieter() -> None:
         tried.clear()
         return f"v {best}"
 
-    places, tried, loud, reads = [i / 20 for i in range(21)], [], [], []
+    places, tried, loud, reads = [i / 40 for i in range(41)], [], [], []  # a real slider has a thousand places
     session = QuietByEar(rig, ear_session.parse_args([]), read=read, say=lambda words: None,
                          show=lambda screen: None, clock=lambda: rig.now)
     session.run()
     assert not session.why, session.history
-    assert min(-20.0 * np.log10(seen[-1])) > 6.0, -20.0 * np.log10(seen[-1])
+    gained = -20.0 * np.log10(seen[-1])  # one knob for two ears: what sounds least leaves one ear less quiet
+    assert min(gained) > 5.0 and np.mean(gained) > 9.0, gained
 
 
-def test_a_slide_left_at_its_end_comes_again_and_can_be_searched_wider() -> None:
+def test_the_timing_goes_all_round_and_a_strength_left_at_its_end_comes_again() -> None:
     slides = Slides(1 + 0j, 100.0)
-    start = complex(slides.best[0])
-    assert abs(start) == pytest.approx(10 ** 0.4) and np.angle(start, deg=True) == pytest.approx(45.0)
+    assert abs(slides.best[0]) == pytest.approx(10 ** 0.25) and np.angle(slides.best[0], deg=True) == pytest.approx(40.0)
+    slides.position = 0.75  # half way to the end turns far less than half way round: the middle is stretched out
+    assert np.angle(slides.candidate()[0], deg=True) == pytest.approx(40.0 + 180 * 0.25625)
+    slides.position = 0.5
+    slides.confirm()
     slides.position = 1.0
     slides.confirm()
-    assert slides.done == 0 and slides.shown == 2  # the same slide, around where it was left
-    assert np.angle(slides.best[0], deg=True) == pytest.approx(90.0)
-    slides.widen()
-    slides.position = 0.0
-    assert np.angle(slides.candidate()[0], deg=True) == pytest.approx(-90.0)  # half a turn back
+    assert slides.done == 1 and slides.shown == 3  # the strength again, around where it was left
+    assert abs(slides.best[0]) == pytest.approx(4.0 * 10 ** 0.25)

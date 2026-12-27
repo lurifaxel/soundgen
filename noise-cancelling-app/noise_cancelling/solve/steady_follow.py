@@ -96,6 +96,7 @@ class SteadyFollower(LiveFollower):
         self._fits: deque[float] = deque(maxlen=FIT_READINGS)
         self._heard_as: deque[complex] = deque(maxlen=TRIES_KEPT)  # of the speaker test's paths, as tries said
         self.why = ""  # what silenced it last, or "" while it plays
+        self.holding = False  # someone is moving the aim by hand (`aim_to`): play it, and judge nothing
         self._silent_before = None  # the latest reading of the noise alone
         self._wander: deque[float] = deque(maxlen=WANDER_KEPT)  # changes from one silence to the next
 
@@ -200,6 +201,10 @@ class SteadyFollower(LiveFollower):
 
     def _keep_following(self) -> None:
         latest = self._readings[-1]
+        if self.holding:  # the command is being changed within readings, so they say nothing about the noise
+            self._levels.clear()
+            self._play_at(latest.time, self._held(latest.time))
+            return
         noise = self.paths.noise(latest.heard, latest.played)
         self._levels.append(abs(noise) / self.heard_level)
         lately = list(self._levels)[-GONE_READINGS:]

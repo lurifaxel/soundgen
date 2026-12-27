@@ -15,7 +15,25 @@ from noise_cancelling.user_mode.session import CONFIRM, MEASURE_AGAIN, OFF_BUTTO
 
 ASK_MORE = ("Still hear it? Fine-tune", MEASURE_AGAIN[1])
 WIDER = ("Not in here? Search wider", "w")
+LOOK_SEC = 0.05  # how often the slider is read: the follower's own readings are 0.6 s apart, far too slow to drag
+HOLD_SEC = 1.5  # after the slider last moved, the follower judges nothing it hears
 MOST_LINES = 200  # taken between two readings: a moving slider says many
+
+
+class _Attentive:
+    """A rig whose waits are cut short to look at the slider."""
+
+    def __init__(self, rig, look: Callable[[], None]) -> None:
+        self.rig, self.look = rig, look
+
+    def __getattr__(self, name: str):
+        return getattr(self.rig, name)
+
+    def sleep(self, seconds: float) -> None:
+        while seconds > 1e-9:
+            self.rig.sleep(min(LOOK_SEC, seconds))
+            seconds -= LOOK_SEC
+            self.look()
 
 
 class QuietByEar(ByEar):
@@ -25,6 +43,7 @@ class QuietByEar(ByEar):
         self.show = show
         self.why = ""  # why it turned itself off
         self.since = 0.0  # when the slider now up was put up
+        self.moved_at = -HOLD_SEC
 
     def run(self) -> None:
         self._screen("testing", *SCREENS["testing"])
@@ -39,7 +58,7 @@ class QuietByEar(ByEar):
         slides = self.searches[0]
         self.since = self.clock()
         self._screen("slide", "Slide until it's quietest",
-                     f"Step {slides.done + 1} of {len(slides.slides)}. It starts where it is likely quietest.",
+                     f"Step {slides.done + 1} of {len(slides.slides)}. The middle is where it is likely quietest.",
                      [CONFIRM] if slides.wide else [CONFIRM, WIDER], slider=slides.shown)
 
     def _put_rest(self) -> None:
@@ -61,13 +80,22 @@ class QuietByEar(ByEar):
         return self.searches[tone]
 
     def _steer(self, followers: list) -> None:
-        slides = self.searches[0] or self._begin(0)
-        if slides is None:
+        if self.searches[0] is None and self._begin(0) is None:
+            return
+        self._look()
+
+    def _followed_rig(self):
+        return _Attentive(self.rig, self._look)
+
+    def _look(self) -> None:
+        """Take what the window has said, and have it heard at once."""
+        if not (slides := self.searches and self.searches[0]):
             return
         for _ in range(MOST_LINES):
             if (line := self.read()) is None:
                 break
             self._take(line, slides)
+        self.followers[0].holding = self.clock() - self.moved_at < HOLD_SEC
         self._aim()
 
     def _take(self, key: str, slides: Slides) -> None:
@@ -75,6 +103,7 @@ class QuietByEar(ByEar):
             raise _Stop
         if key.startswith(SLID) and not slides.over:
             slides.position = min(1.0, max(0.0, float(key[len(SLID):])))
+            self.moved_at = self.clock()
             self.note("slid", step=slides.done + 1, position=slides.position)
         elif key == CONFIRM[1] and not slides.over:
             step, position = slides.done + 1, slides.position
