@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import deque
+
 import numpy as np
 import pytest
 
@@ -11,6 +13,8 @@ from noise_cancelling.first_run.rehearsal import SimulatedRig
 from noise_cancelling.solve import start_guess
 from noise_cancelling.solve.by_ear_search import KnobSearch
 from noise_cancelling.solve.by_ear_slide import Slides
+from noise_cancelling.solve.ear_aim import Reference
+from noise_cancelling.solve.steady_follow import SteadyFollower
 from noise_cancelling.user_mode.by_ear_screens import QuietByEar
 
 
@@ -211,6 +215,17 @@ def test_the_timing_goes_all_round_and_the_strength_from_nothing_to_the_limit() 
     assert len(slides.slides) == 4  # but so far off that both come once more
 
 
+def test_hearing_the_hum_again_corrects_a_pitch_read_wrong() -> None:
+    follower = SteadyFollower.__new__(SteadyFollower)
+    follower.reference, follower.drift, follower._loudness = Reference(np.ones(2), 0.0), 0.0, deque()
+    wrong = 2.0 * np.pi * 0.004  # rad/s that the hum turns, which the first listen did not see
+    early, late = np.arange(0.0, 11.0, 0.5), np.arange(40.0, 43.0, 0.5)
+    follower.hold_from(early, np.ones(len(early), dtype=complex))
+    slipped = follower.hear_again(late, np.exp(1j * wrong * (late - 10.0)))
+    assert slipped == pytest.approx(wrong * 31.25)
+    assert follower.followed_phase(60.0) == pytest.approx(wrong * 50.0, abs=0.4)
+
+
 @pytest.mark.parametrize("off_pitch_hz", [0.0, 0.05])  # how wrong the speaker test left the pitch
 def test_in_a_dip_the_hum_is_found_by_level_first_and_quietens(off_pitch_hz: float) -> None:
     """The MacBook hears the hum 30 dB weaker than the ears do, so what cancels there is next to nothing."""
@@ -267,6 +282,9 @@ def test_in_a_dip_the_hum_is_found_by_level_first_and_quietens(off_pitch_hz: flo
     finally:
         session_class._test_speakers = test_speakers
     assert session.faint and not session.why, session.history
+    checked = [event for event in session.history if event["kind"] == "checked"]
+    assert checked and max(abs(event["slipped_deg"]) for event in checked) < 30.0
+    assert sum(line["kind"] == "followed" for line in session.history) > 10
     first = next(one for one in screens if one["screen"] == "slide")
     assert first["title"] == "Slide right until the hum changes" and "move it about" in first["text"]
     assert [label for label, _ in first["buttons"]] == ["I hear a change"]
