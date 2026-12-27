@@ -201,6 +201,7 @@ Some items below are from older LG_H870 phone-tone or phone-reference experiment
 - On the LG H870 Android phone, the `mic` and `camcorder` `MediaRecorder.AudioSource` values are not accepted as live mic sources: the app stays on the previous source instead of switching, so the explorer's source-confirmation gate rejects them and the tone probe is skipped. The explorer's default source list and `--sources` parser now drop them with a warning; see `docs/experiments/2026-06-09_09-01_phone_mic_mode_full_sweep.md` for the full 7-source ranking.
 
 - 2026-12-24, MacBook: a stall of the audio stream leaves the delay longer for good (30 to 42 ms), so measured speaker paths stop holding. Keep the default latency (`low` stalled within 3 minutes, twice out of two tries) and stop cancelling on a stall.
+- 2026-12-27: open every duplex stream with `play/mac_audio.open_duplex`. `predict_ears.py` asked for `latency=0.0` and stalled 15 times in its first run.
 - 2026-12-24: a tone near the noise floor wanders by its own size. A check that divides by its level (the distortion test) then fails on nothing and can cost most of the reduction. Judge faint tones against the loudest one.
 - 2026-12-24: a phone server left running from another copy of the code saves the phone's recordings there. The setup now restarts it.
 
