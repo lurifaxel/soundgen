@@ -1,6 +1,7 @@
 """Quiet a noise at both ears by predicting it from the MacBook microphone. Start at `session`.
 
-The phone is held at each ear once while the speakers play sweeps; then it can be put away. The MacBook listens,
+One command: it starts the phone's page, waits for a steady hum, and the phone is held at each ear once while the
+speakers play soft sweeps; then it can be put away. The MacBook listens,
 and plays what `solve/predict.py` works out, refitted to the noise every couple of seconds. Unlike
 `live_cancel.py --ears` it does not follow tones, so it can take more of a noise that is not quite steady.
 Tried in simulation only. Each run keeps its recordings in `runs/predict/<time>/`.
@@ -20,6 +21,7 @@ from pathlib import Path
 import numpy as np
 from scipy import signal
 
+from noise_cancelling.listen import hum_check
 from noise_cancelling.live_ears_raw import record_sound
 from noise_cancelling.paths import APP_ROOT
 from noise_cancelling.phone.client import STEADY_MIC, Phone
@@ -33,20 +35,28 @@ from noise_cancelling.testbed.mac_audio import (
     lower_output_volume,
     route_macos_output,
 )
+from noise_cancelling.user_mode import phone_page
 
 RATE = predict.RATE
+STALLED = "the Mac's sound stalled, which shifts what was measured, so both ears again"
 REFIT_SEC, FIT_SEC = 2.0, 12.0
-PHONE_LEAD_SEC, PHONE_TAIL_SEC = 0.7, 2.0
+PHONE_LEAD_SEC, PHONE_TAIL_SEC = 0.7, 1.5
+STEADY_SEC = 4.0  # listened to for a hum before measuring
+STOPPED_SHARE = 0.5  # of the level before a measurement: less in its quiet part means the noise stopped
 CHECK_SEC, CHECK_ROUNDS, CHECK_SKIP_SEC = 4.0, 3, 1.2
 VOLUME_EVERY_SEC = 10.0  # asking for the Mac's volume starts a program
 SWITCH_SEC = 0.0005  # how long one thread may keep another waiting: the sound must not wait
+
+
+class PhoneFailed(RuntimeError):
+    pass
 
 
 def session(stream: PredictStream, phone, folder: Path, ask: Callable[[str], object],
             read: Callable[[], str | None], seconds: float, caution: float,
             wait: Callable[[float], None] = time.sleep, say: Callable[[str], None] = print) -> dict:
     """Calibrate at both ears, then cancel until q: space switches, c checks at an ear."""
-    paths, noise = calibrate(stream, phone, folder, ask, wait, say)
+    paths, noise = calibrate(stream, phone, folder, ask, read, wait, say)
     stream.canceller.mac = paths.mac
     filters, expected = predict.design(noise, paths, caution)
     report: dict = {"promised_db": predict.promised(noise, paths, filters), "checks": [], "stops": []}
@@ -127,18 +137,23 @@ class Refit:
         self.stream.canceller.use(*predict.design(x, self.paths, self.caution))
 
 
-def calibrate(stream: PredictStream, phone, folder: Path, ask, wait, say) -> tuple[predict.Paths, np.ndarray]:
+def calibrate(stream: PredictStream, phone, folder: Path, ask, read, wait, say) -> tuple[predict.Paths, np.ndarray]:
     how = predict_calibrate.plan()
-    length = how.sound.shape[0] / RATE
-    takes = []
-    for side in ("LEFT", "RIGHT"):
+    wait_for_hum(stream, read, wait, say)
+    takes: list = []
+    while len(takes) < 2:
+        side = ("LEFT", "RIGHT")[len(takes)]
         ask(f"Keep the noise on. Hold the phone at your {side} ear, keep still and press Enter "
-            f"({length:.0f} s: a sweep from each speaker, a pause, a sweep).")
-        phone_sound = _while_recording(phone, length + PHONE_LEAD_SEC + PHONE_TAIL_SEC, wait,
-                                       lambda: _play(stream, how.sound, wait))
-        mac = stream.recorded(how.sound.shape[0])
-        if stream.stalls:
-            raise SystemExit("the sound stalled during the measurement. Run it again.")
+            f"({how.sound.shape[0] / RATE:.0f} s: a soft rising sweep from each speaker, a pause, a sweep).")
+        wait_for_hum(stream, read, wait, say)  # a fridge may have stopped since
+        take = _take(stream, phone, how, wait)
+        again = take if isinstance(take, str) else _spoiled(stream, how, take)
+        if again == STALLED:
+            takes = []
+        if again:
+            say(f"Once more: {again}.")
+            continue
+        mac, phone_sound = take[:2]
         np.savez_compressed(folder / f"take-{side.lower()}.npz", mac=mac, phone=phone_sound)
         takes.append((mac, phone_sound))
         say(f"{side.lower()} ear measured")
@@ -146,6 +161,84 @@ def calibrate(stream: PredictStream, phone, folder: Path, ask, wait, say) -> tup
     paths, noise = predict_calibrate.paths_from(how, takes)
     np.savez_compressed(folder / "paths.npz", noise=paths.noise, ears=paths.ears, mac=paths.mac, heard=noise)
     return paths, noise
+
+
+def _spoiled(stream: PredictStream, how: predict_calibrate.Plan, take: tuple) -> str:
+    """Why a measurement cannot be used, or ""."""
+    mac, _, stalls, before = take
+    if stream.stalls > stalls:
+        return STALLED
+    return "the noise stopped while measuring" if _level(mac[how.noise]) < STOPPED_SHARE * before else ""
+
+
+def _take(stream: PredictStream, phone, how: predict_calibrate.Plan, wait) -> tuple | str:
+    """One ear: what the microphone and the phone recorded, the stalls before it and how loud the noise was. Or
+    why there is nothing."""
+    stalls, before = stream.stalls, _level(stream.noise[-int(STEADY_SEC * RATE) :])
+    length = how.sound.shape[0] / RATE
+    try:
+        sound = _while_recording(phone, length + PHONE_LEAD_SEC + PHONE_TAIL_SEC, wait,
+                                 lambda: _play(stream, how.sound, wait))
+    except PhoneFailed as problem:
+        return f"the phone did not record ({problem}). See that its page is open and the microphone on"
+    return stream.recorded(how.sound.shape[0]), sound, stalls, before
+
+
+def _level(sound: np.ndarray) -> float:
+    return float(np.std(signal.sosfilt(predict.BAND, sound)))
+
+
+def wait_for_hum(stream: PredictStream, read, wait, say) -> None:
+    """Return once the microphone hears a tone that holds its pitch and level, or Enter is pressed."""
+    told = False
+    while True:
+        if stream.count - stream.quiet_since >= STEADY_SEC * RATE:  # all of it heard since the sweeps
+            if _steady(stream.noise[-int(STEADY_SEC * RATE) :]):
+                return
+            if not told:
+                say("Waiting for a steady hum. Turn the noise on (Enter starts without one, q stops).")
+                told = True
+        wait(0.5)
+        key = read()
+        if key == "":
+            return
+        if key == "q":
+            raise KeyboardInterrupt
+
+
+def _steady(sound: np.ndarray) -> bool:
+    try:
+        return any(tone.steady for tone in hum_check.check(sound, RATE).tones)
+    except ValueError:  # silence
+        return False
+
+
+def connect_phone(url: str, log: Path, read, say=print) -> None:
+    """Start the phone's page if no server runs, and wait until the phone is sending."""
+    server = phone_page.start_server(log, url)
+    phone_page.wait_for_server(url)
+    time.sleep(1.0)  # one that replaces another server needs a moment
+    told = False
+    while not phone_page.phone_ready(url):
+        if not told:
+            address = phone_page.address()
+            say(f"\nOn the phone, on the same Wi-Fi, open:\n\n    {address}\n\nthen tap Start the microphone.")
+            _show_code(address, say)
+            told = True
+        if server.poll() not in (None, 0):
+            raise SystemExit(f"the server for the phone stopped. See {log}")
+        time.sleep(0.5)
+        if read() == "q":
+            raise KeyboardInterrupt
+
+
+def _show_code(address: str, say) -> None:
+    try:
+        import segno
+    except ImportError:
+        say("For a code to scan instead: pip install segno")
+        return
+    segno.make(address, error="l").terminal(compact=True)
 
 
 def check(stream: PredictStream, phone, folder: Path, fit: Refit, ask, wait, say) -> dict:
@@ -162,8 +255,13 @@ def check(stream: PredictStream, phone, folder: Path, fit: Refit, ask, wait, say
                 if turn % 2 == 0:
                     fit()
 
-    sound = _while_recording(phone, length + PHONE_LEAD_SEC + 1.0, wait, switching)
-    stream.canceller.switch(True)
+    try:
+        sound = _while_recording(phone, length + PHONE_LEAD_SEC + 1.0, wait, switching)
+    except PhoneFailed as problem:
+        say(f"no figure: the phone did not record ({problem}).")
+        return {"failed": str(problem)}
+    finally:
+        stream.canceller.switch(True)
     np.savez_compressed(folder / f"check-{time.strftime('%H%M%S')}.npz", phone=sound)
     gain = on_off_db(sound)
     stopped = f" (it stopped itself: {stream.canceller.tripped})" if stream.canceller.tripped else ""
@@ -198,7 +296,7 @@ def _while_recording(phone, seconds: float, wait, act: Callable[[], None]) -> np
     act()
     recording.join(seconds + 40)
     if not got or isinstance(got[0], Exception):
-        raise SystemExit(f"the phone did not record: {got[0] if got else 'nothing came'}")
+        raise PhoneFailed(got[0] if got else "nothing came")
     audio, rate = got[0]
     return signal.resample_poly(np.asarray(audio, dtype=float), RATE, int(rate))
 
@@ -249,9 +347,11 @@ def main(argv: list[str] | None = None) -> None:
     wait = _watching_volume(canceller)
 
     try:
-        sound.start()
-        phone.prepare()
         with single_keys() as read:
+            connect_phone(args.server_url, APP_ROOT / "runs" / "web_phone" / "server.log", read)
+            sound.start()
+            phone.prepare()
+
             def ask(words: str) -> None:
                 print(words, flush=True)
                 while (key := read()) != "":
