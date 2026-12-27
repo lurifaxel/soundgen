@@ -97,3 +97,33 @@ def test_screens_buttons_the_code_and_the_camera() -> None:
     finally:
         window.close()
         pictures.close()
+
+
+def test_opened_plainly_it_is_on_at_once_and_improve_goes_on_to_tuning() -> None:
+    try:
+        from noise_cancelling.user_mode.window import UserWindow
+
+        class Stops(FakeRun):
+            def __init__(self, command: list[str]) -> None:
+                super().__init__(command)
+                self.command = command
+
+            def stop(self) -> None:
+                self.over = True
+
+        window = UserWindow([], always=True, start=Stops, server=lambda: None)
+    except tk.TclError as problem:
+        pytest.skip(f"no display: {problem}")
+    try:
+        first = window.run
+        assert any(word.endswith("always_on.py") for word in first.command)
+        first.lines.append(SCREEN_LINE + json.dumps({"state": "cancelling", "tones": [{"hz": 100, "db_quieter": None}]}))
+        window.poll()
+        assert window.heading.cget("text") == "Cancelling" and "100 Hz hum" in window.words.cget("text")
+        assert [button.cget("text") for button in window.buttons.winfo_children()][0] == "Turn off"
+        window.press("improve")
+        assert first.over and first.sent == []
+        window.poll()
+        assert window.run is not first and "noise_cancelling.user_mode.run" in window.run.command
+    finally:
+        window.close()
