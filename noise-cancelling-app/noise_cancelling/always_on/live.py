@@ -39,7 +39,7 @@ REFINE_SEC = 8.0  # of fading in or up, with the hum held, while the path is cor
 TAIL = int(0.6 * SAMPLE_RATE)  # the end of each second, when the latest command is what is heard
 GLIDE_SEC = 0.1  # from one command to the next
 CLOSEST_DB = -10.0  # the guess is seldom better at the ears than this
-ASK = "Quieter? y plays it at full strength, n stops it"
+ASK = "Quieter? y plays it at full strength, n tries another setting"
 KEPT_SEC = 8.0  # of the microphone, the most taken in one step
 
 
@@ -92,7 +92,7 @@ class Live:
         self._refine(heard, start)
         shares = [t.share for t in self.app.tones]
         self.app.step(self._slowed(heard), context)
-        self._begin_refining(shares, heard, start, context.quieter)
+        self._begin_refining(shares, heard, start, context.quieter or context.worse)
         if context.quieter:
             self._say_stronger()
         self._note(context)
@@ -311,7 +311,7 @@ class Live:
             return
         more = -20.0 * np.log10(10.0 ** (CLOSEST_DB / 20.0))
         self.say(f"y: {playing} goes to full strength over about 4 seconds. If the guess is right that is up to "
-                 f"{more:.0f} dB quieter in all; if it is not quieter, press n.")
+                 f"{more:.0f} dB quieter in all; if it is not quieter, press n for another setting.")
 
     def _note(self, context: Context) -> None:
         tones = [{"hz": t.hum.hz, "level": abs(t.hum.z), "command": t.command, "lost": t.hum.lost,
@@ -319,6 +319,7 @@ class Live:
                   "mic_hz": abs(reading(self._raw, self._raw_start, SAMPLE_RATE, t.hum.hz)[0]) if self._raw.size
                   else 0.0} for t in self.app.tones]
         self._log("second", tones=tones, silent=self.app.silent_because, confirmed=list(self.app.confirmed),
+                  moved_on=list(self.app.moved_on),
                   worse=context.worse)
         now = ", ".join(f"{t.played_hz:.0f} Hz" for t in self.app.tones if t.command) or "nothing"
         if now == "nothing" and self.app.silent_because:
