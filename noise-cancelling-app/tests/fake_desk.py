@@ -22,11 +22,13 @@ RATE = 48_000
 BLOCK = 480
 PHONE_RATE = RATE // 6  # as the app analyses
 # What each microphone hears of the left and right speaker: (gain, delay in samples).
-SPEAKERS = {"mac": ((0.8, 500), (0.75, 560)), "left": ((0.3, 700), (0.15, 820)), "right": ((0.15, 830), (0.3, 690))}
+SPEAKERS = {"mac": ((0.8, 500), (0.75, 560)), "left": ((0.3, 700), (0.15, 820)), "right": ((0.15, 830), (0.3, 690)),
+            "by the noise": ((0.03, 900), (0.02, 950))}
 # And of the noise, per tone: level and angle.
 HUM_HZ = (150.02, 300.04)  # a little off, as a second speaker's clock would be
 HUM = {"mac": ((0.008, 0.3), (0.004, 1.0)), "left": ((0.006, 2.0), (0.003, -1.0)),
-       "right": ((0.007, -2.0), (0.0035, 0.5))}
+       "right": ((0.007, -2.0), (0.0035, 0.5)),
+       "by the noise": ((0.03, 1.5), (0.015, -0.5))}
 
 
 class Desk:

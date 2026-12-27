@@ -8,10 +8,13 @@ D shows and hides what the camera sees, beside the screen; the window is wider w
 
 from __future__ import annotations
 
+import faulthandler
 import json
+import signal
 import subprocess
 import sys
 import tkinter as tk
+import traceback
 from collections.abc import Callable
 
 from noise_cancelling.paths import APP_ROOT
@@ -99,6 +102,8 @@ class UserWindow(tk.Tk):
                                command=lambda at: self.run.send(f"v {int(at) / 1000:.3f}"))
         self.likely = tk.Label(screen, text="▲\nlikely here", bg=BACKGROUND, fg=FAINT, font=("Helvetica", 12))
         self.protocol("WM_DELETE_WINDOW", self.close)
+        self.createcommand("tk::mac::Quit", self.close)  # Cmd+Q would otherwise skip `close`
+        self.view.off = bool({"--by-ear", "--no-camera"} & set(options))
         self.bind("<space>", lambda _: self.press("t") if self._offers("t") or self.screen.get("space") else None)
         self.night = NightScreen(self) if "--bed" in options else None
         if self.night:  # one key each, to find in the dark
@@ -118,6 +123,8 @@ class UserWindow(tk.Tk):
     def poll(self) -> None:
         run = self.run
         ended = run.ended()  # before reading, so that nothing written last is missed
+        if not ended:
+            self.after(POLL_MS, self.poll)  # first: an error below must not stop the screens coming
         for line in run.output():
             print(line, flush=True)  # for the terminal it was started from
             self._keep(line)
@@ -125,12 +132,17 @@ class UserWindow(tk.Tk):
             if line.startswith(SCREEN_LINE):
                 self.show(json.loads(line[len(SCREEN_LINE):]))
         run.overdue()
-        if not ended:
-            self.after(POLL_MS, self.poll)
-        elif self.screen["screen"] != "stopped":
+        if ended and self.screen["screen"] != "stopped":
             self.show(ENDED)
 
+    def report_callback_exception(self, kind, problem, where) -> None:
+        """An error in the window goes to the log as well as the terminal, and the window stays."""
+        words = "".join(traceback.format_exception(kind, problem, where))
+        print(words, file=sys.stderr, flush=True)
+        self._keep(f"window error: {words}")
+
     def toggle_view(self) -> None:
+        self._keep(f"window: D, the camera view was {'open' if self.view.pictures else 'closed'}")
         if self.view.pictures:
             self.view.close()
             self.view.pack_forget()
@@ -139,6 +151,7 @@ class UserWindow(tk.Tk):
             self.geometry(f"{WIDTH + VIEW_WIDTH + SIDE}x{HEIGHT}")
             self.view.pack(side="left", padx=(SIDE, 0))
             self.view.open()
+        self._keep("window: D done")
 
     def _keep(self, line: str) -> None:
         """Everything the sound side and the camera say, to find out later why something did not work."""
@@ -210,6 +223,7 @@ class UserWindow(tk.Tk):
 
     def close(self) -> None:
         """Switch the sound off before the window goes."""
+        self._keep("window: closing")
         self.view.close()
         if self.run and self.run.running():
             self.run.stop()
@@ -223,7 +237,13 @@ class UserWindow(tk.Tk):
 
 
 def main(argv: list[str] | None = None) -> None:
-    UserWindow(list(sys.argv[1:] if argv is None else argv)).mainloop()
+    log = APP_ROOT / "runs" / "user" / "app.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with log.open("a", encoding="utf-8") as crashes:
+        faulthandler.enable(crashes)  # a crash in Tk or a library leaves where it was
+        if hasattr(signal, "SIGUSR1"):
+            faulthandler.register(signal.SIGUSR1, crashes)  # `kill -USR1` a stuck window to see where it is
+        UserWindow(list(sys.argv[1:] if argv is None else argv)).mainloop()
 
 
 if __name__ == "__main__":

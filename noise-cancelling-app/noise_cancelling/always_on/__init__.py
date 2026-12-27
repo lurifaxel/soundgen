@@ -1,0 +1,1 @@
+"""Quiet the hums around the Mac with no calibration, all the time. Start at `decide.AlwaysOn`. Simulated only."""

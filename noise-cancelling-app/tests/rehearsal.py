@@ -12,6 +12,7 @@ camera is never skipped by accident. Its name keeps it out of the ordinary test 
 from __future__ import annotations
 
 import json
+import math
 import socket
 import ssl
 import subprocess
@@ -136,6 +137,8 @@ class Person:
         if "LEFT" in words or "RIGHT" in words:
             self.desk.phone_at = "left" if "LEFT" in words else "right"
             self.hold(self.desk.phone_at)
+        elif "by the noise" in words:
+            self.desk.phone_at = "by the noise"
         elif "Put the phone down" in words:
             self.hold("down")
         if "press Enter" in words or "Press Enter" in words:
@@ -254,6 +257,30 @@ def test_from_start_to_finish_with_the_camera_and_the_noise_stopping(app, monkey
     checks = {e["side"]: e["reduction_db"] for e in history if e["kind"] == "check"}
     assert set(checks) == {"left", "right"} and min(checks.values()) > 6.0, checks
     assert person.heard("the noise has stopped") and loudest["left playing"] < 1e-3, loudest
+
+
+def test_from_a_phone_lying_by_the_noise_the_ears_get_quieter(app) -> None:
+    desk, ears = app.desk, {}
+    person = Person(desk, app.folder, camera=False)
+
+    def quieter() -> bool:
+        """Once it has followed for a while: how much quieter the left ear's place is."""
+        start = desk.heard - RATE
+        if "from" not in ears:
+            ears["from"] = desk.heard
+        if desk.heard - ears["from"] < 15 * RATE:
+            return False
+        noise, heard = Desk().at("left", start, RATE), desk.at("left", start, RATE)
+        ears["db"] = 10 * math.log10(np.mean(noise**2) / np.mean(heard**2))
+        return True
+
+    person.plan = [person.wait_until("Quiet at your ears"), quieter, person.type(" "), person.type(" "),
+                   person.type("q")]
+
+    app(person, "--phone-by-noise", "--positions", "1", "--no-camera")
+
+    assert not person.plan, person.said[-15:]
+    assert desk.phone_at == "by the noise" and ears["db"] > 6.0, (ears, person.said[-15:])
 
 
 def test_an_ear_measured_wrong_is_measured_again_and_not_played_louder(app, monkeypatch) -> None:

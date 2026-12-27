@@ -33,11 +33,14 @@ class MacAudio:
         self.heard_samples = 0
         self.level_dbfs = (-120.0, -120.0, -120.0)  # microphone, left and right speaker, latest block
         self.slips = 0  # stalls since the stream started
+        self.hushed = False
         self._due = (0.0, 0.0)  # when the next block's timestamps should be; 0 is unknown
         self._lock = threading.Lock()
 
     def __call__(self, indata: np.ndarray, outdata: np.ndarray, frames: int, _time: Any, status: Any) -> None:
         self.player(outdata, frames, _time, status)
+        if self.hushed:
+            outdata.fill(0)
         if self._slipped(frames, _time, status):
             self.slips += 1
         self.level_dbfs = tuple(level_dbfs(signal) for signal in (indata[:, 0], outdata[:, 0], outdata[:, 1]))
@@ -53,6 +56,10 @@ class MacAudio:
         self._due = tuple(at + frames / SAMPLE_RATE if at else 0.0 for at in now)
         dropped = any(getattr(status, name, False) for name in DROPPED)
         return self.heard_samples >= START_SEC * SAMPLE_RATE and (jumped or dropped)
+
+    def hush(self) -> None:
+        """Silence from the next block on, for good: the run is ending."""
+        self.hushed = True
 
     def open(self, input_device: int, output_device: int) -> sd.Stream:
         return sd.Stream(device=(input_device, output_device), channels=(1, 2), samplerate=SAMPLE_RATE,

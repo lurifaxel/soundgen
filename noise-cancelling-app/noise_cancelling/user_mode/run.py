@@ -40,6 +40,7 @@ from noise_cancelling.testbed.mac_audio import (
     lower_output_volume,
     route_macos_output,
 )
+from noise_cancelling.user_mode import leaving
 from noise_cancelling.user_mode.bed import OTHER_SIDE, SIDE_NAMES, BedSession
 from noise_cancelling.user_mode.by_ear_screens import QuietByEar
 from noise_cancelling.user_mode.phone_page import address, phone_ready, wait_for_server
@@ -50,6 +51,7 @@ MAX_TONES = 5
 LISTEN_SEC = 4.0  # the least the hum check takes
 CAMERA_LID_DEG = 110.0
 AGAIN = [("Try again", "again")]
+CLOSE_SEC = 2.0  # to close the camera and the sound
 
 
 def show(screen: dict) -> None:
@@ -129,6 +131,11 @@ class Camera:
         self._thread.join()
         return self.head
 
+    def ready(self, seconds: float = 1.0):
+        """The camera if it is open by now: at the end it is not worth a wait."""
+        self._thread.join(seconds)
+        return self.head
+
 
 def saved_ears(side: str) -> Path:
     """Where the measurement is kept: one ear in bed is kept apart from the day's two."""
@@ -186,6 +193,7 @@ def run(args: argparse.Namespace, read: Callable[[], str | None]) -> None:
     sys.setswitchinterval(live_ears_run.SWITCH_SEC)
     mac = MacAudio(ToneSet(SAMPLE_RATE, MAX_TONES))
     stream = camera = session = None
+    watched = leaving.watch(mac.hush)
     try:
         side = which_ear(read) if args.bed else ""
         if side == "q":
@@ -213,7 +221,9 @@ def run(args: argparse.Namespace, read: Callable[[], str | None]) -> None:
     except KeyboardInterrupt:
         pass
     finally:
-        _finish(args, log, session, stream, camera and camera())
+        mac.hush()
+        _finish(args, log, session, stream, camera and camera.ready())
+        watched()
 
 
 def _session(args, mac: MacAudio, camera: Camera | None, store: Path, read, began: float,
@@ -245,8 +255,8 @@ def _finish(args, log: SessionLog, session: QuietSession | None, stream, head) -
                               "hassle": hassle, "history": session.history if session else [],
                               **_by_ear_history(session)})
     print("saved", log.folder / "report.json", flush=True)
-    closers = [close for close in (stream.stop, stream.close)] if stream else []
-    close_or_exit(*closers, *([head.close] if head else []), log.close)
+    closers = [stream.stop, stream.close] if stream else []
+    close_or_exit(log.close, *([head.close] if head else []), *closers, seconds=CLOSE_SEC)  # the sound, last
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -265,4 +275,6 @@ def main(argv: list[str] | None = None) -> None:
 
 
 if __name__ == "__main__":
+    sys.stdout = leaving.Unbroken(sys.stdout)  # the window that reads it may go first
     main()
+    leaving.end()
