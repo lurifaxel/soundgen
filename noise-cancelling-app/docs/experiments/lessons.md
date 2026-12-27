@@ -5,6 +5,7 @@ Some items below are from older LG_H870 phone-tone or phone-reference experiment
 
 ## Current Learnings
 
+- 2026-12-27, simulated, 187 recordings: fridges and freezers most often have a drone to remove (26 of 34), transformers already work, fans, vents and small pumps are mostly airy. Close-up recordings understate what cancelling does: behind a made-up wall the share that can lose 1 dB(A) goes from about a third to two thirds. The dB(A) verdict says no to many sounds whose drone would still get clearly fainter.
 - 2026-12-27, simulated: tones up to 900 Hz lose about 10 dB with the head where it was measured, 4 to 6 dB at 4 cm, and past 8 to 13 cm (600 to 900 Hz) get louder. No aiming trick widens that; turning them down by what the camera sees does no harm (`solve/ear_positions.turn_down_high_tones`).
 - 2026-12-27, simulated on 48 recordings: airy noise is out of reach of the Mac alone at any delay (the airiest 10 stay under 1 dB). A microphone by the noise with about 3 ms to speakers by the head makes 38 of 48 clearly quieter, 8 of those 10; sound above 1.2 kHz caps the rest (`simulate_airy`).
 - 2026-12-27, simulated: fading the anti-tones down on a rustle costs quiet and buys almost nothing once their level is capped at what was measured. A hum that gets twice as loud still trips the runaway guard, which ends the night's cancelling.
