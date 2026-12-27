@@ -1,7 +1,13 @@
-import numpy as np
+import json
 
+import numpy as np
+import pytest
+
+from noise_cancelling.always_on import tune
 from noise_cancelling.always_on.decide import Context
 from noise_cancelling.always_on.rehearse_live import at_ears_db, looped, made_up
+from noise_cancelling.always_on.tune import Store, Tuning
+from noise_cancelling.always_on.ui import Report
 from noise_cancelling.always_on.verdict import verdict
 
 
@@ -128,3 +134,50 @@ def test_one_clean_tone_plays_in_full_within_a_quarter_minute_and_the_run_passes
     line, found = verdict(live.history, 137.0)
     assert line.startswith("RESULT: PASS") and found["played_sec"] < 15
     assert verdict(live.history, 100.0)[0].startswith("RESULT: FAIL")
+
+
+def test_sliders_set_it_while_it_goes_on_and_back_and_the_next_start_remember(tmp_path) -> None:
+    store = Store(tmp_path / "settings.json", "desk", "MacBookPro18,3")
+
+    def session(lines: dict[int, list[str]], seconds: int) -> tuple:
+        live = made_up({100.0: 0.004}, dead_hz=None)
+        tuning, lines_out, waiting = Tuning(live.app, store), [], []
+        report = Report(live, tuning, "desk", lines_out.append)
+        live.between = lambda: waiting and tuning.line(waiting.pop(0))
+        changes = []
+        for i in range(seconds):
+            waiting += lines.get(i, [])
+            live.step(Context())
+            report.send()
+            changes.append(at_ears_db(live, 100.0))
+        return live, [json.loads(line[3:]) for line in lines_out], changes
+
+    live, screens, changes = session({25: ["f"], 27: ["v 0.56"], 30: ["y"], 33: ["y"], 45: ["b"]}, 52)
+    assert max(changes[15:45]) < -3 and not live.stopped  # never stopped cancelling
+    assert any(one["sliders"] for one in screens) and screens[-1]["sliders"] is None
+    assert screens[-1]["state"] == "cancelling" and screens[-1]["place"] == "desk"
+    assert any(one["ask"] for one in screens) and ["Back to before", "b"] in screens[-1]["buttons"]
+    assert min(changes[35:45]) != changes[24] and changes[-1] == pytest.approx(changes[24], abs=1.0)  # back
+    assert np.abs(live.rig.played).max() < 0.1
+    session({25: ["f"], 27: ["v 0.56"], 30: ["y"], 33: ["y"]}, 40)
+    kept = store.get(100.0)
+    assert kept is not None and store.get(150.0) is None
+    live, _, changes = session({}, 30)
+    assert live.app.tones[0].own == kept and changes[-1] < -3
+    assert Store(tmp_path / "settings.json", "bedroom", "MacBookPro18,3").get(100.0) is None
+
+
+def test_each_speaker_can_be_set_alone_without_stopping(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(tune, "EARS_DIFFER_HZ", 90.0)  # always-on takes no hum this high yet
+    live = made_up({100.0: 0.004}, dead_hz=None)
+    tuning = Tuning(live.app, Store(tmp_path / "settings.json", "desk", "MacBookPro18,3"))
+    lines = {25: ["f"], 27: ["y"], 29: ["y"], 31: ["1"], 33: ["v 0.6"], 34: ["y"], 36: ["y"], 38: ["y"], 40: ["y"],
+             42: ["y"], 44: ["y"], 46: ["y"], 48: ["y"]}
+    for i in range(55):
+        for line in lines.get(i, []):
+            assert tuning.line(line)
+        live.step(Context())
+    left, right = tuning.store.get(100.0)
+    assert tuning.slides is None and left != right and not live.stopped
+    assert live.app.tones[0].pair[0] != live.app.tones[0].pair[1]
+    assert np.abs(live.rig.played).max() < 0.1

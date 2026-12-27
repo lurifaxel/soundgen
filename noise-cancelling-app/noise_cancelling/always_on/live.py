@@ -50,6 +50,7 @@ class Tested:
     bad: str = ""  # why this hum is not to be played against
     anchor: complex | None = None  # the path as first measured: later readings must be near it
     spread: float = 0.0  # how unsure the test was: a wavering hum, which also misleads the later readings
+    split: tuple[complex, complex] = (0.5, 0.5)  # each speaker's share of `path`
 
 
 @dataclass
@@ -73,11 +74,13 @@ class Live:
     failed: list[tuple[float, int, float]] = field(default_factory=list)  # hums the test was unsure of
     stopped: str = ""
     told: float = 0.0  # when it last said what it hears
+    between: Callable[[], object] = lambda: None  # called every tenth of a second: the listener's sliders
     trial: tuple[int, int] | None = None  # the pitch and setting last announced
     expected: str = ""  # the last predicted drop said
 
     def __post_init__(self) -> None:
         self.app = AlwaysOn(self._path, self.args.max_anti_amplitude, model=self.model, rate=RATE)
+        self.app.split = self._split
         self.rig.watch()
         self.delay_sec = 0.0  # speakers to microphone, as the sound system says
         self.refining: dict[int, Refining] = {}  # by the tone's `id`
@@ -88,7 +91,12 @@ class Live:
     def step(self, context: Context | None = None) -> None:
         """Wait a second, hear it, and play the next one."""
         context = context or Context()
-        self.rig.sleep(1.0)
+        for _ in range(10):
+            self.rig.sleep(0.1)
+            self.between()
+            if self.app.nudge(self.rig.mac.heard_samples / SAMPLE_RATE + self.delay_sec):
+                self._play()
+                self.refining.clear()
         if why := self.rig.spoiled():
             self._carry_on(why)
             return
@@ -107,6 +115,7 @@ class Live:
             self._listen_alone(grown)
             return
         self._play()
+        self.app.switch_sec = self.rig.mac.heard_samples / SAMPLE_RATE + self.delay_sec
         self._tell()
         self._test_new()
 
@@ -183,8 +192,7 @@ class Live:
         return slow
 
     def _play(self) -> None:
-        self._play_each([(t.played_hz, t.command, t.command) for t in self.app.tones if t.command][:MOST_TONES])
-        self.app.switch_sec = self.rig.mac.heard_samples / SAMPLE_RATE + self.delay_sec
+        self._play_each([(t.played_hz, *t.pair) for t in self.app.tones if t.command][:MOST_TONES])
 
     def _tested(self, hz: float) -> Tested | None:
         return next((t for t in self.tested if abs(t.hz - hz) <= SAME_HZ), None)
@@ -196,6 +204,10 @@ class Live:
             return 0j
         return complex(one.path * np.exp(-2j * np.pi * (hz - one.hz) * self.delay_sec))
 
+    def _split(self, hz: float) -> tuple[complex, complex]:
+        one = self._tested(hz)
+        return (0.5, 0.5) if one is None else one.split
+
     def _test_new(self) -> None:
         now = self.at / SAMPLE_RATE
         new = [t for t in self.app.tones if self._tested(t.hum.hz) is None and not t.hum.lost and not t.wait_sec
@@ -206,7 +218,7 @@ class Live:
         names = ", ".join(f"{hz:.0f} Hz" for hz, _ in hums)
         self.say(f"a hum at {names}: trying each speaker on it, softly, 10 to 25 seconds. "
                  "You will hear the hum swell and dip.")
-        playing = [(t.played_hz, t.command) for t in self.app.tones if t.command]
+        playing = [(t.played_hz, *t.pair) for t in self.app.tones if t.command]
         found = measure(self._play_each, self.rig, [hz for hz, _ in hums], playing, self.args.max_anti_amplitude)
         if why := self.rig.spoiled():
             self._carry_on(why)
@@ -228,7 +240,8 @@ class Live:
             self._log("test unsure", **said)
             return
         path = left + right
-        self.tested.append(Tested(hz, path, self._why_not(hz, level, left, right), anchor=path, spread=speakers.spread))
+        self.tested.append(Tested(hz, path, self._why_not(hz, level, left, right), anchor=path, spread=speakers.spread,
+                                  split=(left / path, right / path)))
         bad = self.tested[-1].bad
         news = f"left alone, {bad}. Moving the Mac may help." if bad else f"quieting it softly. {ASK}"
         self.say(f"{hz:.0f} Hz: {news}")

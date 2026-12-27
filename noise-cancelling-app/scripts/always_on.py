@@ -4,14 +4,18 @@
     python scripts/always_on.py
 
 y: it got quieter (keep it, at full strength)   n: not quieter (one hum at a time)   o: off / on   q: stop
+What the sliders found is kept for that pitch and `--place`, and used at the next start.
 Each run leaves `runs/always-on/<time>/report.json`, second by second, and ends with a RESULT: PASS or FAIL line.
-Unattended: `--seconds 60 --expect 150`.
+Unattended: `--seconds 60 --expect 150`. `--ui` is for a window over it: see `always_on/ui.py`, which also has the
+sliders that fine-tune while it goes on cancelling.
 """
 
 from __future__ import annotations
 
 import argparse
+import queue
 import sys
+import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -23,6 +27,8 @@ from noise_cancelling import ear_session  # noqa: E402
 from noise_cancelling.always_on.chair import Chair  # noqa: E402
 from noise_cancelling.always_on.decide import Context  # noqa: E402
 from noise_cancelling.always_on.live import SLOTS, Live  # noqa: E402
+from noise_cancelling.always_on.tune import Store, Tuning  # noqa: E402
+from noise_cancelling.always_on.ui import Report  # noqa: E402
 from noise_cancelling.always_on.verdict import verdict  # noqa: E402
 from noise_cancelling.ear_rig import Rig  # noqa: E402
 from noise_cancelling.first_run.session_log import SessionLog, encode  # noqa: E402
@@ -39,8 +45,10 @@ from noise_cancelling.testbed.mac_audio import (  # noqa: E402
     lower_output_volume,
     route_macos_output,
 )
+from noise_cancelling.user_mode import leaving  # noqa: E402
 
 CAMERA_EVERY_SEC = 0.2  # whether anyone is there needs no more
+HISTORY_MOST = 40_000  # entries of the report kept, some hours
 HELP = "y: that got quieter   n: it did not: try one hum at a time, or the next setting   o: off / on   q: stop"
 
 
@@ -55,19 +63,60 @@ def open_camera(folder: Path) -> Chair:
     return chair
 
 
-def run(live: Live, read, seconds: float, chair: Chair | None = None) -> None:
-    chair = chair or Chair()
-    off = False
+class Keys:
+    """What was typed or slid since last looked: the sliders answer at once, the rest at the next step."""
+
+    def __init__(self, read, tuning: Tuning | None, report: Report | None = None) -> None:
+        self.read, self.tuning, self.report = read, tuning, report
+        self.off = self.quit = self.quieter = self.worse = False
+
+    def take(self) -> None:
+        self._take()
+        if self.report:
+            self.report.send(self.off)
+
+    def _take(self) -> None:
+        for _ in range(200):  # a moving slider says many lines
+            if (key := self.read()) is None:
+                return
+            if self.tuning and self.tuning.line(key):
+                continue
+            if key in ("q", "y", "n"):
+                self.quit, self.quieter, self.worse = key == "q", key == "y", key == "n"
+                return
+            if key in ("o", TOGGLE):
+                self.off = not self.off
+                print("switched OFF" if self.off else "on again", flush=True)
+            else:
+                print(HELP, flush=True)
+
+
+def run(live: Live, read, seconds: float, chair: Chair | None = None, tuning: Tuning | None = None,
+        report: Report | None = None) -> None:
+    chair, keys = chair or Chair(), Keys(read, tuning, report)
+    if tuning:
+        live.between = keys.take
     while not live.stopped and live.at < seconds * SAMPLE_RATE:
-        key = read()
-        if key == "q":
+        keys.take()
+        if keys.quit:
             return
-        if key in ("o", TOGGLE):
-            off = not off
-            print("switched OFF" if off else "on again", flush=True)
-        elif key not in (None, "y", "n"):  # `live` says what these two do
-            print(HELP, flush=True)
-        live.step(Context(face=chair.face(), off=off, quieter=key == "y", worse=key == "n"))
+        live.step(Context(face=chair.face(), off=keys.off, quieter=keys.quieter, worse=keys.worse))
+        if len(live.history) > HISTORY_MOST:  # the window runs for days
+            del live.history[: HISTORY_MOST // 2]
+        keys.quieter = keys.worse = False
+
+
+def window_lines(stream) -> queue.Queue:
+    """The window's lines as they come. A slider sends many at once, which `select` on a buffered stream misses."""
+    lines: queue.Queue = queue.Queue()
+
+    def collect() -> None:
+        for line in stream:
+            lines.put(line.strip().lower())
+        lines.put("q")  # the input is gone: stop
+
+    threading.Thread(target=collect, daemon=True).start()
+    return lines
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -79,6 +128,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--speakers", default="MacBook Pro Speakers")
     parser.add_argument("--microphone", default="MacBook Pro Microphone")
     parser.add_argument("--no-camera", action="store_true", help="do not go quiet when the chair is empty")
+    parser.add_argument("--place", default="desk", help="where the Mac stands: saved settings are kept apart")
+    parser.add_argument("--ui", action="store_true", help="print lines for a window: see always_on/ui.py")
     args = parser.parse_args(argv)
     if not route_macos_output(args.speakers)["ok"]:
         print(f"warning: check that the Mac's sound output is {args.speakers}", flush=True)
@@ -87,6 +138,13 @@ def main(argv: list[str] | None = None) -> None:
 
     log = SessionLog.new(APP_ROOT / "runs" / "always-on")
     mac = MacAudio(ToneSet(SAMPLE_RATE, SLOTS))
+    watched = lambda: None  # noqa: E731
+    report = None
+    if args.ui:
+        sys.stdout = leaving.Unbroken(sys.stdout)  # the window that reads it may go first
+        watched = leaving.watch(mac.hush)
+        report = Report(None, None, args.place)
+        report.send(state="starting")
     stream = mac.open(resolve_input_device(args.microphone), resolve_output_device(args.speakers, role="anti")[0])
     live, chair = None, Chair()
     try:
@@ -96,8 +154,13 @@ def main(argv: list[str] | None = None) -> None:
         live.delay_sec = float(np.sum(getattr(stream, "latency", 0.0)))
         print(f"profile: {profile()} ({mac_model() or 'unknown Mac'}). Listening; a new hum takes about 20 s.\n{HELP}",
               flush=True)
-        with single_keys() as read:
-            run(live, read, args.seconds or args.minutes * 60.0, chair)
+        typed = window_lines(sys.stdin) if args.ui else None
+        with single_keys() as keys_pressed:
+            read = keys_pressed if typed is None else (lambda: None if typed.empty() else typed.get())
+            tuning = Tuning(live.app, Store(APP_ROOT / "runs" / "always-on" / "settings.json", args.place, mac_model()))
+            if report:
+                report.live, report.tuning = live, tuning
+            run(live, read, args.seconds or args.minutes * 60.0, chair, tuning, report)
     except KeyboardInterrupt:
         pass
     finally:
@@ -108,6 +171,9 @@ def main(argv: list[str] | None = None) -> None:
         print("saved", log.folder / "report.json", flush=True)
         print(line, flush=True)
         close_or_exit(stream.stop, stream.close, chair.close, log.close)
+        watched()
+        if args.ui:
+            leaving.end()
 
 
 if __name__ == "__main__":
