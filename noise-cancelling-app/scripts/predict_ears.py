@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Quiet a noise at your ears by predicting it from the MacBook microphone. See noise_cancelling/predict_ears.py.
 
-    python scripts/web_phone.py          # in one terminal: the phone over Wi-Fi
-    python scripts/predict_ears.py       # in another, with the noise on
+    python scripts/predict_ears.py       # starts the phone's page too, and waits for the noise
 """
 
 from __future__ import annotations

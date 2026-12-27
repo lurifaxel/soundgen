@@ -14,11 +14,13 @@ from scipy import signal
 
 from noise_cancelling.solve.predict import LEAD, PATH, RATE, Paths
 
-SWEEP_SEC, GAP_SEC, NOISE_SEC = 8.0, 0.8, 12.0  # long sweeps stand out of the noise
-SWEEP_LEVEL = 0.1
+SWEEP_SEC, GAP_SEC, NOISE_SEC = 6.0, 0.8, 12.0  # less of either left some hums louder at one ear in rehearsal
+SWEEP_LEVEL = 0.07  # one sweep at a time; ear mode plays up to five test tones of 0.06 at once
+SOFT_ABOVE_HZ = 400.0  # above this the sweep gets quieter as it climbs, where ears are keenest
 SWEEP_HZ = (30.0, 1950.0)  # to the top: what is not measured at the microphone runs away
 EAR_LATER = 6  # samples after the microphone's that an ear's sound is put, when the two clocks are lined up
 NOISE_TAPS = PATH
+BEFORE, AFTER = 24, 240  # samples of a path fitted before and after where it is loudest
 
 
 @dataclass(frozen=True)
@@ -34,7 +36,8 @@ class Plan:
 def plan() -> Plan:
     t = np.arange(int(SWEEP_SEC * RATE)) / RATE
     sweep = SWEEP_LEVEL * signal.chirp(t, SWEEP_HZ[0], SWEEP_SEC, SWEEP_HZ[1], method="logarithmic")
-    sweep *= signal.windows.tukey(t.size, 0.05)
+    hz = SWEEP_HZ[0] * (SWEEP_HZ[1] / SWEEP_HZ[0]) ** (t / SWEEP_SEC)
+    sweep *= np.minimum(1.0, SOFT_ABOVE_HZ / hz) * signal.windows.tukey(t.size, 0.15)  # eased in and out
     gap, quiet = int(GAP_SEC * RATE), int(NOISE_SEC * RATE)
     left, right = gap, 2 * gap + t.size
     heard_from = right + t.size + gap
@@ -62,11 +65,17 @@ def response(recorded: np.ndarray, how: Plan, start: int) -> np.ndarray:
     piece[start:end] = recorded[start:end]
     sent[start : start + how.sweep.size] = how.sweep
     spectrum, weight = np.fft.rfft(sent), weights(recorded, how, size)
-    own = np.fft.irfft(weight * np.abs(spectrum) ** 2, size)[:PATH]
-    other = np.fft.irfft(weight * np.conj(spectrum) * np.fft.rfft(piece), size)[:PATH]
+    own = np.fft.irfft(weight * np.abs(spectrum) ** 2, size)
+    other = np.fft.irfft(weight * np.conj(spectrum) * np.fft.rfft(piece), size)
+    # Nothing comes before the sound system's trip, and little long after it: fitting only there takes in less noise.
+    first = max(0, int(lag(recorded, how, start)) - BEFORE)
+    taps = min(AFTER + BEFORE, PATH - first)
+    own = own[:taps].copy()
     own[0] *= 1.0001  # so that pitches the sweep leaves out stay small
-    lags = np.abs(np.arange(PATH)[:, None] - np.arange(PATH)[None, :])
-    return np.linalg.solve(own[lags], other)
+    lags = np.abs(np.arange(taps)[:, None] - np.arange(taps)[None, :])
+    path = np.zeros(PATH)
+    path[first : first + taps] = np.linalg.solve(own[lags], other[first : first + taps])
+    return path
 
 
 def lag(recorded: np.ndarray, how: Plan, start: int) -> float:
@@ -80,7 +89,8 @@ def lag(recorded: np.ndarray, how: Plan, start: int) -> float:
     around = np.concatenate([match[-reach:], match[:reach]])
     top = int(np.argmax(np.abs(around[1:-1]))) + 1
     before, at, after = np.abs(around[top - 1 : top + 2])
-    return top - reach + 0.5 * (before - after) / (before - 2 * at + after)
+    bend = before - 2 * at + after
+    return top - reach + (0.5 * (before - after) / bend if bend else 0.0)  # flat where nothing was recorded
 
 
 def lined_up(phone: np.ndarray, mac: np.ndarray, how: Plan) -> tuple[np.ndarray, float]:

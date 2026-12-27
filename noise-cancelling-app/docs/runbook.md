@@ -176,9 +176,10 @@ off and on and judge by ear, as no microphone is at your ears to check with.
 
 `scripts/predict_ears.py` is another way: it predicts the noise's waveform from the MacBook microphone instead of
 following tones, and may quiet more of a noise that is not steady, such as a fridge. Tried in simulation only
-(`python -m noise_cancelling.simulate_predict_ears fridge.wav`). With the noise on and `python scripts/web_phone.py`
-running: hold the phone at each ear for 40 s of sweeps, put it away, then space for off and on, `c` to check at an
-ear with the phone (25 s), `q` to stop. About 3 minutes.
+(`python -m noise_cancelling.simulate_predict_ears fridge.wav`). `python scripts/predict_ears.py` does all of it:
+it starts the phone's page and waits for the phone and for a steady hum; hold the phone at each ear for 33 s of soft
+sweeps, put it away, then space for off and on, `c` to check at an ear with the phone (25 s), `q` to stop. About
+2 minutes to the first quiet.
 
 ### All the real tests in one sitting
 

@@ -29,6 +29,7 @@ class PredictStream:
         self.noise = np.zeros(KEPT_SEC * predict.RATE)  # what the microphone heard without us, latest last
         self.count = 0  # samples at `predict.RATE` since the start
         self.stalls = 0
+        self.quiet_since = 0  # the count at which the latest test sound ended
         self._sound: np.ndarray | None = None
         self._at = 0
         self._recorded: list[np.ndarray] = []
@@ -51,7 +52,7 @@ class PredictStream:
             self._recorded.append(low)
             self._at += low.size
             if self._at >= len(self._sound):
-                self._sound = None
+                self._sound, self.quiet_since = None, self.count + low.size
         else:
             out, noise = self.canceller.step(low)
             self.noise = np.concatenate([self.noise[noise.size :], noise])
