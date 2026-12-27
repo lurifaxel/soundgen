@@ -27,6 +27,7 @@ SLOTS = len(AROUND)  # tones the player needs: a test uses them all
 SPEAKERS_APART_DB = 13.0  # one speaker this much weaker than the other at the microphone: a dip
 SAME_TEST = 0.2  # how far two speaker tests may differ, as a share of the paths
 RETRY_SEC = 20.0
+ASK = "Quieter? y gives it full strength, n stops it"
 KEPT_SEC = 8.0  # of the microphone, the most taken in one step
 
 
@@ -124,7 +125,8 @@ class Live:
         one = Tested(new, first, "one speaker is hardly heard" if uneven else "")
         self.tested.append(one)
         bad = one.bad or ("the Mac hears its speakers badly there" if in_a_dip(self._path, new) else "")
-        self.say(f"{new:.0f} Hz: left alone, {bad}. Moving the Mac may help." if bad else f"{new:.0f} Hz: quieting it softly. Quieter? y gives it full strength, n stops it")
+        news = f"left alone, {bad}. Moving the Mac may help." if bad else f"quieting it softly. {ASK}"
+        self.say(f"{new:.0f} Hz: {news}")
         self._log("tested", hz=new, apart=apart, bad=bad, paths=[complex(r.paths.sum()) for r in first])
 
     def _seems_to_grow(self, start: int) -> bool:

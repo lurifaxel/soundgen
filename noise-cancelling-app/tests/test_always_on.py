@@ -40,9 +40,9 @@ def test_a_yes_is_about_the_hum_that_was_playing_and_no_other():
     app = AlwaysOn(path=lambda hz: 0.5 + 0j, largest=1.0)
     app.tones = [Tone(Hum(100.0, 0.1 + 0j, 0.0), share=1.0)]
     app.step(np.zeros(48_000), Context(quieter=True))
-    other = Tone(Hum(140.0, 0.1 + 0j, 0.0), share=1.0)
-    app.tones.append(other)
     assert app.confirmed == [100.0]
+    app.tones = [Tone(Hum(hz, 0.1 + 0j, 0.0), share=1.0) for hz in (100.0, 140.0)]  # that one again, and another
+    other = app.tones[1]
     app._set(app.tones[0], 1.0)
     app._set(other, 1.0)
     full, soft = (abs(t.command) / abs(predicted_knob("stand-in", t.hum.hz) * t.hum.z / 0.5) for t in app.tones)
