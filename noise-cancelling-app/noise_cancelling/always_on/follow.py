@@ -1,0 +1,74 @@
+"""Where is a hum now, when other sound may cover it? Start at `Hum.hear`.
+
+The hum is one phasor at a pitch, `Re(z * exp(2j*pi*hz*t))`, kept from reading to reading. Each half second is
+a reading, trusted by how little else sounds at the pitches beside it, so music and talk count for little and
+their gaps for a lot. With no good reading the hum carries on at its last pitch and timing and grows less sure.
+A reading far from what was expected is left out, unless the hum has plainly gone (quieter, three in a row)
+or plainly moved (the same surprise for `MOVED_SEC`).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+WINDOW_SEC = 0.5
+BESIDE_HZ = (6.0, 8.0, 10.0, 12.0)  # where the other sound is weighed, to either side
+DRIFT = 0.3   # how much of itself a hum is expected to change in a second
+SURPRISE = 5.0  # standard deviations
+GONE_AFTER = 3  # surprising quiet readings
+MOVED_SEC = 6.0  # longer than a note or a syllable
+PITCH_GAIN = 0.05
+LOST, FOUND = 0.6, 0.4  # standard deviation as a share of the hum: fade out above, back in below
+
+
+@dataclass
+class Hum:
+    hz: float
+    z: complex
+    variance: float
+    surprised: int = 0  # readings in a row
+    quiet: int = 0
+    lost: bool = False
+
+    def hear(self, noise: np.ndarray, first_sample: int, rate: int) -> None:
+        """Take in the latest sound at the microphone, the Mac's own taken off."""
+        size = int(WINDOW_SEC * rate)
+        for start in range(noise.size % size, noise.size, size):
+            self._predict(WINDOW_SEC)
+            before = self.hz
+            self._correct(*reading(noise[start : start + size], first_sample + start, rate, self.hz))
+            middle = (first_sample + start + size / 2) / rate  # the same wave, told at the new pitch
+            self.z *= np.exp(2j * np.pi * (before - self.hz) * middle)
+        share = np.sqrt(self.variance) / max(abs(self.z), 1e-12)
+        self.lost = bool(share > (FOUND if self.lost else LOST))
+
+    def _predict(self, seconds: float) -> None:
+        self.variance += (DRIFT * abs(self.z)) ** 2 * seconds
+
+    def _correct(self, heard: complex, others: float) -> None:
+        error = heard - self.z
+        total = self.variance + others
+        if abs(error) ** 2 > SURPRISE**2 * total:
+            self.surprised += 1
+            self.quiet = self.quiet + 1 if abs(heard) < 0.5 * abs(self.z) else 0
+            if self.quiet >= GONE_AFTER or self.surprised * WINDOW_SEC >= MOVED_SEC:
+                self.z, self.variance, self.surprised, self.quiet = heard, others, 0, 0
+            return
+        self.surprised = self.quiet = 0
+        gain = self.variance / total if total > 0 else 1.0
+        if abs(self.z) > 0 and abs(heard) > 0:  # a slow turn of the readings is a pitch a little off
+            turn = np.angle(heard / self.z)
+            self.hz += float(PITCH_GAIN * gain * turn / (2 * np.pi * WINDOW_SEC))
+        self.z += gain * error
+        self.variance *= 1.0 - gain
+
+
+def reading(sound: np.ndarray, first_sample: int, rate: int, hz: float) -> tuple[complex, float]:
+    """The phasor at `hz` in a short stretch of sound, and the power of what else is around it."""
+    times = (first_sample + np.arange(sound.size)) / rate
+    window = np.hanning(sound.size)
+    at = np.array([hz, *(hz + side * off for off in BESIDE_HZ for side in (-1, 1))])
+    phasors = 2.0 * (np.exp(-2j * np.pi * np.outer(at, times)) @ (sound * window)) / window.sum()
+    return complex(phasors[0]), float(np.median(np.abs(phasors[1:]) ** 2))
