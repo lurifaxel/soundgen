@@ -15,6 +15,8 @@ from noise_cancelling.window.live import CAMERA_LINE, Live
 VIEW_WIDTH, VIEW_HEIGHT = 520, 390
 EVERY_MS = 100
 WAITING = "Waiting for the camera…\nIt takes a few seconds to open."
+OFF = "The camera is off this time."
+BROKEN = "The camera view didn't work.\nThe rest carries on."
 
 
 class CameraView(tk.Label):
@@ -23,6 +25,7 @@ class CameraView(tk.Label):
     def __init__(self, parent) -> None:
         super().__init__(parent, bg=BACKGROUND, fg=FAINT, font=("Helvetica", 14))
         self.line = ""  # what the camera printed about where its pictures are
+        self.off = False  # this run has no camera
         self.pictures: Live | None = None  # set while open
         self._photo: tk.PhotoImage | None = None
         self._shown: bytes | None = None
@@ -45,7 +48,7 @@ class CameraView(tk.Label):
         self.pictures = Live(server=None)
         self.pictures.line(self.line)
         self._shown = self._photo = None
-        self.config(image="", text=WAITING)
+        self.config(image="", text=OFF if self.off and not self.line else WAITING)
         self._refresh(self.pictures)
 
     def close(self) -> None:
@@ -57,7 +60,11 @@ class CameraView(tk.Label):
         if pictures is not self.pictures:
             return  # closed, or opened anew
         if pictures.picture and pictures.picture != self._shown:
-            self._show(pictures.picture)
+            try:
+                self._show(pictures.picture)
+            except Exception:
+                self.config(image="", text=BROKEN)
+                raise  # to the window's log; this view asks for no more pictures
         self.after(EVERY_MS, self._refresh, pictures)
 
     def _show(self, jpeg: bytes) -> None:
