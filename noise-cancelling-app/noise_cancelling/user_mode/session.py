@@ -40,6 +40,8 @@ SCREENS = {
               "If it warns you, tap Advanced, then continue.", [NO_PHONE]),
     "left": ("Phone to your left ear", EAR_TEXT, []),
     "right": ("Now your right ear", EAR_TEXT, []),
+    "ask": ("Is it quieter?", "Press the space bar to hear it without, and again to get it back.",
+            [("Yes, leave it", CONFIRM[1]), ("No, let me tune it", "n")]),
     "slide": ("Slide until it's quietest", "", [CONFIRM]),
     "quiet": ("It's quiet now", "Nothing else to do.", [OFF_BUTTON, MEASURE_AGAIN]),
     "off": ("Quiet is off", "Turn it back on whenever you like.", [ON_BUTTON]),

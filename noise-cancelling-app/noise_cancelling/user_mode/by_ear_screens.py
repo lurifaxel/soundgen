@@ -1,7 +1,9 @@
-"""The way with no phone, as a user meets it: slide until it is quietest, twice. See `QuietByEar`.
+"""The way with no phone, as a user meets it: "Is it quieter?", and only if not, two sliders. See `QuietByEar`.
 
-It is `by_ear.py` with its yes/no questions turned into a slider (`solve/by_ear_slide.py`). What the slider says
-arrives as lines "v 0.42", and "y" confirms where it stands. After the slides it stays there, and offers two more.
+It is `by_ear.py` with its many yes/no questions turned into one and a slider (`solve/by_ear_slide.py`). The likely
+setting plays at once. "y" keeps it, "n" puts up the sliders, the space bar ("t") plays it off and on. What a slider
+says arrives as lines "v 0.42", and "y" confirms where it stands. After the slides it stays there, and offers two
+more.
 """
 
 from __future__ import annotations
@@ -11,6 +13,7 @@ from collections.abc import Callable
 from noise_cancelling.by_ear import ByEar, _Stop
 from noise_cancelling.play.keys import TOGGLE
 from noise_cancelling.solve.by_ear_slide import Slides
+from noise_cancelling.solve.start_guess import mac_model, profile, start_guess
 from noise_cancelling.user_mode.session import CONFIRM, MEASURE_AGAIN, OFF_BUTTON, SCREENS, SLID
 
 ASK_MORE = ("Still hear it? Fine-tune", MEASURE_AGAIN[1])
@@ -44,6 +47,8 @@ class QuietByEar(ByEar):
         self.why = ""  # why it turned itself off
         self.since = 0.0  # when the slider now up was put up
         self.moved_at = -HOLD_SEC
+        self.asking = False  # "Is it quieter?" is up
+        self.opened = self.clock()  # when the app was opened, for the log
 
     def run(self) -> None:
         self._screen("testing", *SCREENS["testing"])
@@ -53,6 +58,12 @@ class QuietByEar(ByEar):
 
     def _screen(self, name: str, title: str, text: str, buttons: list, **more: object) -> None:
         self.show({"screen": name, "title": title, "text": text, "buttons": list(buttons), **more})
+
+    def _put_question(self) -> None:
+        title, text, buttons = SCREENS["ask"]
+        if self.off:
+            title, text = "This is without", "Press the space bar to get it back."
+        self._screen("ask", title, text, buttons, space=True)
 
     def _put_slide(self) -> None:
         slides = self.searches[0]
@@ -65,7 +76,8 @@ class QuietByEar(ByEar):
         if self.off:
             self._screen("off", *SCREENS["off"])
         else:
-            self._screen("quiet", "That's the quietest you found", "Still hear it? You can fine-tune it.",
+            title = "It's quiet now" if self.searches[0].accepted else "That's the quietest you found"
+            self._screen("quiet", title, "Still hear it? You can fine-tune it.",
                          [OFF_BUTTON, ASK_MORE])
 
     def _begin(self, tone: int) -> Slides | None:
@@ -73,10 +85,13 @@ class QuietByEar(ByEar):
         if (found := self._starting_point(tone)) is None:
             return None
         at_mac, largest, first = found
-        self.searches[tone] = Slides(at_mac, largest, first)
+        pitch = self.rig.frequencies[tone]
+        self.searches[tone] = Slides(at_mac, largest, first, start_guess(pitch))
         self.note("slides", at_mac=at_mac, noise_at_mac=self.followers[tone].heard_level,
-                  start=self.searches[tone].best, kept_from_before=first is not None)
-        self._put_slide()
+                  start=self.searches[tone].best, kept_from_before=first is not None, model=mac_model(),
+                  profile=profile(), after_opening_sec=self.clock() - self.opened)
+        self.asking, self.since = True, self.clock()
+        self._put_question()
         return self.searches[tone]
 
     def _steer(self, followers: list) -> None:
@@ -98,10 +113,28 @@ class QuietByEar(ByEar):
         self.followers[0].holding = self.clock() - self.moved_at < HOLD_SEC
         self._aim()
 
+    def _answer(self, key: str, slides: Slides) -> None:
+        if key == TOGGLE:
+            self.off, self.moved_at = not self.off, self.clock()
+            self.note("off" if self.off else "on")
+            self._put_question()
+            return
+        if key not in (CONFIRM[1], "n"):
+            return
+        self.asking, self.off = False, False
+        self.note("quieter", yes=key == CONFIRM[1], knob=slides.best, seconds=self.clock() - self.since)
+        if key == CONFIRM[1]:
+            slides.accept()
+            self._put_rest()
+        else:
+            self._put_slide()
+
     def _take(self, key: str, slides: Slides) -> None:
         if key == "q":
             raise _Stop
-        if key.startswith(SLID) and not slides.over:
+        if self.asking:
+            self._answer(key, slides)
+        elif key.startswith(SLID) and not slides.over:
             slides.position = min(1.0, max(0.0, float(key[len(SLID):])))
             self.moved_at = self.clock()
             self.note("slid", step=slides.done + 1, position=slides.position)

@@ -169,7 +169,9 @@ def test_a_buzz_of_three_tones_goes_the_same_way(desk, monkeypatch) -> None:
 
 
 class NoPhone(Person):
-    """Has no phone at hand, and slides and confirms a little after each step is shown."""
+    """Has no phone at hand. Says `answer` to "Is it quieter?", then slides and confirms after each step is shown."""
+
+    answer = "n"
 
     def __init__(self, desk: Desk) -> None:
         super().__init__(desk)
@@ -186,6 +188,8 @@ class NoPhone(Person):
         if shown == "phone" and not self.pressed:
             self.pressed = True
             return "e"
+        if shown == "ask":
+            return self.answer
         if shown == "slide":
             return self.lines.pop(0) if self.lines and time.monotonic() - self.shown_at > 0.5 else None
         return super().read()
@@ -204,7 +208,7 @@ def test_with_no_phone_it_asks_to_slide(desk, monkeypatch) -> None:
     assert [s["slider"] for s in person.screens if s["screen"] == "slide"] == [1, 2], person.screens
     [report] = (desk.root / "runs" / "user").glob("*/report.json")
     report = json.loads(report.read_text())
-    assert [event["kind"] for event in report["by_ear"]] == ["start", "slides", "slid", "slid", "slid", "answer", "slid", "slid",
+    assert [event["kind"] for event in report["by_ear"]] == ["start", "slides", "quieter", "slid", "slid", "slid", "answer", "slid", "slid",
                                                       "slid", "answer"], report
     assert report["hassle"]["steps"][-1][1] == "no phone" and not report["hassle"]["turned_itself_off"]
 
@@ -229,6 +233,17 @@ def test_the_phone_still_on_it_can_be_left_out_at_the_ear_or_from_the_start(desk
         names = person.names()
         assert [n for n in names if n in ("phone", "left", "right")] == shown and names[-1] == "quiet", names
         assert names.count("slide") == 2, names
+
+
+def test_said_to_be_quieter_it_stays_without_a_slider(desk, monkeypatch) -> None:
+    person = NoPhone(desk)
+    person.answer = "y"
+    monkeypatch.setattr(user_run, "show", person.see)
+    user_run.run(user_run.parse(["--by-ear", "--server-url", desk.url, "--server-root", str(desk.root)]), person.read)
+
+    assert person.names()[-2:] == ["ask", "quiet"] and "slide" not in person.names(), person.screens
+    [(hz, _)] = json.loads(user_run.by_ear_store().read_text())  # kept, to be tried first the next time
+    assert hz == pytest.approx(150.0, abs=2.0)
 
 
 def test_with_no_hum_it_waits_and_starts_by_itself(desk, monkeypatch) -> None:

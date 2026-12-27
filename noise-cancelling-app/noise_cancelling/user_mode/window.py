@@ -99,7 +99,7 @@ class UserWindow(tk.Tk):
                                command=lambda at: self.run.send(f"v {int(at) / 1000:.3f}"))
         self.likely = tk.Label(screen, text="▲\nlikely here", bg=BACKGROUND, fg=FAINT, font=("Helvetica", 12))
         self.protocol("WM_DELETE_WINDOW", self.close)
-        self.bind("<space>", lambda _: self.press("t") if self._offers("t") else None)
+        self.bind("<space>", lambda _: self.press("t") if self._offers("t") or self.screen.get("space") else None)
         self.night = NightScreen(self) if "--bed" in options else None
         if self.night:  # one key each, to find in the dark
             self.bind("<KeyPress-s>", lambda _: self.press("x") if self._offers("x") else None)

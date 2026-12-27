@@ -4,11 +4,14 @@ A knob is one complex number: the anti-tone's level and timing against the noise
 then its level, and stops each time where it is quietest. The sound changes as they move, so they need no memory
 of how loud another setting was.
 
+The setting they start at is played at once: a listener who finds it quieter says so and needs no slider
+(`accept`).
+
 The sliders start where the setting is likeliest: so much stronger and later than what cancels at the MacBook
-microphone. The timing goes all the way round, since a short range sounded too alike to find the quietest in, with
-the likely part in the middle stretched out (`docs/experiments/2026-12-27_15-30_follow_the_slider_at_once.md`).
-A strength slide left at its end is shown again around there, and after a level far from where it began the two
-slides come once more.
+microphone, by pitch and Mac model (`solve/start_guess.py`). The timing goes all the way round, since a short range
+sounded too alike to find the quietest in, with the likely part in the middle stretched out
+(`docs/experiments/2026-12-27_15-30_follow_the_slider_at_once.md`). A strength slide left at its end is shown again
+around there, and after a level far from where it began the two slides come once more.
 """
 
 from __future__ import annotations
@@ -18,7 +21,8 @@ import math
 
 import numpy as np
 
-START_DB, START_DEG = 5.0, 40.0  # against what cancels at the MacBook microphone
+from noise_cancelling.solve.start_guess import start_guess
+
 # Each slide: what it changes, and how far to either side, in radians of timing or times the level.
 SLIDES = (("timing", math.pi), ("strength", 4.0))
 MORE = (("timing", math.pi / 9), ("strength", 1.6))  # asked for again
@@ -29,16 +33,19 @@ END = 0.03  # of the slider: left this close to either end, the best is probably
 
 
 class Slides:
-    def __init__(self, at_mac: complex, largest: float, first: complex | None = None) -> None:
+    def __init__(self, at_mac: complex, largest: float, first: complex | None = None,
+                 guess: complex | None = None) -> None:
         """`at_mac` is the knob that would cancel at the MacBook microphone. No knob is turned further than
-        `largest`. `first` is a setting that was good before, where the sliders then start."""
+        `largest`. `first` is a setting that was good before, where the sliders then start; failing that,
+        `guess` times `at_mac` (`solve/start_guess.py`)."""
         self.largest = largest
-        likely = at_mac * cmath.rect(10.0 ** (START_DB / 20.0), math.radians(START_DEG))
+        likely = at_mac * (start_guess(150.0) if guess is None else guess)
         self.knob = self._held(likely if first is None or first == 0 else first)
         self.slides = list(SLIDES)
         self.done = 0  # slides confirmed
         self.timed_at = abs(self.knob)  # the level at which the timing was last chosen
         self.redone = False
+        self.accepted = False  # the start was said to be quieter, with no slider
         self.shown = 1  # counts each slider put up, so that the window knows a new one
         self.position = 0.5  # of the slider, from 0 to 1; the middle leaves the setting as it was
 
@@ -48,7 +55,7 @@ class Slides:
 
     @property
     def worth_keeping(self) -> bool:
-        return self.done >= len(SLIDES)
+        return self.accepted or self.done >= len(SLIDES)
 
     @property
     def wide(self) -> bool:
@@ -93,8 +100,12 @@ class Slides:
         self.position = 0.5
         self.shown += 1
 
+    def accept(self) -> None:
+        """Stay at the start, with no slider."""
+        self.slides, self.accepted = [], True
+
     def ask_more(self) -> None:
-        self.slides += MORE
+        self.slides += MORE if self.slides else SLIDES
         self.shown += 1
 
     def _held(self, knob: complex) -> complex:
