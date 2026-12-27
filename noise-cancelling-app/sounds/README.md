@@ -21,4 +21,4 @@ cancel: for trying the masking (`Mask.command`) against.
 Why these three: [the note](../docs/experiments/2026-12-26_11-05_recorded_hums_for_testing.md).
 
 `machine-hum-120Hz.wav` is the one for comparing with and without `live_cancel.py --continuous`
-(`scripts/compare_following.py`): its tones drift.
+(`scripts/compare_following.py`, part of `scripts/real_tests.py`): its tones drift.

@@ -147,9 +147,18 @@ five head positions with the camera (`--positions`).
 `--continuous` follows a drifting hum every 0.1 s instead of every 0.6 s. It is tried in simulation only; where the Mac
 hears the speakers more than 6 times as loud as the noise, it does as without it.
 
-To compare with and without it (the one real test): play `sounds/machine-hum-120Hz.wav` on the other Mac, prop the
-phone where an ear would be, with the phone server running, then `python scripts/compare_following.py`. It takes about
-7 minutes and nobody needs to be there.
+To compare with and without it: `python scripts/compare_following.py`, with `sounds/machine-hum-120Hz.wav` playing
+on the other Mac and the phone server running. About 3 minutes, 5 if the two come out close.
+
+### All the real tests in one sitting
+
+```bash
+python scripts/real_tests.py
+```
+
+It says what to set up and waits for Enter, then runs the delay probe, the comparison above and, if the JBL is
+connected, its join check (you are asked to stop the hum for that one). About 5 minutes, 8 at most. A step that
+fails does not stop the next; the summary is in `runs/real-tests/<time>/summary.txt`.
 
 To check the gain on and off with the phone propped where an ear would be, and nobody there:
 
