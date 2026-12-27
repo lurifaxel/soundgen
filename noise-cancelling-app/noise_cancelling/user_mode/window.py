@@ -97,6 +97,7 @@ class UserWindow(tk.Tk):
         self.slider = tk.Scale(screen, from_=0, to=1000, orient="horizontal", showvalue=False, length=440,
                                width=36, sliderlength=48, bg=BACKGROUND, highlightthickness=0,
                                command=lambda at: self.run.send(f"v {int(at) / 1000:.3f}"))
+        self.likely = tk.Label(screen, text="▲\nlikely here", bg=BACKGROUND, fg=FAINT, font=("Helvetica", 12))
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.bind("<space>", lambda _: self.press("t") if self._offers("t") else None)
         self.night = NightScreen(self) if "--bed" in options else None
@@ -179,10 +180,12 @@ class UserWindow(tk.Tk):
         """A screen with a `slider` has one, back in the middle at each new step."""
         if step is None:
             self.slider.pack_forget()
+            self.likely.pack_forget()
             self.at_step = None
         elif step != self.at_step:
             self.at_step = step
-            self.slider.pack(pady=24)
+            self.slider.pack(pady=(24, 0))
+            self.likely.pack()
             self.slider.set(500)
 
     def _draw_code(self, address: str) -> None:

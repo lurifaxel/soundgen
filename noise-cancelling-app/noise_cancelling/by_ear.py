@@ -61,7 +61,7 @@ class ByEar:
         self.note("start", frequencies_hz=list(frequencies), speakers=[one.paths for one in references])
         self.say(HELP)
         try:
-            follow(self.rig, self.followers, FOREVER_SEC, RunawayGuard(self.rig, self._steer))
+            follow(self._followed_rig(), self.followers, FOREVER_SEC, RunawayGuard(self.rig, self._steer))
             self._stopped(self.followers[0].lost)
         except (Runaway, Spoiled) as stop:  # the guard has silenced the speakers, or `finally` does
             self._stopped(str(stop))
@@ -70,6 +70,10 @@ class ByEar:
         finally:
             self._keep()
             self.rig.play(np.zeros((len(self.followers), 2), dtype=complex))
+
+    def _followed_rig(self):
+        """The rig that `follow` waits on. A way that must act between readings gives another."""
+        return self.rig
 
     def _test_speakers(self) -> tuple[list, list]:
         """The tones and how the MacBook hears the speakers: as just measured, or found and tested now."""

@@ -5,10 +5,10 @@ then its level, and stops each time where it is quietest. The sound changes as t
 of how loud another setting was.
 
 The sliders start where the setting is likeliest: so much stronger and later than what cancels at the MacBook
-microphone. In 35 measurements at axel's ears at 100 and 150 Hz the best timing was 30 to 57 degrees from it and
-the level 2.5 to 14 dB over it (`docs/experiments/2026-12-27_15-00_start_the_slider_where_it_is_likely.md`). One
-desk and one person, and made-up rooms vary far more: so a slide can be searched wider, and one left at its end
-is shown again around there.
+microphone. The timing goes all the way round, since a short range sounded too alike to find the quietest in, with
+the likely part in the middle stretched out (`docs/experiments/2026-12-27_15-30_follow_the_slider_at_once.md`).
+A strength slide left at its end is shown again around there, and after a level far from where it began the two
+slides come once more.
 """
 
 from __future__ import annotations
@@ -18,11 +18,13 @@ import math
 
 import numpy as np
 
-START_DB, START_DEG = 8.0, 45.0  # against what cancels at the MacBook microphone
+START_DB, START_DEG = 5.0, 40.0  # against what cancels at the MacBook microphone
 # Each slide: what it changes, and how far to either side, in radians of timing or times the level.
-SLIDES = (("timing", math.pi / 4), ("strength", 2.8))
+SLIDES = (("timing", math.pi), ("strength", 4.0))
 MORE = (("timing", math.pi / 9), ("strength", 1.6))  # asked for again
 WIDE = {"timing": math.pi, "strength": 10.0}
+FINE_MIDDLE = 0.35  # of an all-round timing slide: how fast it turns at the middle, against evenly
+REDO = 2.0  # times: a level this far from the one the timing was found at, and the timing is asked again
 END = 0.03  # of the slider: left this close to either end, the best is probably further on
 
 
@@ -35,6 +37,8 @@ class Slides:
         self.knob = self._held(likely if first is None or first == 0 else first)
         self.slides = list(SLIDES)
         self.done = 0  # slides confirmed
+        self.timed_at = abs(self.knob)  # the level at which the timing was last chosen
+        self.redone = False
         self.shown = 1  # counts each slider put up, so that the window knows a new one
         self.position = 0.5  # of the slider, from 0 to 1; the middle leaves the setting as it was
 
@@ -62,6 +66,8 @@ class Slides:
         what, reach = self.slides[self.done]
         off = 2.0 * self.position - 1.0
         if what == "timing":
+            if reach >= math.pi:  # all the way round, with the likely part in the middle stretched out
+                off = FINE_MIDDLE * off + (1.0 - FINE_MIDDLE) * off**3
             return np.array([self._held(self.knob * cmath.exp(1j * off * reach))])
         return np.array([self._held(self.knob * reach**off)])
 
@@ -74,6 +80,11 @@ class Slides:
         self.knob, self.position = chosen, 0.5
         self.done += not further
         self.shown += 1
+        if what == "timing":
+            self.timed_at = abs(chosen)
+        elif self.over and not self.redone and not 1.0 / REDO <= abs(chosen) / self.timed_at <= REDO:
+            self.redone = True  # at a level far off, the timing's quiet spot was too faint to hear
+            self.slides += SLIDES
 
     def widen(self) -> None:
         """Search all the way for the slide now up."""
