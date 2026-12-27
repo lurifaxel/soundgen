@@ -254,8 +254,9 @@ def _try_at_ear(session, name: str, long: bool) -> tuple[list[EarResponse], np.n
 
 def _one_ear(session, side: int, name: str) -> tuple[list[EarResponse], np.ndarray]:
     """Measure until each anti-tone it asks for really is quieter there, keeping the best."""
-    wait_for(session, f"Hold the phone at your {name} ear until you hear got it.", f"Phone at your {name.lower()} ear.",
-             seen_at_ear(session.head, side), AT_EAR_SEC, "asked: ")
+    if not getattr(session, "phone_lies", False):  # beside the head (`live_ears_beside.py`), it is there already
+        wait_for(session, f"Hold the phone at your {name} ear until you hear got it.",
+                 f"Phone at your {name.lower()} ear.", seen_at_ear(session.head, side), AT_EAR_SEC, "asked: ")
     best, best_each, best_score = [], np.zeros(0), (0, -np.inf)  # tones that are quieter, and by how much together
     for attempt in range(TRIES):
         ears, each, db, doubt = _try_at_ear(session, name.lower(), attempt > 0)
