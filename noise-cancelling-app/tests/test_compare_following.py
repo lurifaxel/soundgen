@@ -6,24 +6,33 @@ from pathlib import Path
 compare = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts" / "compare_following.py"))
 
 
+def found(db: float, followed: str) -> dict:
+    return {"checks_db": [db], "steady_db": [db + 1], "tones_db": [(102, db), (240, None)], "followed": followed,
+            "report": "r"}
+
+
 def test_each_way_gets_the_middle_of_its_checks(capsys) -> None:
-    def run(options: tuple, more: list) -> dict:
-        found = [8.0, 9.0] if options else [3.0, 4.0]
-        return {"checks_db": found, "followed": "continuously" if options else "as today", "report": "r"}
-
-    compare["main"]([], run)
-
-    said = capsys.readouterr().out
-    assert "without: 3.5 dB (middle of 2 checks)" in said and "with: 8.5 dB" in said and "nothing" not in said
-
-
-def test_a_close_result_is_measured_once_more() -> None:
     ran = []
 
     def run(options: tuple, more: list) -> dict:
         ran.append(options)
-        return {"checks_db": [5.0], "followed": "continuously" if options else "as today", "report": "r"}
+        return found(8.0 if options else 3.0, "continuously" if options else "as today")
 
     compare["main"]([], run)
 
-    assert ran == [(), ("--continuous",), ("--continuous",), ()]
+    said = capsys.readouterr().out
+    assert "without: 3.0 dB over the whole check, 4.0 with" in said and "with: 8.0 dB" in said
+    assert "240 Hz silent" in said and "nothing" not in said and ran == [(), ("--continuous",)]
+
+
+def test_twice_runs_both_again_the_other_way_round() -> None:
+    ran = []
+
+    def run(options: tuple, more: list) -> dict:
+        ran.append((options, more))
+        return found(5.0, "as today")
+
+    compare["main"](["--twice"], run)
+
+    assert [options for options, more in ran] == [(), ("--continuous",), ("--continuous",), ()]
+    assert all(more == [] for _, more in ran)

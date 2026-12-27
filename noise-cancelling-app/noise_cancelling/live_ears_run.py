@@ -55,15 +55,16 @@ class Unattended:
         # When to do what, in seconds from when cancelling began.
         self.due = [(first_sec, "c"), (max(seconds, first_sec), "c"), (0.0, "a"), (0.0, "c")]
         if once:
-            self.due = self.due[:1]
+            self.due = [(2.0, "c")]  # the check goes on following, so there is nothing to wait for
         self.lines = ["l", "e"]
         self.since: float | None = None  # when cancelling at the ears began
 
     def tell(self, words: str) -> None:
-        self.say(words)
         if words.startswith(ASKED):
-            self.lines.append("")
-        elif words.startswith(NOW + "at the ears") and self.since is None:
+            self.lines.append("")  # answered here, so nobody is asked
+            return
+        self.say(words)
+        if words.startswith(NOW + "at the ears") and self.since is None:
             self.since = self.clock()
         elif words.startswith(("could not", "the anti-tones are off")) or "Type e to measure" in words:
             self.lines = ["q"]
