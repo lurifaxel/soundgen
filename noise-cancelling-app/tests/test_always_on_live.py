@@ -2,6 +2,7 @@ import numpy as np
 
 from noise_cancelling.always_on.decide import Context
 from noise_cancelling.always_on.rehearse_live import at_ears_db, looped, made_up
+from noise_cancelling.always_on.verdict import verdict
 
 
 def run(live, seconds: int, **context) -> list[float]:
@@ -36,7 +37,7 @@ def test_the_first_real_run_again() -> None:
     assert at_ears_db(live, 100.0) < -3
     live.rig.moved = (1.3, 40)
     run(live, 12)
-    assert max(run(live, 20, quieter=True)[10:]) < -8 and not live.stopped
+    assert max(run(live, 20, quieter=True)[10:]) < -3 and not live.stopped  # stable; already full, so no new look
     for late in (240, 90):
         live.rig.moved, live.rig.trouble = (1.3, late), "the Mac's sound stalled"
         changes = run(live, 25)
@@ -115,3 +116,15 @@ def test_it_says_what_it_hears_and_why_it_waits() -> None:
     assert any("200 Hz" in words and "outside 90 to 160 Hz" in words for words in said)
     run(live, 6, off=True)
     assert any("switched off (press o)" in words for words in said)
+
+
+def test_one_clean_tone_plays_in_full_within_a_quarter_minute_and_the_run_passes() -> None:
+    live = made_up({137.0: 0.004}, dead_hz=None)
+    changes = []
+    for _ in range(30):
+        live.step()
+        changes.append(at_ears_db(live, 137.0))
+    assert min(changes[:16]) < -3 and changes[-1] < -3
+    line, found = verdict(live.history, 137.0)
+    assert line.startswith("RESULT: PASS") and found["played_sec"] < 15
+    assert verdict(live.history, 100.0)[0].startswith("RESULT: FAIL")

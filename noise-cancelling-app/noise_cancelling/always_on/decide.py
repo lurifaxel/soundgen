@@ -18,11 +18,11 @@ import numpy as np
 
 from noise_cancelling.always_on.follow import Hum
 from noise_cancelling.always_on.profile import predicted_knob
-from noise_cancelling.always_on.take import TAKE_SEC, new_hums
+from noise_cancelling.always_on.take import QUICK_SEC, TAKE_SEC, clean_hum, new_hums
 from noise_cancelling.listen.hum_check import a_weight
 
 RATE = 48_000
-LOOK_EVERY_SEC = 2
+LOOK_EVERY_SEC = 1
 SAME_HZ = 1.0
 DIP_DB = 12.0  # the speakers this much weaker at the microphone than at the pitches around: not sure
 MOST_TONES = 3
@@ -30,9 +30,10 @@ DROP_SEC = 30  # silent this long, and a tone is forgotten
 AWAY_SEC = 10  # without a face before the chair is empty; the camera often loses it for a few seconds
 SETTINGS_DEG = (0.0, 90.0, -90.0, 180.0)  # from the profile's timing: tried in turn while the answer is "no"
 CAUTIOUS, TRUSTED = 0.5, 1.0  # strength before and after the listener has said a hum got quieter
-RISE_PER_SEC, FALL_PER_SEC = 0.2, 1.0  # share of full: in over 5 s, out within 1 s
+RISE_PER_SEC, FALL_PER_SEC = 0.4, 1.0  # share of full: in over 2.5 s, out within 1 s
 STRONGER_PER_SEC = 0.15  # after a yes: not all at once
-SETTLE_SEC = 2.0  # after a gap, listen this long before playing again
+PLAYING_GAIN = 0.25  # of each reading taken in while playing: a wrong path then settles instead of swinging
+SETTLE_SEC = 1.0  # after a gap, listen this long before playing again
 
 
 @dataclass
@@ -55,6 +56,7 @@ class Tone:
     before: tuple[float, complex] = (0.0, 0j)  # what played until the latest change takes effect
     frozen: bool = False  # play on at the hum as last heard, without following it
     wait_sec: float = 0.0
+    main: bool = False  # the loudest: played in full
 
 
 @dataclass
@@ -97,9 +99,10 @@ class AlwaysOn:
         self._answer(context)
         away = "nobody at the desk" if self._away_sec >= AWAY_SEC else ""
         self.silent_because = "switched off" if context.off else away
+        self._lead()
         for tone in self.tones:
             if not tone.frozen:
-                tone.hum.hear(noise, first, self.rate)
+                tone.hum.hear(noise, first, self.rate, PLAYING_GAIN if tone.command else 1.0)
             self._set(tone, seconds)
         self.tones = [t for t in self.tones if t.silent_sec < DROP_SEC]
         self._since_look += seconds
@@ -172,11 +175,28 @@ class AlwaysOn:
     def _look(self) -> None:
         """Take on the tones that have held still for all of the last `TAKE_SEC`."""
         if self._noise.size < TAKE_SEC * self.rate:
+            self._look_quickly()
             return
         known = [t.hum.hz for t in self.tones]
         for hum in new_hums(self._noise, self._samples - self._noise.size, self.rate, known):
             if len(self.tones) < MOST_TONES and all(abs(hum.hz - t.hum.hz) > SAME_HZ for t in self.tones):
                 self.tones.append(Tone(hum))
+
+    def _look_quickly(self) -> None:
+        """One clean tone and nothing else needs no long listening."""
+        if self.tones or self._noise.size < QUICK_SEC * self.rate:
+            return
+        part = self._noise[-QUICK_SEC * self.rate :]
+        if hum := clean_hum(part, self._samples - part.size, self.rate):
+            self.tones.append(Tone(hum))
+
+    def _lead(self) -> None:
+        """The loudest hum as heard is played in full from the start: at half strength few are heard to drop."""
+        if any(t.main or _near(t.hum.hz, self.confirmed) for t in self.tones):
+            return
+        able = [t for t in self.tones if self.path(t.hum.hz) != 0 and not _near(t.hum.hz, self.refused)]
+        if able:
+            max(able, key=lambda t: abs(t.hum.z) ** 2 * float(a_weight(t.hum.hz))).main = True
 
     def _set(self, tone: Tone, seconds: float) -> None:
         """Fade the tone towards where it should be and command it as the hum now is."""
@@ -194,7 +214,7 @@ class AlwaysOn:
         tone.played_hz, tone.command = hum.hz, 0j
         if tone.share > 0.0 and knob is not None and self.path(hum.hz) != 0:
             knob *= np.exp(1j * np.radians(SETTINGS_DEG[self.setting(hum.hz)]))
-            aim = TRUSTED if yes or tried else self.strength
+            aim = TRUSTED if yes or tried or tone.main else self.strength
             tone.strength = min(aim, tone.strength + STRONGER_PER_SEC * seconds) if tone.strength else aim
             command = tone.share * tone.strength * knob * -hum.z / self.path(hum.hz)
             tone.command = complex(command / max(1.0, abs(command) / self.largest))

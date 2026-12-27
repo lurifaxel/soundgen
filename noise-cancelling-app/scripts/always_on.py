@@ -4,7 +4,8 @@
     python scripts/always_on.py
 
 y: it got quieter (keep it, at full strength)   n: not quieter (one hum at a time)   o: off / on   q: stop
-Each run leaves `runs/always-on/<time>/report.json`, second by second.
+Each run leaves `runs/always-on/<time>/report.json`, second by second, and ends with a RESULT: PASS or FAIL line.
+Unattended: `--seconds 60 --expect 150`.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from noise_cancelling import ear_session  # noqa: E402
 from noise_cancelling.always_on.chair import Chair  # noqa: E402
 from noise_cancelling.always_on.decide import Context  # noqa: E402
 from noise_cancelling.always_on.live import SLOTS, Live  # noqa: E402
+from noise_cancelling.always_on.verdict import verdict  # noqa: E402
 from noise_cancelling.ear_rig import Rig  # noqa: E402
 from noise_cancelling.first_run.session_log import SessionLog, encode  # noqa: E402
 from noise_cancelling.paths import APP_ROOT  # noqa: E402
@@ -72,6 +74,8 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--volume", type=int, default=70, choices=range(76), metavar="0-75", help="the Mac's volume")
     parser.add_argument("--minutes", type=float, default=60.0)
+    parser.add_argument("--seconds", type=float, help="stop after this long, for a run nobody watches")
+    parser.add_argument("--expect", type=float, metavar="HZ", help="the pitch played, for the pass or fail at the end")
     parser.add_argument("--speakers", default="MacBook Pro Speakers")
     parser.add_argument("--microphone", default="MacBook Pro Microphone")
     parser.add_argument("--no-camera", action="store_true", help="do not go quiet when the chair is empty")
@@ -93,13 +97,16 @@ def main(argv: list[str] | None = None) -> None:
         print(f"profile: {profile()} ({mac_model() or 'unknown Mac'}). Listening; a new hum takes about 20 s.\n{HELP}",
               flush=True)
         with single_keys() as read:
-            run(live, read, args.minutes * 60.0, chair)
+            run(live, read, args.seconds or args.minutes * 60.0, chair)
     except KeyboardInterrupt:
         pass
     finally:
+        history = live.history if live else []
+        line, summary = verdict(history, args.expect, live.stopped if live else "it did not start")
         log.write("report.json", encode({"started_utc": datetime.now(UTC).isoformat(), "volume": args.volume,
-                                         "model": mac_model(), "history": live.history if live else []}))
+                                         "model": mac_model(), "summary": summary, "history": history}))
         print("saved", log.folder / "report.json", flush=True)
+        print(line, flush=True)
         close_or_exit(stream.stop, stream.close, chair.close, log.close)
 
 
