@@ -146,6 +146,10 @@ five head positions with the camera (`--positions`).
 `--continuous` follows a drifting hum every 0.1 s instead of every 0.6 s. It is tried in simulation only; where the Mac
 hears the speakers more than 6 times as loud as the noise, it does as without it.
 
+To compare with and without it (the one real test): play `sounds/machine-hum-120Hz.wav` on the other Mac, prop the
+phone where an ear would be, with the phone server running, then `python scripts/compare_following.py`. It takes about
+7 minutes and nobody needs to be there.
+
 To check the gain on and off with the phone propped where an ear would be, and nobody there:
 
 ```bash
