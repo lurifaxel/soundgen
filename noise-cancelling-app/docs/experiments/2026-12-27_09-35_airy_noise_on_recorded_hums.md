@@ -1,7 +1,7 @@
 # Experiment: how much of the recorded hums' airy noise can be cancelled, and with what (simulated)
 
 ## Status
-- `done`. Cloud container; nothing was played or recorded. 2026-12-27, about 09:35 to 10:05 UTC. Written after
+- `done`. Cloud container; nothing was played or recorded. 2026-12-27, about 09:30 to 09:47 UTC. Written after
   the runs.
 
 ## Purpose
