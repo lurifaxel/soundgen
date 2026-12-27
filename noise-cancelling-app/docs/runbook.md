@@ -257,9 +257,9 @@ where the hum bothers you, not right beside the machine, and hold still for 8 s:
 | Verdict | Means |
 | --- | --- |
 | Worth trying, clearly quieter or a bit quieter | the whole sound loses 3 or 1 dB(A) with each tone from 90 to 450 Hz taken down 10 dB |
-| Worth trying, the drone fainter | a steady tone in that range stands 6 dB out of the noise; the rest stays |
-| Maybe | a drone that wanders, or is between 450 and 900 Hz |
-| Nothing to gain | no drone that stands out, or one the app cannot reach |
+| Worth trying, the steady hum fainter | a steady tone in that range stands 6 dB out of the noise; the rest stays |
+| Maybe | a hum that wanders, or is between 450 and 900 Hz |
+| Nothing to gain | no steady hum that stands out, or one the app cannot reach |
 
 The verdicts are hopeful: the better following they partly rest on (`live_cancel.py --ears --continuous`) is off by
 default. **Save spot** records the next 10 s. It plays nothing and leaves the Mac's microphone and volume alone.
