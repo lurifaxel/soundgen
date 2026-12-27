@@ -1,9 +1,9 @@
 """What should the Mac play right now, with nobody asking it to? Start at `AlwaysOn.step`.
 
-Once a second it is given what the MacBook microphone heard and what else is going on, and answers with the
-command for each hum. It takes the low, steady tones that stand out and that `profile.py` can guess, plays them
-softly and fades them away when they stop, or when it should be silent: music or a call, someone talking, an
-empty chair. Nothing is stored or sent anywhere.
+Once a second it is given what the MacBook microphone heard, and answers with the command for each hum. It takes
+the low tones that `profile.py` can guess and that have held still longer than a note or a voice does, plays them
+softly and keeps them going through music, talk and calls (`follow.py`). A tone fades out only when it has gone
+or its timing is no longer known, and all of them when the chair is empty. Nothing is stored or sent anywhere.
 
 The microphone and the speakers share the Mac's sample clock, so a command is a complex number per pitch:
 the sound `Re(command * exp(2j*pi*hz*t))`, with `t` counted in samples from the start.
@@ -16,18 +16,22 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from noise_cancelling.always_on.follow import Hum, reading
 from noise_cancelling.always_on.profile import HIGHEST_HZ, LOWEST_HZ, predicted_knob
-from noise_cancelling.hunt.hums import TALK_DB, unevenness_db
 from noise_cancelling.listen.hum_check import stands_out_db
 from noise_cancelling.listen.tones import find_tones
 
 RATE = 48_000
-LISTEN_SEC = 4  # of the noise, kept for finding tones and hearing talk
-TAKE_AFTER = 3  # looks in a row before a tone is taken
-DROP_AFTER = 2  # looks without it before it is let go
+TAKE_SEC = 16  # a new tone has held this long; notes, chords and syllables do not
+PARTS = 8  # of that time, each read by itself
+PARTS_NEEDED = 6  # that agree, the first and last among them
+AGREE = 0.35  # how far a part may be from the typical one, as a share of it
+LOOK_EVERY_SEC = 2
 SAME_HZ = 1.0
 STANDS_OUT_DB = 6.0
+DIP_DB = 12.0  # the speakers this much weaker at the microphone than at the pitches around: not sure
 MOST_TONES = 3
+DROP_SEC = 30  # silent this long, and a tone is forgotten
 AWAY_SEC = 10  # without a face before the chair is empty; the camera often loses it for a few seconds
 CAUTIOUS, TRUSTED = 0.5, 1.0  # strength before and after the listener has said it got quieter here
 RISE_PER_SEC, FALL_PER_SEC = 0.2, 1.0  # share of full: in over 5 s, out within 1 s
@@ -35,20 +39,19 @@ RISE_PER_SEC, FALL_PER_SEC = 0.2, 1.0  # share of full: in over 5 s, out within 
 
 @dataclass
 class Context:
-    other_audio: bool = False  # the Mac is playing something: music, a video, a call
-    mic_in_use: bool = False  # another app records
     face: bool = True  # the camera sees someone
     worse: bool = False  # the listener pressed "worse"
     quieter: bool = False  # the listener said it got quieter
+    mac_sound: np.ndarray | None = None  # the Mac's own music or call as the microphone hears it, if known
 
 
 @dataclass
 class Tone:
-    hz: float
-    seen: int = 1
-    missed: int = 0
+    hum: Hum
     share: float = 0.0  # how far it is faded in, 0 to 1
     command: complex = 0j
+    played_hz: float = 0.0
+    silent_sec: float = 0.0
 
 
 @dataclass
@@ -57,81 +60,94 @@ class AlwaysOn:
     largest: float  # the speakers' limit for a command, as elsewhere in the app
     model: str = "stand-in"
     strength: float = CAUTIOUS
+    rate: int = RATE
     tones: list[Tone] = field(default_factory=list)
     refused: list[float] = field(default_factory=list)  # pitches the listener called worse
     silent_because: str = ""
     _noise: np.ndarray = field(default_factory=lambda: np.zeros(0))
     _samples: int = 0
+    _since_look: float = 0.0
     _away_sec: float = 0.0
 
     def step(self, heard: np.ndarray, context: Context) -> dict[float, complex]:
-        """`heard` is the last second or so at the microphone; the answer is what to play next, by pitch."""
-        seconds = heard.size / RATE
-        times = (self._samples + np.arange(heard.size)) / RATE
+        """`heard` is the last second at the microphone; the answer is what to play next, by pitch."""
+        seconds = heard.size / self.rate
+        first = self._samples
         self._samples += heard.size
-        noise = heard - self._own(times)
-        self._noise = np.concatenate([self._noise, noise])[-LISTEN_SEC * RATE :]
+        noise = heard - self._own((first + np.arange(heard.size)) / self.rate)
+        if context.mac_sound is not None:
+            noise = noise - context.mac_sound
+        self._noise = np.concatenate([self._noise, noise])[-TAKE_SEC * self.rate :]
         self._away_sec = 0.0 if context.face else self._away_sec + seconds
         if context.worse:
-            self.refused += [t.hz for t in self.tones if t.share > 0]
+            self.refused += [t.hum.hz for t in self.tones if t.share > 0]
         if context.quieter:
             self.strength = TRUSTED
-        self.silent_because = self._why_silent(context)
-        if not (context.other_audio or context.mic_in_use):  # the Mac's own music is not a hum to look for
-            self._look()
+        self.silent_because = "nobody at the desk" if self._away_sec >= AWAY_SEC else ""
         for tone in self.tones:
-            self._set(tone, noise, times, seconds)
-        return {t.hz: t.command for t in self.tones if t.command}
+            tone.hum.hear(noise, first, self.rate)
+            self._set(tone, seconds)
+        self.tones = [t for t in self.tones if t.silent_sec < DROP_SEC]
+        self._since_look += seconds
+        if self._since_look >= LOOK_EVERY_SEC:
+            self._since_look = 0.0
+            self._look()
+        return {t.played_hz: t.command for t in self.tones if t.command}
 
     def _own(self, times: np.ndarray) -> np.ndarray:
         """What the microphone hears of the Mac's own anti-tones."""
         own = np.zeros(times.size)
         for tone in self.tones:
             if tone.command:
-                own += np.real(self.path(tone.hz) * tone.command * np.exp(2j * np.pi * tone.hz * times))
+                own += np.real(self.path(tone.played_hz) * tone.command * np.exp(2j * np.pi * tone.played_hz * times))
         return own
 
-    def _why_silent(self, context: Context) -> str:
-        if context.other_audio or context.mic_in_use:
-            return "the Mac is in use for sound"
-        if self._away_sec >= AWAY_SEC:
-            return "nobody at the desk"
-        if self._noise.size >= RATE and unevenness_db(self._noise, RATE) > TALK_DB:
-            return "talk or other sounds coming and going"
-        return ""
-
     def _look(self) -> None:
-        if self._noise.size < LISTEN_SEC * RATE:
+        """Take on the tones that have held still for all of the last `TAKE_SEC`."""
+        if self._noise.size < TAKE_SEC * self.rate:
             return
-        found = [t["frequency_hz"] for t in find_tones(self._noise, RATE, max_tones=MOST_TONES, low_hz=LOWEST_HZ,
-                                                       high_hz=HIGHEST_HZ)]
-        found = [hz for hz in found if stands_out_db(self._noise, hz, RATE) >= STANDS_OUT_DB]
-        for tone in self.tones:
-            same = next((hz for hz in found if abs(hz - tone.hz) <= SAME_HZ), None)
-            if same is None:
-                tone.missed += 1
-            else:
-                found.remove(same)
-                tone.hz = same  # a mains hum drifts a little; `_set` times the command anew
-                tone.seen, tone.missed = tone.seen + 1, 0
-        self.tones = [t for t in self.tones if t.missed < DROP_AFTER or t.share > 0]
-        for hz in found:
-            if len(self.tones) < MOST_TONES and all(abs(hz - t.hz) > SAME_HZ for t in self.tones):
-                self.tones.append(Tone(hz))
+        for found in find_tones(self._noise, self.rate, low_hz=LOWEST_HZ, high_hz=HIGHEST_HZ):
+            hz = found["frequency_hz"]
+            if len(self.tones) >= MOST_TONES or any(abs(hz - t.hum.hz) <= SAME_HZ for t in self.tones):
+                continue
+            if hum := held_still(self._noise, self._samples - self._noise.size, self.rate, hz):
+                self.tones.append(Tone(hum))
 
-    def _set(self, tone: Tone, noise: np.ndarray, times: np.ndarray, seconds: float) -> None:
-        """Fade the tone towards where it should be and time it by the latest second of noise."""
-        knob = predicted_knob(self.model, tone.hz)
-        wanted = (not self.silent_because and knob is not None and tone.seen >= TAKE_AFTER
-                  and tone.missed < DROP_AFTER and all(abs(tone.hz - hz) > SAME_HZ for hz in self.refused))
-        step = (RISE_PER_SEC if wanted else -FALL_PER_SEC) * seconds
-        tone.share = float(np.clip(tone.share + step, 0.0, 1.0))
-        if tone.share == 0.0:
-            tone.command = 0j
-            return
-        if tone.missed:  # not heard just now: fade on the last timing
-            tone.command *= min(1.0, tone.share / max(tone.share - step, 1e-9))
-            return
-        heard = 2.0 * np.mean(noise * np.exp(-2j * np.pi * tone.hz * times))
-        command = tone.share * self.strength * knob * -heard / self.path(tone.hz)
-        tone.command = complex(command / max(1.0, abs(command) / self.largest))
+    def _set(self, tone: Tone, seconds: float) -> None:
+        """Fade the tone towards where it should be and command it as the hum now is."""
+        hum = tone.hum
+        knob = predicted_knob(self.model, hum.hz)
+        wanted = (not self.silent_because and not hum.lost and knob is not None and not in_a_dip(self.path, hum.hz)
+                  and all(abs(hum.hz - hz) > SAME_HZ for hz in self.refused))
+        tone.share = float(np.clip(tone.share + (RISE_PER_SEC if wanted else -FALL_PER_SEC) * seconds, 0.0, 1.0))
+        tone.silent_sec = 0.0 if wanted or self.silent_because else tone.silent_sec + seconds
+        tone.played_hz, tone.command = hum.hz, 0j
+        if tone.share > 0.0 and knob is not None:
+            command = tone.share * self.strength * knob * -hum.z / self.path(hum.hz)
+            tone.command = complex(command / max(1.0, abs(command) / self.largest))
+
+
+def in_a_dip(path: Callable[[float], complex], hz: float) -> bool:
+    """Whether the microphone sits where the speakers hardly reach at `hz`. What cancels there then says nothing
+    about the ears. A stand-in until "Minimize the calibration users need" has its own detection."""
+    around = [abs(path(hz * 2.0 ** (step / 6.0))) for step in (-3, -2, -1, 1, 2, 3)]
+    return bool(abs(path(hz)) < np.median(around) * 10.0 ** (-DIP_DB / 20.0))
+
+
+def held_still(noise: np.ndarray, first_sample: int, rate: int, hz: float) -> Hum | None:
+    """The tone at `hz` if it was there, at one level and timing, through all of `noise`."""
+    size = noise.size // PARTS
+    for _ in range(2):  # the second time at the pitch the first found
+        read = np.array([reading(noise[i * size : (i + 1) * size], first_sample + i * size, rate, hz)[0]
+                         for i in range(PARTS)])
+        turn = float(np.angle(np.sum(read[1:] * np.conj(read[:-1]))))
+        hz += turn * rate / (2 * np.pi * size)
+    read = np.array([reading(noise[i * size : (i + 1) * size], first_sample + i * size, rate, hz)[0]
+                     for i in range(PARTS)])
+    typical = complex(np.median(read.real), np.median(read.imag))
+    agrees = np.abs(read - typical) < AGREE * abs(typical)
+    if not (agrees[0] and agrees[-1] and agrees.sum() >= PARTS_NEEDED):
+        return None
+    if stands_out_db(noise, hz, rate) < STANDS_OUT_DB:
+        return None
+    return Hum(float(hz), typical, float(np.var(read[agrees])))

@@ -20,6 +20,7 @@ from pathlib import Path
 import numpy as np
 
 from noise_cancelling import simulate_live_ears as desk
+from noise_cancelling.always_on.decide import in_a_dip
 from noise_cancelling.always_on.profile import HIGHEST_HZ, LOWEST_HZ, predicted_knob
 from noise_cancelling.listen.hum_check import a_weight, check, stands_out_db
 from noise_cancelling.replay_by_ear import mac_paths, measurements
@@ -47,6 +48,14 @@ def room_needs(hz: float, case: int) -> np.ndarray:
     both = sound[:, 1:].sum(axis=1)
     ratio = sound[:, 0] / both
     return ratio[1:] / ratio[0]
+
+
+def speaker_path(hz: float, case: int) -> complex:
+    """Both speakers to the MacBook microphone in a made-up room."""
+    rng = np.random.default_rng((1, case))
+    scene = random_room(Scene(), rng)
+    noise_position(scene, rng)
+    return complex(sound_at(np.array(scene.speakers), np.array([MAC_MICROPHONE]), scene.head, scene.room, hz).sum())
 
 
 def desk_needs(folders: list[Path]) -> list[np.ndarray]:
@@ -133,6 +142,9 @@ def main(argv: list[str] | None = None) -> None:
         print(f"{len(measured)} tones at ears measured in real runs\n{tone_table(measured)}")
     for hz in PITCHES:
         print(f"{ROOMS} made-up rooms, {hz:g} Hz\n{tone_table([room_needs(hz, c) for c in range(ROOMS)])}")
+        sure = [c for c in range(ROOMS) if not in_a_dip(lambda f, c=c: speaker_path(f, c), hz)]
+        print(f"the {len(sure)} of them where the microphone is in no dip\n"
+              f"{tone_table([room_needs(hz, c) for c in sure])}")
     if args.recordings:
         with ProcessPoolExecutor() as pool:
             found = list(pool.map(low_tones, args.recordings))

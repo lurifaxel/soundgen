@@ -1,20 +1,26 @@
 import numpy as np
 
+from noise_cancelling.always_on.decide import in_a_dip
 from noise_cancelling.always_on.profile import predicted_knob
 from noise_cancelling.always_on.rehearse import HUM, rehearse
 from noise_cancelling.simulate_always_on import left, recording_changes
 
 
-def test_always_on_plays_only_when_it_should_and_fades_out():
+def test_always_on_keeps_a_hum_through_other_sound_and_fades_when_it_should():
     rows = rehearse()
     part = {name: [r for r in rows if r["part"] == name] for name in {r["part"] for r in rows}}
-    for name in ("quiet room", "music", "call", "talk in the room", "after worse"):
-        assert not any(r["commands"] for r in part[name][5 if name == "talk in the room" else 1:]), name
-    for name in ("hum", "hum again", "hum after talk", "back", "hum back"):
+    assert not any(r["commands"] for r in part["quiet room"] + part["after worse"][1:])
+    for name in ("hum", "music", "hum again", "back", "hum back"):
         assert len(part[name][-1]["commands"]) == len(HUM), name
-        assert all(db < -3 for db in part[name][-1]["change_db"].values()), name
+    for row in part["music"] + part["hum again"]:
+        assert len(row["commands"]) == len(HUM) and all(db < -3 for db in row["change_db"].values()), row
     assert part["chair empty"][5]["commands"] and not part["chair empty"][-1]["commands"]
-    assert not part["hum gone"][-1]["commands"]
+    assert all(abs(c) < 1e-3 for c in part["hum gone"][-1]["commands"].values())
+
+
+def test_a_tone_where_the_speakers_hardly_reach_the_microphone_is_left_alone():
+    assert in_a_dip(lambda hz: 0.05 if 140 < hz < 160 else 1.0, 150.0)
+    assert not in_a_dip(lambda hz: 0.05 if 140 < hz < 160 else 1.0, 100.0)
 
 
 def test_nothing_is_guessed_above_the_low_hums():

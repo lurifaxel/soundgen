@@ -4,7 +4,8 @@
 
 A hum starts and stops, music plays, a call comes, someone talks, the chair empties and the listener presses
 "worse". The sound is made up in samples; the ears are taken to need exactly what `profile.py` guesses, times
-`EARS_DIFFER`, so the decibels only show that the right things happen, not what a real room gives.
+`EARS_DIFFER`, so the decibels only show that the right things happen, not what a real room gives. For recorded
+hums under music and speech, see `simulate_always_on_through.py`.
 """
 
 from __future__ import annotations
@@ -22,16 +23,13 @@ EARS_DIFFER = cmath.rect(1.2, 0.3)  # how far the made-up ears are from the gues
 # name, seconds, context, what else is heard
 PARTS = (
     ("quiet room", 8, {}, ()),
-    ("hum", 20, {}, ("hum",)),
-    ("music", 10, {"other_audio": True}, ("hum", "talk")),
-    ("hum again", 15, {}, ("hum",)),
-    ("call", 10, {"mic_in_use": True}, ("hum", "talk")),
-    ("talk in the room", 15, {}, ("hum", "talk")),
-    ("hum after talk", 15, {}, ("hum",)),
+    ("hum", 40, {}, ("hum",)),
+    ("music", 20, {}, ("hum", "talk")),
+    ("hum again", 10, {}, ("hum",)),
     ("chair empty", 20, {"face": False}, ("hum",)),
     ("back", 12, {}, ("hum",)),
-    ("hum gone", 10, {}, ()),
-    ("hum back", 15, {}, ("hum",)),
+    ("hum gone", 20, {}, ()),
+    ("hum back", 25, {}, ("hum",)),
     ("after worse", 10, {}, ("hum",)),
 )
 
