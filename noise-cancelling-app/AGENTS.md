@@ -38,6 +38,16 @@ Minimize calendar waiting time by default, without being asked:
 - Prepare everything before asking axel for a real test, so it can start at once.
 - After each round, name the biggest remaining delay and remove it.
 
+Calendar time optimization means reducing the human-in-the-loop time to a minimum:
+
+- Find faults without axel wherever possible. First in simulation, then on the real Macs without axel: play the
+  noise from one Mac, run the app on the other, and check from the log and microphone that it starts and does
+  what it should.
+- Ask for axel's ears or hands only for what nothing else can answer, and only once the app has passed those
+  checks.
+- When axel is needed, make each minute count: have everything ready, and get as many answers as possible from
+  one sitting.
+
 ## Before Runs
 
 Before starting the GUI, phone app, or experiments, verify prerequisites from `docs/runbook.md`.
