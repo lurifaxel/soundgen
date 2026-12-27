@@ -18,6 +18,12 @@ from noise_cancelling.user_mode.session import CONFIRM, MEASURE_AGAIN, OFF_BUTTO
 
 ASK_MORE = ("Still hear it? Fine-tune", MEASURE_AGAIN[1])
 WIDER = ("Not in here? Search wider", "w")
+NOTHING = ("Hardly any difference?", "w")  # on a timing slide that already goes all round
+# The MacBook is a poor guide where it hears the hum this faintly, or one speaker this much weaker than the other:
+# it probably sits in a dip of the pitch. At 100 to 300 Hz, moving it an eighth of a wavelength leaves the dip's bottom.
+FAINT_AT_MAC = 10.0 ** (-70.0 / 20.0)  # amplitude, of full scale
+SPEAKERS_APART = 10.0 ** (13.0 / 20.0)
+SOUND_M_PER_SEC = 343.0
 TOO_LOUD = "This hum may be too loud for the speakers to match. Turn the noise down if you can."
 LOOK_SEC = 0.05  # how often the slider is read: the follower's own readings are 0.6 s apart, far too slow to drag
 HOLD_SEC = 1.5  # after the slider last moved, the follower judges nothing it hears
@@ -49,6 +55,7 @@ class QuietByEar(ByEar):
         self.since = 0.0  # when the slider now up was put up
         self.moved_at = -HOLD_SEC
         self.asking = False  # "Is it quieter?" is up
+        self.faint = False  # the MacBook is a poor guide here, to the start and to following the noise
         self.opened = self.clock()  # when the app was opened, for the log
 
     def run(self) -> None:
@@ -68,18 +75,28 @@ class QuietByEar(ByEar):
 
     def _warned(self, text: str) -> str:
         slides = self.searches[0]
+        if self.faint:
+            move = 10 * round(100 * SOUND_M_PER_SEC / self.rig.frequencies[0] / 8 / 10)
+            return (f"{text}\nThe MacBook hears this hum badly here. If nothing helps, move it about {move} cm "
+                    "and open me again.")
         return f"{text}\n{TOO_LOUD}" if slides.too_loud and slides.at_limit else text
 
     def _put_slide(self) -> None:
         slides = self.searches[0]
         self.since = self.clock()
-        what, reach = slides.slides[slides.done]
-        hint = "The middle is where it is likely quietest."
-        if what == "strength" and abs(slides.best[0]) * reach > slides.largest:
+        what = slides.slides[slides.done][0]
+        title, hint = "Slide until it's quietest", "The middle is where it is likely quietest."
+        if what == "level":
+            title, hint = "Slide right until the hum changes", "Louder or quieter both count."
+        elif what == "strength":
             hint = "The right end is as loud as the speakers may play."
-        self._screen("slide", "Slide until it's quietest",
-                     self._warned(f"Step {slides.done + 1} of {len(slides.slides)}. {hint}"),
-                     [CONFIRM] if slides.wide else [CONFIRM, WIDER], slider=slides.shown, at=slides.position)
+        buttons = [CONFIRM]
+        if not slides.wide:
+            buttons.append(WIDER)
+        elif what == "timing" and not slides.blind:
+            buttons.append(NOTHING)
+        self._screen("slide", title, self._warned(f"Step {slides.done + 1} of {len(slides.slides)}. {hint}"),
+                     buttons, slider=slides.shown, at=slides.position, mark=what != "level" and not self.faint)
 
     def _put_rest(self) -> None:
         if self.off:
@@ -100,8 +117,16 @@ class QuietByEar(ByEar):
                   start=self.searches[tone].best, kept_from_before=first is not None, model=mac_model(),
                   profile=profile(), after_opening_sec=self.clock() - self.opened,
                   largest=largest, too_loud=self.searches[tone].too_loud)
-        self.asking, self.since = True, self.clock()
-        self._put_question()
+        self.since = self.clock()
+        apart = sorted(abs(path) for path in self.followers[tone].reference.paths)
+        self.faint = self.followers[tone].heard_level < FAINT_AT_MAC or apart[-1] > SPEAKERS_APART * apart[0]
+        if self.faint:  # the likely setting is next to nothing: there is no question to ask about it
+            self.note("faint", noise_at_mac=self.followers[tone].heard_level, speakers=list(apart))
+            self.searches[tone].start_blind()
+            self._put_slide()
+        else:
+            self.asking = True
+            self._put_question()
         return self.searches[tone]
 
     def _steer(self, followers: list) -> None:
@@ -120,7 +145,8 @@ class QuietByEar(ByEar):
             if (line := self.read()) is None:
                 break
             self._take(line, slides)
-        self.followers[0].holding = self.clock() - self.moved_at < HOLD_SEC
+        # Where the MacBook hears the hum badly, what it reads while we play says little: play the hum as first heard.
+        self.followers[0].holding = self.faint or self.clock() - self.moved_at < HOLD_SEC
         self._aim()
 
     def _answer(self, key: str, slides: Slides) -> None:
@@ -156,10 +182,15 @@ class QuietByEar(ByEar):
                 self._put_rest()
             else:
                 self._put_slide()
-        elif key == WIDER[1] and not slides.over and not slides.wide:
-            slides.widen()
-            self.note("wider", step=slides.done + 1)
-            self._put_slide()
+        elif key == WIDER[1] and not slides.over:
+            if not slides.wide:
+                slides.widen()
+                self.note("wider", step=slides.done + 1)
+                self._put_slide()
+            elif not slides.blind:
+                slides.start_blind()
+                self.note("blind")
+                self._put_slide()
         elif key == TOGGLE and slides.over:
             self.off = not self.off
             self.note("off" if self.off else "on")

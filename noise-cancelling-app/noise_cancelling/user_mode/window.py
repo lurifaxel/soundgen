@@ -29,6 +29,7 @@ from noise_cancelling.window.process import Run
 
 WIDTH, HEIGHT, CODE_PX = 560, 660, 300
 SIDE, TOP = 20, 36  # the space around
+SLIDER_LONG, SLIDER_KNOB = 440, 48
 QUIET_MARGIN = 4  # white modules around the code, without which a camera may not find it
 FIRST = dict(zip(("title", "text", "buttons"), SCREENS["starting"], strict=True), screen="starting")
 ENDED = {"screen": "stopped", "title": "Quiet is off", "text": "Something went wrong. Give it another go.",
@@ -97,10 +98,11 @@ class UserWindow(tk.Tk):
         self.address = tk.Label(screen, bg=BACKGROUND, fg=FAINT, font=("Helvetica", 12))
         self.buttons = tk.Frame(screen, bg=BACKGROUND)
         self.buttons.pack(side="bottom")
-        self.slider = tk.Scale(screen, from_=0, to=1000, orient="horizontal", showvalue=False, length=440,
-                               width=36, sliderlength=48, bg=BACKGROUND, highlightthickness=0,
+        self.slider = tk.Scale(screen, from_=0, to=1000, orient="horizontal", showvalue=False, length=SLIDER_LONG,
+                               width=36, sliderlength=SLIDER_KNOB, bg=BACKGROUND, highlightthickness=0,
                                command=lambda at: self.run.send(f"v {int(at) / 1000:.3f}"))
-        self.likely = tk.Label(screen, text="▲\nlikely here", bg=BACKGROUND, fg=FAINT, font=("Helvetica", 12))
+        self.likely = tk.Frame(screen, width=SLIDER_LONG + 80, height=40, bg=BACKGROUND)
+        self.pointer = tk.Label(self.likely, text="▲\nlikely here", bg=BACKGROUND, fg=FAINT, font=("Helvetica", 12))
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.createcommand("tk::mac::Quit", self.close)  # Cmd+Q would otherwise skip `close`
         self.view.off = bool({"--by-ear", "--no-camera"} & set(options))
@@ -177,7 +179,7 @@ class UserWindow(tk.Tk):
         self.words.config(text=screen["text"])
         self.ear.draw(screen["screen"])
         self._draw_code(screen.get("qr", ""))
-        self._draw_slider(screen.get("slider"), screen.get("at", 0.5))
+        self._draw_slider(screen.get("slider"), screen.get("at", 0.5), screen.get("mark", True))
         if same_buttons:  # redrawn, a button being pressed would be lost
             return
         for old in self.buttons.winfo_children():
@@ -189,8 +191,8 @@ class UserWindow(tk.Tk):
         if self.night:
             self.night.show(screen["screen"])
 
-    def _draw_slider(self, step: int | None, at: float) -> None:
-        """A screen with a `slider` has one, put `at` its start at each new step. The middle is marked as likely."""
+    def _draw_slider(self, step: int | None, at: float, mark: bool) -> None:
+        """A screen with a `slider` has one, put `at` its start at each new step, which `mark` points out as likely."""
         if step is None:
             self.slider.pack_forget()
             self.likely.pack_forget()
@@ -199,8 +201,10 @@ class UserWindow(tk.Tk):
             self.at_step = step
             self.slider.pack(pady=(24, 0))
             self.likely.pack_forget()
-            if abs(at - 0.5) < 0.01:
+            if mark:
                 self.likely.pack()
+                under = (40 + SLIDER_KNOB / 2 + at * (SLIDER_LONG - SLIDER_KNOB)) / (SLIDER_LONG + 80)
+                self.pointer.place(relx=under, anchor="n")
             self.slider.set(round(1000 * at))
 
     def _draw_code(self, address: str) -> None:

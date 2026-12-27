@@ -34,7 +34,8 @@ phone while nothing has moved and the hum is one it has measured (ear mode keeps
 month). It sets the Mac to volume 55. `--first-time` forgets what was
 measured, `--no-camera` replaces the camera with a button.
 Where it asks for the phone, "No phone? Do it by ear" (or `--by-ear` when testing) does without: it plays the likely setting
-at once and asks "Is it quieter?" (space plays it off and on). Only if not, you slide until it is quietest, twice.
+at once and asks "Is it quieter?" (space plays it off and on). Only if not, you slide until it is quietest, twice. "Hardly any difference?"
+adds a first slide that raises the level until the hum changes at all.
 In simulation that works at 100 and 150 Hz, not from 200 Hz up. What each start asked of you is in
 `runs/user/<time>/report.json`. On saved ears and a hum of one tone, "Still hear it? Fine-tune" offers two slides first. Press D to see what the camera sees. Read the [notice](first-test.md) before playing it through real speakers.
 
@@ -154,8 +155,8 @@ the whole check, with the anti-tone steady, and per tone.
 
 `--phone-by-noise` follows the noise from the phone instead of the Mac's microphone: the ears are measured as usual,
 then you lay the phone by the noise, well away from the Mac. It helps with tones the Mac cannot hear under its own
-anti-tones (simulated only). To try it: `python scripts/phone_by_noise.py`, then space for off and on and judge by
-ear, as no microphone is at your ears to check with.
+anti-tones (tried once, then fixed). To try it: `python scripts/phone_by_noise.py`, wait for QUIET NOW, then space for
+off and on and judge by ear, as no microphone is at your ears to check with.
 
 ### All the real tests in one sitting
 

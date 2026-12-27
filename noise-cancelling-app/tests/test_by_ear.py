@@ -178,16 +178,13 @@ def test_the_start_can_be_heard_off_and_on_and_then_kept() -> None:
     assert session.searches[0].worth_keeping and screens[-1]["screen"] == "quiet"
 
 
-def test_the_strength_slider_ends_at_the_speakers_limit() -> None:
+def test_the_strength_slider_of_a_loud_hum_ends_at_the_limit() -> None:
     slides = Slides(1 + 0j, 1.5)  # the likely strength, 1.8, is past the limit
     assert slides.too_loud and slides.at_limit
     slides.confirm()  # the timing
-    assert slides.position == 1.0  # at the right end, and every place left of it is weaker
-    slides.position = 0.5
-    assert abs(slides.candidate()[0]) == pytest.approx(0.75)
-    slides.position = 1.0
+    assert slides.position == 1.0
     slides.confirm()
-    assert slides.over and abs(slides.best[0]) == pytest.approx(1.5)  # not put up again: there is no further
+    assert slides.over and abs(slides.best[0]) == pytest.approx(1.5)
 
 
 def test_the_start_guess_goes_by_pitch_and_model(monkeypatch) -> None:
@@ -198,14 +195,64 @@ def test_the_start_guess_goes_by_pitch_and_model(monkeypatch) -> None:
     assert abs(start_guess.start_guess(400, "Mac9,9")) == pytest.approx(10 ** 0.3)  # its own, held outside
 
 
-def test_the_timing_goes_all_round_and_a_strength_left_at_its_end_comes_again() -> None:
+def test_the_timing_goes_all_round_and_the_strength_from_nothing_to_the_limit() -> None:
     slides = Slides(1 + 0j, 100.0)
     assert abs(slides.best[0]) == pytest.approx(10 ** 0.25) and np.angle(slides.best[0], deg=True) == pytest.approx(42.0)
     slides.position = 0.75  # half way to the end turns far less than half way round: the middle is stretched out
     assert np.angle(slides.candidate()[0], deg=True) == pytest.approx(42.0 + 180 * 0.25625)
     slides.position = 0.5
     slides.confirm()
+    assert slides.candidate()[0] == pytest.approx(slides.best[0])  # the strength slider starts where it was
+    slides.position = 0.0
+    assert abs(slides.candidate()[0]) == pytest.approx(100.0 * 10 ** -2.5)
     slides.position = 1.0
     slides.confirm()
-    assert slides.done == 1 and slides.shown == 3  # the strength again, around where it was left
-    assert abs(slides.best[0]) == pytest.approx(4.0 * 10 ** 0.25)
+    assert abs(slides.best[0]) == pytest.approx(100.0) and slides.done == 4 - 2  # not put up again
+    assert len(slides.slides) == 4  # but so far off that both come once more
+
+
+def test_in_a_dip_the_hum_is_found_by_level_first_and_quietens() -> None:
+    """The MacBook hears the hum 30 dB weaker than the ears do, so what cancels there is next to nothing."""
+    rig = SimulatedRig()
+    hear = rig._hear
+
+    def in_a_dip(frequency: float) -> np.ndarray:
+        sound = hear(frequency)
+        sound[0, 0] *= 0.03  # the noise at the MacBook microphone, not at the ears
+        return sound
+
+    rig._hear = in_a_dip
+    ears = Listener(rig, 0)
+    screens, tried, seen = [], [], []
+
+    def read() -> str | None:
+        reads.append(None)
+        slides = session.searches[0]
+        if slides.over:
+            seen.append(ears.level())
+            return "q" if len(seen) > 200 else None
+        if len(reads) % 24:
+            return None
+        if lines:
+            return lines.pop(0)
+        what = slides.slides[slides.done][0]
+        if tried:
+            left = ears.level() ** 0.6
+            loud.append((float(np.sum(left)), tried[-1]))
+        if len(loud) < 41:
+            tried.append(len(loud) / 40)
+            return f"v {tried[-1]}"
+        # The level is left where the hum first changes by a good deal; the others where it is quietest.
+        best = next((at for heard, at in loud if abs(heard - loud[0][0]) > 0.3), 1.0) if what == "level" else min(loud)[1]
+        lines.append("y")
+        loud.clear()
+        tried.clear()
+        return f"v {best}"
+
+    lines, loud, reads = [], [], []
+    session = QuietByEar(rig, ear_session.parse_args([]), read=read, say=lambda words: None, show=screens.append,
+                         clock=lambda: rig.now)
+    session.run()
+    assert session.faint and not session.why, session.history
+    assert screens[1]["title"] == "Slide right until the hum changes" and "move it about" in screens[1]["text"]
+    assert np.mean(-20.0 * np.log10(seen[-1])) > 6.0, -20.0 * np.log10(seen[-1])
