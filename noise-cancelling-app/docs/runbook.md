@@ -39,6 +39,13 @@ adds a first slide that raises the level until the hum changes at all.
 In simulation that works at 100 and 150 Hz, not from 200 Hz up. What each start asked of you is in
 `runs/user/<time>/report.json`. On saved ears and a hum of one tone, "Still hear it? Fine-tune" offers two slides first. Press D to see what the camera sees. Read the [notice](first-test.md) before playing it through real speakers.
 
+## Always on
+
+`python scripts/always_on.py` quiets low steady hums (90 to 160 Hz) by itself, with no phone and nothing to set.
+A hum is taken after about 20 s, then the speakers play about 20 s of test tones, then it fades in at half strength.
+`y` says it got quieter (full strength), `n` that it got worse, `o` switches off and on, `q` stops. Read the
+[notice](first-test.md) before playing it through real speakers. Not yet tried with real sound.
+
 ## Bed mode
 
 Double-click `Bed.command`, or run `./.venv/bin/python scripts/quiet.py --bed`. The window is black and full
