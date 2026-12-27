@@ -5,6 +5,7 @@ Some items below are from older LG_H870 phone-tone or phone-reference experiment
 
 ## Current Learnings
 
+- 2026-12-27, simulated: tones up to 900 Hz lose about 10 dB with the head where it was measured, 4 to 6 dB at 4 cm, and past 8 to 13 cm (600 to 900 Hz) get louder. No aiming trick widens that; turning them down by what the camera sees does no harm (`solve/ear_positions.turn_down_high_tones`).
 - 2026-12-27, simulated on 48 recordings: airy noise is out of reach of the Mac alone at any delay (the airiest 10 stay under 1 dB). A microphone by the noise with about 3 ms to speakers by the head makes 38 of 48 clearly quieter, 8 of those 10; sound above 1.2 kHz caps the rest (`simulate_airy`).
 - 2026-12-27, simulated: fading the anti-tones down on a rustle costs quiet and buys almost nothing once their level is capped at what was measured. A hum that gets twice as loud still trips the runaway guard, which ends the night's cancelling.
 - 2026-12-26, simulated: a Mac on a bedside table gains about 17 to 21 dB at 100 to 300 Hz at the upper ear of a side sleeper (9 to 11 after a 10 cm shift), but 5 to 7 dB on the worse ear on the back unless a speaker stands on the other side. It needs speakers well louder than the hum, and the Mac's microphone cannot tell that the head moved.
