@@ -1,7 +1,7 @@
 # Experiment: is there a way round the delay for rushing noise? (simulated)
 
 ## Status
-- `done`. Cloud container; nothing played or recorded. 2026-12-27, about 15:25 to 16:20 UTC. Written after the runs.
+- `done`. Cloud container; nothing played or recorded. 2026-12-27, about 15:25 to 16:00 UTC. Written after the runs.
 - Research summary, with sources and ranking:
   [What can be done about rushing noise](https://claude.ai/artifact/B6NkuBoC1KR5gfX2Mv3nx6).
 
