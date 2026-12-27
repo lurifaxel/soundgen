@@ -71,8 +71,8 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--first-time", action="store_true", help="forget what was measured before")
     parser.add_argument("--no-camera", action="store_true", help="press a button instead of being seen")
     parser.add_argument("--bed", action="store_true", help="quiet at the upper ear of someone lying down")
-    parser.add_argument("--try-again", action="store_true",
-                        help="with --bed: after the safety stop, wait and start again instead of ending")
+    parser.add_argument("--try-again", action=argparse.BooleanOptionalAction, default=True,
+                        help="with --bed: after the safety stop, wait and start again, three times at most")
     return parser.parse_args(argv)
 
 
