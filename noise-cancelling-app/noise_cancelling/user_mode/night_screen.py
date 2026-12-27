@@ -15,7 +15,7 @@ BLACK, DIM, FAINTER = "#000000", "#6e6a66", "#4a4744"
 # As `window.MAIN_COLOURS`: as it is, under the pointer, pressed, lettering.
 NIGHT_BUTTON = ("#1c1c1e", "#2a2a2d", "#111113", DIM)
 BLANK_AFTER_MS = 10_000
-MAY_BLANK = ("quiet", "off", "hum_gone")
+MAY_BLANK = ("quiet", "off", "hum_gone", "paused")
 
 
 def keep_awake() -> subprocess.Popen | None:
