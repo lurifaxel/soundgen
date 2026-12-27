@@ -56,6 +56,17 @@ def test_live_stops_if_its_own_sound_makes_the_noise_grow() -> None:
     assert live.stopped or at_ears_db(live, 100.0) == 0.0
 
 
+def test_a_hum_that_swells_by_itself_is_silenced_and_fades_back_in() -> None:
+    live = made_up({100.0: 0.004}, dead_hz=None)
+    run(live, 45)
+    live.rig.hums[100.0] = 0.009
+    run(live, 3)
+    live.rig.hums[100.0] = 0.004  # gone again before the listening alone
+    run(live, 25)
+    assert any(e["kind"] == "listened alone" for e in live.history)
+    assert not live.stopped and at_ears_db(live, 100.0) < -3
+
+
 def test_the_script_runs_keys_and_stops() -> None:
     import scripts.always_on as script
 

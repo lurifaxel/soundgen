@@ -4,8 +4,7 @@ Each second it takes what the microphone heard and plays what the app says. Hums
 with each speaker alone, softly, at those very pitches (`speaker_test.py`). When the anti-tone fades in
 or up, the hum is held as last heard, and the change at the microphone shows what the speakers really add: the
 path is corrected from that before the hum is followed again. The same after a stall or a change of volume, with no new
-test. If the noise seems to grow it falls silent and listens: still loud, and it was the room; gone, and it was
-the anti-tones, which is the runaway stop, and it ends.
+test. If a hum seems to grow it falls silent and listens (`growth.py`, the runaway stop).
 """
 
 from __future__ import annotations
@@ -18,9 +17,9 @@ import numpy as np
 
 from noise_cancelling.always_on.decide import CAUTIOUS, MOST_TONES, SAME_HZ, AlwaysOn, Context, Tone
 from noise_cancelling.always_on.follow import reading
+from noise_cancelling.always_on.growth import TONE_STRIKES, Guard
 from noise_cancelling.always_on.profile import predicted_knob
 from noise_cancelling.always_on.speaker_test import Speakers, measure
-from noise_cancelling.first_run.checks import RUNAWAY_RATIO, RUNAWAY_UPDATES
 from noise_cancelling.play.mac_audio import SAMPLE_RATE
 
 RATE = 4000  # the app listens at this rate: a twelfth of the work, so the sound does not stall
@@ -77,8 +76,7 @@ class Live:
         self.rig.watch()
         self.delay_sec = 0.0  # speakers to microphone, as the sound system says
         self.refining: dict[int, Refining] = {}  # by the tone's `id`
-        self.levels: dict[float, float] = {}  # each hum's level when it was first played against
-        self.loud = 0
+        self.guard = Guard()
         self.said = ""
         self._restart(self.rig.mac.heard_samples)
 
@@ -97,8 +95,9 @@ class Live:
         if context.quieter:
             self._say_stronger()
         self._note(context)
-        if self._seems_to_grow():
-            self._listen_alone()
+        noise = self.app.noise
+        if grown := self.guard.grown(self.app.tones, noise, self.app._samples - noise.size, RATE):
+            self._listen_alone(grown)
             return
         self._play()
         self._test_new()
@@ -263,35 +262,21 @@ class Live:
         tone.hum.z = held.heard - one.path * held.command  # the hum without what we played then
         self._log("path", hz=held.hz, path=complex(one.path))
 
-    def _seems_to_grow(self) -> bool:
-        louder = False
-        start = self.app._samples - self.app.noise.size
-        for tone in self.app.tones:
-            if not tone.command or tone.frozen or not self.app.noise.size:
-                continue
-            base = self.levels.setdefault(self._key(tone.hum.hz), abs(tone.hum.z))
-            heard, others = reading(self.app.noise, start, RATE, tone.hum.hz)
-            louder |= abs(heard) - 3.0 * np.sqrt(others) > RUNAWAY_RATIO * base
-        self.loud = self.loud + 1 if louder else 0
-        return self.loud >= RUNAWAY_UPDATES
-
-    def _key(self, hz: float) -> float:
-        return next((known for known in self.levels if abs(known - hz) <= SAME_HZ), hz)
-
-    def _listen_alone(self) -> None:
-        playing = [t.hum.hz for t in self.app.tones if t.command]
+    def _listen_alone(self, grown: list[float]) -> None:
         self.hush()
         self.rig.sleep(2.5)
         heard, start = self.rig.mac.recent(2.0)
-        base = {hz: self.levels.get(self._key(hz), np.inf) for hz in playing}  # none for a tone only fading in
-        still = any(abs(reading(heard, start, SAMPLE_RATE, hz)[0]) > RUNAWAY_RATIO * base[hz] for hz in playing)
-        self.loud = 0
+        still = {hz: self.guard.heard_alone(hz, abs(reading(heard, start, SAMPLE_RATE, hz)[0])) for hz in grown}
         self._restart(self.rig.mac.heard_samples)
-        self._log("listened alone", still_loud=still)
-        if still:  # the room's own sound: take it as it now is
-            self.levels.clear()
-        else:
-            self.stopped = ("the noise seemed to grow while cancelling and stopped growing when silenced, so "
+        self._log("listened alone", grown=grown, still_loud=[hz for hz in grown if still[hz]])
+        for hz in (hz for hz in grown if not still[hz]):
+            if self.guard.strikes(hz) < TONE_STRIKES:
+                self.say(f"{hz:.0f} Hz seemed to grow: silent for a moment. It fades back in by itself.")
+            else:
+                self.app.refused.append(hz)
+                self.say(f"{hz:.0f} Hz: left alone from now on, it kept growing while being cancelled.")
+        if self.guard.give_up:
+            self.stopped = ("the noise kept seeming to grow while cancelling and stopped when silenced, so "
                             "something changed since the speaker test: volume, lid or something on the desk")
             self.say(f"off: {self.stopped}. Start again.")
 
@@ -300,7 +285,7 @@ class Live:
         self.hush()
         self.say(f"silent for a moment: {why}. It fades back in by itself.")
         self._log("spoiled", why=why, stream_stalls=self.rig.mac.slips)
-        self.levels.clear()
+        self.guard.forget()
         for one in self.tested:
             one.anchor = None
         self.rig.watch()
