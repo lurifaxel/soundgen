@@ -104,7 +104,7 @@ class UserWindow(tk.Tk):
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.createcommand("tk::mac::Quit", self.close)  # Cmd+Q would otherwise skip `close`
         self.view.off = bool({"--by-ear", "--no-camera"} & set(options))
-        self.bind("<space>", lambda _: self.press("t") if self._offers("t") else None)
+        self.bind("<space>", lambda _: self.press("t") if self._offers("t") or self.screen.get("space") else None)
         self.night = NightScreen(self) if "--bed" in options else None
         if self.night:  # one key each, to find in the dark
             self.bind("<KeyPress-s>", lambda _: self.press("x") if self._offers("x") else None)

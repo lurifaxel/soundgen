@@ -8,6 +8,7 @@ import pytest
 from noise_cancelling import ear_session
 from noise_cancelling.by_ear import ByEar
 from noise_cancelling.first_run.rehearsal import SimulatedRig
+from noise_cancelling.solve import start_guess
 from noise_cancelling.solve.by_ear_search import KnobSearch
 from noise_cancelling.solve.by_ear_slide import Slides
 from noise_cancelling.user_mode.by_ear_screens import QuietByEar
@@ -129,6 +130,8 @@ def test_a_listener_who_slides_gets_both_ears_quieter() -> None:
         """Every few readings: move the slider on, or stop where it was quietest and confirm."""
         reads.append(None)
         session_slides = session.searches[0]
+        if session.asking:  # "Is it quieter?": no, so that the sliders are tried
+            return "n"
         if session_slides.over:
             seen.append(ears.level())
             return "q" if len(seen) > 60 else None
@@ -156,11 +159,38 @@ def test_a_listener_who_slides_gets_both_ears_quieter() -> None:
     assert min(gained) > 5.0 and np.mean(gained) > 9.0, gained
 
 
+def test_the_start_can_be_heard_off_and_on_and_then_kept() -> None:
+    rig = SimulatedRig()
+    quiet = [None] * 100  # it is read twelve times a reading
+    keys = [*quiet, "t", *quiet, "t", *quiet, "y", *quiet, "q"]
+    screens, playing = [], []
+
+    def read() -> str | None:
+        playing.append(float(np.abs(rig.commands).max()))
+        return keys.pop(0) if keys else "q"
+
+    session = QuietByEar(rig, ear_session.parse_args([]), read=read, say=lambda words: None, show=screens.append,
+                         clock=lambda: rig.now)
+    session.run()
+    assert [one["title"] for one in screens if one["screen"] == "ask"] == [
+        "Is it quieter?", "This is without", "Is it quieter?"]
+    assert min(playing) == 0.0 and max(playing) > 0.0 and screens[-1]["title"] == "It's quiet now"
+    assert session.searches[0].worth_keeping and screens[-1]["screen"] == "quiet"
+
+
+def test_the_start_guess_goes_by_pitch_and_model(monkeypatch) -> None:
+    monkeypatch.setattr(start_guess, "_profiles", lambda: {"general": [[100, 0, 0], [200, 20, 90]],
+                                                           "Mac9,9": [[100, 6, 10]]})
+    between = start_guess.start_guess(2 ** 0.5 * 100, "unknown")
+    assert abs(between) == pytest.approx(10 ** 0.5) and np.angle(between, deg=True) == pytest.approx(45.0)
+    assert abs(start_guess.start_guess(400, "Mac9,9")) == pytest.approx(10 ** 0.3)  # its own, held outside
+
+
 def test_the_timing_goes_all_round_and_a_strength_left_at_its_end_comes_again() -> None:
     slides = Slides(1 + 0j, 100.0)
-    assert abs(slides.best[0]) == pytest.approx(10 ** 0.25) and np.angle(slides.best[0], deg=True) == pytest.approx(40.0)
+    assert abs(slides.best[0]) == pytest.approx(10 ** 0.25) and np.angle(slides.best[0], deg=True) == pytest.approx(42.0)
     slides.position = 0.75  # half way to the end turns far less than half way round: the middle is stretched out
-    assert np.angle(slides.candidate()[0], deg=True) == pytest.approx(40.0 + 180 * 0.25625)
+    assert np.angle(slides.candidate()[0], deg=True) == pytest.approx(42.0 + 180 * 0.25625)
     slides.position = 0.5
     slides.confirm()
     slides.position = 1.0

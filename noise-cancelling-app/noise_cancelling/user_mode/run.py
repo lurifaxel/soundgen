@@ -158,6 +158,7 @@ def _without_phone(session: QuietSession, read) -> None:
     if session.by_ear:
         session.without_phone = QuietByEar(session.rig, session.args, read=read, show=show, store=by_ear_store(),
                                            references=getattr(session, "references", None))
+        session.without_phone.opened = session.began
         session.without_phone.run()
 
 
