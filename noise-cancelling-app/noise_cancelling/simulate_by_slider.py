@@ -36,12 +36,14 @@ def stop_at(loud: np.ndarray, noticed_db: float, rng) -> int:
     return int(np.clip(round((low + high) / 2 + rng.normal(0.0, (high - low) / 6)), 0, len(loud) - 1))
 
 
-def slide(noise, paths, scale, limit, args, rng) -> dict[str, np.ndarray]:
+def slide(noise, paths, at_mac, limit, args, rng) -> dict[str, np.ndarray]:
     """What is left at each ear after each slide, up to the two asked for again."""
     floor = float(np.mean(np.abs(noise))) * 10.0 ** (-args.floor_db / 20.0)
-    slides, noise, found = Slides(scale, limit), noise.copy(), {}
+    slides, noise, found = Slides(at_mac, limit), noise.copy(), {}
     slides.ask_more()
-    while not slides.over:
+    for _ in range(12):  # a slide left at its end comes again
+        if slides.over:
+            break
         noise = noise * np.exp(1j * np.radians(args.creep_deg) * rng.standard_normal())
         loud = []
         for place in PLACES:
@@ -53,8 +55,9 @@ def slide(noise, paths, scale, limit, args, rng) -> dict[str, np.ndarray]:
     return found
 
 
-def compare(noise, paths, scale, limit, args, seed: int) -> dict[str, np.ndarray]:
-    found = slide(noise, paths, scale, limit, args, np.random.default_rng((3, seed)))
+def compare(noise, paths, at_mac, limit, args, seed: int) -> dict[str, np.ndarray]:
+    scale = min(limit, abs(at_mac))
+    found = slide(noise, paths, at_mac, limit, args, np.random.default_rng((3, seed)))
     for answers in ANSWERS:
         command, crept = search(noise, paths, scale, limit, answers, args, np.random.default_rng((4, seed, answers)))
         found[f"{answers} answers"] = left(crept, paths, command)
@@ -63,8 +66,8 @@ def compare(noise, paths, scale, limit, args, seed: int) -> dict[str, np.ndarray
 
 def show(title: str, rows: list[dict]) -> None:
     print(title, flush=True)
-    for way in ("2 slides", "3 slides", "5 slides", *(f"{n} answers" for n in ANSWERS)):
-        print(f"    {way:12s}{summary(np.array([row[way] for row in rows]))}", flush=True)
+    for way in ("1 slides", "2 slides", "4 slides", *(f"{n} answers" for n in ANSWERS)):
+        print(f"    {way:12s}{summary(np.array([row[way] for row in rows if way in row]))}", flush=True)
 
 
 def measured(folders: list[Path], args) -> list[dict]:
@@ -76,8 +79,9 @@ def measured(folders: list[Path], args) -> list[dict]:
             continue
         for i, (hz, noise, paths) in enumerate(tones):
             if abs(hz - 150.0) < 25.0:
-                scale = float(1.0 / abs(np.sum(macs[i])))
-                rows += [compare(noise, paths, scale, 30.0 * scale, args, len(rows) + trial) for trial in range(10)]
+                at_mac = complex(-1.0 / np.sum(macs[i]))
+                rows += [compare(noise, paths, at_mac, 30.0 * abs(at_mac), args, len(rows) + trial)
+                         for trial in range(10)]
     return rows
 
 
@@ -97,8 +101,8 @@ def main() -> None:
             rows = []
             for case in range(args.cases):
                 sound, speakers, limit = room(frequency, case, 15.0)
-                scale = min(limit, float(abs(sound[0] / np.sum(speakers[0]))))
-                rows.append(compare(sound[1:], speakers[1:], scale, limit, args, case))
+                at_mac = complex(-sound[0] / np.sum(speakers[0]))
+                rows.append(compare(sound[1:], speakers[1:], at_mac, limit, args, case))
             show(f"  made-up rooms, {frequency:g} Hz", rows)
         if rows := measured(args.runs, args):
             show(f"  {len(rows) // 10} tones at ears measured in real runs, 150 Hz", rows)

@@ -201,10 +201,11 @@ def test_with_no_phone_it_asks_to_slide(desk, monkeypatch) -> None:
 
     names = person.names()
     assert names[:4] == ["listening", "found", "testing", "phone"] and names[-1] == "quiet", person.screens
-    assert [s["slider"] for s in person.screens if s["screen"] == "slide"] == [1, 2, 3], person.screens
+    assert [s["slider"] for s in person.screens if s["screen"] == "slide"] == [1, 2], person.screens
     [report] = (desk.root / "runs" / "user").glob("*/report.json")
     report = json.loads(report.read_text())
-    assert [event["kind"] for event in report["by_ear"]] == ["start", "answer", "answer", "answer"], report
+    assert [event["kind"] for event in report["by_ear"]] == ["start", "slides", "slid", "slid", "slid", "answer", "slid", "slid",
+                                                      "slid", "answer"], report
     assert report["hassle"]["steps"][-1][1] == "no phone" and not report["hassle"]["turned_itself_off"]
 
 
