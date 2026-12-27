@@ -42,6 +42,7 @@ class Context:
     face: bool = True  # the camera sees someone
     worse: bool = False  # the listener pressed "worse"
     quieter: bool = False  # the listener said it got quieter
+    off: bool = False  # the listener switched the anti-tones off, to compare
     mac_sound: np.ndarray | None = None  # the Mac's own music or call as the microphone hears it, if known
 
 
@@ -56,7 +57,7 @@ class Tone:
 
 @dataclass
 class AlwaysOn:
-    path: Callable[[float], complex]  # both speakers together to the MacBook microphone, from a speaker test
+    path: Callable[[float], complex]  # both speakers to the MacBook microphone; 0 where not tested or not sure
     largest: float  # the speakers' limit for a command, as elsewhere in the app
     model: str = "stand-in"
     strength: float = CAUTIOUS
@@ -64,6 +65,7 @@ class AlwaysOn:
     tones: list[Tone] = field(default_factory=list)
     refused: list[float] = field(default_factory=list)  # pitches the listener called worse
     silent_because: str = ""
+    noise: np.ndarray = field(default_factory=lambda: np.zeros(0))  # the last step's sound, ours taken off
     _noise: np.ndarray = field(default_factory=lambda: np.zeros(0))
     _samples: int = 0
     _since_look: float = 0.0
@@ -77,13 +79,15 @@ class AlwaysOn:
         noise = heard - self._own((first + np.arange(heard.size)) / self.rate)
         if context.mac_sound is not None:
             noise = noise - context.mac_sound
+        self.noise = noise
         self._noise = np.concatenate([self._noise, noise])[-TAKE_SEC * self.rate :]
         self._away_sec = 0.0 if context.face else self._away_sec + seconds
         if context.worse:
             self.refused += [t.hum.hz for t in self.tones if t.share > 0]
         if context.quieter:
             self.strength = TRUSTED
-        self.silent_because = "nobody at the desk" if self._away_sec >= AWAY_SEC else ""
+        away = "nobody at the desk" if self._away_sec >= AWAY_SEC else ""
+        self.silent_because = "switched off" if context.off else away
         for tone in self.tones:
             tone.hum.hear(noise, first, self.rate)
             self._set(tone, seconds)
@@ -93,6 +97,12 @@ class AlwaysOn:
             self._since_look = 0.0
             self._look()
         return {t.played_hz: t.command for t in self.tones if t.command}
+
+    def skip_to(self, sample: int) -> None:
+        """Carry on after a gap, such as a speaker test: the hums are kept, and fade in anew."""
+        self._samples, self._noise, self._since_look = sample, np.zeros(0), 0.0
+        for tone in self.tones:
+            tone.share, tone.command = 0.0, 0j
 
     def _own(self, times: np.ndarray) -> np.ndarray:
         """What the microphone hears of the Mac's own anti-tones."""
@@ -117,12 +127,13 @@ class AlwaysOn:
         """Fade the tone towards where it should be and command it as the hum now is."""
         hum = tone.hum
         knob = predicted_knob(self.model, hum.hz)
-        wanted = (not self.silent_because and not hum.lost and knob is not None and not in_a_dip(self.path, hum.hz)
+        sure = self.path(hum.hz) != 0 and not in_a_dip(self.path, hum.hz)
+        wanted = (not self.silent_because and not hum.lost and knob is not None and sure
                   and all(abs(hum.hz - hz) > SAME_HZ for hz in self.refused))
         tone.share = float(np.clip(tone.share + (RISE_PER_SEC if wanted else -FALL_PER_SEC) * seconds, 0.0, 1.0))
         tone.silent_sec = 0.0 if wanted or self.silent_because else tone.silent_sec + seconds
         tone.played_hz, tone.command = hum.hz, 0j
-        if tone.share > 0.0 and knob is not None:
+        if tone.share > 0.0 and knob is not None and self.path(hum.hz) != 0:
             command = tone.share * self.strength * knob * -hum.z / self.path(hum.hz)
             tone.command = complex(command / max(1.0, abs(command) / self.largest))
 
