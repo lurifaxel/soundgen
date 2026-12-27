@@ -24,6 +24,7 @@ from functools import partial
 
 import numpy as np
 
+from noise_cancelling.live_ears_spots import OUT_M, PLACES
 from noise_cancelling.room.head import Head
 from noise_cancelling.room.speaker import loudest_command
 from noise_cancelling.simulate_ears import Scene, noise_position, random_room, reduction_db
@@ -81,6 +82,13 @@ class Desk:
         places = np.array([head.ears()[side] for head in heads]) + rms(camera_m, self.rng, (count, 3))
         return Spots(places, np.array([self.at_ear(head, side) for head in heads])[:, None, :])
 
+    def guided(self, count: int, side: int, camera_m: float) -> Spots:
+        """The first `count` of the places the app asks for, each reached a centimetre or so off."""
+        heads = [Head(tuple(self.seat + OUT_M * np.array([*way, 0.0]) + rms(0.01, self.rng)),
+                      float(self.rng.uniform(-TURN_DEG, TURN_DEG))) for way, _ in PLACES[:count]]
+        places = np.array([head.ears()[side] for head in heads]) + rms(camera_m, self.rng, (count, 3))
+        return Spots(places, np.array([self.at_ear(head, side) for head in heads])[:, None, :])
+
     def still(self, count: int, side: int, camera_m: float) -> Spots:
         """The head stays put and the phone goes about beside the ear."""
         still = Head(tuple(self.seat))
@@ -105,8 +113,10 @@ def one_case(case: int, frequency_hz: float, args: argparse.Namespace) -> dict[s
     camera_m = args.camera_cm / 100.0
     seated = Head(tuple(desk.seat))
     one = [EarResponse(row[0], row[1:]) for row in (desk.at_ear(seated, side) for side in (0, 1))]
-    moving = [desk.moving(max(SPOTS), side, camera_m) for side in (0, 1)]
-    still = [desk.still(max(SPOTS), side, camera_m) for side in (0, 1)]
+    counts = args.spots
+    moving = [desk.moving(max(counts), side, camera_m) for side in (0, 1)]
+    still = [desk.still(max(counts), side, camera_m) for side in (0, 1)]
+    guided = {count: [desk.guided(count, side, camera_m) for side in (0, 1)] for count in (5, 9)}
 
     direction = desk.rng.normal(size=3) * (1.0, 1.0, 1.0 / 3.0)
     direction /= np.linalg.norm(direction)
@@ -121,14 +131,15 @@ def one_case(case: int, frequency_hz: float, args: argparse.Namespace) -> dict[s
         seen = head.ears() - behind + rms(camera_m, desk.rng, (2, 3))
         away = float(np.linalg.norm(move + rms(camera_m, desk.rng)))
         ways = {"one": desk.score(head, one), "guarded": desk.score(head, one, high_tone_share(desk.hz, away))}
-        for count in SPOTS:
+        for count, spots in guided.items():
+            ways[f"{count} guided"] = desk.score(head, [ears_at_spots(spots[side], seen[side], 4)[0]
+                                                        for side in (0, 1)])
+        for count in counts:
             for name, near in (("nearest", 1), ("blend", 4)):
-                if name == "blend" and count != 100:
-                    continue
                 ears = [ears_at_spots(moving[side].first(count), seen[side], near)[0] for side in (0, 1)]
                 ways[f"{name} {count}"] = desk.score(head, ears)
         ears = [ears_at_spots(still[side], seen[side], 1)[0] for side in (0, 1)]
-        ways[f"held still {max(SPOTS)}"] = desk.score(head, ears)
+        ways[f"held still {max(counts)}"] = desk.score(head, ears)
         for way, db in ways.items():
             out.setdefault(way, []).append(db)
     return out
@@ -145,13 +156,14 @@ def apart_cm(count: int, draws: int = 400) -> float:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--frequencies", type=float, nargs="+", default=[450, 600, 750, 900])
+    parser.add_argument("--spots", type=int, nargs="+", default=list(SPOTS))
     parser.add_argument("--cases", type=int, default=150)
     parser.add_argument("--camera-cm", type=float, default=1.0)
     parser.add_argument("--lag-sec", type=float, default=0.2)
     parser.add_argument("--speed-cm-s", type=float, default=0.0)
     args = parser.parse_args()
     print("nearest spot, half the time within: "
-          + ", ".join(f"{count} spots {apart_cm(count):.1f} cm" for count in SPOTS))
+          + ", ".join(f"{count} spots {apart_cm(count):.1f} cm" for count in args.spots))
     with ProcessPoolExecutor() as pool:
         for frequency_hz in args.frequencies:
             rows = list(pool.map(partial(one_case, frequency_hz=frequency_hz, args=args), range(args.cases),
