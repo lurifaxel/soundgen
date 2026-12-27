@@ -75,6 +75,7 @@ Start at [`session.py`](../noise_cancelling/session.py): `cancel_noise` is the w
 | `by_ear.py`, `solve/by_ear_search.py` | Cancel at the ears with no phone: the listener says which setting is quieter; `scripts/by_ear.py`. |
 | `user_mode/by_ear_screens.py`, `solve/by_ear_slide.py` | The same in the user app, where it asks for the phone: "Is it quieter?" once, then sliding until quietest. |
 | `solve/start_guess.py`, `mac_profiles.json` | The setting to try first, by pitch and Mac model. |
+| `solve/mac_measure.py`, `scripts/mac_profile.py` | What a Mac can measure of itself for a profile, and two Macs compared. |
 | `user_mode/fine_tune.py` | On saved ears, "Still hear it? Fine-tune": two slides turn what is playing, and the result is kept. |
 | `simulate_by_slider.py` | Sliding against answering, for a made-up listener. |
 | `simulate_by_ear.py`, `replay_by_ear.py` | What a made-up listener finds that way, in made-up rooms and on ears measured in real runs. |

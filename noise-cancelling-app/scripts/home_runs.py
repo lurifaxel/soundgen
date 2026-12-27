@@ -188,6 +188,15 @@ def timing_of(url: str, report: Path) -> str:
     return result
 
 
+def mac_profile() -> str:
+    """This Mac's own speakers to its own microphone, soft sounds for under a minute. The other Mac is silent."""
+    done = subprocess.run([sys.executable, str(APP / "scripts" / "mac_profile.py"), "--yes"], cwd=APP,
+                          capture_output=True, text=True, timeout=180, check=False)
+    said = (done.stdout + done.stderr).strip() or "no output"
+    print(said if done.returncode == 0 else f"mac_profile.py failed: {said[-500:]}", flush=True)
+    return said
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("player", help="the address noise_player.py --remote printed")
@@ -201,6 +210,7 @@ def main(argv: list[str] | None = None) -> None:
             one(args.player.rstrip("/"), noise if noise.endswith(".wav") else float(noise), args.seconds)
         if args.replay.exists():
             timing_of(args.player.rstrip("/"), args.replay)
+        mac_profile()
     finally:
         if awake:
             awake.terminate()

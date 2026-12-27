@@ -6,8 +6,8 @@ with what happened and how much the user had to do.
 
     python -m noise_cancelling.user_mode.run    # without the window: the screens are printed
 
-The first time, or when the saved measurement no longer fits, the phone is needed. Otherwise it starts on
-what was measured before (`runs/user/ears.json`), with no phone.
+Every start asks how to tune it: by ear, or with the phone. A phone measurement that was kept
+(`runs/user/ears.json`) is offered too, and then starts with no phone.
 """
 
 from __future__ import annotations
@@ -52,6 +52,9 @@ LISTEN_SEC = 4.0  # the least the hum check takes
 CAMERA_LID_DEG = 110.0
 AGAIN = [("Try again", "again")]
 CLOSE_SEC = 2.0  # to close the camera and the sound
+WITH_PHONE = ("With your phone", "p")
+BY_EAR = ("By ear, with sliders", "e")
+AS_BEFORE = ("Same as last time", "k")  # on the kept phone measurement
 
 
 def show(screen: dict) -> None:
@@ -116,6 +119,25 @@ def which_ear(read: Callable[[], str | None]) -> str:
     return line
 
 
+def ask_first(args, read: Callable[[], str | None]) -> str:
+    """What has to be known before anything is heard. In bed: which ear is up, "l" or "r". Otherwise how to tune
+    it, which goes into `args`, and "". "q" if told to stop."""
+    args.measure = False  # with the phone, anew
+    if args.bed:
+        return which_ear(read)
+    if args.by_ear:
+        return ""
+    buttons = [WITH_PHONE, BY_EAR]
+    if saved_ears("").is_file():
+        buttons = [AS_BEFORE, *buttons]
+    plain("how", buttons=buttons)
+    keys = {key for _, key in buttons}
+    while (line := read()) not in (*keys, "q"):
+        time.sleep(0.1)
+    args.by_ear, args.measure = line == BY_EAR[1], line == WITH_PHONE[1]
+    return "q" if line == "q" else ""
+
+
 class Camera:
     """The camera, opening beside the listening and the speaker test. Calling it waits for it."""
 
@@ -142,9 +164,9 @@ def saved_ears(side: str) -> Path:
     return APP_ROOT / "runs" / "user" / (f"bed-{SIDE_NAMES[side]}.json" if side else "ears.json")
 
 
-def forget(side: str) -> None:
+def forget(in_bed: bool) -> None:
     """For `--first-time`: in bed, both sides."""
-    for one in (OTHER_SIDE if side else [""]):
+    for one in (OTHER_SIDE if in_bed else [""]):
         saved_ears(one).unlink(missing_ok=True)
 
 
@@ -173,10 +195,11 @@ def quiet(args, log: SessionLog, mac: MacAudio, camera: Camera | None, store: Pa
     is in `begun` from the start, as closing the window interrupts this before it returns."""
     session = None
     # With ears saved, ear mode finds the tone itself. By ear would stop with an error on one that has only just begun.
-    listen = args.by_ear or not store.is_file()
+    listen = args.by_ear or args.measure or not store.is_file()
     while not listen or wait_for_hum(mac, read):
         session = _session(args, mac, camera, store, read, began, side)
         session.takes = log.folder
+        session.use_saved = not args.measure
         begun.append(session)
         if args.by_ear:
             session.by_ear = True
@@ -199,12 +222,11 @@ def run(args: argparse.Namespace, read: Callable[[], str | None]) -> None:
     begun: list[QuietSession] = []
     watched = leaving.watch(mac.hush)
     try:
-        side = which_ear(read) if args.bed else ""
-        if side == "q":
-            return
         if args.first_time:
-            forget(side)
+            forget(args.bed)
             by_ear_store().unlink(missing_ok=True)
+        if (side := ask_first(args, read)) == "q":
+            return
         stream = mac.open(resolve_input_device(args.microphone),
                           resolve_output_device(args.speakers, role="anti")[0])
         stream.start()

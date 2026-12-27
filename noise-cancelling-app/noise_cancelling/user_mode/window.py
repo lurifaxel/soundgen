@@ -105,7 +105,6 @@ class UserWindow(tk.Tk):
         self.pointer = tk.Label(self.likely, text="▲\nlikely here", bg=BACKGROUND, fg=FAINT, font=("Helvetica", 12))
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.createcommand("tk::mac::Quit", self.close)  # Cmd+Q would otherwise skip `close`
-        self.view.off = bool({"--by-ear", "--no-camera"} & set(options))
         self.bind("<space>", lambda _: self.press("t") if self._offers("t") or self.screen.get("space") else None)
         self.night = NightScreen(self) if "--bed" in options else None
         if self.night:  # one key each, to find in the dark
@@ -119,6 +118,7 @@ class UserWindow(tk.Tk):
         command = run_command([word for word in self.options if word != "--first-time" or self.run is None])
         self.show(FIRST)
         self.view.forget()
+        self.view.off = bool({"--by-ear", "--no-camera"} & set(self.options))
         self.run = self._start(command)
         self.after(POLL_MS, self.poll)
 
@@ -166,6 +166,8 @@ class UserWindow(tk.Tk):
             self.start()
             return
         self.run.send(line)
+        if self.screen["screen"] == "how" and line == "e":
+            self.view.off = True  # by ear, the camera is never opened
         if line == "":  # measuring takes a few seconds: say the press was heard
             self.show({**self.screen, "text": "Measuring. Keep it still, to within 1 cm.", "buttons": []})
 
