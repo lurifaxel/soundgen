@@ -5,8 +5,7 @@ with, to get the likely best setting at the ears of someone sitting at it. It de
 microphone sit, so it is kept per Mac model in `mac_profiles.json`, with a general entry for any other. A profile is
 points of [Hz, dB, degrees]; between them both are interpolated over log pitch, and outside them the nearest holds.
 
-The general entry is from one MacBook Pro at one desk. Up to 250 Hz the guess made both ears quieter in most saved
-measurements; above, the setting changes too much from place to place to guess (`trusted`)
+The general entry is from one MacBook Pro at one desk. `how_sure` says how far to believe it at a pitch
 (`docs/experiments/2026-12-27_18-10_start_guess_by_pitch_and_model.md`).
 """
 
@@ -24,7 +23,7 @@ import numpy as np
 
 PROFILES = Path(__file__).with_name("mac_profiles.json")
 GENERAL = "general"
-TRUSTED_UP_TO_HZ = 260.0
+GOOD_UP_TO_HZ, ROUGH_UP_TO_HZ = 160.0, 260.0
 
 
 @cache
@@ -57,5 +56,9 @@ def start_guess(frequency_hz: float, model: str | None = None) -> complex:
     return cmath.rect(10.0 ** (float(level) / 20.0), math.radians(float(turn)))
 
 
-def trusted(frequency_hz: float) -> bool:
-    return frequency_hz <= TRUSTED_UP_TO_HZ
+def how_sure(frequency_hz: float) -> str:
+    """"good": made both ears quieter in nine of ten saved measurements. "rough": only five, which disagree on the
+    timing by 45 degrees at 200 Hz. "none": the best setting differs from place to place by half a turn."""
+    if frequency_hz <= GOOD_UP_TO_HZ:
+        return "good"
+    return "rough" if frequency_hz <= ROUGH_UP_TO_HZ else "none"

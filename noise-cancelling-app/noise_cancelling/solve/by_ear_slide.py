@@ -40,6 +40,7 @@ class Slides:
         `guess` times `at_mac` (`solve/start_guess.py`)."""
         self.largest = largest
         likely = at_mac * (start_guess(150.0) if guess is None else guess)
+        self.too_loud = first is None and abs(likely) > largest  # the likely setting is past the speakers' limit
         self.knob = self._held(likely if first is None or first == 0 else first)
         self.slides = list(SLIDES)
         self.done = 0  # slides confirmed
@@ -47,7 +48,7 @@ class Slides:
         self.redone = False
         self.accepted = False  # the start was said to be quieter, with no slider
         self.shown = 1  # counts each slider put up, so that the window knows a new one
-        self.position = 0.5  # of the slider, from 0 to 1; the middle leaves the setting as it was
+        self.position = self.start_position  # of the slider, from 0 to 1; here it leaves the setting as it was
 
     @property
     def over(self) -> bool:
@@ -63,6 +64,23 @@ class Slides:
         return reach >= WIDE[what]
 
     @property
+    def at_limit(self) -> bool:
+        """The setting is as strong as the speakers may play it."""
+        return abs(self.knob) >= self.largest * (1.0 - 1e-3)
+
+    def _levels(self) -> tuple[float, float]:
+        """The weakest and strongest the strength slide now up goes: never past the limit, so that all of it works."""
+        reach = self.slides[self.done][1]
+        return abs(self.knob) / reach, min(abs(self.knob) * reach, self.largest)
+
+    @property
+    def start_position(self) -> float:
+        if self.over or self.slides[self.done][0] == "timing" or self.knob == 0:
+            return 0.5
+        low, high = self._levels()
+        return math.log(abs(self.knob) / low) / math.log(high / low)
+
+    @property
     def best(self) -> np.ndarray:
         return np.array([self.knob])
 
@@ -71,20 +89,22 @@ class Slides:
         if self.over:
             return self.best
         what, reach = self.slides[self.done]
-        off = 2.0 * self.position - 1.0
         if what == "timing":
+            off = 2.0 * self.position - 1.0
             if reach >= math.pi:  # all the way round, with the likely part in the middle stretched out
                 off = FINE_MIDDLE * off + (1.0 - FINE_MIDDLE) * off**3
             return np.array([self._held(self.knob * cmath.exp(1j * off * reach))])
-        return np.array([self._held(self.knob * reach**off)])
+        low, high = self._levels()
+        return np.array([self._held(self.knob / abs(self.knob) * low * (high / low) ** self.position)])
 
     def confirm(self) -> None:
         """Stay where the slider stands. Left at an end, the same slide is put up again around there."""
         what, _ = self.slides[self.done]
         at_end = not END < self.position < 1.0 - END
         chosen = complex(self.candidate()[0])
-        further = at_end and (what == "timing" or abs(chosen - self.knob) > 1e-3 * abs(self.knob))
-        self.knob, self.position = chosen, 0.5
+        moved = abs(chosen - self.knob) > 1e-3 * abs(self.knob) and abs(chosen) < self.largest * (1.0 - 1e-3)
+        further = at_end and (what == "timing" or moved)
+        self.knob = chosen
         self.done += not further
         self.shown += 1
         if what == "timing":
@@ -92,12 +112,13 @@ class Slides:
         elif self.over and not self.redone and not 1.0 / REDO <= abs(chosen) / self.timed_at <= REDO:
             self.redone = True  # at a level far off, the timing's quiet spot was too faint to hear
             self.slides += SLIDES
+        self.position = self.start_position
 
     def widen(self) -> None:
         """Search all the way for the slide now up."""
         what, _ = self.slides[self.done]
         self.slides[self.done] = (what, WIDE[what])
-        self.position = 0.5
+        self.position = self.start_position
         self.shown += 1
 
     def accept(self) -> None:
@@ -106,6 +127,7 @@ class Slides:
 
     def ask_more(self) -> None:
         self.slides += MORE if self.slides else SLIDES
+        self.position = self.start_position
         self.shown += 1
 
     def _held(self, knob: complex) -> complex:

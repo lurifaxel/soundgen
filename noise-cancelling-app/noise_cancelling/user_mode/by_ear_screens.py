@@ -18,6 +18,7 @@ from noise_cancelling.user_mode.session import CONFIRM, MEASURE_AGAIN, OFF_BUTTO
 
 ASK_MORE = ("Still hear it? Fine-tune", MEASURE_AGAIN[1])
 WIDER = ("Not in here? Search wider", "w")
+TOO_LOUD = "This hum may be too loud for the speakers to match. Turn the noise down if you can."
 LOOK_SEC = 0.05  # how often the slider is read: the follower's own readings are 0.6 s apart, far too slow to drag
 HOLD_SEC = 1.5  # after the slider last moved, the follower judges nothing it hears
 MOST_LINES = 200  # taken between two readings: a moving slider says many
@@ -63,21 +64,29 @@ class QuietByEar(ByEar):
         title, text, buttons = SCREENS["ask"]
         if self.off:
             title, text = "This is without", "Press the space bar to get it back."
-        self._screen("ask", title, text, buttons, space=True)
+        self._screen("ask", title, self._warned(text), buttons, space=True)
+
+    def _warned(self, text: str) -> str:
+        slides = self.searches[0]
+        return f"{text}\n{TOO_LOUD}" if slides.too_loud and slides.at_limit else text
 
     def _put_slide(self) -> None:
         slides = self.searches[0]
         self.since = self.clock()
+        what, reach = slides.slides[slides.done]
+        hint = "The middle is where it is likely quietest."
+        if what == "strength" and abs(slides.best[0]) * reach > slides.largest:
+            hint = "The right end is as loud as the speakers may play."
         self._screen("slide", "Slide until it's quietest",
-                     f"Step {slides.done + 1} of {len(slides.slides)}. The middle is where it is likely quietest.",
-                     [CONFIRM] if slides.wide else [CONFIRM, WIDER], slider=slides.shown)
+                     self._warned(f"Step {slides.done + 1} of {len(slides.slides)}. {hint}"),
+                     [CONFIRM] if slides.wide else [CONFIRM, WIDER], slider=slides.shown, at=slides.position)
 
     def _put_rest(self) -> None:
         if self.off:
             self._screen("off", *SCREENS["off"])
         else:
             title = "It's quiet now" if self.searches[0].accepted else "That's the quietest you found"
-            self._screen("quiet", title, "Still hear it? You can fine-tune it.",
+            self._screen("quiet", title, self._warned("Still hear it? You can fine-tune it."),
                          [OFF_BUTTON, ASK_MORE])
 
     def _begin(self, tone: int) -> Slides | None:
@@ -89,7 +98,8 @@ class QuietByEar(ByEar):
         self.searches[tone] = Slides(at_mac, largest, first, start_guess(pitch))
         self.note("slides", at_mac=at_mac, noise_at_mac=self.followers[tone].heard_level,
                   start=self.searches[tone].best, kept_from_before=first is not None, model=mac_model(),
-                  profile=profile(), after_opening_sec=self.clock() - self.opened)
+                  profile=profile(), after_opening_sec=self.clock() - self.opened,
+                  largest=largest, too_loud=self.searches[tone].too_loud)
         self.asking, self.since = True, self.clock()
         self._put_question()
         return self.searches[tone]
