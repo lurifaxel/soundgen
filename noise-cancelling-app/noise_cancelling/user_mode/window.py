@@ -177,7 +177,7 @@ class UserWindow(tk.Tk):
         self.words.config(text=screen["text"])
         self.ear.draw(screen["screen"])
         self._draw_code(screen.get("qr", ""))
-        self._draw_slider(screen.get("slider"))
+        self._draw_slider(screen.get("slider"), screen.get("at", 0.5))
         if same_buttons:  # redrawn, a button being pressed would be lost
             return
         for old in self.buttons.winfo_children():
@@ -189,8 +189,8 @@ class UserWindow(tk.Tk):
         if self.night:
             self.night.show(screen["screen"])
 
-    def _draw_slider(self, step: int | None) -> None:
-        """A screen with a `slider` has one, back in the middle at each new step."""
+    def _draw_slider(self, step: int | None, at: float) -> None:
+        """A screen with a `slider` has one, put `at` its start at each new step. The middle is marked as likely."""
         if step is None:
             self.slider.pack_forget()
             self.likely.pack_forget()
@@ -198,8 +198,10 @@ class UserWindow(tk.Tk):
         elif step != self.at_step:
             self.at_step = step
             self.slider.pack(pady=(24, 0))
-            self.likely.pack()
-            self.slider.set(500)
+            self.likely.pack_forget()
+            if abs(at - 0.5) < 0.01:
+                self.likely.pack()
+            self.slider.set(round(1000 * at))
 
     def _draw_code(self, address: str) -> None:
         self.code.pack_forget()

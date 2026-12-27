@@ -138,7 +138,7 @@ class ByEar:
             return
         found = self._kept()
         for i, search in enumerate(self.searches):
-            if search is None or not search.worth_keeping:
+            if search is None or not search.worth_keeping or getattr(search, "at_limit", False):
                 continue
             hz, times = self.rig.frequencies[i], complex(search.best[0]) / self._at_mac(i)
             found = [(hz, times), *((old, one) for old, one in found if abs(old - hz) > SAME_PITCH_HZ)]
