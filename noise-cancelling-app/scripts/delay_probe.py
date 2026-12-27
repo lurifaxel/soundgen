@@ -5,19 +5,24 @@
     python scripts/delay_probe.py --mic "USB"              # a wired microphone, by part of its name
 
 For each block size it plays the quiet test's sweep three times and finds it in the recording. About 30 s.
-Note the Mac's volume: the sweeps are quiet, at 4% of full scale.
+Note the Mac's volume: the sweeps are quiet, at 4% of full scale. The table is also saved in runs/delay_probe/.
+This times Python's sound layer; `native_delay_probe.sh` times Core Audio itself.
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import sys
+import threading
+import time
 from pathlib import Path
 
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from noise_cancelling.paths import APP_ROOT
 from noise_cancelling.quiet_test.sounds import SAMPLE_RATE, sweep
 
 BLOCKS = (32, 64, 128, 256, 512)
@@ -47,6 +52,29 @@ def delays_ms(recorded: np.ndarray, starts: list[int]) -> list[float]:
     return found
 
 
+def play_and_record(sd, out: np.ndarray, devices: tuple[int, int], block: int) -> tuple[np.ndarray, list[str]]:
+    """`out` played on the left and what the microphone heard meanwhile, with a stream that is closed after."""
+    recorded, troubles, at, done = np.zeros(out.size, dtype="float32"), set(), [0], threading.Event()
+
+    def callback(indata, outdata, frames, when, status):
+        if status:
+            troubles.add(str(status))
+        start = at[0]
+        count = min(frames, out.size - start)
+        outdata.fill(0)
+        outdata[:count, 0] = out[start : start + count]
+        recorded[start : start + count] = indata[:count, 0]
+        at[0] = start + count
+        if at[0] >= out.size:
+            raise sd.CallbackStop
+
+    with sd.Stream(samplerate=SAMPLE_RATE, device=devices, channels=1, dtype="float32", blocksize=block,
+                   latency=0.0, callback=callback, finished_callback=done.set):
+        if not done.wait(timeout=out.size / SAMPLE_RATE + 5.0):
+            troubles.add("the stream did not finish")
+    return recorded, sorted(troubles)
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--speakers", default="MacBook")
@@ -59,19 +87,26 @@ def main(argv: list[str] | None = None) -> None:
 
     mic = resolve_input_device(args.mic)
     speakers, name = resolve_output_device(args.speakers, role="test")
-    print(f"speakers: {name}; microphone: {sd.query_devices(mic)['name']}")
+    lines = []
+
+    def say(line: str) -> None:
+        print(line, flush=True)
+        lines.append(line)
+
+    say(f"speakers: {name}; microphone: {sd.query_devices(mic)['name']}")
     out, starts = signal_to_play()
-    print("block   round trip ms (three sweeps)   dropouts")
+    say("block   round trip ms (three sweeps)   dropouts")
+    saved = APP_ROOT / "runs" / "delay_probe" / f"python-{time.strftime('%Y%m%d-%H%M%S')}.txt"
+    saved.parent.mkdir(parents=True, exist_ok=True)
     for block in BLOCKS:
-        dropouts = []
-        recorded = sd.playrec(out.astype("float32"), SAMPLE_RATE, channels=1, device=(mic, speakers),
-                              blocksize=block, latency=0.0, dtype="float32")
-        status = sd.wait()
-        if status:
-            dropouts.append(str(status))
-        found = delays_ms(recorded[:, 0], starts)
-        print(f"{block:5d}   " + " ".join(f"{ms:8.1f}" for ms in found) + "      " + (", ".join(dropouts) or "none"))
+        recorded, dropouts = play_and_record(sd, out.astype("float32"), (mic, speakers), block)
+        found = delays_ms(recorded, starts)
+        say(f"{block:5d}   " + " ".join(f"{ms:8.1f}" for ms in found) + "      " + (", ".join(dropouts) or "none"))
+        saved.write_text("\n".join(lines) + "\n")  # after each, so an interrupted run keeps what it measured
+    print(f"saved in {saved}")
 
 
 if __name__ == "__main__":
     main()
+    sys.stdout.flush()
+    os._exit(0)  # the streams are closed; PortAudio's own shutdown has hung on this Mac after small blocks
