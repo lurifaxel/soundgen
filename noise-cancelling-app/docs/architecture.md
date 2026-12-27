@@ -55,6 +55,7 @@ Start at [`session.py`](../noise_cancelling/session.py): `cancel_noise` is the w
 | `ear_session.py`, `ear_rig.py`, `play/mac_audio.py` | The session that does that on hardware; `scripts/run_ears.py` starts it. |
 | `simulate_bands.py` | How much of a band of noise can be cancelled, by delay. |
 | `simulate_reference.py` | A fan's rush with a microphone next to the fan, by lead, delay and speakers. |
+| `simulate_airy.py` | The recorded hums' airy noise: ceilings by delay, and a filter learned with a microphone by the noise. |
 | `simulate_setups.py` | Steady tones with more speakers, or microphones by the ears. |
 | `simulate_night.py` | Bed mode through a made-up night: rustling, turning over, a fridge, a voice, a louder hum. |
 | `simulate_bed.py` | A Mac on a bedside table and a head on a pillow: shifting, rolling over, one more speaker, a volume limit. |
