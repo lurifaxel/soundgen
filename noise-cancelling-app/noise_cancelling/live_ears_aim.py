@@ -21,7 +21,7 @@ class Pointer:
     def __init__(self, session) -> None:
         self.session = session
         moving = session.head is not None and len(session.positions) > 1
-        self.head = HeadAim(session.positions, session.head.offset, session.say) if moving else None
+        self.head = HeadAim(session.positions, self._where, session.say) if moving else None
         if self.head:
             self.head.guess = True
         # Which ears the aim was last worked out for. Without the head followed, it starts out worked out.
@@ -49,6 +49,18 @@ class Pointer:
         return {"outside_m": away}
 
     def __call__(self, followers: list) -> None:
+        before = [follower.aim for follower in followers]
+        self._aim(followers)
+        for follower, old in zip(followers, before, strict=True):
+            if not np.array_equal(follower.aim, old):
+                getattr(follower, "turn", lambda: None)()  # at once: the next reading of the noise is 0.6 s off
+
+    def _where(self) -> np.ndarray | None:
+        """Which way the head has moved, or is about to have, where the camera can say that."""
+        head = self.session.head
+        return getattr(head, "ahead", head.offset)()
+
+    def _aim(self, followers: list) -> None:
         if getattr(self.session, "spots", None):
             self._on_the_spots(followers)
         elif self.head is None:
@@ -58,7 +70,7 @@ class Pointer:
         self._guard_high_tones(followers)
 
     def _on_the_spots(self, followers: list) -> None:
-        offset = self.session.head.offset()
+        offset = self._where()
         if offset is None or not all(follower.level for follower in followers):
             return  # as it was
         each = [ears_at_spots(spots, offset, NEAR_SPOTS) for spots in self.session.spots]
@@ -91,7 +103,7 @@ class Pointer:
         self.aimed = self.session.aimed
 
     def _on_the_head(self, followers: list) -> None:
-        offset = self.session.head.offset()
+        offset = self._where()
         if self.aimed == self.session.aimed and self._still(offset):
             return
         self.head.positions = [MeasuredPosition(p.offset, self.session.chosen(p.tones))

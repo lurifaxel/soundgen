@@ -116,6 +116,18 @@ class EarFollower:
         wanted = self.held * cmath.exp(1j * self.drift * time_sec)
         return wanted * np.minimum(1.0, self.limit / np.maximum(np.abs(wanted), 1e-12))
 
+    def turn(self) -> None:
+        """Play the aim as it is now, on the noise as last read, without waiting for the next reading.
+
+        Call it between readings: a change within one would be taken for a change in the noise.
+        """
+        if self.state == FOLLOWING and self.previous and not self.lost:
+            self._play(self.aim * self.previous[1], self._share())
+
+    def _share(self) -> float:
+        """How much of the aim to play while following."""
+        return 1.0
+
     def pause(self) -> None:
         """Fall silent, and check the paths again before going on. For when nobody will call `update`."""
         self._readings.clear()

@@ -22,6 +22,10 @@ from noise_cancelling.see.pose import Viewer, find_ears
 from noise_cancelling.see.track import MAX_MISFIT_PX, START_FRAMES
 
 LOST_SEC = 1.0  # without a usable face for this long, where the head is is not known
+# Where the head is about to be (`HeadPosition.ahead`): a straight line through the latest sightings, carried on.
+# Chosen on axel's three runs of 2026-12-26 (`docs/experiments`, 2026-12-27 reacting to the head faster).
+FIT_SEC, LEAD_SEC = 0.3, 0.2
+STILL_M_S, FARTHEST_M = 0.04, 0.04  # slower than this is mostly jitter; and never carried on further than this
 EARS_KEPT_SEC = 10.0  # a phone at the ear can hide the face: the ears are taken to be where they last were
 
 
@@ -30,14 +34,16 @@ class HeadPosition:
 
     def __init__(self) -> None:
         self._recent: list[np.ndarray] = []
+        self._times: list[float] = []  # of each of them
         self._start: np.ndarray | None = None
         self._seen = 0.0
 
     def add(self, now: float, ears: np.ndarray) -> None:
         """Note one sighting: a row for each ear, in metres."""
         if now - self._seen > LOST_SEC:
-            self._recent = []
+            self._recent, self._times = [], []
         self._seen = now
+        self._times = [*self._times[-(START_FRAMES - 1) :], now]
         self._recent = [*self._recent[-(START_FRAMES - 1) :], ears]
         if self._start is None and len(self._recent) == START_FRAMES:
             self._start = np.median(self._recent, axis=0)
@@ -52,6 +58,22 @@ class HeadPosition:
         """Which way the middle of the two ears has moved: right, towards the screen, up."""
         shift = self._shift(now)
         return None if shift is None else shift.mean(axis=0)
+
+    def ahead(self, now: float) -> np.ndarray | None:
+        """As `offset`, but where the head is about to be: `offset` is a median, which trails a moving head by half
+        a second or more. For aiming; `offset` is steadier, for noting a place that is being held."""
+        if self._start is None or now - self._seen > LOST_SEC:
+            return None
+        lately = [i for i, at in enumerate(self._times) if at >= self._seen - FIT_SEC]
+        if len(lately) < 3:
+            return np.median(self._recent[-3:], axis=0).mean(axis=0) - self._start.mean(axis=0)
+        after = np.array([self._times[i] - self._seen for i in lately])
+        places = np.array([self._recent[i].mean(axis=0) for i in lately])
+        place, speed = np.linalg.lstsq(np.column_stack([np.ones_like(after), after]), places, rcond=None)[0]
+        fast = float(np.sum(speed**2))
+        step = speed * (now - self._seen + LEAD_SEC) * fast / (fast + STILL_M_S**2)
+        step *= min(1.0, FARTHEST_M / max(float(np.linalg.norm(step)), 1e-12))
+        return place + step - self._start.mean(axis=0)
 
     def _shift(self, now: float) -> np.ndarray | None:
         if self._start is None or now - self._seen > LOST_SEC:
@@ -114,6 +136,11 @@ class HeadWatch:
         """Which way the head has moved, for re-aiming."""
         with self._lock:
             return self._position.offset(time.monotonic())
+
+    def ahead(self) -> np.ndarray | None:
+        """Which way the head is about to have moved, for aiming (`HeadPosition.ahead`)."""
+        with self._lock:
+            return self._position.ahead(time.monotonic())
 
     def middle(self) -> np.ndarray | None:
         """Where the middle of the two ears is now, or was lately. None without a face."""

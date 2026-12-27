@@ -163,6 +163,9 @@ class SteadyFollower(LiveFollower):
         self.previous = (time_sec, turned_back)
         self._play(self.aim * turned_back, self._worth())
 
+    def _share(self) -> float:
+        return self._worth()
+
     def _worth(self) -> float:
         """How much of the held tone is worth playing: all of it where it fits the noise, none where it does not."""
         if not self._fits:
