@@ -68,6 +68,8 @@ def main(argv: list[str] | None = None) -> None:
                         help="with --ears: measure by long holds, at --positions head positions")
     parser.add_argument("--continuous", action="store_true",
                         help="with --ears: follow a drifting hum every 0.1 s (new, tried in simulation only)")
+    parser.add_argument("--phone-by-noise", action="store_true",
+                        help="with --ears: after measuring, lay the phone by the noise and follow it from there")
     parser.add_argument("--adaptive", action="store_true",
                         help="with --ears: also adjust level and speaker paths while following, as the guided run does")
     parser.add_argument("--no-camera", action="store_true", help="with --ears: do not follow the head")
@@ -79,6 +81,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--lid-deg", type=float, default=110.0, help="how far the lid is open; 90 is upright")
     parser.add_argument("--microphone", default="MacBook Pro Microphone")
     args = parser.parse_args(argv)
+    if args.phone_by_noise and args.unattended:
+        parser.error("--phone-by-noise needs someone to move the phone, so it cannot run --unattended")
     args.source_tones, args.add_tones, args.replace = "", "", False  # what TestNoise also reads
     if args.volume is None:  # at 40 the speakers were often at their limit at the ears
         args.volume = live_ears_run.EARS_VOLUME if args.ears else PHONE_VOLUME

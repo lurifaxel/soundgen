@@ -84,6 +84,11 @@ def test_screens_buttons_the_code_and_the_camera() -> None:
         window.update()
         assert window.winfo_width() == 560 and window.view.pictures is None
 
+        window.view.off, window.view.line = True, ""  # a run by ear has no camera to wait for
+        window.toggle_view()
+        assert "off" in window.view.cget("text")
+        window.toggle_view()
+
         run.over = True
         window.poll()
         assert window.screen["screen"] == "stopped"

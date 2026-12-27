@@ -151,6 +151,11 @@ To compare with and without it: `python scripts/compare_following.py`, with `sou
 on the other Mac and the phone server running. About 4 minutes; `--twice` runs both again the other way round. It reports the gain over
 the whole check, with the anti-tone steady, and per tone.
 
+`--phone-by-noise` follows the noise from the phone instead of the Mac's microphone: the ears are measured as usual,
+then you lay the phone by the noise, well away from the Mac. It helps with tones the Mac cannot hear under its own
+anti-tones (simulated only). To try it: `python scripts/phone_by_noise.py`, then space for off and on and judge by
+ear, as no microphone is at your ears to check with.
+
 ### All the real tests in one sitting
 
 ```bash
