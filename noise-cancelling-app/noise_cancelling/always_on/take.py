@@ -16,6 +16,9 @@ from noise_cancelling.listen.hum_check import stands_out_db
 from noise_cancelling.listen.tones import find_tones
 
 TAKE_SEC = 16
+QUICK_SEC = 4  # enough for one clean tone far above everything else
+QUICK_ABOVE_DB = 15.0  # that far above the next peak
+QUICK_AGREE = 0.1  # and this steady
 SAME_HZ = 1.0
 PARTS = 8  # of that time, each read by itself
 PARTS_NEEDED = 6  # that agree, the first and last among them
@@ -26,6 +29,7 @@ BETWEEN_PCT = 30  # the level a pitch is at or below this share of the time: bet
 PEAK_DB = 10.0  # a peak there stands this far above the pitches around it
 AROUND_HZ = 20.0
 APART_HZ = 4.0
+CLEAN_FROM_HZ, CLEAN_UP_TO_HZ = 40.0, 1000.0  # where nothing else may be for the quick way
 FAINTEST_DB = 30.0  # below the strongest: a leak of it, or not worth playing against
 MOST_PEAKS = 5
 
@@ -47,6 +51,22 @@ def new_hums(noise: np.ndarray, first_sample: int, rate: int, known: list[float]
             if LOWEST_HZ <= hum.hz <= HIGHEST_HZ and new(hum.hz):
                 hums.append(hum)
     return hums
+
+
+def clean_hum(noise: np.ndarray, first_sample: int, rate: int) -> Hum | None:
+    """The one tone in `noise`, `QUICK_SEC` of a quiet room, if it is clearly the only thing there and dead steady."""
+    window = np.hanning(noise.size)
+    level = np.abs(np.fft.rfft(noise * window, 4 * noise.size))
+    bin_hz = rate / (4 * noise.size)
+    low, high, top = (int(hz / bin_hz) for hz in (LOWEST_HZ, HIGHEST_HZ, CLEAN_UP_TO_HZ))
+    peak = low + int(np.argmax(level[low:high]))
+    others = level[int(CLEAN_FROM_HZ / bin_hz):top].copy()
+    apart = int(APART_HZ / bin_hz)
+    others[peak - int(CLEAN_FROM_HZ / bin_hz) - apart : peak - int(CLEAN_FROM_HZ / bin_hz) + apart] = 0.0
+    if level[peak] < others.max() * 10.0 ** (QUICK_ABOVE_DB / 20.0):
+        return None
+    hum = _held(noise, first_sample, rate, float(peak * bin_hz), _whole, QUICK_AGREE)
+    return hum if hum and LOWEST_HZ <= hum.hz <= HIGHEST_HZ else None
 
 
 def peaks_between(noise: np.ndarray, rate: int) -> list[float]:
@@ -84,7 +104,8 @@ def _where_quiet(part: np.ndarray, first_sample: int, rate: int, hz: float) -> c
     return complex(np.sum(weights * heard) / weights.sum())
 
 
-def _held(noise: np.ndarray, first_sample: int, rate: int, hz: float, read_part) -> Hum | None:
+def _held(noise: np.ndarray, first_sample: int, rate: int, hz: float, read_part,
+          agree: float = AGREE) -> Hum | None:
     """The tone at `hz` if it was there, at one level and timing, through all of `noise`."""
     size = noise.size // PARTS
 
@@ -97,7 +118,7 @@ def _held(noise: np.ndarray, first_sample: int, rate: int, hz: float, read_part)
         hz += float(np.angle(np.sum(read[1:] * np.conj(read[:-1])))) * rate / (2 * np.pi * size)
     read = read_all()
     typical = complex(np.median(read.real), np.median(read.imag))
-    agrees = np.abs(read - typical) < AGREE * abs(typical)
+    agrees = np.abs(read - typical) < agree * abs(typical)
     if not (agrees[0] and agrees[-1] and agrees.sum() >= PARTS_NEEDED):
         return None
     return Hum(float(hz), typical, float(np.var(read[agrees])))

@@ -46,6 +46,10 @@ A hum is taken after about 20 s, also if it starts during talk or music. The spe
 time, softly, at the pitches of all new hums together, for 10 to 25 s (the hums swell and dip), and the anti-tones
 fade in at half strength. A hum that wavers too much to measure is tried again later, without silencing the others.
 
+On one clean tone it starts in about 10 s. The loudest hum is played at full strength.
+Each run ends with `RESULT: PASS` or `FAIL` (also `summary` in its `report.json`): it started and stayed on, not
+that the ears heard it. Unattended: `python scripts/always_on.py --seconds 60 --expect 150`.
+
 While nothing plays it says every 5 s what it hears and why it is not cancelling it.
 
 - `y`: it got quieter. The playing anti-tone goes to full strength over about 4 s.

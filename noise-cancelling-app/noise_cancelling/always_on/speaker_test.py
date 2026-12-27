@@ -16,7 +16,7 @@ import numpy as np
 from noise_cancelling.always_on.follow import reading
 from noise_cancelling.play.mac_audio import SAMPLE_RATE
 
-SETTLE_SEC, WINDOW_SEC = 0.3, 0.6  # of each turn: the change reaching the microphone, then the reading
+SETTLE_SEC, WINDOW_SEC = 0.25, 0.4  # of each turn: the change reaching the microphone, then the reading
 ROUNDS_LEAST, ROUNDS_MOST = 2, 6  # a round is about 4 s
 FIRST_LOUDNESS = 0.015  # per speaker, of full scale
 SURE = 0.2  # the standard error of both speakers' path, as a share of it, that is enough
@@ -58,6 +58,7 @@ def measure(play: Callable[[list[tuple[float, complex, complex]]], None], rig, h
 
     found = [Speakers(0j, 0j, np.inf, 0.0, 0) for _ in hums]
     before = turn(None)
+    offs = [before]
     for rounds in range(1, ROUNDS_MOST + 1):
         for speaker in (0, 1):
             during, after = turn(speaker), turn(None)
@@ -65,7 +66,10 @@ def measure(play: Callable[[list[tuple[float, complex, complex]]], None], rig, h
                 if not hum.done:
                     hum.added.append((speaker, complex(what), hum.loudness))
             before = after
-        if rounds >= ROUNDS_LEAST:
+            offs.append(after)
+        if rounds == 1:
+            _judge_quickly(tried, found, offs, largest)
+        elif rounds >= ROUNDS_LEAST:
             _judge(tried, found, rounds, largest)
         if all(hum.done for hum in tried):
             break
@@ -91,6 +95,17 @@ def _judge(tried: list[_Hum], found: list[Speakers], rounds: int, largest: float
             found[i] = _average(hum.added, hum.loudness, rounds)
             hum.done = found[i].spread < SURE
             hum.loudness = hum.loudness if hum.done else min(2 * hum.loudness, largest)
+
+
+def _judge_quickly(tried: list[_Hum], found: list[Speakers], offs: list[np.ndarray], largest: float) -> None:
+    """A clean tone is settled by one round: the quiet turns agree so well that nothing more is to be learnt."""
+    wobble = np.abs(offs[1] - (offs[0] + offs[2]) / 2)  # how far a quiet turn is from what its neighbours say
+    for i, hum in enumerate(tried):
+        (_, left, loud), (_, right, _) = hum.added[:2]
+        spread = float(np.sqrt(3.0) * wobble[i] / max(abs(left + right), 1e-12))  # three readings in each difference
+        if spread < SURE / 2:
+            found[i] = Speakers(left / loud, right / loud, spread, loud, 1)
+            hum.done = True
 
 
 def _average(added: list[tuple[int, complex, float]], loudness: float, rounds: int) -> Speakers:
