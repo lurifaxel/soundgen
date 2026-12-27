@@ -16,19 +16,13 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from noise_cancelling.always_on.follow import Hum, reading
-from noise_cancelling.always_on.profile import HIGHEST_HZ, LOWEST_HZ, predicted_knob
-from noise_cancelling.listen.hum_check import stands_out_db
-from noise_cancelling.listen.tones import find_tones
+from noise_cancelling.always_on.follow import Hum
+from noise_cancelling.always_on.profile import predicted_knob
+from noise_cancelling.always_on.take import TAKE_SEC, new_hums
 
 RATE = 48_000
-TAKE_SEC = 16  # a new tone has held this long; notes, chords and syllables do not
-PARTS = 8  # of that time, each read by itself
-PARTS_NEEDED = 6  # that agree, the first and last among them
-AGREE = 0.35  # how far a part may be from the typical one, as a share of it
 LOOK_EVERY_SEC = 2
 SAME_HZ = 1.0
-STANDS_OUT_DB = 6.0
 DIP_DB = 12.0  # the speakers this much weaker at the microphone than at the pitches around: not sure
 MOST_TONES = 3
 DROP_SEC = 30  # silent this long, and a tone is forgotten
@@ -144,11 +138,9 @@ class AlwaysOn:
         """Take on the tones that have held still for all of the last `TAKE_SEC`."""
         if self._noise.size < TAKE_SEC * self.rate:
             return
-        for found in find_tones(self._noise, self.rate, low_hz=LOWEST_HZ, high_hz=HIGHEST_HZ):
-            hz = found["frequency_hz"]
-            if len(self.tones) >= MOST_TONES or any(abs(hz - t.hum.hz) <= SAME_HZ for t in self.tones):
-                continue
-            if hum := held_still(self._noise, self._samples - self._noise.size, self.rate, hz):
+        known = [t.hum.hz for t in self.tones]
+        for hum in new_hums(self._noise, self._samples - self._noise.size, self.rate, known):
+            if len(self.tones) < MOST_TONES and all(abs(hum.hz - t.hum.hz) > SAME_HZ for t in self.tones):
                 self.tones.append(Tone(hum))
 
     def _set(self, tone: Tone, seconds: float) -> None:
@@ -177,22 +169,3 @@ def in_a_dip(path: Callable[[float], complex], hz: float) -> bool:
     about the ears. A stand-in until "Minimize the calibration users need" has its own detection."""
     around = [abs(path(hz * 2.0 ** (step / 6.0))) for step in (-3, -2, -1, 1, 2, 3)]
     return bool(abs(path(hz)) < np.median(around) * 10.0 ** (-DIP_DB / 20.0))
-
-
-def held_still(noise: np.ndarray, first_sample: int, rate: int, hz: float) -> Hum | None:
-    """The tone at `hz` if it was there, at one level and timing, through all of `noise`."""
-    size = noise.size // PARTS
-    for _ in range(2):  # the second time at the pitch the first found
-        read = np.array([reading(noise[i * size : (i + 1) * size], first_sample + i * size, rate, hz)[0]
-                         for i in range(PARTS)])
-        turn = float(np.angle(np.sum(read[1:] * np.conj(read[:-1]))))
-        hz += turn * rate / (2 * np.pi * size)
-    read = np.array([reading(noise[i * size : (i + 1) * size], first_sample + i * size, rate, hz)[0]
-                     for i in range(PARTS)])
-    typical = complex(np.median(read.real), np.median(read.imag))
-    agrees = np.abs(read - typical) < AGREE * abs(typical)
-    if not (agrees[0] and agrees[-1] and agrees.sum() >= PARTS_NEEDED):
-        return None
-    if stands_out_db(noise, hz, rate) < STANDS_OUT_DB:
-        return None
-    return Hum(float(hz), typical, float(np.var(read[agrees])))

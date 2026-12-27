@@ -42,7 +42,7 @@ In simulation that works at 100 and 150 Hz, not from 200 Hz up. What each start 
 ## Always on
 
 `python scripts/always_on.py` quiets low steady hums (90 to 160 Hz) by itself, with no phone and nothing to set.
-A hum is taken after about 20 s. Each speaker is then tried alone, softly, at the hum's own pitch for about 10 s
+A hum is taken after about 20 s, also if it starts during talk or music. Each speaker is then tried alone, softly, at the hum's own pitch for about 10 s
 (the hum swells and dips), and the anti-tone fades in at half strength.
 
 - `y`: it got quieter. The playing anti-tone goes to full strength over about 4 s.

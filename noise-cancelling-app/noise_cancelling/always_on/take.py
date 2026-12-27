@@ -1,0 +1,103 @@
+"""Which hums has the room had for long enough to take on? Start at `new_hums`.
+
+A tone is taken if it held one level and timing through the last `TAKE_SEC`: longer than a note or a syllable.
+Looked for two ways. In the whole stretch, which finds a hum in a quiet room. And in what the room sounds like
+between words and notes (a low percentile of short spectra), which finds a hum that starts during talk or music:
+there each part of the stretch is read where little else sounded, and must still agree.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+
+from noise_cancelling.always_on.follow import WINDOW_SEC, Hum, reading, readings
+from noise_cancelling.always_on.profile import HIGHEST_HZ, LOWEST_HZ
+from noise_cancelling.listen.hum_check import stands_out_db
+from noise_cancelling.listen.tones import find_tones
+
+TAKE_SEC = 16
+SAME_HZ = 1.0
+PARTS = 8  # of that time, each read by itself
+PARTS_NEEDED = 6  # that agree, the first and last among them
+AGREE = 0.35  # how far a part may be from the typical one, as a share of it
+STANDS_OUT_DB = 6.0
+SPECTRUM_SEC = 4  # each short spectrum
+BETWEEN_PCT = 30  # the level a pitch is at or below this share of the time: between words and notes
+PEAK_DB = 10.0  # a peak there stands this far above the pitches around it
+AROUND_HZ = 20.0
+APART_HZ = 4.0
+FAINTEST_DB = 30.0  # below the strongest: a leak of it, or not worth playing against
+MOST_PEAKS = 5
+
+
+def new_hums(noise: np.ndarray, first_sample: int, rate: int, known: list[float] = ()) -> list[Hum]:
+    """The hums in `noise`, `TAKE_SEC` of the room with the Mac's own sound taken off, but for those `known`."""
+    hums: list[Hum] = []
+
+    def new(hz: float) -> bool:
+        return all(abs(hz - other) > SAME_HZ for other in [*known, *(hum.hz for hum in hums)])
+
+    for found in find_tones(noise, rate, low_hz=LOWEST_HZ, high_hz=HIGHEST_HZ):
+        hz = found["frequency_hz"]
+        if new(hz) and (hum := _held(noise, first_sample, rate, hz, _whole)):
+            if stands_out_db(noise, hz, rate) >= STANDS_OUT_DB:
+                hums.append(hum)
+    for hz in peaks_between(noise, rate):
+        if new(hz) and (hum := _held(noise, first_sample, rate, hz, _where_quiet)):
+            if LOWEST_HZ <= hum.hz <= HIGHEST_HZ and new(hum.hz):
+                hums.append(hum)
+    return hums
+
+
+def peaks_between(noise: np.ndarray, rate: int) -> list[float]:
+    """The pitches that stand out even in the quieter moments, strongest first."""
+    size = int(SPECTRUM_SEC * rate)
+    window = np.hanning(size)
+    spectra = [np.abs(np.fft.rfft(noise[start : start + size] * window, 4 * size)) ** 2
+               for start in range(0, noise.size - size + 1, rate)]
+    level = 10.0 * np.log10(np.percentile(spectra, BETWEEN_PCT, axis=0) + 1e-30)
+    bin_hz = rate / (4 * size)
+    lowest, around = int(LOWEST_HZ / bin_hz), int(AROUND_HZ / bin_hz)
+    band = level[lowest : int(HIGHEST_HZ / bin_hz) + 1]
+    strongest = float(band.max())
+    peaks: list[float] = []
+    for k in lowest + np.argsort(band)[::-1]:
+        if level[k] < max(level[k - 1], level[k + 1]):
+            continue
+        faint = level[k] < strongest - FAINTEST_DB
+        if faint or level[k] - np.median(level[k - around : k + around]) < PEAK_DB or len(peaks) == MOST_PEAKS:
+            break
+        if all(abs(k * bin_hz - hz) > APART_HZ for hz in peaks):
+            peaks.append(float(k * bin_hz))
+    return peaks
+
+
+def _whole(part: np.ndarray, first_sample: int, rate: int, hz: float) -> complex:
+    return reading(part, first_sample, rate, hz)[0]
+
+
+def _where_quiet(part: np.ndarray, first_sample: int, rate: int, hz: float) -> complex:
+    """The mean of half-second readings, each weighed by how little else sounded."""
+    size = int(WINDOW_SEC * rate)
+    heard, others = readings(part, first_sample, rate, hz, size, size // 2)
+    weights = 1.0 / (others + 1e-12)
+    return complex(np.sum(weights * heard) / weights.sum())
+
+
+def _held(noise: np.ndarray, first_sample: int, rate: int, hz: float, read_part) -> Hum | None:
+    """The tone at `hz` if it was there, at one level and timing, through all of `noise`."""
+    size = noise.size // PARTS
+
+    def read_all() -> np.ndarray:
+        return np.array([read_part(noise[i * size : (i + 1) * size], first_sample + i * size, rate, hz)
+                         for i in range(PARTS)])
+
+    for _ in range(2):  # the second time at the pitch the first found
+        read = read_all()
+        hz += float(np.angle(np.sum(read[1:] * np.conj(read[:-1])))) * rate / (2 * np.pi * size)
+    read = read_all()
+    typical = complex(np.median(read.real), np.median(read.imag))
+    agrees = np.abs(read - typical) < AGREE * abs(typical)
+    if not (agrees[0] and agrees[-1] and agrees.sum() >= PARTS_NEEDED):
+        return None
+    return Hum(float(hz), typical, float(np.var(read[agrees])))
