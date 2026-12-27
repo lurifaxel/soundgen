@@ -19,6 +19,9 @@ NOW_SEC, VERDICT_SEC = 2.0, 8.0
 DRONE_DB = 6.0  # a tone this far above the noise around it is heard by itself
 HIGHEST_HZ = 900.0  # tones up to here may work (2026-12-27_10-00_how_high_can_a_tone_go.md)
 PARTS, MOSTLY = 4, 3  # a wandering drone is one heard in this many of the parts
+# Talk: the level from 300 to 3400 Hz, 20 times a second, spread this far between its quiet and loud moments.
+TALK_LOW_HZ, TALK_HIGH_HZ, TALK_DB = 300.0, 3400.0, 9.0
+TALKING = "Someone's talking, or another sound comes and goes. Try again when it's quiet."
 WAITING = {"level": "waiting", "words": "Listening… hold still for a few seconds."}
 
 
@@ -41,8 +44,8 @@ def heard_now(samples: np.ndarray, sample_rate: int) -> list[dict]:
 
 def judge(samples: np.ndarray, sample_rate: int) -> dict:
     """Is there something here a listener would notice the app taking away? Levels, best first:
-    "clearly" and "partly" (the whole sound gets quieter), "try" (only a steady drone gets fainter),
-    "maybe" (a drone that wanders or is high, which may not work) and "no"."""
+    "clearly" and "partly" (the whole sound gets quieter), "try" (only a steady hum gets fainter),
+    "maybe" (a hum that wanders or is high, which may not work) and "no"; "talk" when it could not be judged."""
     try:
         result = check(samples, sample_rate)
     except ValueError:
@@ -51,8 +54,20 @@ def judge(samples: np.ndarray, sample_rate: int) -> dict:
     quieter = float(-10.0 * np.log10(1.0 - share * (1.0 - 10.0 ** (-TAKEN_DOWN_DB / 10.0))))
     steady = [t.frequency_hz for t in result.tones if t.steady]
     level, words = _verdict(samples, sample_rate, quieter, steady)
+    if unevenness_db(samples, sample_rate) > TALK_DB:  # the numbers below are then spoiled too
+        level, words = "talk", TALKING
     return {"level": level, "words": words, "share": round(share, 2), "quieter_db": round(quieter, 1),
             "steady_hz": [round(hz, 1) for hz in steady]}
+
+
+def unevenness_db(samples: np.ndarray, sample_rate: int) -> float:
+    """How much the sound where speech is comes and goes. A hum or a rush stays put; talk does not."""
+    size = sample_rate // 20
+    frames = samples[: samples.size // size * size].reshape(-1, size) * np.hanning(size)
+    hz = np.fft.rfftfreq(size, 1.0 / sample_rate)
+    power = np.abs(np.fft.rfft(frames, axis=1)) ** 2
+    level = 10.0 * np.log10(power[:, (hz >= TALK_LOW_HZ) & (hz <= TALK_HIGH_HZ)].sum(axis=1) + 1e-20)
+    return float(np.percentile(level, 95) - np.percentile(level, 20))
 
 
 def _verdict(samples: np.ndarray, sample_rate: int, quieter: float, steady: list[float]) -> tuple[str, str]:
@@ -78,7 +93,7 @@ def _drones(samples: np.ndarray, sample_rate: int) -> list[float]:
 
 
 def _wandering_drone(samples: np.ndarray, sample_rate: int) -> bool:
-    """A drone in reach most of the time, even if its pitch or level does not hold."""
+    """A hum in reach most of the time, even if its pitch or level does not hold."""
     parts = np.array_split(samples, PARTS)
     return sum(any(PITCH_LOW_HZ <= hz <= HIGHEST_HZ for hz in _drones(part, sample_rate)) for part in parts) >= MOSTLY
 

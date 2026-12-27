@@ -260,6 +260,7 @@ where the hum bothers you, not right beside the machine, and hold still for 8 s:
 | Worth trying, the steady hum fainter | a steady tone in that range stands 6 dB out of the noise; the rest stays |
 | Maybe | a hum that wanders, or is between 450 and 900 Hz |
 | Nothing to gain | no steady hum that stands out, or one the app cannot reach |
+| Someone's talking | the sound from 300 to 3400 Hz comes and goes by more than 9 dB; no verdict, try again when quiet |
 
 The verdicts are hopeful: the better following they partly rest on (`live_cancel.py --ears --continuous`) is off by
 default. **Save spot** records the next 10 s. It plays nothing and leaves the Mac's microphone and volume alone.
