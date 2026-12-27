@@ -54,6 +54,7 @@ Start at [`session.py`](../noise_cancelling/session.py): `cancel_noise` is the w
 | `live_ears_saved.py` | Keep the measured ears for later runs, and check that they still fit. |
 | `solve/steady_follow.py` | How live mode follows the noise at the ears: by its turning alone, at a held level. |
 | `ear_session.py`, `ear_rig.py`, `play/mac_audio.py` | The session that does that on hardware; `scripts/run_ears.py` starts it. |
+| `predict_ears.py`, `solve/predict.py`, `solve/predict_calibrate.py`, `play/predict_stream.py` | Quiet a noise at the ears by predicting its waveform instead of following tones; `scripts/predict_ears.py`. Rehearsed by `simulate_predict_ears.py`. |
 | `simulate_bands.py` | How much of a band of noise can be cancelled, by delay. |
 | `simulate_reference.py` | A fan's rush with a microphone next to the fan, by lead, delay and speakers. |
 | `simulate_airy.py` | The recorded hums' airy noise: ceilings by delay, and a filter learned with a microphone by the noise. |
