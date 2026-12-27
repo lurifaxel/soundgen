@@ -159,7 +159,7 @@ def one(job: tuple[int, Path, list[float]]) -> dict | None:
     return found
 
 
-def plain(self: follow.Hum, noise: np.ndarray, first_sample: int, rate: int) -> None:
+def plain(self: follow.Hum, noise: np.ndarray, first_sample: int, rate: int, most: float = 1.0) -> None:
     """In place of `Hum.hear`: the latest second's reading, whatever else is in it."""
     self.z = follow.reading(noise, first_sample, rate, self.hz)[0]
 

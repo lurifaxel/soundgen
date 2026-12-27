@@ -4,14 +4,14 @@ One command: it starts the phone's page, waits for a steady hum, and the phone i
 speakers play soft sweeps; then it can be put away. The MacBook listens,
 and plays what `solve/predict.py` works out, refitted to the noise every couple of seconds. Unlike
 `live_cancel.py --ears` it does not follow tones, so it can take more of a noise that is not quite steady.
-Tried in simulation only. Each run keeps its recordings in `runs/predict/<time>/`.
+Parked after its first try (docs/experiments). Tried in simulation only.
+Each run keeps its recordings in `runs/predict/<time>/`.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import sys
 import threading
 import time
 from collections.abc import Callable
@@ -45,7 +45,6 @@ STEADY_SEC = 4.0  # listened to for a hum before measuring
 STOPPED_SHARE = 0.5  # of the level before a measurement: less in its quiet part means the noise stopped
 CHECK_SEC, CHECK_ROUNDS, CHECK_SKIP_SEC = 4.0, 3, 1.2
 VOLUME_EVERY_SEC = 10.0  # asking for the Mac's volume starts a program
-SWITCH_SEC = 0.0005  # how long one thread may keep another waiting: the sound must not wait
 
 
 class PhoneFailed(RuntimeError):
@@ -337,7 +336,6 @@ def main(argv: list[str] | None = None) -> None:
     folder = APP_ROOT / "runs" / "predict" / datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
     folder.mkdir(parents=True, exist_ok=True)
     print("This records sound, which may hold speech. It stays in", folder, flush=True)
-    sys.setswitchinterval(SWITCH_SEC)
     canceller = predict.Canceller(np.zeros((2, predict.PATH)))
     stream = PredictStream(canceller)
     sound = stream.open(resolve_input_device(args.microphone),

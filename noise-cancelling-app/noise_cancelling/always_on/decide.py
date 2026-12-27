@@ -18,10 +18,11 @@ import numpy as np
 
 from noise_cancelling.always_on.follow import Hum
 from noise_cancelling.always_on.profile import predicted_knob
-from noise_cancelling.always_on.take import TAKE_SEC, new_hums
+from noise_cancelling.always_on.take import QUICK_SEC, TAKE_SEC, clean_hum, new_hums
+from noise_cancelling.listen.hum_check import a_weight
 
 RATE = 48_000
-LOOK_EVERY_SEC = 2
+LOOK_EVERY_SEC = 1
 SAME_HZ = 1.0
 DIP_DB = 12.0  # the speakers this much weaker at the microphone than at the pitches around: not sure
 MOST_TONES = 3
@@ -29,9 +30,10 @@ DROP_SEC = 30  # silent this long, and a tone is forgotten
 AWAY_SEC = 10  # without a face before the chair is empty; the camera often loses it for a few seconds
 SETTINGS_DEG = (0.0, 90.0, -90.0, 180.0)  # from the profile's timing: tried in turn while the answer is "no"
 CAUTIOUS, TRUSTED = 0.5, 1.0  # strength before and after the listener has said a hum got quieter
-RISE_PER_SEC, FALL_PER_SEC = 0.2, 1.0  # share of full: in over 5 s, out within 1 s
+RISE_PER_SEC, FALL_PER_SEC = 0.4, 1.0  # share of full: in over 2.5 s, out within 1 s
 STRONGER_PER_SEC = 0.15  # after a yes: not all at once
-SETTLE_SEC = 2.0  # after a gap, listen this long before playing again
+PLAYING_GAIN = 0.25  # of each reading taken in while playing: a wrong path then settles instead of swinging
+SETTLE_SEC = 1.0  # after a gap, listen this long before playing again
 
 
 @dataclass
@@ -54,6 +56,7 @@ class Tone:
     before: tuple[float, complex] = (0.0, 0j)  # what played until the latest change takes effect
     frozen: bool = False  # play on at the hum as last heard, without following it
     wait_sec: float = 0.0
+    main: bool = False  # the loudest: played in full
 
 
 @dataclass
@@ -67,6 +70,8 @@ class AlwaysOn:
     refused: list[float] = field(default_factory=list)  # pitches the listener called worse
     confirmed: list[float] = field(default_factory=list)  # and quieter: a yes says nothing about other hums
     moved_on: list[float] = field(default_factory=list)  # a pitch once for each "no" to a setting of it
+    tuning: bool = False  # one hum at a time, after a "not quieter"
+    trying: float | None = None  # the pitch now being tried
     silent_because: str = ""
     noise: np.ndarray = field(default_factory=lambda: np.zeros(0))  # the last step's sound, ours taken off
     _noise: np.ndarray = field(default_factory=lambda: np.zeros(0))
@@ -74,6 +79,11 @@ class AlwaysOn:
     _since_look: float = 0.0
     _away_sec: float = 0.0
     switch_sec: float = 0.0  # when the latest commands reach the microphone, set by who plays them
+
+    @property
+    def listened(self) -> np.ndarray:
+        """The sound at the microphone since the last gap, ours taken off, at most `TAKE_SEC` of it."""
+        return self._noise
 
     def step(self, heard: np.ndarray, context: Context) -> dict[float, complex]:
         """`heard` is the last second at the microphone; the answer is what to play next, by pitch."""
@@ -86,23 +96,13 @@ class AlwaysOn:
         self.noise = noise
         self._noise = np.concatenate([self._noise, noise])[-TAKE_SEC * self.rate :]
         self._away_sec = 0.0 if context.face else self._away_sec + seconds
-        if context.worse:
-            for hz in [t.hum.hz for t in self.tones if t.share > 0]:
-                said_yes = any(abs(hz - other) <= SAME_HZ for other in self.confirmed)
-                if said_yes or self.setting(hz) == len(SETTINGS_DEG) - 1:
-                    self.refused.append(hz)
-                else:
-                    self.moved_on.append(hz)
-                    for tone in self.tones:
-                        if abs(tone.hum.hz - hz) <= SAME_HZ:
-                            tone.share = tone.strength = 0.0  # the next setting fades in
-        if context.quieter:
-            self.confirmed += [t.hum.hz for t in self.tones if t.share > 0]
+        self._answer(context)
         away = "nobody at the desk" if self._away_sec >= AWAY_SEC else ""
         self.silent_because = "switched off" if context.off else away
+        self._lead()
         for tone in self.tones:
             if not tone.frozen:
-                tone.hum.hear(noise, first, self.rate)
+                tone.hum.hear(noise, first, self.rate, PLAYING_GAIN if tone.command else 1.0)
             self._set(tone, seconds)
         self.tones = [t for t in self.tones if t.silent_sec < DROP_SEC]
         self._since_look += seconds
@@ -110,6 +110,41 @@ class AlwaysOn:
             self._since_look = 0.0
             self._look()
         return {t.played_hz: t.command for t in self.tones if t.command}
+
+    def _answer(self, context: Context) -> None:
+        """"Quieter" keeps what plays. The first "not quieter" starts on one hum at a time, loudest as heard first,
+        at full strength, so that each can be judged by ear and keeps its own answer."""
+        if context.worse:
+            unsure = [t.hum.hz for t in self.tones if t.share > 0 and not _near(t.hum.hz, self.confirmed)]
+            if self.trying is not None:
+                self._not_quieter(self.trying)
+            elif unsure:
+                self.tuning = True
+            else:
+                self.refused += [t.hum.hz for t in self.tones if t.share > 0]
+        if context.quieter:
+            playing = [t.hum.hz for t in self.tones if t.share > 0]
+            self.confirmed += playing if self.trying is None else [self.trying]
+        if self.tuning:
+            self._pick()
+
+    def _not_quieter(self, hz: float) -> None:
+        if self.setting(hz) == len(SETTINGS_DEG) - 1:
+            self.refused.append(hz)
+            return
+        self.moved_on.append(hz)
+        for tone in self.tones:
+            if abs(tone.hum.hz - hz) <= SAME_HZ:
+                tone.share = tone.strength = 0.0  # the next setting fades in
+
+    def _pick(self) -> None:
+        """The hum being tried stays until it has its answer; then the loudest one without."""
+        left = [t for t in self.tones if self.path(t.hum.hz) != 0 and predicted_knob(self.model, t.hum.hz) is not None
+                and not _near(t.hum.hz, self.confirmed) and not _near(t.hum.hz, self.refused)]
+        same = next((t for t in left if self.trying is not None and abs(t.hum.hz - self.trying) <= SAME_HZ), None)
+        chosen = same or max(left, key=lambda t: abs(t.hum.z) ** 2 * float(a_weight(t.hum.hz)), default=None)
+        self.trying = None if chosen is None else chosen.hum.hz
+        self.tuning = chosen is not None
 
     def setting(self, hz: float) -> int:
         """Which of `SETTINGS_DEG` a hum at this pitch is at."""
@@ -140,11 +175,28 @@ class AlwaysOn:
     def _look(self) -> None:
         """Take on the tones that have held still for all of the last `TAKE_SEC`."""
         if self._noise.size < TAKE_SEC * self.rate:
+            self._look_quickly()
             return
         known = [t.hum.hz for t in self.tones]
         for hum in new_hums(self._noise, self._samples - self._noise.size, self.rate, known):
             if len(self.tones) < MOST_TONES and all(abs(hum.hz - t.hum.hz) > SAME_HZ for t in self.tones):
                 self.tones.append(Tone(hum))
+
+    def _look_quickly(self) -> None:
+        """One clean tone and nothing else needs no long listening."""
+        if self.tones or self._noise.size < QUICK_SEC * self.rate:
+            return
+        part = self._noise[-QUICK_SEC * self.rate :]
+        if hum := clean_hum(part, self._samples - part.size, self.rate):
+            self.tones.append(Tone(hum))
+
+    def _lead(self) -> None:
+        """The loudest hum as heard is played in full from the start: at half strength few are heard to drop."""
+        if any(t.main or _near(t.hum.hz, self.confirmed) for t in self.tones):
+            return
+        able = [t for t in self.tones if self.path(t.hum.hz) != 0 and not _near(t.hum.hz, self.refused)]
+        if able:
+            max(able, key=lambda t: abs(t.hum.z) ** 2 * float(a_weight(t.hum.hz))).main = True
 
     def _set(self, tone: Tone, seconds: float) -> None:
         """Fade the tone towards where it should be and command it as the hum now is."""
@@ -153,18 +205,23 @@ class AlwaysOn:
         knob = predicted_knob(self.model, hum.hz)
         sure = self.path(hum.hz) != 0 and not in_a_dip(self.path, hum.hz)
         tone.wait_sec = max(0.0, tone.wait_sec - seconds)
+        yes, tried = _near(hum.hz, self.confirmed), self.trying is not None and abs(hum.hz - self.trying) <= SAME_HZ
+        waiting = self.tuning and not (yes or tried)  # its turn to be tried has not come
         wanted = (not self.silent_because and not hum.lost and knob is not None and sure and not tone.wait_sec
-                  and all(abs(hum.hz - hz) > SAME_HZ for hz in self.refused))
+                  and not waiting and not _near(hum.hz, self.refused))
         tone.share = float(np.clip(tone.share + (RISE_PER_SEC if wanted else -FALL_PER_SEC) * seconds, 0.0, 1.0))
-        tone.silent_sec = 0.0 if wanted or self.silent_because else tone.silent_sec + seconds
+        tone.silent_sec = 0.0 if wanted or waiting or self.silent_because else tone.silent_sec + seconds
         tone.played_hz, tone.command = hum.hz, 0j
         if tone.share > 0.0 and knob is not None and self.path(hum.hz) != 0:
-            yes = any(abs(hum.hz - hz) <= SAME_HZ for hz in self.confirmed)
             knob *= np.exp(1j * np.radians(SETTINGS_DEG[self.setting(hum.hz)]))
-            aim = TRUSTED if yes else self.strength
+            aim = TRUSTED if yes or tried or tone.main else self.strength
             tone.strength = min(aim, tone.strength + STRONGER_PER_SEC * seconds) if tone.strength else aim
             command = tone.share * tone.strength * knob * -hum.z / self.path(hum.hz)
             tone.command = complex(command / max(1.0, abs(command) / self.largest))
+
+
+def _near(hz: float, pitches: list[float]) -> bool:
+    return any(abs(hz - other) <= SAME_HZ for other in pitches)
 
 
 def in_a_dip(path: Callable[[float], complex], hz: float) -> bool:

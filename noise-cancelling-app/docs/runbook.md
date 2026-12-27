@@ -46,8 +46,16 @@ A hum is taken after about 20 s, also if it starts during talk or music. The spe
 time, softly, at the pitches of all new hums together, for 10 to 25 s (the hums swell and dip), and the anti-tones
 fade in at half strength. A hum that wavers too much to measure is tried again later, without silencing the others.
 
+On one clean tone it starts in about 10 s. The loudest hum is played at full strength.
+Each run ends with `RESULT: PASS` or `FAIL` (also `summary` in its `report.json`): it started and stayed on, not
+that the ears heard it. Unattended: `python scripts/always_on.py --seconds 60 --expect 150`.
+
+While nothing plays it says every 5 s what it hears and why it is not cancelling it.
+
 - `y`: it got quieter. The playing anti-tone goes to full strength over about 4 s.
-- `n`: it got worse. `o`: off and on. `q`: stop.
+- `n`: not quieter. The hums are then tried one at a time, loudest as heard first, at full strength, the others
+  silent. `n` moves that hum to its next setting (four, then it is left alone), `y` keeps it and moves on. The screen
+  says which hum and setting. `o`: off and on. `q`: stop.
 - If a hum seems to grow, everything is silenced and listened to. It fades back in; a tone that grows twice is
   left alone, and after four such times the app stops.
 - After a stall or a volume change it is silent for a moment and fades back in; no new test.
@@ -176,7 +184,7 @@ then you lay the phone by the noise, well away from the Mac. It helps with tones
 anti-tones (tried once, then fixed). To try it: `python scripts/phone_by_noise.py`, wait for QUIET NOW, then space for
 off and on and judge by ear, as no microphone is at your ears to check with.
 
-`scripts/predict_ears.py` is another way: it predicts the noise's waveform from the MacBook microphone instead of
+`scripts/predict_ears.py` (parked after its first try) is another way: it predicts the noise's waveform from the MacBook microphone instead of
 following tones, and may quiet more of a noise that is not steady, such as a fridge. Tried in simulation only
 (`python -m noise_cancelling.simulate_predict_ears fridge.wav`). `python scripts/predict_ears.py` does all of it:
 it starts the phone's page and waits for the phone and for a steady hum; hold the phone at each ear for 33 s of soft

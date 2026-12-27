@@ -32,13 +32,13 @@ class Hum:
     quiet: int = 0
     lost: bool = False
 
-    def hear(self, noise: np.ndarray, first_sample: int, rate: int) -> None:
+    def hear(self, noise: np.ndarray, first_sample: int, rate: int, most: float = 1.0) -> None:
         """Take in the latest sound at the microphone, the Mac's own taken off."""
         size = int(WINDOW_SEC * rate)
         for start in range(noise.size % size, noise.size, size):
             self._predict(WINDOW_SEC)
             before = self.hz
-            self._correct(*reading(noise[start : start + size], first_sample + start, rate, self.hz))
+            self._correct(*reading(noise[start : start + size], first_sample + start, rate, self.hz), most)
             middle = (first_sample + start + size / 2) / rate  # the same wave, told at the new pitch
             self.z *= np.exp(2j * np.pi * (before - self.hz) * middle)
         share = np.sqrt(self.variance) / max(abs(self.z), 1e-12)
@@ -47,7 +47,7 @@ class Hum:
     def _predict(self, seconds: float) -> None:
         self.variance += (DRIFT * abs(self.z)) ** 2 * seconds
 
-    def _correct(self, heard: complex, others: float) -> None:
+    def _correct(self, heard: complex, others: float, most: float) -> None:
         error = heard - self.z
         total = self.variance + others
         if abs(error) ** 2 > SURPRISE**2 * total:
@@ -57,7 +57,7 @@ class Hum:
                 self.z, self.variance, self.surprised, self.quiet = heard, others, 0, 0
             return
         self.surprised = self.quiet = 0
-        gain = self.variance / total if total > 0 else 1.0
+        gain = min(most, self.variance / total if total > 0 else 1.0)
         if abs(self.z) > 0 and abs(heard) > 0:  # a slow turn of the readings is a pitch a little off
             turn = np.angle(heard / self.z)
             self.hz += float(PITCH_GAIN * gain * turn / (2 * np.pi * WINDOW_SEC))
