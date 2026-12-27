@@ -8,7 +8,10 @@ more.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
+
+import numpy as np
 
 from noise_cancelling.by_ear import ByEar, _Stop
 from noise_cancelling.play.keys import TOGGLE
@@ -25,6 +28,8 @@ CHANGED = ("I hear a change", CONFIRM[1])  # on the level slide, where nothing i
 FAINT_AT_MAC = 10.0 ** (-70.0 / 20.0)  # amplitude, of full scale
 SPEAKERS_APART = 10.0 ** (13.0 / 20.0)
 SOUND_M_PER_SEC = 343.0
+# Listened to in silence where the hum is heard badly, to know its pitch well enough to play against it unheard.
+SILENT_READINGS, SILENT_APART_SEC, SILENT_WINDOW_SEC = 20, 0.5, 0.3
 TOO_LOUD = "This hum may be too loud for the speakers to match. Turn the noise down if you can."
 LOOK_SEC = 0.05  # how often the slider is read: the follower's own readings are 0.6 s apart, far too slow to drag
 HOLD_SEC = 1.5  # after the slider last moved, the follower judges nothing it hears
@@ -111,6 +116,12 @@ class QuietByEar(ByEar):
         """The sliders, once the MacBook has heard how loud the tone is."""
         if (found := self._starting_point(tone)) is None:
             return None
+        apart = sorted(abs(path) for path in self.followers[tone].reference.paths)
+        self.faint = self.followers[tone].heard_level < FAINT_AT_MAC or apart[-1] > SPEAKERS_APART * apart[0]
+        if self.faint:
+            self.note("faint", noise_at_mac=self.followers[tone].heard_level, speakers=list(apart))
+            self._listen_in_silence(tone)
+            found = self._starting_point(tone)
         at_mac, largest, first = found
         pitch = self.rig.frequencies[tone]
         self.searches[tone] = Slides(at_mac, largest, first, start_guess(pitch))
@@ -119,16 +130,26 @@ class QuietByEar(ByEar):
                   profile=profile(), after_opening_sec=self.clock() - self.opened,
                   largest=largest, too_loud=self.searches[tone].too_loud)
         self.since = self.clock()
-        apart = sorted(abs(path) for path in self.followers[tone].reference.paths)
-        self.faint = self.followers[tone].heard_level < FAINT_AT_MAC or apart[-1] > SPEAKERS_APART * apart[0]
         if self.faint:  # the likely setting is next to nothing: there is no question to ask about it
-            self.note("faint", noise_at_mac=self.followers[tone].heard_level, speakers=list(apart))
             self.searches[tone].start_blind()
             self._put_slide()
         else:
             self.asking = True
             self._put_question()
         return self.searches[tone]
+
+    def _listen_in_silence(self, tone: int) -> None:
+        self._screen("testing", "Listening", "Keep it quiet for ten seconds.", [])
+        self.rig.play(np.zeros((len(self.followers), 2), dtype=complex))
+        times, heard = [], []
+        for _ in range(SILENT_READINGS + 2):
+            self.rig.sleep(SILENT_APART_SEC)
+            phasors, at = self.rig.mac_tones(SILENT_WINDOW_SEC)
+            times.append(at)
+            heard.append(phasors[tone])
+        follower = self.followers[tone]
+        follower.hold_from(np.array(times[2:]), np.array(heard[2:]))  # not the sound still dying away
+        self.note("held", off_pitch_hz=follower.drift / (2.0 * math.pi), noise_at_mac=follower.heard_level)
 
     def _steer(self, followers: list) -> None:
         if self.searches[0] is None and self._begin(0) is None:
@@ -146,7 +167,7 @@ class QuietByEar(ByEar):
             if (line := self.read()) is None:
                 break
             self._take(line, slides)
-        # Where the MacBook hears the hum badly, what it reads while we play says little: play the hum as first heard.
+        # Where the MacBook hears the hum badly, what it reads while we play says little: play it as heard in silence.
         self.followers[0].holding = self.faint or self.clock() - self.moved_at < HOLD_SEC
         self._aim()
 
@@ -178,7 +199,9 @@ class QuietByEar(ByEar):
         elif key == CONFIRM[1] and not slides.over:
             step, position = slides.done + 1, slides.position
             slides.confirm()
-            self.note("answer", step=step, position=position, knob=slides.best, seconds=self.clock() - self.since)
+            follower = self.followers[0]
+            self.note("answer", step=step, position=position, knob=slides.best, seconds=self.clock() - self.since,
+                      follower=follower.state, silenced=follower.why, off_pitch_hz=follower.drift / (2.0 * math.pi))
             if slides.over:
                 self._put_rest()
             else:

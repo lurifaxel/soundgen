@@ -252,6 +252,19 @@ class SteadyFollower(LiveFollower):
         self.drift = self._within(slope)
         self._lock = (time_sec, float(at_now))
 
+    def hold_from(self, times: np.ndarray, heard: np.ndarray) -> None:
+        """Take the noise's pitch, timing and level from readings in silence, and from here play against them without
+        listening (`holding`). For a microphone that cannot read the noise while the speakers play."""
+        phases = np.unwrap(np.angle(heard))
+        slope, at_last = np.polyfit(times - times[-1], phases, 1)
+        self.drift = self._within(float(slope))
+        self._lock = (float(times[-1]), float(at_last))
+        self.heard_level = float(np.median(np.abs(heard)))
+        self._loudness.clear()
+        self._loudness.append(self.heard_level)
+        self.previous = (float(times[-1]), self.heard_level * cmath.exp(1j * (at_last - self.drift * times[-1])))
+        self.state, self.holding = FOLLOWING, True
+
     def aim_to(self, aim: np.ndarray) -> None:
         """Another aim while following: it changes what is heard, so the offset of that is learnt anew."""
         self.aim = aim
