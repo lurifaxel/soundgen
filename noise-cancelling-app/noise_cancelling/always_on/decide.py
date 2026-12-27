@@ -115,10 +115,13 @@ class AlwaysOn:
         """Which of `SETTINGS_DEG` a hum at this pitch is at."""
         return min(sum(abs(hz - other) <= SAME_HZ for other in self.moved_on), len(SETTINGS_DEG) - 1)
 
-    def skip_to(self, sample: int) -> None:
-        """Carry on after a gap, such as a speaker test: the hums are kept, and fade in anew."""
+    def skip_to(self, sample: int, playing_on: bool = False) -> None:
+        """Carry on after a gap: the hums are kept and fade in anew, but for those `playing_on` through it."""
         self._samples, self._noise, self._since_look = sample, np.zeros(0), 0.0
         for tone in self.tones:
+            if playing_on and tone.command:
+                tone.before = (tone.played_hz, tone.command)
+                continue
             tone.share, tone.strength, tone.command, tone.before, tone.frozen = 0.0, 0.0, 0j, (0.0, 0j), False
             tone.hum.variance = abs(tone.hum.z) ** 2  # its timing may have moved: take the next reading as it is
             tone.hum.surprised = tone.hum.quiet = 0

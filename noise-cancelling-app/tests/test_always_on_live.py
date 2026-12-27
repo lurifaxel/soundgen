@@ -70,7 +70,7 @@ def test_other_sound_during_the_speaker_test() -> None:
     loud = looped(np.random.default_rng(2).standard_normal(8000), 1.0)
     live.say = lambda words: setattr(live.rig, "other", loud) if "trying each speaker" in words else None
     run(live, 19)
-    assert not live.tested and any(e["kind"] == "test spoiled" for e in live.history)
+    assert not live.tested and any(e["kind"] == "test unsure" for e in live.history)
     live.say = lambda words: None
     live.rig.other = looped(np.random.default_rng(2).standard_normal(8000), 1e-5)
     run(live, 70)
