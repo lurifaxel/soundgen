@@ -13,6 +13,7 @@ from noise_cancelling.listen.tones import find_tones
 from noise_cancelling.phone.client import Phone
 from noise_cancelling.play.mac_audio import SAMPLE_RATE, START_SEC, MacAudio
 from noise_cancelling.solve.calibrate import wait_for_reading
+from noise_cancelling.solve.night import band_level
 from noise_cancelling.testbed.mac_audio import (
     ensure_macos_output_volume,
     get_macos_output_volume,
@@ -20,6 +21,7 @@ from noise_cancelling.testbed.mac_audio import (
 )
 
 SETTLE_SEC = 0.8
+OTHER_SEC = 0.4
 VOLUME_CHECK_SEC = 1.0  # asking for the Mac's volume starts a program, so not at every reading
 STALLED = "the Mac's sound stalled, which shifts the timing that everything was measured with"
 
@@ -111,6 +113,10 @@ class Rig:
         """Each tone's phasor at the MacBook over the latest `seconds`, and the middle of that window."""
         readings = [self.mac.tone(frequency, seconds) for frequency in self.frequencies]
         return np.array([phasor for phasor, _ in readings]), readings[-1][1]
+
+    def other_sound(self) -> float:
+        """How loud the MacBook hears what is above the hums, as `solve/night.py` listens for rustling."""
+        return band_level(self.mac.recent(OTHER_SEC)[0], SAMPLE_RATE)
 
     def phone_tones(self) -> tuple[np.ndarray, float, float]:
         """The tones at the phone from a window that started after now: phasors, time, length."""
