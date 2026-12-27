@@ -53,6 +53,10 @@ class WatchApart:
     def middle(self) -> np.ndarray | None:
         return self._now("middle")
 
+    def seeing(self) -> bool:
+        """Whether the camera has said anything lately: without it, a missing face means nothing."""
+        return time.monotonic() - self._latest[0] <= STALE_SEC
+
     def phone_from_ear(self, side: int) -> np.ndarray | None:
         ears = self._now("from_ear")
         return None if ears is None else ears[side]

@@ -23,6 +23,8 @@ class ToneSet:
         self.balances = [(1 + 0j, 1 + 0j)] * count  # left, right
         self.sample_index = 0
         self.origin_sec = 0.0  # added to the played time, to line it up with the phone clock
+        self._old: tuple | None = None  # what is being faded from: tones, phases, balances
+        self._fade = (0, 0)  # samples done, and in all
         self._lock = threading.RLock()
 
     def __call__(self, outdata: np.ndarray, frames: int, _time: Any, status: Any) -> None:
@@ -42,15 +44,33 @@ class ToneSet:
     def render(self, frames: int) -> np.ndarray:
         """The next block of audio: one column per speaker, left first."""
         with self._lock:
-            signal = np.zeros((frames, 2))
-            steps = np.arange(frames)
-            for i, (frequency_hz, amplitude, phase_rad) in enumerate(self.tones):
-                step = 2.0 * math.pi * frequency_hz / self.sample_rate
-                wave = amplitude * np.exp(1j * (phase_rad + self.carried[i] + step * steps))
-                signal += np.imag(np.multiply.outer(wave, self.balances[i]))
-                self.carried[i] = (self.carried[i] + step * frames) % (2.0 * math.pi)
+            signal = self._sines(frames, self.tones, self.carried, self.balances)
+            if self._old is not None:
+                done, length = self._fade
+                new = np.minimum((done + np.arange(1, frames + 1)) / length, 1.0)[:, None]
+                signal = new * signal + (1.0 - new) * self._sines(frames, *self._old)
+                self._fade = (done + frames, length)
+                if done + frames >= length:
+                    self._old = None
             self.sample_index += frames
             return np.clip(signal, -1.0, 1.0)
+
+    def _sines(self, frames: int, tones: list, carried: list, balances: list) -> np.ndarray:
+        """The sum of the sines, moving `carried` on."""
+        signal = np.zeros((frames, 2))
+        steps = np.arange(frames)
+        for i, (frequency_hz, amplitude, phase_rad) in enumerate(tones):
+            step = 2.0 * math.pi * frequency_hz / self.sample_rate
+            wave = amplitude * np.exp(1j * (phase_rad + carried[i] + step * steps))
+            signal += np.imag(np.multiply.outer(wave, balances[i]))
+            carried[i] = (carried[i] + step * frames) % (2.0 * math.pi)
+        return signal
+
+    def glide(self, seconds: float) -> None:
+        """Fade from what plays now to what is set next, instead of jumping there, which is heard as a click."""
+        with self._lock:
+            self._old = (list(self.tones), list(self.carried), list(self.balances))
+            self._fade = (0, max(1, int(seconds * self.sample_rate)))
 
     def together(self) -> threading.RLock:
         """Held while several tones are changed, so that no block is rendered from half of a change.

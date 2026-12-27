@@ -35,6 +35,8 @@ DROP_SEC = 30  # silent this long, and a tone is forgotten
 AWAY_SEC = 10  # without a face before the chair is empty; the camera often loses it for a few seconds
 CAUTIOUS, TRUSTED = 0.5, 1.0  # strength before and after the listener has said a hum got quieter
 RISE_PER_SEC, FALL_PER_SEC = 0.2, 1.0  # share of full: in over 5 s, out within 1 s
+STRONGER_PER_SEC = 0.15  # after a yes: not all at once
+SETTLE_SEC = 2.0  # after a gap, listen this long before playing again
 
 
 @dataclass
@@ -53,6 +55,10 @@ class Tone:
     command: complex = 0j
     played_hz: float = 0.0
     silent_sec: float = 0.0
+    strength: float = 0.0  # as now played: moves to what it should be
+    before: tuple[float, complex] = (0.0, 0j)  # what played until the latest change takes effect
+    frozen: bool = False  # play on at the hum as last heard, without following it
+    wait_sec: float = 0.0
 
 
 @dataclass
@@ -71,6 +77,7 @@ class AlwaysOn:
     _samples: int = 0
     _since_look: float = 0.0
     _away_sec: float = 0.0
+    switch_sec: float = 0.0  # when the latest commands reach the microphone, set by who plays them
 
     def step(self, heard: np.ndarray, context: Context) -> dict[float, complex]:
         """`heard` is the last second at the microphone; the answer is what to play next, by pitch."""
@@ -90,7 +97,8 @@ class AlwaysOn:
         away = "nobody at the desk" if self._away_sec >= AWAY_SEC else ""
         self.silent_because = "switched off" if context.off else away
         for tone in self.tones:
-            tone.hum.hear(noise, first, self.rate)
+            if not tone.frozen:
+                tone.hum.hear(noise, first, self.rate)
             self._set(tone, seconds)
         self.tones = [t for t in self.tones if t.silent_sec < DROP_SEC]
         self._since_look += seconds
@@ -103,14 +111,19 @@ class AlwaysOn:
         """Carry on after a gap, such as a speaker test: the hums are kept, and fade in anew."""
         self._samples, self._noise, self._since_look = sample, np.zeros(0), 0.0
         for tone in self.tones:
-            tone.share, tone.command = 0.0, 0j
+            tone.share, tone.strength, tone.command, tone.before, tone.frozen = 0.0, 0.0, 0j, (0.0, 0j), False
+            tone.hum.variance = abs(tone.hum.z) ** 2  # its timing may have moved: take the next reading as it is
+            tone.hum.surprised = tone.hum.quiet = 0
+            tone.wait_sec = SETTLE_SEC
 
     def _own(self, times: np.ndarray) -> np.ndarray:
         """What the microphone hears of the Mac's own anti-tones."""
         own = np.zeros(times.size)
         for tone in self.tones:
-            if tone.command:
-                own += np.real(self.path(tone.played_hz) * tone.command * np.exp(2j * np.pi * tone.played_hz * times))
+            for (hz, command), heard in ((tone.before, times < self.switch_sec),
+                                         ((tone.played_hz, tone.command), times >= self.switch_sec)):
+                if command:
+                    own[heard] += np.real(self.path(hz) * command * np.exp(2j * np.pi * hz * times[heard]))
         return own
 
     def _look(self) -> None:
@@ -127,16 +140,20 @@ class AlwaysOn:
     def _set(self, tone: Tone, seconds: float) -> None:
         """Fade the tone towards where it should be and command it as the hum now is."""
         hum = tone.hum
+        tone.before = (tone.played_hz, tone.command)
         knob = predicted_knob(self.model, hum.hz)
         sure = self.path(hum.hz) != 0 and not in_a_dip(self.path, hum.hz)
-        wanted = (not self.silent_because and not hum.lost and knob is not None and sure
+        tone.wait_sec = max(0.0, tone.wait_sec - seconds)
+        wanted = (not self.silent_because and not hum.lost and knob is not None and sure and not tone.wait_sec
                   and all(abs(hum.hz - hz) > SAME_HZ for hz in self.refused))
         tone.share = float(np.clip(tone.share + (RISE_PER_SEC if wanted else -FALL_PER_SEC) * seconds, 0.0, 1.0))
         tone.silent_sec = 0.0 if wanted or self.silent_because else tone.silent_sec + seconds
         tone.played_hz, tone.command = hum.hz, 0j
         if tone.share > 0.0 and knob is not None and self.path(hum.hz) != 0:
             yes = any(abs(hum.hz - hz) <= SAME_HZ for hz in self.confirmed)
-            command = tone.share * (TRUSTED if yes else self.strength) * knob * -hum.z / self.path(hum.hz)
+            aim = TRUSTED if yes else self.strength
+            tone.strength = min(aim, tone.strength + STRONGER_PER_SEC * seconds) if tone.strength else aim
+            command = tone.share * tone.strength * knob * -hum.z / self.path(hum.hz)
             tone.command = complex(command / max(1.0, abs(command) / self.largest))
 
 
