@@ -6,7 +6,7 @@ Both are ceilings: the microphone is taken for the ear, with no speaker or room.
 the first half of a recording and is scored on the second.
 
 - learning: a small neural network against the linear predictor, both seeing the same past. Start at `network`.
-- low part: the linear predictor on the sound from 90 Hz up to 200 and 500 Hz, in plain dB (not weighed as ears weigh it).
+- low part: the linear predictor on the sound from 90 Hz up to 200 and 500 Hz, in plain dB, not weighed as ears do.
 """
 
 from __future__ import annotations
@@ -106,7 +106,8 @@ def main(argv: list[str] | None = None) -> None:
     head = "".join(f"{ms:>8g} ms" for ms in AHEAD_MS)
     for title, pick in (("linear, 64 ms of past", lambda r: [v[0] for v in r[1]]),
                         ("linear plus network", lambda r: [v[1] for v in r[1]]),
-                        *((f"{LOW_HZ:g} to {top:g} Hz, plain dB", lambda r, i=i: r[2][i]) for i, top in enumerate(BANDS_HZ))):
+                        *((f"{LOW_HZ:g} to {top:g} Hz, plain dB", lambda r, i=i: r[2][i])
+                          for i, top in enumerate(BANDS_HZ))):
         print(f"\n{title}\n{'recording':12}{head}")
         table = np.array([pick(row) for row in rows])
         for row, values in zip(rows, table, strict=True):
