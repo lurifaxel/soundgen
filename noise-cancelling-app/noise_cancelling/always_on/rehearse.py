@@ -66,7 +66,7 @@ def rehearse(app: AlwaysOn | None = None, seed: int = 0) -> list[dict]:
             played = sum((np.real(PATH * c * np.exp(2j * np.pi * hz * times)) for hz, c in commands.items()),
                          np.zeros(RATE))
             change = {hz: at_ears_db(commands, hz, number + 0.5) for hz in HUM} if "hum" in heard else {}
-            worse = name == "after worse" and i < len(SETTINGS_DEG)  # "no" to every setting
+            worse = name == "after worse" and i <= 2 * len(SETTINGS_DEG)  # "no" to every setting of both hums
             commands = app.step(second(number, heard, rng) + played, Context(**context, worse=worse))
             rows.append({"part": name, "second": i, "commands": commands, "why": app.silent_because,
                          "change_db": change})

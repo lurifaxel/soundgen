@@ -11,7 +11,7 @@ from noise_cancelling.simulate_always_on import left, recording_changes
 def test_always_on_keeps_a_hum_through_other_sound_and_fades_when_it_should():
     rows = rehearse()
     part = {name: [r for r in rows if r["part"] == name] for name in {r["part"] for r in rows}}
-    assert not any(r["commands"] for r in part["quiet room"] + part["after worse"][4:])
+    assert not any(r["commands"] for r in part["quiet room"] + part["after worse"][9:])
     for name in ("hum", "music", "hum again", "back", "hum back"):
         assert len(part[name][-1]["commands"]) == len(HUM), name
     for row in part["music"] + part["hum again"]:
@@ -51,6 +51,9 @@ def test_a_yes_is_about_the_hum_that_was_playing_and_no_other():
 
 def test_no_moves_on_through_four_settings_and_then_leaves_the_hum():
     app = AlwaysOn(path=lambda hz: 0.5 + 0j, largest=1.0)
+    app.tones = [Tone(Hum(100.0, 0.1 + 0j, 0.0), share=1.0)]
+    app.step(np.zeros(48_000), Context(worse=True))  # the first "no" starts on one hum at a time
+    assert app.trying == 100.0 and app.setting(100.0) == 0
     turned = []
     for answer in range(4):
         app.tones = [Tone(Hum(100.0, 0.1 + 0j, 0.0), share=1.0)]
@@ -59,3 +62,23 @@ def test_no_moves_on_through_four_settings_and_then_leaves_the_hum():
         app.step(np.zeros(48_000), Context(worse=True))
         assert bool(app.refused) == (answer == 3)
     assert turned == pytest.approx([0.0, 90.0, -90.0, 180.0]) or turned == pytest.approx([0.0, 90.0, -90.0, -180.0])
+
+
+def test_hums_are_tried_one_at_a_time_loudest_first_and_each_keeps_its_answer():
+    app = AlwaysOn(path=lambda hz: 0.5 + 0j, largest=1.0, model="MacBookPro18,3")
+    app.tones = [Tone(Hum(hz, level + 0j, 0.0), share=1.0, frozen=True) for hz, level in ((120.0, 0.02), (100.0, 0.1))]
+    quiet = np.zeros(48_000)
+
+    def playing() -> list[float]:
+        return sorted(t.hum.hz for t in app.tones if t.command)
+
+    app.step(quiet, Context(worse=True))
+    assert app.trying == 100.0 and playing() == [100.0]
+    app.step(quiet, Context(worse=True))
+    assert app.setting(100.0) == 1 and app.setting(120.0) == 0
+    app.step(quiet, Context(quieter=True))
+    for _ in range(8):
+        app.step(quiet, Context())
+    assert app.confirmed == [100.0] and app.trying == 120.0 and playing() == [100.0, 120.0]
+    app.step(quiet, Context(quieter=True))
+    assert not app.tuning and app.trying is None and app.setting(100.0) == 1 and app.setting(120.0) == 0

@@ -49,7 +49,9 @@ fade in at half strength. A hum that wavers too much to measure is tried again l
 While nothing plays it says every 5 s what it hears and why it is not cancelling it.
 
 - `y`: it got quieter. The playing anti-tone goes to full strength over about 4 s.
-- `n`: it got worse. `o`: off and on. `q`: stop.
+- `n`: not quieter. The hums are then tried one at a time, loudest as heard first, at full strength, the others
+  silent. `n` moves that hum to its next setting (four, then it is left alone), `y` keeps it and moves on. The screen
+  says which hum and setting. `o`: off and on. `q`: stop.
 - If a hum seems to grow, everything is silenced and listened to. It fades back in; a tone that grows twice is
   left alone, and after four such times the app stops.
 - After a stall or a volume change it is silent for a moment and fades back in; no new test.

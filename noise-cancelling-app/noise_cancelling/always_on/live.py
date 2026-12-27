@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from noise_cancelling.always_on.decide import CAUTIOUS, MOST_TONES, SAME_HZ, AlwaysOn, Context, Tone
+from noise_cancelling.always_on.decide import CAUTIOUS, MOST_TONES, SAME_HZ, SETTINGS_DEG, AlwaysOn, Context, Tone
 from noise_cancelling.always_on.follow import reading
 from noise_cancelling.always_on.growth import TONE_STRIKES, Guard
 from noise_cancelling.always_on.hearing import hearing
@@ -39,7 +39,7 @@ REFINE_SEC = 8.0  # of fading in or up, with the hum held, while the path is cor
 TAIL = int(0.6 * SAMPLE_RATE)  # the end of each second, when the latest command is what is heard
 GLIDE_SEC = 0.1  # from one command to the next
 CLOSEST_DB = -10.0  # the guess is seldom better at the ears than this
-ASK = "Quieter? y plays it at full strength, n tries another setting"
+ASK = "Quieter? y plays it at full strength. If not, n tries one hum at a time"
 KEPT_SEC = 8.0  # of the microphone, the most taken in one step
 
 
@@ -73,6 +73,7 @@ class Live:
     failed: list[tuple[float, int, float]] = field(default_factory=list)  # hums the test was unsure of
     stopped: str = ""
     told: float = 0.0  # when it last said what it hears
+    trial: tuple[int, int] | None = None  # the pitch and setting last announced
     expected: str = ""  # the last predicted drop said
 
     def __post_init__(self) -> None:
@@ -94,10 +95,12 @@ class Live:
         heard, start = self._new_sound()
         self._refine(heard, start)
         shares = [t.share for t in self.app.tones]
+        tuned = self.app.tuning
         self.app.step(self._slowed(heard), context)
         self._begin_refining(shares, heard, start, context.quieter or context.worse)
-        if context.quieter:
+        if context.quieter and not tuned:
             self._say_stronger()
+        self._say_trial(context)
         self._note(context)
         noise = self.app.noise
         if grown := self.guard.grown(self.app.tones, noise, self.app._samples - noise.size, RATE):
@@ -121,6 +124,8 @@ class Live:
     def _why_silent(self, tone: Tone) -> str:
         if tone.command:
             return "cancelling it"
+        if self.app.tuning and tone.hum.hz != self.app.trying:
+            return "waiting its turn"
         tested = self._tested(tone.hum.hz)
         if tone.hum.lost:
             return "taken, but its timing is lost: listening"
@@ -335,13 +340,28 @@ class Live:
         self.say(f"y: {playing} goes to full strength over about 4 seconds. If the guess is right that is up to "
                  f"{more:.0f} dB quieter in all; if it is not quieter, press n for another setting.")
 
+    def _say_trial(self, context: Context) -> None:
+        """Which hum is being tried, and how, each time that changes."""
+        hz = self.app.trying
+        now = None if hz is None else (round(hz), self.app.setting(hz))
+        if now is not None and now != self.trial:
+            turned = SETTINGS_DEG[now[1]]
+            self.say(f"trying {now[0]} Hz alone at full strength, setting {now[1] + 1} of {len(SETTINGS_DEG)} "
+                     f"(timing {turned:+.0f} degrees). Give it 10 s, o compares with off. "
+                     "y: that tone got quieter, keep it. n: next setting.")
+            self._log("trying", hz=hz, setting=now[1], degrees=turned)
+        elif now is None and self.trial is not None and (context.quieter or context.worse):
+            kept = ", ".join(f"{t:.0f} Hz" for t in self.app.confirmed) or "none"
+            self.say(f"every hum has had its turn. Kept: {kept}.")
+        self.trial = now
+
     def _note(self, context: Context) -> None:
         tones = [{"hz": t.hum.hz, "level": abs(t.hum.z), "command": t.command, "lost": t.hum.lost,
                   "strength": t.strength, "expected_db": self.expected_db(t), "held": t.frozen,
                   "mic_hz": abs(reading(self._raw, self._raw_start, SAMPLE_RATE, t.hum.hz)[0]) if self._raw.size
                   else 0.0} for t in self.app.tones]
         self._log("second", tones=tones, silent=self.app.silent_because, confirmed=list(self.app.confirmed),
-                  moved_on=list(self.app.moved_on),
+                  moved_on=list(self.app.moved_on), trying=self.app.trying,
                   worse=context.worse)
         now = ", ".join(f"{t.played_hz:.0f} Hz" for t in self.app.tones if t.command) or "nothing"
         if now == "nothing" and self.app.silent_because:
