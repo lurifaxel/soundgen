@@ -10,11 +10,12 @@ import numpy as np
 import sounddevice as sd
 from scipy import signal
 
+from noise_cancelling.play.mac_audio import open_duplex
 from noise_cancelling.solve import predict
 
 SOUND_RATE = 48_000
 STEP = SOUND_RATE // predict.RATE
-BLOCK = 240  # 5 ms. Smaller blocks have dropped out on the MacBook under Python
+BLOCK = 240  # 5 ms, a multiple of STEP
 KEPT_SEC = 20
 STALL_SEC = 0.01
 START_SEC = 1.0  # a stream may stumble while it starts
@@ -85,5 +86,4 @@ class PredictStream:
             self.canceller.tripped = "the sound stalled, so the measured paths no longer hold"
 
     def open(self, input_device: int, output_device: int) -> sd.Stream:
-        return sd.Stream(device=(input_device, output_device), channels=(1, 2), samplerate=SOUND_RATE,
-                         blocksize=BLOCK, latency=0.0, dtype="float32", callback=self)
+        return open_duplex(input_device, output_device, SOUND_RATE, self, BLOCK)

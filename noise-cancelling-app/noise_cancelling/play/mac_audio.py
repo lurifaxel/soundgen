@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import collections
+import sys
 import threading
 import time
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -20,8 +22,21 @@ KEPT_SEC = 10
 # sound system says it dropped, or as a gap in its timestamps.
 SLIP_SEC = 0.01
 START_SEC = 1.0  # a stream may stumble while it starts, before anything is measured
+SWITCH_SEC = 0.0005  # how long another thread may keep the sound's callback waiting for Python: 5 ms otherwise
 DROPPED = ("input_underflow", "input_overflow", "output_underflow", "output_overflow")
 STAMPS = ("inputBufferAdcTime", "outputBufferDacTime")
+
+
+def open_duplex(input_device: int, output_device: int, sample_rate: int, callback: Callable,
+                blocksize: int = 0) -> sd.Stream:
+    """One stream of microphone and two speakers whose callback is Python, set up not to stall.
+
+    No latency is asked for: with the low ones the sound system keeps too little in hand to wait for Python,
+    and stalls again and again (docs/experiments/lessons.md). Every stall spoils what was measured.
+    """
+    sys.setswitchinterval(SWITCH_SEC)
+    return sd.Stream(device=(input_device, output_device), channels=(1, 2), samplerate=sample_rate,
+                     blocksize=blocksize, dtype="float32", callback=callback)
 
 
 class MacAudio:
@@ -62,8 +77,7 @@ class MacAudio:
         self.hushed = True
 
     def open(self, input_device: int, output_device: int) -> sd.Stream:
-        return sd.Stream(device=(input_device, output_device), channels=(1, 2), samplerate=SAMPLE_RATE,
-                         dtype="float32", callback=self)
+        return open_duplex(input_device, output_device, SAMPLE_RATE, self)
 
     def recent(self, seconds: float) -> tuple[np.ndarray, int]:
         """The latest samples, and the number of the first one on the stream's clock."""
