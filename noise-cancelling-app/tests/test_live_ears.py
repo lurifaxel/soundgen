@@ -26,6 +26,7 @@ from noise_cancelling.phone.server.app import PhoneNoiseLabServer
 from noise_cancelling.phone.server.handler import PhoneNoiseLabHandler
 from noise_cancelling.phone.server.state import PhoneNoiseLabState
 from noise_cancelling.play import devices, mac_audio
+from noise_cancelling.solve.continuous_follow import ContinuousFollower
 from noise_cancelling.solve.ear_aim import EarResponse, Reference, aim
 from noise_cancelling.solve.ear_positions import HeadAim, MeasuredPosition
 from noise_cancelling.solve.steady_follow import LiveFollower, SteadyFollower
@@ -37,14 +38,15 @@ import live_cancel  # noqa: E402
 class Room:
     """Types what a person would, and moves the made-up head and phone when asked."""
 
-    def __init__(self, keys: list[str], positions: int = 1, camera: bool = True) -> None:
+    def __init__(self, keys: list[str], positions: int = 1, camera: bool = True,
+                 follower: type = SteadyFollower) -> None:
         self.rig, self.desk = SimulatedRig(), Desk()
         self.desk.set_balance = lambda *how: None
         self.keys, self.waited, self.asked, self.said = list(keys), 0, [], []
         args = ear_session.parse_args(["--max-anti-amplitude", "0.5"])
         head = self.rig if camera else None
         self.session = LiveEars(self.rig, self.desk, self.desk, args=args, positions=positions, head=head,
-                                max_tones=2, read=self.read, tell=self.tell, clock=self.desk.clock,
+                                max_tones=2, read=self.read, tell=self.tell, clock=self.desk.clock, follower=follower,
                                 sleep=self.desk.sleep)
 
     def tell(self, words: str) -> None:
@@ -68,6 +70,14 @@ class Room:
 
     def checks(self) -> list[tuple[str, str, float]]:
         return [(e["aim"], e["side"], e["reduction_db"]) for e in self.session.history if e["kind"] == "check"]
+
+
+def test_continuous_following_quiets_the_ears_too() -> None:
+    room = Room(["e", "c", "q"], follower=ContinuousFollower)
+
+    room.session.run()
+
+    assert min(db for _, _, db in room.checks()) > 10.0, room.checks()
 
 
 def test_it_goes_from_the_phone_to_the_ears_and_back_and_aims_at_one_ear() -> None:
