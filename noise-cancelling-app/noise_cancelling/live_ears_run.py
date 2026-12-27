@@ -18,8 +18,11 @@ from argparse import Namespace
 from collections.abc import Callable
 from datetime import UTC, datetime
 
+import sounddevice as sd
+
 from noise_cancelling import ear_session
 from noise_cancelling.ear_rig import Rig
+from noise_cancelling.extra_speaker import ExtraPlayer, ExtraRig
 from noise_cancelling.first_run.recording import RecordingRig
 from noise_cancelling.first_run.session_log import SessionLog
 from noise_cancelling.live_ears import ASKED, NOW, LiveEars
@@ -91,6 +94,7 @@ def run(args: Namespace) -> None:
     mac = MacAudio(ToneSet(SAMPLE_RATE, args.max_tones))
     anti_device = resolve_output_device(args.speakers, role="anti")[0]
     stream = noise = head = session = None
+    more: list = []
     try:
         stream = mac.open(resolve_input_device(args.microphone), anti_device)
         noise = TestNoise(args, anti_device) if args.source_wav else None
@@ -110,21 +114,46 @@ def run(args: Namespace) -> None:
         rig = Rig(mac, phone)
         rig.volume_check_sec = VOLUME_EVERY_SEC
         rig.tone_floor_db = FAINTEST_TONE_DB
+        rig, more = _with_extra(rig, args.extra_speaker)
         with single_keys() as read:
             session = LiveEars(RecordingRig(rig, log), phone, mac.player, args=settings,
                                positions=1 if args.unattended else args.positions, head=head,
-                               max_tones=args.max_tones, sweep=args.sweep, voice=show_large,
-                               take_raw=None if args.holds else recorder(rig, phone, settings, args.pause),
+                               max_tones=args.max_tones, voice=show_large,
                                start="phone" if args.unattended else "ears",
                                **{"read": read, **typing},
-                               store=None if args.unattended else APP_ROOT / "runs" / "ears_saved.json",
+                               **_how_to_measure(args, bool(more), rig, phone, settings),
                                **({"follower": LiveFollower} if args.adaptive else {}))
             session.takes = log.folder
+            session.extra = rig if more else None
             session.run()
     except KeyboardInterrupt:
         pass
     finally:
-        _finish(args, log, session, [stream, noise and noise.stream], [head])
+        _finish(args, log, session, [stream, noise and noise.stream, *more], [head])
+
+
+def _with_extra(rig, name: str) -> tuple:
+    """With a third speaker named, the rig that plays it too, and its started stream.
+
+    Only long holds measure it: the quick ways and the saved ears are for the Mac's two.
+    """
+    if not name:
+        return rig, []
+    from noise_cancelling.play.devices import resolve_output_device
+
+    player = ExtraPlayer()
+    stream = sd.OutputStream(device=resolve_output_device(name, role="extra")[0], channels=2,
+                             samplerate=SAMPLE_RATE, dtype="float32", callback=player)
+    stream.start()
+    return ExtraRig(rig, player), [stream]
+
+
+def _how_to_measure(args: Namespace, extra: bool, rig, phone, settings: Namespace) -> dict:
+    """Which of the ways of measuring the ears `LiveEars` gets, and where it keeps them."""
+    quick = not (args.holds or extra)
+    return {"sweep": args.sweep and not extra,
+            "take_raw": recorder(rig, phone, settings, args.pause) if quick else None,
+            "store": None if args.unattended or extra else APP_ROOT / "runs" / "ears_saved.json"}
 
 
 def _finish(args: Namespace, log: SessionLog, session: LiveEars | None, streams: list, others: list) -> None:

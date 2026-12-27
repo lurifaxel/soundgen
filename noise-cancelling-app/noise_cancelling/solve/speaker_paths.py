@@ -29,7 +29,7 @@ class SpeakerPaths:
         self.now = self.calibrated.copy()
         self.size = np.abs(self.calibrated) ** 2
         self.spread = np.diag(CALIBRATED_ERROR**2 * self.size).astype(complex)  # what is not known about `now`
-        self.trend, self.trend_size = np.zeros(2, dtype=complex), 0.0  # of recent surprises, and of the ripples then
+        self.trend, self.trend_size = np.zeros_like(self.calibrated), 0.0  # recent surprises, and ripples then
         self.reading_error = 0.0  # of one reading, squared, in the microphone's units
 
     def noise(self, heard: complex, played: np.ndarray) -> complex:
@@ -84,4 +84,4 @@ class SpeakerPaths:
     def forget(self, share: float) -> None:
         """Something changed: each path may now be off by this share of its size."""
         self.spread = np.diag(share**2 * self.size).astype(complex)
-        self.trend, self.trend_size = np.zeros(2, dtype=complex), 0.0
+        self.trend, self.trend_size = np.zeros_like(self.calibrated), 0.0

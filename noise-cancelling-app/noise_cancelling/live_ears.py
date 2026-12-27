@@ -41,6 +41,7 @@ from noise_cancelling.ear_session import (
     follow,
     hush,
     learn_speakers,
+    speaker_count,
     start_following,
     tune_in,
 )
@@ -51,7 +52,8 @@ from noise_cancelling.first_run.recover import _common_factor, _turned
 from noise_cancelling.first_run.session_log import encode
 from noise_cancelling.live import Live, live
 from noise_cancelling.live_ears_aim import Pointer
-from noise_cancelling.live_ears_hands import AWAY_SEC, put_down, wait_for
+from noise_cancelling.live_ears_extra import extra_watch, lock, without_extra
+from noise_cancelling.live_ears_hands import AWAY_SEC, put_down, say_where, wait_for
 from noise_cancelling.live_ears_holds import Remeasure, hold_ears
 from noise_cancelling.live_ears_measure import check, keep_noise_level, realign
 from noise_cancelling.live_ears_raw import leave_out, quick_ears
@@ -67,7 +69,6 @@ GO_TO = {"q": "q", "p": "phone", "e": "ears"}
 HELP = "e ears, p phone, b both, l left, r right, c check, a aim again, m again, w wider area, space off and on, q stop"
 FOREVER_SEC = 8 * 3600.0
 MOST_STALLS, STALLS_WITHIN_SEC = 4, 120.0  # more than this, and the Mac is too busy to go on
-FAR_M = 0.08  # the phone's microphone this far from the ear is not at it; the camera is off by a few cm itself
 FIND_TRIES = 3
 SIT_SEC = 2.0
 AT_LIMIT, LIMIT_READINGS = 0.9, 15  # of a speaker's ceiling, for so many readings in a row
@@ -118,6 +119,7 @@ class LiveEars:
             tell("--sweep needs the camera, so the ears are measured without it")
         self.sweep_asked = self.sweep  # what m goes back to after w
         self.left_out, self.takes = set(), None  # tones not played, and where the phone's sound is kept
+        self.extra = None  # an `extra_speaker.ExtraRig`, if a third speaker was asked for
 
     def run(self) -> None:
         mode = self.start
@@ -136,6 +138,8 @@ class LiveEars:
         for i in range(self.max_tones):
             self.player.set_balance(i, 1, 1)
             self.player.set(i, 100.0, 0.0)
+        if self.extra:
+            self.extra.silence_extra()
 
     def command(self, line: str, at: str) -> str:
         """What a typed line asks for: where to go next, or "" to carry on."""
@@ -154,8 +158,8 @@ class LiveEars:
         return ""
 
     def _measure_again(self, wider: bool, at: str) -> str:
-        if wider and self.head is None:
-            self.say("sweeping for a wider area needs the camera")
+        if wider and (self.head is None or self.extra):
+            self.say("sweeping for a wider area needs the camera, and works with the Mac's two speakers only")
             return ""
         self.positions, self.use_saved, self.sweep = [], False, wider or self.sweep_asked
         return "remeasure" if at == "ears" else "ears"
@@ -226,7 +230,7 @@ class LiveEars:
         self.leave_if_asked(line)
         for side, name in enumerate(SIDES):
             if f"at your {name} ear" in prompt:
-                self._say_where(side, name.lower())
+                say_where(self, side, name.lower())
         return line
 
     def toggle_mute(self) -> None:
@@ -237,18 +241,6 @@ class LiveEars:
     def leave_if_asked(self, line: str) -> None:
         if line in ("q", "p"):
             raise _Leave("q" if line == "q" else "phone")
-
-    def _say_where(self, side: int, name: str) -> None:
-        """Whether the phone really is at the ear, if the camera knows it by the marker on its page."""
-        if not getattr(self.head, "phone_ever_seen", False):
-            return
-        away = self.head.phone_to_ear(side)
-        self.note("phone_at_ear", side=name, away_m=away)
-        if away is None:
-            self.say(f"the camera cannot tell how near the phone is to your {name} ear")
-        else:
-            doubt = ". That is far: hold it at the ear" if away > FAR_M else ""
-            self.say(f"the camera sees the phone's microphone {away * 100:.0f} cm from your {name} ear{doubt}")
 
     def at_ears(self) -> str:
         self.last = "ears"
@@ -298,7 +290,7 @@ class LiveEars:
         while True:
             try:
                 getattr(self.rig, "watch", lambda: None)()
-                self.rig.play(np.zeros((len(self.rig.frequencies), 2), dtype=complex))
+                self.rig.play(np.zeros((len(self.rig.frequencies), speaker_count(self.rig)), dtype=complex))
                 fresh = learn_speakers(self.args, self.rig, len(self.rig.frequencies))
                 break
             except Spoiled as again:
@@ -356,6 +348,8 @@ class LiveEars:
         getattr(self.rig, "watch", lambda: None)()
         frequencies = self._find_tones()
         self.say("the MacBook hears " + ", ".join(f"{f:.1f} Hz" for f in frequencies))
+        if self.extra:
+            lock(self)
         if (saved := speakers_then_saved(self)) is not None:
             self.positions = saved
             return
@@ -391,7 +385,8 @@ class LiveEars:
 
     def chosen(self, tones: list) -> list:
         """Of each tone's two ears, those aimed at."""
-        return [[pair[side] for side in AIMS[self.aimed][1]] for pair in tones]
+        chosen = [[pair[side] for side in AIMS[self.aimed][1]] for pair in tones]
+        return without_extra(chosen) if self.extra and self.extra.dropped else chosen
 
     def _steer(self) -> Callable[[list], None]:
         """What `follow` calls after each correction: take keys, and point the aim."""
@@ -400,7 +395,10 @@ class LiveEars:
         gone = [False]
         at_limit = [0]
 
+        watch = extra_watch(self, lambda: _Leave("ears"))  # to aim again without it
+
         def steer(followers: list) -> None:
+            watch(followers)
             if self.check_due:
                 self.check_due = False
                 raise _Leave("check")

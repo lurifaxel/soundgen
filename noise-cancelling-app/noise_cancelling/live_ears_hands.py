@@ -15,6 +15,7 @@ NEAR_EAR_M = 0.1  # the camera is off by a few cm, so this is at the ear
 AT_EAR_SEC = 1.5  # there for this long
 AWAY_M, AWAY_SEC = 0.25, 2.0  # further than this from both ears, for this long: the phone has been put down
 REMIND_SEC = 20.0
+FAR_M = 0.08  # the phone's microphone this far from the ear is not at it; the camera is off by a few cm itself
 
 
 def show_large(words: str) -> None:
@@ -60,3 +61,16 @@ def wait_for(session, prompt: str, spoken: str, ready: Callable[[], bool] | None
             session.say("still waiting: the camera has to see the phone's screen and your face. Enter goes on anyway.")
             session.voice(spoken)
         session.sleep(0.1)
+
+
+def say_where(session, side: int, name: str) -> None:
+    """Whether the phone really is at the ear, if the camera knows it by the marker on its page."""
+    if not getattr(session.head, "phone_ever_seen", False):
+        return
+    away = session.head.phone_to_ear(side)
+    session.note("phone_at_ear", side=name, away_m=away)
+    if away is None:
+        session.say(f"the camera cannot tell how near the phone is to your {name} ear")
+    else:
+        doubt = ". That is far: hold it at the ear" if away > FAR_M else ""
+        session.say(f"the camera sees the phone's microphone {away * 100:.0f} cm from your {name} ear{doubt}")
