@@ -211,7 +211,8 @@ def test_the_timing_goes_all_round_and_the_strength_from_nothing_to_the_limit() 
     assert len(slides.slides) == 4  # but so far off that both come once more
 
 
-def test_in_a_dip_the_hum_is_found_by_level_first_and_quietens() -> None:
+@pytest.mark.parametrize("off_pitch_hz", [0.0, 0.05])  # how wrong the speaker test left the pitch
+def test_in_a_dip_the_hum_is_found_by_level_first_and_quietens(off_pitch_hz: float) -> None:
     """The MacBook hears the hum 30 dB weaker than the ears do, so what cancels there is next to nothing."""
     rig = SimulatedRig()
     hear = rig._hear
@@ -224,6 +225,14 @@ def test_in_a_dip_the_hum_is_found_by_level_first_and_quietens() -> None:
     rig._hear = in_a_dip
     ears = Listener(rig, 0)
     screens, tried, seen = [], [], []
+    session_class = QuietByEar
+
+    test_speakers = session_class._test_speakers
+
+    def mistuned(self) -> tuple[list, list]:
+        found = test_speakers(self)
+        rig.drift += 2.0 * np.pi * off_pitch_hz
+        return found
 
     def read() -> str | None:
         reads.append(None)
@@ -250,10 +259,15 @@ def test_in_a_dip_the_hum_is_found_by_level_first_and_quietens() -> None:
         return f"v {best}"
 
     lines, loud, reads = [], [], []
+    session_class._test_speakers = mistuned
     session = QuietByEar(rig, ear_session.parse_args([]), read=read, say=lambda words: None, show=screens.append,
                          clock=lambda: rig.now)
-    session.run()
+    try:
+        session.run()
+    finally:
+        session_class._test_speakers = test_speakers
     assert session.faint and not session.why, session.history
-    assert screens[1]["title"] == "Slide right until the hum changes" and "move it about" in screens[1]["text"]
-    assert [label for label, _ in screens[1]["buttons"]] == ["I hear a change"]
+    first = next(one for one in screens if one["screen"] == "slide")
+    assert first["title"] == "Slide right until the hum changes" and "move it about" in first["text"]
+    assert [label for label, _ in first["buttons"]] == ["I hear a change"]
     assert np.mean(-20.0 * np.log10(seen[-1])) > 6.0, -20.0 * np.log10(seen[-1])
