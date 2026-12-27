@@ -268,6 +268,20 @@ def test_said_to_be_quieter_it_stays_without_a_slider(desk, monkeypatch) -> None
     assert hz == pytest.approx(150.0, abs=2.0)
 
 
+def test_by_ear_waits_for_the_hum_even_with_ears_saved(desk, monkeypatch) -> None:
+    listened = iter([None, None, 150.0])
+    monkeypatch.setattr(user_run, "steady_hum", lambda mac: next(listened))
+    user_run.saved_ears("").parent.mkdir(parents=True, exist_ok=True)
+    user_run.saved_ears("").write_text("{}", encoding="utf-8")
+    person = NoPhone(desk)
+    person.answer = "y"
+    monkeypatch.setattr(user_run, "show", person.see)
+    user_run.run(user_run.parse(["--by-ear", "--server-url", desk.url, "--server-root", str(desk.root)]), person.read)
+
+    names = person.names()
+    assert names[:4] == ["listening", "waiting", "found", "testing"] and names[-1] == "quiet", person.screens
+
+
 def test_with_no_hum_it_waits_and_starts_by_itself(desk, monkeypatch) -> None:
     listened = iter([None, None, 150.0])
     monkeypatch.setattr(user_run, "steady_hum", lambda mac: next(listened))
