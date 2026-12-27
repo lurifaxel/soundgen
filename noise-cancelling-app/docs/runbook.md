@@ -33,7 +33,7 @@ stays upright on the phone: Android Chrome locks it (full screen), elsewhere the
 phone while nothing has moved and the hum is one it has measured (ear mode keeps one for each pitch for a
 month). It sets the Mac to volume 55. `--first-time` forgets what was
 measured, `--no-camera` replaces the camera with a button.
-Where it asks for the phone, "No phone? Do it by ear" does without: you slide until it is quietest, twice.
+Where it asks for the phone, "No phone? Do it by ear" (or `--by-ear` when testing) does without: you slide until it is quietest, twice.
 In simulation that works at 100 and 150 Hz, not from 200 Hz up. What each start asked of you is in
 `runs/user/<time>/report.json`. On saved ears and a hum of one tone, "Still hear it? Fine-tune" offers two slides first. Press D to see what the camera sees. Read the [notice](first-test.md) before playing it through real speakers.
 

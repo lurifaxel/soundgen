@@ -25,6 +25,8 @@ WAIT_SEC = 120.0  # silent before the first new try, and twice as long before ea
 
 
 class BedSession(QuietSession):
+    offers_by_ear = False
+
     def __init__(self, *args, side: str, try_again: bool = False, **how) -> None:
         how.setdefault("follower", NightFollower)
         super().__init__(*args, **how)
@@ -38,7 +40,7 @@ class BedSession(QuietSession):
             changed.setdefault("title", "Phone to your right ear")
             changed.setdefault("text", EAR_TEXT)
         elif screen == "phone":
-            changed["buttons"] = []  # by ear there are none of the night's limits
+            changed["buttons"] = []
         elif screen == "testing":
             changed.setdefault("text", "Lie as you will sleep.")
         elif screen == "quiet":
