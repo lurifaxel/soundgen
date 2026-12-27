@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from noise_cancelling.listen.hum_check import SILENT, Result, a_weight, check
+from noise_cancelling.listen.hum_check import SILENT, Result, a_weight, check, stands_out_db
 from noise_cancelling.listen.tones import find_tones
 
 PITCH_LOW_HZ, PITCH_HIGH_HZ = 88.0, 455.0  # 90 to 450 Hz, with room for what a measurement is off by
@@ -15,6 +15,7 @@ TAKEN_DOWN_DB = 10.0  # what a cancelled tone loses (2026-12-25_15-10_which_home
 CLEARLY_DB, PARTLY_DB = 3.0, 1.0  # dB(A) off the whole sound; 3 needs the tones to be 55% of it
 MOST_TONES = 5  # as many as a live run takes
 NOW_SEC, VERDICT_SEC = 2.0, 8.0
+DRONE_DB = 6.0  # a tone this far above the noise around it is heard by itself
 WAITING = {"level": "waiting", "words": "Listening… hold still for a few seconds."}
 
 
@@ -44,7 +45,10 @@ def judge(samples: np.ndarray, sample_rate: int) -> dict:
     share = reachable_share(result)
     quieter = float(-10.0 * np.log10(1.0 - share * (1.0 - 10.0 ** (-TAKEN_DOWN_DB / 10.0))))
     level, words = _words(result, share, quieter)
-    return {"level": level, "words": words, "share": round(share, 2), "quieter_db": round(quieter, 1),
+    drone = _drone(samples, sample_rate, result) if level == "no" else ""
+    if drone:  # "you would hardly notice" is then not true
+        words = words.replace(", so you would hardly notice", "")
+    return {"level": level, "words": words, "drone": drone, "share": round(share, 2), "quieter_db": round(quieter, 1),
             "steady_hz": [round(t.frequency_hz, 1) for t in result.tones if t.steady]}
 
 
@@ -55,6 +59,13 @@ def reachable_share(result: Result) -> float:
     within = [p for t, p in zip(steady, power, strict=True) if PITCH_LOW_HZ <= t.frequency_hz <= PITCH_HIGH_HZ]
     within = sorted(within, reverse=True)[:MOST_TONES]
     return result.share * sum(within) / sum(power) if power else 0.0
+
+
+def _drone(samples: np.ndarray, sample_rate: int, result: Result) -> str:
+    """The second line: the whole sound stays as loud, but a tone heard by itself can still be taken down."""
+    heard = any(t.steady and PITCH_LOW_HZ <= t.frequency_hz <= PITCH_HIGH_HZ
+                and stands_out_db(samples, t.frequency_hz, sample_rate) >= DRONE_DB for t in result.tones)
+    return "But the drone should get fainter; the rest stays." if heard else ""
 
 
 def _words(result: Result, share: float, quieter: float) -> tuple[str, str]:
