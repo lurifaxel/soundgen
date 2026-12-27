@@ -39,7 +39,7 @@ def test_the_script_runs_keys_and_stops(monkeypatch, tmp_path) -> None:
     live = made_up({100.0: 0.01}, dead_hz=None)
     keys = [None] * 30 + ["y"] + [None] * 8 + ["n"] + [None] * 3 + ["q"]
     script.run(live, lambda: keys.pop(0), 600)
-    assert not keys and live.app.strength == 1.0 and at_ears_db(live, 100.0) == 0.0
+    assert not keys and live.app.confirmed and at_ears_db(live, 100.0) == 0.0
 
 
 def test_other_sound_during_the_speaker_test_and_a_stall() -> None:

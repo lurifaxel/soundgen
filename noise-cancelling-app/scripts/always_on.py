@@ -3,7 +3,7 @@
 
     python scripts/always_on.py
 
-y: it got quieter (play at full strength)   n: worse (leave that hum)   o: off / on   q: stop
+y: it got quieter (that hum at full strength)   n: worse (leave that hum)   o: off / on   q: stop
 Each run leaves `runs/always-on/<time>/report.json`, second by second.
 """
 
@@ -36,7 +36,7 @@ from noise_cancelling.testbed.mac_audio import (  # noqa: E402
     route_macos_output,
 )
 
-HELP = "y: it got quieter   n: worse, leave that hum   o: off / on   q: stop"
+HELP = "y: that got quieter   n: worse, leave that hum   o: off / on   q: stop"
 
 
 def run(live: Live, read, seconds: float) -> None:

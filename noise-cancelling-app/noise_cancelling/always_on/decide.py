@@ -33,7 +33,7 @@ DIP_DB = 12.0  # the speakers this much weaker at the microphone than at the pit
 MOST_TONES = 3
 DROP_SEC = 30  # silent this long, and a tone is forgotten
 AWAY_SEC = 10  # without a face before the chair is empty; the camera often loses it for a few seconds
-CAUTIOUS, TRUSTED = 0.5, 1.0  # strength before and after the listener has said it got quieter here
+CAUTIOUS, TRUSTED = 0.5, 1.0  # strength before and after the listener has said a hum got quieter
 RISE_PER_SEC, FALL_PER_SEC = 0.2, 1.0  # share of full: in over 5 s, out within 1 s
 
 
@@ -64,6 +64,7 @@ class AlwaysOn:
     rate: int = RATE
     tones: list[Tone] = field(default_factory=list)
     refused: list[float] = field(default_factory=list)  # pitches the listener called worse
+    confirmed: list[float] = field(default_factory=list)  # and quieter: a yes says nothing about other hums
     silent_because: str = ""
     noise: np.ndarray = field(default_factory=lambda: np.zeros(0))  # the last step's sound, ours taken off
     _noise: np.ndarray = field(default_factory=lambda: np.zeros(0))
@@ -85,7 +86,7 @@ class AlwaysOn:
         if context.worse:
             self.refused += [t.hum.hz for t in self.tones if t.share > 0]
         if context.quieter:
-            self.strength = TRUSTED
+            self.confirmed += [t.hum.hz for t in self.tones if t.share > 0]
         away = "nobody at the desk" if self._away_sec >= AWAY_SEC else ""
         self.silent_because = "switched off" if context.off else away
         for tone in self.tones:
@@ -134,7 +135,8 @@ class AlwaysOn:
         tone.silent_sec = 0.0 if wanted or self.silent_because else tone.silent_sec + seconds
         tone.played_hz, tone.command = hum.hz, 0j
         if tone.share > 0.0 and knob is not None and self.path(hum.hz) != 0:
-            command = tone.share * self.strength * knob * -hum.z / self.path(hum.hz)
+            yes = any(abs(hum.hz - hz) <= SAME_HZ for hz in self.confirmed)
+            command = tone.share * (TRUSTED if yes else self.strength) * knob * -hum.z / self.path(hum.hz)
             tone.command = complex(command / max(1.0, abs(command) / self.largest))
 
 
