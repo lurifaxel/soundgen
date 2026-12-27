@@ -150,7 +150,7 @@ def forget(side: str) -> None:
 
 def by_ear_store() -> Path:
     """Where what was found with no phone is kept."""
-    return APP_ROOT / "runs" / "user" / "by_ear.json"
+    return APP_ROOT / "runs" / "user" / "by_ear_2.json"  # 2: earlier ones hold settings cut off at the limit
 
 
 def _without_phone(session: QuietSession, read) -> None:

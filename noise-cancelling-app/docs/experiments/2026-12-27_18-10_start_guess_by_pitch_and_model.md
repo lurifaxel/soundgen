@@ -31,7 +31,7 @@ and after the Mac was moved at +3.1 dB, 39 degrees.
 ## How sure
 - The table was fitted to the same measurements it is scored on, so its column is hopeful. At 100 and 150 Hz a
   guess fixed before these readings' pitch was looked at (+5, 40) does about as well, which is the firmer part.
-- 200 to 250 Hz rests on 5 readings from two sittings; 120 Hz on one sitting.
+- 200 to 250 Hz rests on 5 readings from two sittings that disagree (see the 18:40 note); 120 Hz on one sitting.
 - Above 250 Hz the best timing differs from place to place by half a turn: a guess is no good there.
 - Each tone of a hum gets its own guess. The by-ear way still plays one tone only, the loudest.
 - Head position is not part of the profile: no measurement says where the head was against the camera well enough.

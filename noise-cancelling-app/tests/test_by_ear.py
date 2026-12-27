@@ -178,6 +178,18 @@ def test_the_start_can_be_heard_off_and_on_and_then_kept() -> None:
     assert session.searches[0].worth_keeping and screens[-1]["screen"] == "quiet"
 
 
+def test_the_strength_slider_ends_at_the_speakers_limit() -> None:
+    slides = Slides(1 + 0j, 1.5)  # the likely strength, 1.8, is past the limit
+    assert slides.too_loud and slides.at_limit
+    slides.confirm()  # the timing
+    assert slides.position == 1.0  # at the right end, and every place left of it is weaker
+    slides.position = 0.5
+    assert abs(slides.candidate()[0]) == pytest.approx(0.75)
+    slides.position = 1.0
+    slides.confirm()
+    assert slides.over and abs(slides.best[0]) == pytest.approx(1.5)  # not put up again: there is no further
+
+
 def test_the_start_guess_goes_by_pitch_and_model(monkeypatch) -> None:
     monkeypatch.setattr(start_guess, "_profiles", lambda: {"general": [[100, 0, 0], [200, 20, 90]],
                                                            "Mac9,9": [[100, 6, 10]]})
