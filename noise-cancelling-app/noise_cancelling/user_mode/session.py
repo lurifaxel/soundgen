@@ -36,6 +36,7 @@ SCREENS = {
     "right": ("Now your right ear", EAR_TEXT, []),
     "quiet": ("It's quiet now", "Nothing else to do.", [OFF_BUTTON, MEASURE_AGAIN]),
     "off": ("Quiet is off", "Turn it back on whenever you like.", [ON_BUTTON]),
+    "paused": ("Paused", "Something got louder, so I stopped. I'll try again in a few minutes.", [OFF_BUTTON]),
     "hum_gone": ("The hum stopped", "I'll carry on when it comes back.", [OFF_BUTTON]),
 }
 NO_HUM = "I can't hear a steady hum any more."
