@@ -1,11 +1,11 @@
-# Experiment: the first real try of the phone by the noise, and the fixes
+# Experiment: the phone by the noise, fixed after the first real try (replayed logs and simulated)
 
 ## Status
-- `done`: axel's run on the Mac, 2026-12-27 about 15:58 UTC; fixes tried in simulation only. Written afterwards.
+- `done`. Cloud container, nothing played. 2026-12-27, about 16:05 to 16:20 UTC.
 
-## Result on the Mac
-`python scripts/phone_by_noise.py`, hum on the other Mac, run `20261227-155810-446258`. axel: "It did not work at all,
-couldn't tell the difference of on or off at all. Some slight crackling on the main mac as well."
+## Purpose
+[The first real try](2026-12-27_18-05_first_real_phone_by_the_noise.md) could not tell whether following from the
+phone works: find the phase jumps, keep following while muted, and allow for what the phone really heard.
 
 ## What the logs show
 - Every space "on" set the phone follower up again (about 10 s), so it followed for only about 3, 4 and 6 s.
