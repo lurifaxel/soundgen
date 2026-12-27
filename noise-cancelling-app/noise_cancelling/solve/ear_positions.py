@@ -78,6 +78,29 @@ def _blend(responses: list[EarResponse], weights: np.ndarray) -> EarResponse:
     return EarResponse(noise, weights @ (turns[:, None] * np.array([r.paths for r in responses])))
 
 
+@dataclass
+class Spots:
+    """Many measured places of one ear."""
+
+    places: np.ndarray  # a row each: where the camera saw the ear
+    heard: np.ndarray  # places by tones by (noise, left speaker, right speaker)
+
+    def first(self, count: int) -> Spots:
+        return Spots(self.places[:count], self.heard[:count])
+
+
+def ears_at_spots(spots: Spots, seen: np.ndarray, near: int = 1) -> list[EarResponse]:
+    """What that ear would hear, tone by tone: the spot nearest to `seen`, or a blend of the `near` nearest, the
+    closer the more. A straight line through all of them, as `ears_at` draws, cannot follow a short wave.
+    """
+    away = np.linalg.norm(spots.places - seen, axis=1)
+    picked = np.argsort(away)[:near]
+    weights = 1.0 / (away[picked] ** 2 + 1e-4)
+    weights /= weights.sum()
+    return [_blend([EarResponse(row[0], row[1:]) for row in spots.heard[picked, tone]], weights)
+            for tone in range(spots.heard.shape[1])]
+
+
 # Above this pitch, a tone is turned down as the head leaves the places where the ears were measured: its anti-tone
 # then soon adds instead of taking away. The two figures are head movement times pitch, in cm x kHz, up to which the
 # tone stays as it is and from which it is off (docs/experiments/2026-12-27_10-00_how_high_can_a_tone_go.md).

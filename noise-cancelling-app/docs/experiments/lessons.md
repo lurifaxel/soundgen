@@ -5,6 +5,7 @@ Some items below are from older LG_H870 phone-tone or phone-reference experiment
 
 ## Current Learnings
 
+- 2026-12-27, simulated: tones to 900 Hz can follow a moving head if about 25 spots per ear are measured with the head moved there (not the phone swept about a still head): 7 to 10 dB within 7 cm at 900 Hz, four nearest blended. Camera error past 2 cm and lag cost most (`live_cancel.py --ears --spots`).
 - 2026-12-27, simulated: a microphone by the noise into the Mac itself helps 6 to 13 of 48 at the delays measured (114 to 192 ms), 25 to 34 at 10 ms, which no one has measured on the Mac (`scripts/delay_probe.py`). The airy ten need about 3 ms.
 - 2026-12-27, simulated, 187 recordings: fridges and freezers most often have a drone to remove (26 of 34), transformers already work, fans, vents and small pumps are mostly airy. Close-up recordings understate what cancelling does: behind a made-up wall the share that can lose 1 dB(A) goes from about a third to two thirds. The dB(A) verdict says no to many sounds whose drone would still get clearly fainter.
 - 2026-12-27, simulated: tones up to 900 Hz lose about 10 dB with the head where it was measured, 4 to 6 dB at 4 cm, and past 8 to 13 cm (600 to 900 Hz) get louder. No aiming trick widens that; turning them down by what the camera sees does no harm (`solve/ear_positions.turn_down_high_tones`).

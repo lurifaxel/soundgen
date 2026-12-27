@@ -28,6 +28,7 @@ from noise_cancelling.first_run.session_log import SessionLog
 from noise_cancelling.live_ears import ASKED, NOW, LiveEars
 from noise_cancelling.live_ears_hands import show_large
 from noise_cancelling.live_ears_raw import recorder
+from noise_cancelling.live_ears_spots import SpotEars
 from noise_cancelling.paths import APP_ROOT
 from noise_cancelling.play.closing import close_or_exit
 from noise_cancelling.play.devices import resolve_input_device
@@ -119,13 +120,14 @@ def run(args: Namespace) -> None:
         rig.tone_floor_db = FAINTEST_TONE_DB
         rig, more = _with_extra(rig, args.extra_speaker)
         with single_keys() as read:
-            session = LiveEars(RecordingRig(rig, log), phone, mac.player, args=settings,
-                               positions=1 if args.unattended else args.positions, head=head,
-                               max_tones=args.max_tones, voice=show_large,
-                               start="phone" if args.unattended else "ears",
-                               **{"read": read, **typing},
-                               **_how_to_measure(args, bool(more), rig, phone, settings),
-                               **_follower(args))
+            kind = SpotEars if args.spots else LiveEars
+            session = kind(RecordingRig(rig, log), phone, mac.player, args=settings,
+                           positions=1 if args.unattended else args.positions, head=head,
+                           max_tones=args.max_tones, voice=show_large,
+                           start="phone" if args.unattended else "ears",
+                           **{"read": read, **typing},
+                           **_how_to_measure(args, bool(more), rig, phone, settings),
+                           **_follower(args))
             session.takes = log.folder
             session.extra = rig if more else None
             session.run()
@@ -156,7 +158,7 @@ def _how_to_measure(args: Namespace, extra: bool, rig, phone, settings: Namespac
     quick = not (args.holds or extra)
     return {"sweep": args.sweep and not extra,
             "take_raw": recorder(rig, phone, settings, args.pause) if quick else None,
-            "store": None if args.unattended or extra else APP_ROOT / "runs" / "ears_saved.json"}
+            "store": None if args.unattended or extra or args.spots else APP_ROOT / "runs" / "ears_saved.json"}
 
 
 def _finish(args: Namespace, log: SessionLog, session: LiveEars | None, streams: list, others: list) -> None:
@@ -164,6 +166,7 @@ def _finish(args: Namespace, log: SessionLog, session: LiveEars | None, streams:
     log.write("report.json", {"started_utc": datetime.now(UTC).isoformat(), "volume": args.volume,
                               "positions": args.positions, "source_wav": str(args.source_wav or ""),
                               "adaptive": args.adaptive, "continuous": args.continuous, "sweep": args.sweep,
+                              "spots": args.spots,
                               "history": session.history if session else []})
     print("saved", log.folder / "report.json", flush=True)
     closers = [close for stream in streams if stream for close in (stream.stop, stream.close)]
