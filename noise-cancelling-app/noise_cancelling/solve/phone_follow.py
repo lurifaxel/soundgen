@@ -11,7 +11,7 @@ then the phone is put by the noise, and behind `live_cancel.py --ears --phone-by
 The phone counts samples on its own clock, which drifts against the Mac's and would turn every anti-tone away
 within a minute. The one tone the Mac hears best is read on both, and how it turns is taken out of all of them.
 
-Simulated in `2026-12-27_16-00` in the experiments. If the phone stops reporting, nothing plays.
+Simulated in `2026-12-27_15-35` in the experiments. If the phone stops reporting, nothing plays.
 """
 
 from __future__ import annotations
