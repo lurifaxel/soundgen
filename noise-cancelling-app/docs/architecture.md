@@ -56,6 +56,7 @@ Start at [`session.py`](../noise_cancelling/session.py): `cancel_noise` is the w
 | `simulate_bands.py` | How much of a band of noise can be cancelled, by delay. |
 | `simulate_reference.py` | A fan's rush with a microphone next to the fan, by lead, delay and speakers. |
 | `simulate_setups.py` | Steady tones with more speakers, or microphones by the ears. |
+| `simulate_night.py` | Bed mode through a made-up night: rustling, turning over, a fridge, a voice, a louder hum. |
 | `simulate_bed.py` | A Mac on a bedside table and a head on a pillow: shifting, rolling over, one more speaker, a volume limit. |
 | `simulate_next_try.py` | Which speaker setup to try next, with levels from real runs. |
 | `simulate_drift.py` | Microphones near the ears against speakers beside the head, when the Mac's microphone drifts. |

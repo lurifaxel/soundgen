@@ -20,6 +20,7 @@ import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 
 from noise_cancelling import ear_session, live_ears_run
@@ -39,6 +40,7 @@ from noise_cancelling.testbed.mac_audio import (
     lower_output_volume,
     route_macos_output,
 )
+from noise_cancelling.user_mode.bed import SIDE_NAMES, BedSession
 from noise_cancelling.user_mode.phone_page import address, phone_ready, wait_for_server
 from noise_cancelling.user_mode.session import NO_HUM, SCREENS, QuietSession
 
@@ -67,6 +69,7 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--server-root", type=Path, default=APP_ROOT)
     parser.add_argument("--first-time", action="store_true", help="forget what was measured before")
     parser.add_argument("--no-camera", action="store_true", help="press a button instead of being seen")
+    parser.add_argument("--bed", action="store_true", help="quiet at the upper ear of someone lying down")
     return parser.parse_args(argv)
 
 
@@ -99,6 +102,14 @@ def wait_for_hum(mac: MacAudio, read: Callable[[], str | None]) -> bool:
     return True
 
 
+def which_ear(read: Callable[[], str | None]) -> str:
+    """"l" or "r", as the person in bed says, or "q"."""
+    plain("which_ear")
+    while (line := read()) not in ("l", "r", "q"):
+        time.sleep(0.1)
+    return line
+
+
 class Camera:
     """The camera, opening beside the listening and the speaker test. Calling it waits for it."""
 
@@ -115,24 +126,33 @@ class Camera:
         return self.head
 
 
+def saved_ears(args: argparse.Namespace, side: str) -> Path:
+    """Where the measurement is kept: one ear in bed is kept apart from the day's two. `--first-time` forgets."""
+    store = APP_ROOT / "runs" / "user" / (f"bed-{SIDE_NAMES[side]}.json" if side else "ears.json")
+    if args.first_time:
+        store.unlink(missing_ok=True)
+    return store
+
+
 def run(args: argparse.Namespace, read: Callable[[], str | None]) -> None:
     """The caller has set the volume and the sound output."""
     began = time.monotonic()
     log = SessionLog.new(APP_ROOT / "runs" / "user")
-    store = APP_ROOT / "runs" / "user" / "ears.json"
-    if args.first_time:
-        store.unlink(missing_ok=True)
     sys.setswitchinterval(live_ears_run.SWITCH_SEC)
     mac = MacAudio(ToneSet(SAMPLE_RATE, MAX_TONES))
     stream = camera = session = None
     try:
+        side = which_ear(read) if args.bed else ""
+        if side == "q":
+            return
+        store = saved_ears(args, side)
         stream = mac.open(resolve_input_device(args.microphone),
                           resolve_output_device(args.speakers, role="anti")[0])
         stream.start()
         camera = None if args.no_camera else Camera(log)
         listen = not store.is_file()  # with ears saved, ear mode finds the tone itself
         while not listen or wait_for_hum(mac, read):
-            session = _session(args, mac, camera, store, read, began)
+            session = _session(args, mac, camera, store, read, began, side)
             session.takes = log.folder
             session.run()
             if session.why != NO_HUM:
@@ -149,7 +169,8 @@ def run(args: argparse.Namespace, read: Callable[[], str | None]) -> None:
         _finish(args, log, session, stream, camera and camera())
 
 
-def _session(args, mac: MacAudio, camera: Camera | None, store: Path, read, began: float) -> QuietSession:
+def _session(args, mac: MacAudio, camera: Camera | None, store: Path, read, began: float,
+             side: str) -> QuietSession:
     settings = ear_session.parse_args([])
     settings.speakers, settings.microphone = args.speakers, args.microphone
     phone = Phone(args.server_url, args.server_root, STEADY_MIC)
@@ -159,7 +180,8 @@ def _session(args, mac: MacAudio, camera: Camera | None, store: Path, read, bega
     rig.volume_check_sec = live_ears_run.VOLUME_EVERY_SEC
     rig.tone_floor_db = live_ears_run.FAINTEST_TONE_DB
     rig.listen_ahead = True  # the sound has been on since before the camera started
-    return QuietSession(rig, phone, mac.player, args=settings, positions=1, camera=camera, max_tones=MAX_TONES,
+    kind = partial(BedSession, side=side) if side else QuietSession
+    return kind(rig, phone, mac.player, args=settings, positions=1, camera=camera, max_tones=MAX_TONES,
                         take_raw=recorder(rig, phone, settings), store=store, read=read, began=began, show=show,
                         phone_ready=lambda: phone_ready(args.server_url), address=address)
 
