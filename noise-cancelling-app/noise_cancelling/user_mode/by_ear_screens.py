@@ -4,6 +4,10 @@ It is `by_ear.py` with its many yes/no questions turned into one and a slider (`
 setting plays at once. "y" keeps it, "n" puts up the sliders, the space bar ("t") plays it off and on. What a slider
 says arrives as lines "v 0.42", and "y" confirms where it stands. After the slides it stays there, and offers two
 more.
+
+Both speakers get one setting, which serves both ears at low pitches. From about 200 Hz the two ears can need
+opposite ones, so there it offers, in place of two more sliders, the sliders for one speaker at a time ("1"):
+left, right, and both again.
 """
 
 from __future__ import annotations
@@ -21,6 +25,9 @@ from noise_cancelling.user_mode.session import CONFIRM, MEASURE_AGAIN, OFF_BUTTO
 
 ASK_MORE = ("Still hear it? Fine-tune", MEASURE_AGAIN[1])
 WIDER = ("Not in here? Search wider", "w")
+EACH = ("One speaker at a time", "1")
+EARS_DIFFER_HZ = 175.0  # from here one setting often cannot serve both ears
+EACH_TURNS = (0, 1, 0, 1)  # the speakers in the order their sliders come up: each changes what the other should be
 NOTHING = ("Hardly any difference?", "w")  # on a timing slide that already goes all round
 CHANGED = ("I hear a change", CONFIRM[1])  # on the level slide, where nothing is the quietest yet
 # The MacBook is a poor guide where it hears the hum this faintly, or one speaker this much weaker than the other:
@@ -64,6 +71,9 @@ class QuietByEar(ByEar):
         self.moved_at = -HOLD_SEC
         self.asking = False  # "Is it quieter?" is up
         self.logged_at = -math.inf  # when the followed phase was last logged
+        self.sides = None  # a setting for each speaker, once they are set apart
+        self.side = 0  # whose sliders are up,
+        self.turns: list[int] = []  # and whose come after
         self.faint = False  # the MacBook is a poor guide here, to the start and to following the noise
         self.opened = self.clock()  # when the app was opened, for the log
 
@@ -104,7 +114,10 @@ class QuietByEar(ByEar):
             buttons.append(WIDER)
         elif what == "timing" and not slides.blind:
             buttons.append(NOTHING)
-        self._screen("slide", title, self._warned(f"Step {slides.done + 1} of {len(slides.slides)}. {hint}"),
+        step = f"Step {slides.done + 1} of {len(slides.slides)}."
+        if self.sides is not None:
+            step = f"{('Left', 'Right')[self.side]} speaker, {len(EACH_TURNS) - len(self.turns)} of {len(EACH_TURNS)}."
+        self._screen("slide", title, self._warned(f"{step} {hint}"),
                      buttons, slider=slides.shown, at=slides.position, mark=what != "level" and not self.faint)
 
     def _put_rest(self) -> None:
@@ -112,8 +125,9 @@ class QuietByEar(ByEar):
             self._screen("off", *SCREENS["off"])
         else:
             title = "It's quiet now" if self.searches[0].accepted else "That's the quietest you found"
-            self._screen("quiet", title, self._warned("Still hear it? You can fine-tune it."),
-                         [OFF_BUTTON, ASK_MORE])
+            each = self.rig.frequencies[0] >= EARS_DIFFER_HZ
+            text = "Still hear it? " + ("Try the speakers one at a time." if each else "You can fine-tune it.")
+            self._screen("quiet", title, self._warned(text), [OFF_BUTTON, EACH if each else ASK_MORE])
 
     def _begin(self, tone: int) -> Slides | None:
         """The sliders, once the MacBook has heard how loud the tone is."""
@@ -168,6 +182,46 @@ class QuietByEar(ByEar):
             return
         self._look()
 
+    def _go_on(self, key: str, slides: Slides) -> None:
+        """More sliders, after the first ones: two more for both speakers, or each speaker in turn."""
+        if key == EACH[1]:
+            if self.sides is None:
+                self._keep()  # the setting for both is what a later start can use
+                self.sides = np.repeat(slides.best, 2)
+            self.turns = list(EACH_TURNS)
+            self._next_speaker()
+        elif self.sides is None:
+            slides.ask_more()
+            self._put_slide()
+
+    def _next_speaker(self) -> None:
+        """The sliders for the next speaker in turn, the other one staying as it is."""
+        last = self.searches[0]
+        self.side = self.turns.pop(0)
+        self.searches[0] = Slides(self._at_mac(0), last.largest, complex(self.sides[self.side]))
+        self.searches[0].shown = last.shown + 1  # a new slider, to the window
+        if self.faint:
+            self._check_hum(0)
+        self._put_slide()
+
+    def _aim(self) -> None:
+        if self.sides is None:
+            super()._aim()
+            return
+        follower, slides = self.followers[0], self.searches[0]
+        aim = self.sides.copy()
+        if not slides.over:
+            aim[self.side] = slides.candidate()[0]
+        if self.off:
+            aim = np.zeros(2, dtype=complex)
+        if not np.array_equal(aim, follower.aim):
+            follower.aim_to(aim)
+            follower.turn()
+
+    def _keep(self) -> None:
+        if self.sides is None:  # one speaker's setting says nothing by itself
+            super()._keep()
+
     def _followed_rig(self):
         return _Attentive(self.rig, self._look)
 
@@ -219,6 +273,12 @@ class QuietByEar(ByEar):
             follower = self.followers[0]
             self.note("answer", step=step, position=position, knob=slides.best, seconds=self.clock() - self.since,
                       follower=follower.state, silenced=follower.why, off_pitch_hz=follower.drift / (2.0 * math.pi))
+            if self.sides is not None and slides.over:
+                self.sides[self.side] = slides.best[0]
+                self.note("speaker", side=self.side, knobs=self.sides)
+                if self.turns:
+                    self._next_speaker()
+                    return
             if self.faint and not slides.over:
                 self._check_hum(0)
             if slides.over:
@@ -238,6 +298,5 @@ class QuietByEar(ByEar):
             self.off = not self.off
             self.note("off" if self.off else "on")
             self._put_rest()
-        elif key == ASK_MORE[1] and slides.over and not self.off:
-            slides.ask_more()
-            self._put_slide()
+        elif key in (EACH[1], ASK_MORE[1]) and slides.over and not self.off:
+            self._go_on(key, slides)
