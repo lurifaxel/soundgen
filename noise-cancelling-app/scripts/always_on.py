@@ -3,7 +3,7 @@
 
     python scripts/always_on.py
 
-y: it got quieter (that hum at full strength)   n: worse (leave that hum)   o: off / on   q: stop
+y: it got quieter (that hum at full strength)   n: not quieter (next setting)   o: off / on   q: stop
 Each run leaves `runs/always-on/<time>/report.json`, second by second.
 """
 
@@ -39,7 +39,7 @@ from noise_cancelling.testbed.mac_audio import (  # noqa: E402
 )
 
 CAMERA_EVERY_SEC = 0.2  # whether anyone is there needs no more
-HELP = "y: that got quieter   n: worse, leave that hum   o: off / on   q: stop"
+HELP = "y: that got quieter   n: it did not, try another setting   o: off / on   q: stop"
 
 
 def open_camera(folder: Path) -> Chair:
@@ -66,7 +66,7 @@ def run(live: Live, read, seconds: float, chair: Chair | None = None) -> None:
         elif key == "y":
             print("full strength", flush=True)
         elif key == "n":
-            print("leaving that hum", flush=True)
+            print("trying the next setting; after the fourth the hum is left alone", flush=True)
         elif key is not None:
             print(HELP, flush=True)
         live.step(Context(face=chair.face(), off=off, quieter=key == "y", worse=key == "n"))

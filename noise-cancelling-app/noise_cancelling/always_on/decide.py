@@ -33,6 +33,7 @@ DIP_DB = 12.0  # the speakers this much weaker at the microphone than at the pit
 MOST_TONES = 3
 DROP_SEC = 30  # silent this long, and a tone is forgotten
 AWAY_SEC = 10  # without a face before the chair is empty; the camera often loses it for a few seconds
+SETTINGS_DEG = (0.0, 90.0, -90.0, 180.0)  # from the profile's timing: tried in turn while the answer is "no"
 CAUTIOUS, TRUSTED = 0.5, 1.0  # strength before and after the listener has said a hum got quieter
 RISE_PER_SEC, FALL_PER_SEC = 0.2, 1.0  # share of full: in over 5 s, out within 1 s
 STRONGER_PER_SEC = 0.15  # after a yes: not all at once
@@ -71,6 +72,7 @@ class AlwaysOn:
     tones: list[Tone] = field(default_factory=list)
     refused: list[float] = field(default_factory=list)  # pitches the listener called worse
     confirmed: list[float] = field(default_factory=list)  # and quieter: a yes says nothing about other hums
+    moved_on: list[float] = field(default_factory=list)  # a pitch once for each "no" to a setting of it
     silent_because: str = ""
     noise: np.ndarray = field(default_factory=lambda: np.zeros(0))  # the last step's sound, ours taken off
     _noise: np.ndarray = field(default_factory=lambda: np.zeros(0))
@@ -91,7 +93,15 @@ class AlwaysOn:
         self._noise = np.concatenate([self._noise, noise])[-TAKE_SEC * self.rate :]
         self._away_sec = 0.0 if context.face else self._away_sec + seconds
         if context.worse:
-            self.refused += [t.hum.hz for t in self.tones if t.share > 0]
+            for hz in [t.hum.hz for t in self.tones if t.share > 0]:
+                said_yes = any(abs(hz - other) <= SAME_HZ for other in self.confirmed)
+                if said_yes or self.setting(hz) == len(SETTINGS_DEG) - 1:
+                    self.refused.append(hz)
+                else:
+                    self.moved_on.append(hz)
+                    for tone in self.tones:
+                        if abs(tone.hum.hz - hz) <= SAME_HZ:
+                            tone.share = tone.strength = 0.0  # the next setting fades in
         if context.quieter:
             self.confirmed += [t.hum.hz for t in self.tones if t.share > 0]
         away = "nobody at the desk" if self._away_sec >= AWAY_SEC else ""
@@ -106,6 +116,10 @@ class AlwaysOn:
             self._since_look = 0.0
             self._look()
         return {t.played_hz: t.command for t in self.tones if t.command}
+
+    def setting(self, hz: float) -> int:
+        """Which of `SETTINGS_DEG` a hum at this pitch is at."""
+        return min(sum(abs(hz - other) <= SAME_HZ for other in self.moved_on), len(SETTINGS_DEG) - 1)
 
     def skip_to(self, sample: int) -> None:
         """Carry on after a gap, such as a speaker test: the hums are kept, and fade in anew."""
@@ -151,6 +165,7 @@ class AlwaysOn:
         tone.played_hz, tone.command = hum.hz, 0j
         if tone.share > 0.0 and knob is not None and self.path(hum.hz) != 0:
             yes = any(abs(hum.hz - hz) <= SAME_HZ for hz in self.confirmed)
+            knob *= np.exp(1j * np.radians(SETTINGS_DEG[self.setting(hum.hz)]))
             aim = TRUSTED if yes else self.strength
             tone.strength = min(aim, tone.strength + STRONGER_PER_SEC * seconds) if tone.strength else aim
             command = tone.share * tone.strength * knob * -hum.z / self.path(hum.hz)

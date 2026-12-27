@@ -13,12 +13,14 @@ The listener is made up: they notice `NOTICES_DB` of loudness, no less.
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
 
 from noise_cancelling import simulate_always_on as on
+from noise_cancelling.listen.hum_check import check, stands_out_db
 from noise_cancelling.room.echoes import sound_at
 from noise_cancelling.simulate_calibration import MAC_MICROPHONE
 from noise_cancelling.simulate_ears import Scene, noise_position, random_room
@@ -97,6 +99,36 @@ def tries(count: int):
     return way
 
 
+def tries_softly(hz: float, need: np.ndarray) -> np.ndarray:
+    """As always-on does it: the settings at half strength, and the one heard to be quieter then in full."""
+    for degrees in CANDIDATES:
+        turned = knob(hz) * np.exp(1j * np.radians(degrees))
+        soft = left(need, 0.5 * turned)
+        if heard(soft) <= -NOTICES_DB:
+            full = left(need, turned)
+            return full if heard(full) <= heard(soft) else soft
+    return np.ones(2)
+
+
+def what_holds_back(path: Path) -> str:
+    """The first of these that is true of a recording, on the 8 s that `simulate_always_on.low_tones` reads."""
+    noise = on.desk.load(path)
+    noise = np.resize(noise, max(noise.size, 18 * on.desk.RATE))[10 * on.desk.RATE : 18 * on.desk.RATE]
+    if np.abs(noise).max() < 1e-5:
+        return "no tone at all, only rush or other sound"
+    tones = check(noise, on.desk.RATE).tones
+    clear = [t.frequency_hz for t in tones
+             if t.steady and stands_out_db(noise, t.frequency_hz, on.desk.RATE) >= on.STANDS_OUT_DB]
+    for name, low, high in (("a clear steady tone at 90 to 160 Hz", 90.0, 160.0),
+                            ("only above that, up to 250 Hz", 160.0, 250.0),
+                            ("only higher than 250 Hz", 250.0, 1e9), ("only lower than 90 Hz", 0.0, 90.0)):
+        if any(low <= hz <= high for hz in clear):
+            return name
+    if any(t.steady for t in tones):
+        return "a steady tone, but buried in the other sound"
+    return "tones that wander or come and go" if tones else "no tone at all, only rush or other sound"
+
+
 def low_tones(path: Path) -> list[tuple[float, float]]:
     on.LOWEST_HZ, on.HIGHEST_HZ = WIDE_HZ
     return on.low_tones(path)
@@ -166,9 +198,13 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     with ProcessPoolExecutor() as pool:
         found = list(pool.map(low_tones, args.recordings))
+        held = Counter(pool.map(what_holds_back, args.recordings))
+    print("per 100 recordings, the first that is true of each:")
+    for name, count in held.most_common():
+        print(f"  {100 * count / len(args.recordings):3.0f}  {name}")
     ways = [("passive, half strength (today)", passive(0.5)), ("passive, full strength", passive(1.0)),
             ("asked once: quieter?", asked_once), ("up to 2 settings tried", tries(2)),
-            ("up to 4 settings tried", tries(4)),
+            ("up to 4 settings tried", tries(4)), ("the same at half strength first", tries_softly),
             ("measured and followed (ceiling)", lambda hz, need: np.full(2, on.CALIBRATED))]
     print(f"of 100 recordings ({len(found)} in all), 90 to 160 Hz")
     table(found, ways)
