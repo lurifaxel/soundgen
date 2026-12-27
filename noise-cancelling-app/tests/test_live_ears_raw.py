@@ -7,7 +7,7 @@ from test_live_ears import Room
 
 from noise_cancelling.ear_session import _probe
 from noise_cancelling.first_run.session_log import decode
-from noise_cancelling.live_ears_raw import Take, _record
+from noise_cancelling.live_ears_raw import Take, record_sound
 from noise_cancelling.live_ears_spots import PLACES, SpotEars
 from noise_cancelling.solve.raw_hold import DELAYS, TURN_SEC, TURNS, demodulate, demodulate_all, solve_hold
 
@@ -97,10 +97,10 @@ class Streaming:
 
 
 def test_the_streamed_sound_is_taken_and_a_lost_block_falls_back_to_recording() -> None:
-    audio, rate = _record(Streaming(), 0.3)
+    audio, rate = record_sound(Streaming(), 0.3)
     assert rate == 8000 and np.array_equal(audio, np.arange(500, 2900))
     broken = Streaming(lose=True)
-    assert _record(broken, 0.3)[1] == 48000 and broken.recorded
+    assert record_sound(broken, 0.3)[1] == 48000 and broken.recorded
 
 
 def test_a_tone_whose_anti_tone_does_not_help_is_left_out_and_the_others_go_on() -> None:

@@ -53,7 +53,7 @@ def recorder(rig, phone, args, seconds: float = RECORD_SEC) -> Callable[..., Tak
         began = time.monotonic()
         phone.frequencies = list(rig.frequencies)
         length = max(seconds, LONG_SEC) if long else seconds
-        recording = threading.Thread(target=lambda: got.append(_record(phone, length)), daemon=True)
+        recording = threading.Thread(target=lambda: got.append(record_sound(phone, length)), daemon=True)
         recording.start()
         switches, commands, mac, turn = [], [], [], 0
         while recording.is_alive() or not mac:
@@ -74,7 +74,7 @@ def recorder(rig, phone, args, seconds: float = RECORD_SEC) -> Callable[..., Tak
     return take
 
 
-def _record(phone, seconds: float):
+def record_sound(phone, seconds: float):
     """The sound at the phone from now on: as it comes, or else recorded there and uploaded afterwards."""
     try:
         return _listen(phone, seconds) or phone.record("hold", seconds)
