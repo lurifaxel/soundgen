@@ -5,7 +5,7 @@ with, to get the likely best setting at the ears of someone sitting at it. It de
 microphone sit, so it is kept per Mac model in `mac_profiles.json`, with a general entry for any other. A profile is
 points of [Hz, dB, degrees]; between them both are interpolated over log pitch, and outside them the nearest holds.
 
-The general entry is from one MacBook Pro at one desk. `how_sure` says how far to believe it at a pitch
+The entry for MacBookPro18,3 is from one such Mac at one desk, and is the general one too. `how_sure` says how far to believe it at a pitch
 (`docs/experiments/2026-12-27_18-10_start_guess_by_pitch_and_model.md`).
 """
 
