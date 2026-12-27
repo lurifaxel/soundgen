@@ -9,6 +9,7 @@ from noise_cancelling import ear_session
 from noise_cancelling.by_ear import ByEar
 from noise_cancelling.first_run.rehearsal import SimulatedRig
 from noise_cancelling.solve.by_ear_search import KnobSearch
+from noise_cancelling.user_mode.by_ear_screens import QuietByEar
 
 
 class Listener:
@@ -117,3 +118,37 @@ def test_it_silences_everything_if_the_noise_seems_to_grow() -> None:
     session.run()
     assert session.history[-1]["kind"] == "lost" and len(reads) < 100, session.history
     assert np.abs(rig.commands).max() == 0.0
+
+
+def test_a_listener_who_slides_three_times_gets_both_ears_quieter() -> None:
+    rig = SimulatedRig()
+    ears, lines, seen = Listener(rig, 0), [], []
+
+    def read() -> str | None:
+        """Every few readings: move the slider on, or stop where it was quietest and confirm."""
+        reads.append(None)
+        session_slides = session.searches[0]
+        if session_slides.over:
+            seen.append(ears.level())
+            return "q" if len(seen) > 60 else None
+        if len(reads) % 4:
+            return None
+        if lines:
+            return lines.pop(0)
+        if tried:
+            loud.append((float(np.sum(ears.level() ** 0.6)), tried[-1]))  # as loudness adds up over two ears
+        if len(loud) < len(places):
+            tried.append(places[len(loud)])
+            return f"v {tried[-1]}"
+        lines.append("y")
+        best = min(loud)[1]
+        loud.clear()
+        tried.clear()
+        return f"v {best}"
+
+    places, tried, loud, reads = [i / 20 for i in range(21)], [], [], []
+    session = QuietByEar(rig, ear_session.parse_args([]), read=read, say=lambda words: None,
+                         show=lambda screen: None, clock=lambda: rig.now)
+    session.run()
+    assert not session.why, session.history
+    assert min(-20.0 * np.log10(seen[-1])) > 6.0, -20.0 * np.log10(seen[-1])

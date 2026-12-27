@@ -37,7 +37,7 @@ def unpack(value) -> np.ndarray:
 
 def measurements(folder: Path) -> list[tuple[float, np.ndarray, np.ndarray]]:
     """Each tone's pitch, the noise at the two ears and the speakers' paths there, from the first measurement."""
-    history = json.loads((folder / "report.json").read_text())["history"]
+    history = json.loads((folder / "report.json").read_text()).get("history", [])
     for event in history:
         if event.get("kind") == "measured":
             return [(hz, np.array([unpack(ear["noise"]) for ear in ears]),
