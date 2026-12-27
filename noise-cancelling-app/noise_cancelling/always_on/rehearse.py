@@ -14,7 +14,7 @@ import cmath
 
 import numpy as np
 
-from noise_cancelling.always_on.decide import RATE, AlwaysOn, Context
+from noise_cancelling.always_on.decide import RATE, SETTINGS_DEG, AlwaysOn, Context
 from noise_cancelling.always_on.profile import predicted_knob
 
 HUM = {100.0: 0.01, 150.0: 0.005}  # pitch to amplitude at the microphone
@@ -66,7 +66,7 @@ def rehearse(app: AlwaysOn | None = None, seed: int = 0) -> list[dict]:
             played = sum((np.real(PATH * c * np.exp(2j * np.pi * hz * times)) for hz, c in commands.items()),
                          np.zeros(RATE))
             change = {hz: at_ears_db(commands, hz, number + 0.5) for hz in HUM} if "hum" in heard else {}
-            worse = name == "after worse" and i == 0
+            worse = name == "after worse" and i < len(SETTINGS_DEG)  # "no" to every setting
             commands = app.step(second(number, heard, rng) + played, Context(**context, worse=worse))
             rows.append({"part": name, "second": i, "commands": commands, "why": app.silent_because,
                          "change_db": change})

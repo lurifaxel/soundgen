@@ -11,7 +11,7 @@ from noise_cancelling.simulate_always_on import left, recording_changes
 def test_always_on_keeps_a_hum_through_other_sound_and_fades_when_it_should():
     rows = rehearse()
     part = {name: [r for r in rows if r["part"] == name] for name in {r["part"] for r in rows}}
-    assert not any(r["commands"] for r in part["quiet room"] + part["after worse"][1:])
+    assert not any(r["commands"] for r in part["quiet room"] + part["after worse"][4:])
     for name in ("hum", "music", "hum again", "back", "hum back"):
         assert len(part[name][-1]["commands"]) == len(HUM), name
     for row in part["music"] + part["hum again"]:
@@ -47,3 +47,15 @@ def test_a_yes_is_about_the_hum_that_was_playing_and_no_other():
     app._set(other, 1.0)
     full, soft = (abs(t.command) / abs(predicted_knob("stand-in", t.hum.hz) * t.hum.z / 0.5) for t in app.tones)
     assert full == pytest.approx(TRUSTED) and soft == pytest.approx(CAUTIOUS)
+
+
+def test_no_moves_on_through_four_settings_and_then_leaves_the_hum():
+    app = AlwaysOn(path=lambda hz: 0.5 + 0j, largest=1.0)
+    turned = []
+    for answer in range(4):
+        app.tones = [Tone(Hum(100.0, 0.1 + 0j, 0.0), share=1.0)]
+        app._set(app.tones[0], 1.0)
+        turned.append(np.angle(app.tones[0].command / -predicted_knob("stand-in", 100.0), deg=True))
+        app.step(np.zeros(48_000), Context(worse=True))
+        assert bool(app.refused) == (answer == 3)
+    assert turned == pytest.approx([0.0, 90.0, -90.0, 180.0]) or turned == pytest.approx([0.0, 90.0, -90.0, -180.0])
