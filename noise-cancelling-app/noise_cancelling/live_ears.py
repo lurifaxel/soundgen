@@ -256,6 +256,8 @@ class LiveEars:
             leave_out(self, followers)
             if fresh:
                 back_off_if_distorting(rig, followers)
+                if prompt := getattr(self.follower, "prompt", ""):  # the phone's part at the ears is done
+                    self.ask(prompt)
             return self._follow(rig, followers)
         except _Leave as leave:
             return leave.to
