@@ -60,6 +60,20 @@ def save(path: Path, session) -> None:
     path.write_text(json.dumps({"measurements": [encode(content), *map(encode, others)][:KEPT]}), encoding="utf-8")
 
 
+def turn_saved(path: Path, frequency: float, factor: complex) -> None:
+    """Have the measurement kept for this pitch aim `factor` times what it did: the speakers' ways to the ears
+    are taken to be that much smaller."""
+    kept = _kept(path)
+    for one in kept:
+        if _same_pitch(one, frequency):
+            for place in one["positions"]:
+                for ears in place["tones"]:
+                    for ear in ears:
+                        ear["paths"] = np.asarray(ear["paths"]) / factor
+    if kept:
+        path.write_text(json.dumps({"measurements": [encode(one) for one in kept]}), encoding="utf-8")
+
+
 def _kept(path: Path) -> list[dict]:
     """The saved measurements, the latest first. A file from before there were several holds just one."""
     if not path.is_file():
