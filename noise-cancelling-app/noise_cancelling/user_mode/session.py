@@ -37,6 +37,7 @@ SCREENS = {
     "right": ("Now your right ear", EAR_TEXT, []),
     "quiet": ("It's quiet now", "Nothing else to do.", [OFF_BUTTON, MEASURE_AGAIN]),
     "off": ("Quiet is off", "Turn it back on whenever you like.", [ON_BUTTON]),
+    "paused": ("Paused", "Something got louder, so I stopped. I'll try again in a few minutes.", [OFF_BUTTON]),
     "hum_gone": ("The hum stopped", "I'll carry on when it comes back.", [OFF_BUTTON]),
 }
 NO_HUM = "I can't hear a steady hum any more."
@@ -75,6 +76,7 @@ class QuietSession(LiveEars):
         self.changed = ""  # why what was measured before no longer holds
         self.turned_off = False  # by the user
         self.by_ear = False  # the user would do without the phone (`by_ear_screens.py`)
+        self.without_phone = None  # that way, once it has been gone (`run.py`)
         self.quiet_after: float | None = None  # seconds from the start until quiet was first on
         self.steps: list[tuple[float, str]] = []  # everything the user had to do
         self.retries = 0
