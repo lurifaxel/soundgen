@@ -67,6 +67,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--adaptive", action="store_true",
                         help="with --ears: also adjust level and speaker paths while following, as the guided run does")
     parser.add_argument("--no-camera", action="store_true", help="with --ears: do not follow the head")
+    parser.add_argument("--extra-speaker", default="", metavar="NAME",
+                        help="with --ears: also play on this output, such as a Bluetooth speaker beside your head")
     parser.add_argument("--unattended", type=float, default=0.0, metavar="SEC",
                         help="with --ears: nobody is there; measure at the phone's spot after 10 s and after SEC")
     parser.add_argument("--lid-deg", type=float, default=110.0, help="how far the lid is open; 90 is upright")

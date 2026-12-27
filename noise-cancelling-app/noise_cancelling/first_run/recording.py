@@ -44,6 +44,10 @@ class RecordingRig:
     def frequencies(self) -> list[float]:
         return self.rig.frequencies
 
+    @property
+    def speakers(self) -> int:
+        return getattr(self.rig, "speakers", 2)
+
     def find_tones(self, listen_sec: float, max_tones: int) -> list[float]:
         found = self._call("find_tones", lambda: self.rig.find_tones(listen_sec, max_tones))
         self.log.event("find_tones", listen_sec=listen_sec, max_tones=max_tones, found=list(found))

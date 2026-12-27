@@ -60,6 +60,7 @@ Start at [`session.py`](../noise_cancelling/session.py): `cancel_noise` is the w
 | `simulate_next_try.py` | Which speaker setup to try next, with levels from real runs. |
 | `simulate_drift.py` | Microphones near the ears against speakers beside the head, when the Mac's microphone drifts. |
 | `simulate_devices.py` | What a Bluetooth speaker, a second MacBook or phones beside the head would add as speakers. |
+| `extra_speaker.py`, `live_ears_extra.py` | A third speaker on its own clock in ear mode (`--extra-speaker`): followed by two pilot tones, dropped if it stops fitting. |
 | `join_check.py` | Whether another device is loud enough and its clock steady enough to join as a speaker. Plays quiet tones, or listens to them. |
 | `simulate_home_hums.py` | How much quieter a home hum or a recording would sound with its tones taken down. |
 | `simulate_sweep.py` | Saving the speaker-to-ear paths at every pitch, and what that is worth. |
