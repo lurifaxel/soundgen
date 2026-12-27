@@ -10,8 +10,12 @@ The setting they start at is played at once: a listener who finds it quieter say
 The sliders start where the setting is likeliest: so much stronger and later than what cancels at the MacBook
 microphone, by pitch and Mac model (`solve/start_guess.py`). The timing goes all the way round, since a short range
 sounded too alike to find the quietest in, with the likely part in the middle stretched out
-(`docs/experiments/2026-12-27_15-30_follow_the_slider_at_once.md`). A strength slide left at its end is shown again
-around there, and after a level far from where it began the two slides come once more.
+(`docs/experiments/2026-12-27_15-30_follow_the_slider_at_once.md`). The strength goes from next to nothing to the
+speakers' limit on a loudness scale, since what cancels at the MacBook can be far too little for the ears: its
+microphone may sit in a dip of the hum. After a level far from where it began, the two slides come once more.
+
+Where nothing is heard to change (`start_blind`), a slide of the level comes first, until the hum does change
+(`docs/experiments/2026-12-27_19-10_200_hz_in_a_dip.md`).
 """
 
 from __future__ import annotations
@@ -24,9 +28,12 @@ import numpy as np
 from noise_cancelling.solve.start_guess import start_guess
 
 # Each slide: what it changes, and how far to either side, in radians of timing or times the level.
-SLIDES = (("timing", math.pi), ("strength", 4.0))
+ALL = math.inf  # of a strength or level slide: from next to nothing to the limit
+SLIDES = (("timing", math.pi), ("strength", ALL))
+BLIND = (("level", ALL), *SLIDES)  # for when nothing was heard to change
 MORE = (("timing", math.pi / 9), ("strength", 1.6))  # asked for again
-WIDE = {"timing": math.pi, "strength": 10.0}
+WIDE = {"timing": math.pi, "strength": ALL, "level": ALL}
+RANGE_DB = 50.0  # of a full strength slide, below the limit
 FINE_MIDDLE = 0.35  # of an all-round timing slide: how fast it turns at the middle, against evenly
 REDO = 2.0  # times: a level this far from the one the timing was found at, and the timing is asked again
 END = 0.03  # of the slider: left this close to either end, the best is probably further on
@@ -47,6 +54,7 @@ class Slides:
         self.timed_at = abs(self.knob)  # the level at which the timing was last chosen
         self.redone = False
         self.accepted = False  # the start was said to be quieter, with no slider
+        self.blind = False
         self.shown = 1  # counts each slider put up, so that the window knows a new one
         self.position = self.start_position  # of the slider, from 0 to 1; here it leaves the setting as it was
 
@@ -56,7 +64,7 @@ class Slides:
 
     @property
     def worth_keeping(self) -> bool:
-        return self.accepted or self.done >= len(SLIDES)
+        return self.accepted or self.done >= len(BLIND if self.blind else SLIDES)
 
     @property
     def wide(self) -> bool:
@@ -71,6 +79,8 @@ class Slides:
     def _levels(self) -> tuple[float, float]:
         """The weakest and strongest the strength slide now up goes: never past the limit, so that all of it works."""
         reach = self.slides[self.done][1]
+        if reach == ALL:
+            return self.largest * 10.0 ** (-RANGE_DB / 20.0), self.largest
         return abs(self.knob) / reach, min(abs(self.knob) * reach, self.largest)
 
     @property
@@ -78,7 +88,7 @@ class Slides:
         if self.over or self.slides[self.done][0] == "timing" or self.knob == 0:
             return 0.5
         low, high = self._levels()
-        return math.log(abs(self.knob) / low) / math.log(high / low)
+        return min(1.0, max(0.0, math.log(abs(self.knob) / low) / math.log(high / low)))
 
     @property
     def best(self) -> np.ndarray:
@@ -99,11 +109,11 @@ class Slides:
 
     def confirm(self) -> None:
         """Stay where the slider stands. Left at an end, the same slide is put up again around there."""
-        what, _ = self.slides[self.done]
+        what, reach = self.slides[self.done]
         at_end = not END < self.position < 1.0 - END
         chosen = complex(self.candidate()[0])
         moved = abs(chosen - self.knob) > 1e-3 * abs(self.knob) and abs(chosen) < self.largest * (1.0 - 1e-3)
-        further = at_end and (what == "timing" or moved)
+        further = at_end and (what == "timing" or (reach < ALL and moved))
         self.knob = chosen
         self.done += not further
         self.shown += 1
@@ -118,6 +128,12 @@ class Slides:
         """Search all the way for the slide now up."""
         what, _ = self.slides[self.done]
         self.slides[self.done] = (what, WIDE[what])
+        self.position = self.start_position
+        self.shown += 1
+
+    def start_blind(self) -> None:
+        """Nothing is heard to change: find a level that is heard first, then the timing and strength at it."""
+        self.slides, self.done, self.blind = list(BLIND), 0, True
         self.position = self.start_position
         self.shown += 1
 
