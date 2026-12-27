@@ -67,8 +67,18 @@ class Hum:
 
 def reading(sound: np.ndarray, first_sample: int, rate: int, hz: float) -> tuple[complex, float]:
     """The phasor at `hz` in a short stretch of sound, and the power of what else is around it."""
-    times = (first_sample + np.arange(sound.size)) / rate
-    window = np.hanning(sound.size)
+    phasors, others = readings(sound, first_sample, rate, hz, sound.size, sound.size)
+    return complex(phasors[0]), float(others[0])
+
+
+def readings(sound: np.ndarray, first_sample: int, rate: int, hz: float, size: int,
+             hop: int) -> tuple[np.ndarray, np.ndarray]:
+    """The same for each stretch of `size` samples, `hop` apart, all at once."""
+    starts = np.arange(0, sound.size - size + 1, hop)
+    window = np.hanning(size)
     at = np.array([hz, *(hz + side * off for off in BESIDE_HZ for side in (-1, 1))])
-    phasors = 2.0 * (np.exp(-2j * np.pi * np.outer(at, times)) @ (sound * window)) / window.sum()
-    return complex(phasors[0]), float(np.median(np.abs(phasors[1:]) ** 2))
+    basis = np.exp(-2j * np.pi * np.outer(at, np.arange(size) / rate)) * window
+    turned = np.exp(-2j * np.pi * np.outer(at, (first_sample + starts) / rate))
+    frames = sound[starts[:, None] + np.arange(size)]
+    phasors = 2.0 * turned * (basis @ frames.T) / window.sum()
+    return phasors[0], np.median(np.abs(phasors[1:]) ** 2, axis=0)
