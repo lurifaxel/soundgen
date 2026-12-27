@@ -153,11 +153,14 @@ class UserWindow(tk.Tk):
         return any(one == line for _, one in self.screen.get("buttons", []))
 
     def show(self, screen: dict) -> None:
+        same_buttons = screen["buttons"] == self.screen.get("buttons") and self.buttons.winfo_children()
         self.screen = screen
         self.heading.config(text=screen["title"], fg=GREEN if screen["screen"] == "quiet" else INK)
         self.words.config(text=screen["text"])
         self.ear.draw(screen["screen"])
         self._draw_code(screen.get("qr", ""))
+        if same_buttons:  # redrawn, a button being pressed would be lost
+            return
         for old in self.buttons.winfo_children():
             old.destroy()
         for i, (label, line) in enumerate(screen["buttons"]):
