@@ -151,7 +151,8 @@ def learned_in_room(job: tuple[int, list]) -> np.ndarray:
         size = np.sqrt(own / own.sum())
         towards_ears = cross / own.sum() / np.maximum(size, 1e-12)[:, None]
         for s, name in enumerate(SPEAKERS):
-            columns = slice(1 + 2 * s, 3 + 2 * s)
+            first = 1 + 2 * list(responses).index(name)  # where this pair stands, also when asked for alone
+            columns = slice(first, first + 2)
             response = responses[name][:, None, None]
             assumed = still[:, 1:, columns] * response * wrong[name]
             later = after[:, :, columns] * response

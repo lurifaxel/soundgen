@@ -58,6 +58,7 @@ Start at [`session.py`](../noise_cancelling/session.py): `cancel_noise` is the w
 | `simulate_reference.py` | A fan's rush with a microphone next to the fan, by lead, delay and speakers. |
 | `simulate_airy.py` | The recorded hums' airy noise: ceilings by delay, and a filter learned with a microphone by the noise. |
 | `simulate_airy_reach.py` | The same learned filter into the Mac: recordings helped, by delay and distance. |
+| `simulate_airy_ideas.py` | Ways round the delay for airy noise: a learning predictor, and only the low part. |
 | `simulate_setups.py` | Steady tones with more speakers, or microphones by the ears. |
 | `simulate_night.py` | Bed mode through a made-up night: rustling, turning over, a fridge, a voice, a louder hum. |
 | `simulate_bed.py` | A Mac on a bedside table and a head on a pillow: shifting, rolling over, one more speaker, a volume limit. |
