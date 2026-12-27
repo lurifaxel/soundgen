@@ -92,3 +92,12 @@ Why the real paths differ by loudness is not known. The head model is random pha
 
 ## Next Step
 The one real test, when axel wants real tests again.
+
+## The 142 new recordings (added about 10:35 UTC)
+The same code on the recordings in the project files' `recordings/home-hums/`, `--desks ideal "paths off"`:
+
+| 142 recordings | ear mode today | ideal | paths off |
+| --- | --- | --- | --- |
+| mean dB(A) | 0.37 | 0.82 | 0.78 |
+| at least 1 dB | 11 | 28 | 27 |
+| at least 3 dB | 3 | 10 | 9 |
