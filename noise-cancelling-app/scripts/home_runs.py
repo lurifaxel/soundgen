@@ -37,6 +37,7 @@ TONE_DBFS = -50.0  # the strongest tone at the MacBook microphone: the hum axel 
 MOST_A_DBFS = -68.0  # and never louder than this by ear (A-weighted), whatever the player's number
 SILENT_DBFS = -90.0  # the microphone gives nothing: no permission, or the wrong input
 RUNS = APP / "runs" / "home-runs"
+DUCKED = APP / "runs" / "user" / "20261227-220244-426740" / "report.json"  # where the anti-tone ducked
 
 
 def levels(sound: np.ndarray, quiet: np.ndarray) -> tuple[float, float]:
@@ -170,16 +171,36 @@ def one(url: str, noise: str | float, seconds: float) -> dict:
     return found
 
 
+def timing_of(url: str, report: Path) -> str:
+    """Press again what was pressed in a by-ear run at 100 Hz, and say whether the anti-tone kept its timing."""
+    volume, why = level_for(url, 100.0)
+    print(f"by ear at 100 Hz: the other Mac at {volume}, {why}", flush=True)
+    try:
+        ask(url, 100.0, volume)
+        time.sleep(3.0)
+        done = subprocess.run([sys.executable, str(APP / "scripts" / "by_ear_timing.py"), str(report)], cwd=APP,
+                              capture_output=True, text=True, timeout=600, check=False)
+    finally:
+        ask(url, None, 0)
+    lines = (done.stdout + done.stderr).strip().splitlines() or ["no output"]
+    result = next((line for line in lines if line.startswith("RESULT")), f"RESULT: FAIL {lines[-1]}")
+    print(result, flush=True)
+    return result
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("player", help="the address noise_player.py --remote printed")
     parser.add_argument("noises", nargs="*", default=["150", "100", "120"], help="pitches in Hz, or files from sounds/")
     parser.add_argument("--seconds", type=float, default=60.0, help="of always-on for each")
+    parser.add_argument("--replay", type=Path, default=DUCKED, help="a by-ear run to press again (timing check)")
     args = parser.parse_args(argv)
     awake = subprocess.Popen(["caffeinate", "-dimsu", "-w", str(os.getpid())]) if sys.platform == "darwin" else None
     try:
         for noise in args.noises:
             one(args.player.rstrip("/"), noise if noise.endswith(".wav") else float(noise), args.seconds)
+        if args.replay.exists():
+            timing_of(args.player.rstrip("/"), args.replay)
     finally:
         if awake:
             awake.terminate()
