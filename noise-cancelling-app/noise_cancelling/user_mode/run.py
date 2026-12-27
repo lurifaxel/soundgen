@@ -41,6 +41,7 @@ from noise_cancelling.testbed.mac_audio import (
     route_macos_output,
 )
 from noise_cancelling.user_mode.bed import SIDE_NAMES, BedSession
+from noise_cancelling.user_mode.by_ear_screens import QuietByEar
 from noise_cancelling.user_mode.phone_page import address, phone_ready, wait_for_server
 from noise_cancelling.user_mode.session import NO_HUM, SCREENS, QuietSession
 
@@ -138,9 +139,12 @@ def run(args: argparse.Namespace, read: Callable[[], str | None]) -> None:
     """The caller has set the volume and the sound output."""
     began = time.monotonic()
     log = SessionLog.new(APP_ROOT / "runs" / "user")
+    by_ear_store = APP_ROOT / "runs" / "user" / "by_ear.json"  # what was found with no phone
+    if args.first_time:
+        by_ear_store.unlink(missing_ok=True)
     sys.setswitchinterval(live_ears_run.SWITCH_SEC)
     mac = MacAudio(ToneSet(SAMPLE_RATE, MAX_TONES))
-    stream = camera = session = None
+    stream = camera = session = by_ear = None
     try:
         side = which_ear(read) if args.bed else ""
         if side == "q":
@@ -155,18 +159,28 @@ def run(args: argparse.Namespace, read: Callable[[], str | None]) -> None:
             session = _session(args, mac, camera, store, read, began, side)
             session.takes = log.folder
             session.run()
+            by_ear = _without_phone(session, read, by_ear_store)
             if session.why != NO_HUM:
                 break
             listen = True
-        if session and session.why:
-            stopped(session.why)
+        if why := (by_ear and by_ear.why) or (session and session.why):
+            stopped(why)
     except (RuntimeError, OSError, SystemExit) as problem:
         print("problem:", problem, flush=True)
         stopped(f"Something went wrong: {problem}")
     except KeyboardInterrupt:
         pass
     finally:
-        _finish(args, log, session, stream, camera and camera())
+        _finish(args, log, session, by_ear, stream, camera and camera())
+
+
+def _without_phone(session: QuietSession, read, store: Path) -> QuietByEar | None:
+    """Go on by ear, where that is what was chosen."""
+    if not session.by_ear:
+        return None
+    by_ear = QuietByEar(session.rig, session.args, read=read, show=show, store=store)
+    by_ear.run()
+    return by_ear
 
 
 def _session(args, mac: MacAudio, camera: Camera | None, store: Path, read, began: float,
@@ -186,12 +200,14 @@ def _session(args, mac: MacAudio, camera: Camera | None, store: Path, read, bega
                         phone_ready=lambda: phone_ready(args.server_url), address=address)
 
 
-def _finish(args, log: SessionLog, session: QuietSession | None, stream, head) -> None:
+def _finish(args, log: SessionLog, session: QuietSession | None, by_ear: QuietByEar | None, stream,
+            head) -> None:
     """Keep what happened, and only then close: stopping the sound can hang."""
     hassle = session.hassle() if session else {}
     log.write("report.json", {"started_utc": datetime.now(UTC).isoformat(), "volume": args.volume,
                               "camera": "off" if args.no_camera else "open" if head else "not opened, see events.jsonl",
-                              "hassle": hassle, "history": session.history if session else []})
+                              "hassle": hassle, "history": session.history if session else [],
+                              **({"by_ear": by_ear.history} if by_ear else {})})
     print("saved", log.folder / "report.json", flush=True)
     closers = [close for close in (stream.stop, stream.close)] if stream else []
     close_or_exit(*closers, *([head.close] if head else []), log.close)

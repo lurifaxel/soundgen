@@ -1,8 +1,8 @@
 """Ear mode as a user meets it: one screen at a time, in plain words. Start at `QuietSession`.
 
 It is `live_ears.py` with its lines turned into screens for `window.py`. What differs:
-the phone is only asked for when the ears must be measured, a failure ends the run and says why
-instead of waiting for a key, and how much the user had to do is counted (`hassle`).
+the phone is only asked for when the ears must be measured (and can be left out), a failure ends the run
+and says why instead of waiting for a key, and how much the user had to do is counted (`hassle`).
 """
 
 from __future__ import annotations
@@ -10,13 +10,14 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 
-from noise_cancelling.live_ears import ASKED, NOW, LiveEars
+from noise_cancelling.live_ears import ASKED, NOW, LiveEars, _Leave
 from noise_cancelling.play.keys import TOGGLE
 
 PHONE_WAIT_SEC = 600.0
 MEASURE_AGAIN = ("Still hear it? Measure again", "m")
 OFF_BUTTON, ON_BUTTON = ("Turn off", TOGGLE), ("Turn on", TOGGLE)
 READY = ("It's there", "")
+NO_PHONE = ("No phone? Do it by ear", "e")
 
 # Further out or less still, and what is measured there is several dB worse (simulated at 450 Hz).
 EAR_TEXT = "Within 2 cm of your ear, and still to 1 cm.\nMove the phone, not your head."
@@ -31,7 +32,7 @@ SCREENS = {
     "found": ("Found your hum", "", []),
     "testing": ("A few test sounds", "Sit as you usually do.", []),
     "phone": ("Scan with your phone", "Point its camera here, then tap Start microphone.\n"
-              "If it warns you, tap Advanced, then continue.", []),
+              "If it warns you, tap Advanced, then continue.", [NO_PHONE]),
     "left": ("Phone to your left ear", EAR_TEXT, []),
     "right": ("Now your right ear", EAR_TEXT, []),
     "quiet": ("It's quiet now", "Nothing else to do.", [OFF_BUTTON, MEASURE_AGAIN]),
@@ -73,6 +74,7 @@ class QuietSession(LiveEars):
         self.speaker_differs = False
         self.changed = ""  # why what was measured before no longer holds
         self.turned_off = False  # by the user
+        self.by_ear = False  # the user would do without the phone (`by_ear_screens.py`)
         self.quiet_after: float | None = None  # seconds from the start until quiet was first on
         self.steps: list[tuple[float, str]] = []  # everything the user had to do
         self.retries = 0
@@ -198,6 +200,10 @@ class QuietSession(LiveEars):
             while not self.phone_ready():
                 if (line := self.read()) is not None:
                     self.leave_if_asked(line)
+                    if line == NO_PHONE[1]:
+                        self.by_ear = True
+                        self.did("no phone")
+                        raise _Leave("q")
                 if self.clock() > deadline:
                     raise RuntimeError("no phone")
                 self.sleep(0.5)

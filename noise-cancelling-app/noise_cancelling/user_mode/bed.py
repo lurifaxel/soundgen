@@ -26,6 +26,8 @@ class BedSession(QuietSession):
         if screen == "right":  # it is the only ear, not the second
             changed.setdefault("title", "Phone to your right ear")
             changed.setdefault("text", EAR_TEXT)
+        elif screen == "phone":
+            changed["buttons"] = []  # by ear there are none of the night's limits
         elif screen == "testing":
             changed.setdefault("text", "Lie as you will sleep.")
         elif screen == "quiet":

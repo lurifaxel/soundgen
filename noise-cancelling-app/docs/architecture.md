@@ -66,6 +66,7 @@ Start at [`session.py`](../noise_cancelling/session.py): `cancel_noise` is the w
 | `simulate_sweep.py` | Saving the speaker-to-ear paths at every pitch, and what that is worth. |
 | `simulate_reuse.py` | A saved calibration used again, with the Mac or noise moved. |
 | `by_ear.py`, `solve/by_ear_search.py` | Cancel at the ears with no phone: the listener says which setting is quieter; `scripts/by_ear.py`. |
+| `user_mode/by_ear_screens.py` | The same as two buttons in the user app, where it asks for the phone. |
 | `simulate_by_ear.py`, `replay_by_ear.py` | What a made-up listener finds that way, in made-up rooms and on ears measured in real runs. |
 | `simulate_calibration.py` | That calibration and what follows, in the made-up room. |
 | `first_run/` | The session above, guided and recorded, and its replay. See [first-test.md](first-test.md). |
