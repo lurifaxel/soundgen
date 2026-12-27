@@ -47,6 +47,9 @@ class WatchApart:
     def offset(self) -> np.ndarray | None:
         return self._now("offset")
 
+    def ahead(self) -> np.ndarray | None:
+        return self._now("ahead")
+
     def middle(self) -> np.ndarray | None:
         return self._now("middle")
 
@@ -123,7 +126,9 @@ def _watch(pipe, folder: Path, lid_deg: float, every_sec: float, make: Callable)
                 watch.restart()
                 continue
             ears = [watch.phone_from_ear(side) for side in (0, 1)]
-            state = {"offset": watch.offset(), "middle": watch.middle(), "phone_ever_seen": watch.phone_ever_seen,
+            ahead = getattr(watch, "ahead", watch.offset)()
+            state = {"offset": watch.offset(), "ahead": ahead, "middle": watch.middle(),
+                     "phone_ever_seen": watch.phone_ever_seen,
                      "from_ear": None if ears[0] is None else ears}
             pipe.send(("state", state))
     except (EOFError, BrokenPipeError, ConnectionResetError):
