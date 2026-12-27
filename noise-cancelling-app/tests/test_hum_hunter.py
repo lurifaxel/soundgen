@@ -19,21 +19,23 @@ def sound(hum: float, hz: float = 120.0, hiss: float = 0.001, seconds: float = 8
     return (hum * np.sin(2 * np.pi * hz * t) + noise).astype(np.float32)
 
 
+def wandering(hum: float, hiss: float = 0.008) -> np.ndarray:
+    """A hum whose pitch jumps every two seconds."""
+    return np.concatenate([sound(hum, hz, hiss, 2.0) for hz in (200.0, 207.0, 214.0, 221.0)])
+
+
 @pytest.mark.parametrize("samples, level", [
     (sound(0.02), "clearly"),
     (sound(0.02, hiss=0.004), "partly"),
-    (sound(0.0005, hiss=0.008), "no"),
-    (sound(0.02, hz=800.0), "no"),
-    (sound(0.0), "no"),
+    (sound(0.002, hiss=0.008), "try"),
+    (wandering(0.005), "maybe"),
+    (sound(0.02, hz=700.0), "maybe"),
+    (sound(0.02, hz=2000.0), "no"),
+    (sound(0.02, hz=65.0), "no"),
+    (sound(0.0, hiss=0.008), "no"),
 ])
-def test_verdict_is_about_the_whole_sound(samples, level):
+def test_verdict_says_what_a_listener_might_notice(samples, level):
     assert judge(samples, RATE)["level"] == level
-
-
-@pytest.mark.parametrize("samples, drone", [(sound(0.002, hiss=0.008), True), (sound(0.0, hiss=0.008), False)])
-def test_a_tone_heard_by_itself_gets_a_second_line(samples, drone):
-    seen = judge(samples, RATE)
-    assert seen["level"] == "no" and bool(seen["drone"]) is drone
 
 
 def test_louder_hum_shows_higher():
@@ -49,8 +51,7 @@ def test_a_saved_spot_records_the_next_ten_seconds(tmp_path):
     for index, block in enumerate(blocks):
         shown = hunt.hear("a", RATE, index * block.size, block)
     assert shown["said"].startswith("Saved") and shown["recording"] is None
-    assert shown["spots"] == [{"name": "Fridge / kitchen", "level": "clearly", "quieter_db": shown["spots"][0]["quieter_db"],
-                               "drone": False}]
+    assert shown["spots"] == [{"name": "Fridge / kitchen", "level": "clearly"}]
     (wav,) = tmp_path.glob("*/fridge-kitchen.wav")
     assert wav.stat().st_size > 10 * RATE * 4
 

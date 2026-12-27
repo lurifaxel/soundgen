@@ -1,6 +1,7 @@
 """What hums are in the sound the phone hears, and could the app make it quieter? Start at `look`.
 
-The tones and the share of the sound are `listen/hum_check.py`'s; the verdict is about the whole sound.
+The tones and the share of the sound are `listen/hum_check.py`'s. The verdict is for the spot the phone is at, and
+says what a listener there might notice: the whole sound quieter, or only the drone fainter.
 """
 
 from __future__ import annotations
@@ -16,6 +17,8 @@ CLEARLY_DB, PARTLY_DB = 3.0, 1.0  # dB(A) off the whole sound; 3 needs the tones
 MOST_TONES = 5  # as many as a live run takes
 NOW_SEC, VERDICT_SEC = 2.0, 8.0
 DRONE_DB = 6.0  # a tone this far above the noise around it is heard by itself
+HIGHEST_HZ = 900.0  # tones up to here may work (2026-12-27_10-00_how_high_can_a_tone_go.md)
+PARTS, MOSTLY = 4, 3  # a wandering drone is one heard in this many of the parts
 WAITING = {"level": "waiting", "words": "Listening… hold still for a few seconds."}
 
 
@@ -37,19 +40,58 @@ def heard_now(samples: np.ndarray, sample_rate: int) -> list[dict]:
 
 
 def judge(samples: np.ndarray, sample_rate: int) -> dict:
-    """Can the whole sound here be made clearly quieter, partly, or not?"""
+    """Is there something here a listener would notice the app taking away? Levels, best first:
+    "clearly" and "partly" (the whole sound gets quieter), "try" (only a steady drone gets fainter),
+    "maybe" (a drone that wanders or is high, which may not work) and "no"."""
     try:
         result = check(samples, sample_rate)
     except ValueError:
         return dict(WAITING)
     share = reachable_share(result)
     quieter = float(-10.0 * np.log10(1.0 - share * (1.0 - 10.0 ** (-TAKEN_DOWN_DB / 10.0))))
-    level, words = _words(result, share, quieter)
-    drone = _drone(samples, sample_rate, result) if level == "no" else ""
-    if drone:  # "you would hardly notice" is then not true
-        words = words.replace(", so you would hardly notice", "")
-    return {"level": level, "words": words, "drone": drone, "share": round(share, 2), "quieter_db": round(quieter, 1),
-            "steady_hz": [round(t.frequency_hz, 1) for t in result.tones if t.steady]}
+    steady = [t.frequency_hz for t in result.tones if t.steady]
+    level, words = _verdict(samples, sample_rate, quieter, steady)
+    return {"level": level, "words": words, "share": round(share, 2), "quieter_db": round(quieter, 1),
+            "steady_hz": [round(hz, 1) for hz in steady]}
+
+
+def _verdict(samples: np.ndarray, sample_rate: int, quieter: float, steady: list[float]) -> tuple[str, str]:
+    if quieter >= CLEARLY_DB:
+        return "clearly", "Worth trying: this could get clearly quieter."
+    if quieter >= PARTLY_DB:
+        return "partly", "Worth trying: the drone could get fainter, and it all a bit quieter."
+    if any(_within(hz) and stands_out_db(samples, hz, sample_rate) >= DRONE_DB for hz in steady):
+        return "try", "Worth trying: the drone could get fainter; the rest stays."
+    if _wandering_drone(samples, sample_rate):
+        return "maybe", "Maybe worth a try: there is a drone, but it wanders or is high, so it may not work."
+    return "no", _why_not(samples, sample_rate, steady)
+
+
+def _within(hz: float) -> bool:
+    return PITCH_LOW_HZ <= hz <= PITCH_HIGH_HZ
+
+
+def _drones(samples: np.ndarray, sample_rate: int) -> list[float]:
+    """The pitches of the tones heard by themselves."""
+    return [t["frequency_hz"] for t in find_tones(samples, sample_rate, max_tones=8)
+            if stands_out_db(samples, t["frequency_hz"], sample_rate) >= DRONE_DB]
+
+
+def _wandering_drone(samples: np.ndarray, sample_rate: int) -> bool:
+    """A drone in reach most of the time, even if its pitch or level does not hold."""
+    parts = np.array_split(samples, PARTS)
+    return sum(any(PITCH_LOW_HZ <= hz <= HIGHEST_HZ for hz in _drones(part, sample_rate)) for part in parts) >= MOSTLY
+
+
+def _why_not(samples: np.ndarray, sample_rate: int, steady: list[float]) -> str:
+    drones = _drones(samples, sample_rate)
+    if any(hz < PITCH_LOW_HZ for hz in drones):
+        return "Not this one: its drone is too deep for the Mac's speakers."
+    if any(hz > HIGHEST_HZ for hz in drones):
+        return "Not this one: its tone is too high to cancel."
+    if not steady and drones:
+        return "Not yet: the tone comes and goes. If you just moved, hold still and look again."
+    return "Nothing to gain here: no drone that stands out. Try where a hum bothers you."
 
 
 def reachable_share(result: Result) -> float:
@@ -59,24 +101,3 @@ def reachable_share(result: Result) -> float:
     within = [p for t, p in zip(steady, power, strict=True) if PITCH_LOW_HZ <= t.frequency_hz <= PITCH_HIGH_HZ]
     within = sorted(within, reverse=True)[:MOST_TONES]
     return result.share * sum(within) / sum(power) if power else 0.0
-
-
-def _drone(samples: np.ndarray, sample_rate: int, result: Result) -> str:
-    """The second line: the whole sound stays as loud, but a tone heard by itself can still be taken down."""
-    heard = any(t.steady and PITCH_LOW_HZ <= t.frequency_hz <= PITCH_HIGH_HZ
-                and stands_out_db(samples, t.frequency_hz, sample_rate) >= DRONE_DB for t in result.tones)
-    return "But the drone should get fainter; the rest stays." if heard else ""
-
-
-def _words(result: Result, share: float, quieter: float) -> tuple[str, str]:
-    if quieter >= CLEARLY_DB:
-        return "clearly", f"Yes: it should get clearly quieter. The hum is {share:.0%} of the sound here."
-    if quieter >= PARTLY_DB:
-        return "partly", f"Partly: the hum can go, but it is only {share:.0%} of the sound and the rest stays."
-    if share > 0.01:
-        return "no", f"No: the hum is only {share:.0%} of the sound here, so you would hardly notice."
-    if any(t.steady for t in result.tones):
-        return "no", "No: the steady tones here are outside 90 to 450 Hz."
-    if result.tones:
-        return "no", "No: the tones here come and go. If you just moved, hold still and look again."
-    return "no", "No: no steady hum here."

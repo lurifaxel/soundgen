@@ -251,12 +251,19 @@ behind "Check for a hum".
 ```
 
 On the phone (same Wi-Fi as the Mac), scan the code, accept the warning about the certificate and tap **Start
-listening**. Walk around: each steady tone has a bar that grows as you get closer to it. Hold still for 8 s for the
-verdict: can the sound at this spot be made clearly quieter (3 dB(A) or more, with each tone from 90 to 450 Hz
-taken down 10 dB), partly, or not? The verdict is a ceiling: live mode may get less on a wandering hum. After a "no", a second line says when a tone
-heard by itself can still be made fainter. **Save spot**
-records the next 10 s. It plays nothing and leaves the Mac's microphone and volume alone. Saved spots stay on the
-Mac in `home-recordings/` (not in git, not backed up). To try them without any hardware:
+listening**. Walk around: each steady tone has a bar that grows as you get closer to it. For the verdict, stand
+where the hum bothers you, not right beside the machine, and hold still for 8 s:
+
+| Verdict | Means |
+| --- | --- |
+| Worth trying, clearly quieter or a bit quieter | the whole sound loses 3 or 1 dB(A) with each tone from 90 to 450 Hz taken down 10 dB |
+| Worth trying, the drone fainter | a steady tone in that range stands 6 dB out of the noise; the rest stays |
+| Maybe | a drone that wanders, or is between 450 and 900 Hz |
+| Nothing to gain | no drone that stands out, or one the app cannot reach |
+
+The verdicts are hopeful: the better following they partly rest on (`live_cancel.py --ears --continuous`) is off by
+default. **Save spot** records the next 10 s. It plays nothing and leaves the Mac's microphone and volume alone.
+Saved spots stay on the Mac in `home-recordings/` (not in git, not backed up). To try them without any hardware:
 
 ```bash
 ./.venv/bin/python -m noise_cancelling.simulate_live_ears home-recordings/*/*.wav

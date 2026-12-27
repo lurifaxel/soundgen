@@ -56,14 +56,13 @@ function bar(tone) {
 function show(state) {
   $("verdict").textContent = state.verdict.words;
   $("verdict").className = state.verdict.level;
-  $("drone").textContent = state.verdict.drone || "";
   $("tones").replaceChildren(...(state.tones.length ? state.tones.map(bar) : [element("p", "No hum heard right now.")]));
   const recording = state.recording;
   $("recording").textContent = recording ? `● Recording “${recording.name}”, ${recording.left} s left. Hold still and stay quiet.` : "";
   $("save").disabled = !!recording;
   $("said").textContent = state.said;
-  const words = { clearly: "clearly quieter", partly: "partly", no: "no", waiting: "?" };
-  $("spots").replaceChildren(...state.spots.map((s) => element("li", `${s.name}: ${words[s.level]} (${s.quieter_db} dB)${s.drone ? ", drone fainter" : ""}`)));
+  const words = { clearly: "worth trying, clearly quieter", partly: "worth trying", try: "worth trying, fainter drone", maybe: "maybe", no: "nothing to gain", waiting: "?" };
+  $("spots").replaceChildren(...state.spots.map((s) => element("li", `${s.name}: ${words[s.level]}`)));
 }
 
 async function open() {

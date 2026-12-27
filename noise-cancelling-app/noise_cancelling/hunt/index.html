@@ -12,7 +12,8 @@
   input { border: 1px solid #999; width: 100%; margin-bottom: 8px; }
   h1 { font-size: 24px; margin: 0 0 12px; }
   #verdict { padding: 14px; border-radius: 12px; background: #eee; font-weight: bold; }
-  #verdict.clearly { background: #c8e6c9; } #verdict.partly { background: #ffe9a8; }
+  #verdict.clearly { background: #c8e6c9; } #verdict.partly { background: #dcedc8; }
+  #verdict.try { background: #ffe9a8; } #verdict.maybe { background: #fff6d5; }
   .tone { margin: 12px 0; } .tone b { font-size: 22px; } .tone small { color: #666; }
   .track { position: relative; height: 22px; background: #eee; border-radius: 6px; overflow: hidden; }
   .fill { height: 100%; background: #1f5fbf; transition: width .3s; }
@@ -21,7 +22,6 @@
   #recording { position: sticky; top: 0; background: #b00; color: #fff; padding: 12px; border-radius: 12px; }
   #recording:empty, #said:empty, #problem:empty { display: none; }
   #problem { color: #b00; font-weight: bold; }
-  #drone:empty { display: none; }
   li { margin: 4px 0; } .note { color: #666; font-size: 15px; }
 </style>
 <h1>Hum hunter</h1>
@@ -30,11 +30,10 @@
 <button id="start">Start listening</button>
 <div id="live" hidden>
   <p id="verdict">Listening… hold still for a few seconds.</p>
-  <p id="drone"></p>
-  <div id="tones"></div>
+    <div id="tones"></div>
   <p class="note">Walk towards a hum: its bar grows. The red line is the loudest it has been.
-    Hold still for 8 seconds for the verdict. <a href="#" id="reset">Reset red lines</a></p>
-  <input id="name" placeholder="Name this spot, e.g. fridge" maxlength="40">
+    For the verdict, go back to where it bothers you (not right beside the machine) and hold still for 8 seconds. <a href="#" id="reset">Reset red lines</a></p>
+  <input id="name" placeholder="Name this spot, e.g. fridge from the sofa" maxlength="40">
   <button id="save">Save spot (records 10 s)</button>
   <p id="said"></p>
   <ul id="spots"></ul>
