@@ -66,7 +66,7 @@ Start at [`session.py`](../noise_cancelling/session.py): `cancel_noise` is the w
 | `extra_speaker.py`, `live_ears_extra.py` | A third speaker on its own clock in ear mode (`--extra-speaker`): followed by two pilot tones, dropped if it stops fitting. |
 | `join_check.py` | Whether another device is loud enough and its clock steady enough to join as a speaker. Plays quiet tones, or listens to them. |
 | `simulate_home_hums.py` | How much quieter a home hum or a recording would sound with its tones taken down. |
-| `live_ears_spots.py`, `simulate_spots.py` | Measure many spots around each ear with the head moved there (`--spots`), so high tones can follow it; and what that is worth, simulated. |
+| `live_ears_spots.py`, `simulate_spots.py` | Measure a few places around each ear with the head moved there (`--spots`), so high tones can follow it; and what that is worth, simulated. |
 | `simulate_sweep.py` | Saving the speaker-to-ear paths at every pitch, and what that is worth. |
 | `simulate_reuse.py` | A saved calibration used again, with the Mac or noise moved. |
 | `by_ear.py`, `solve/by_ear_search.py` | Cancel at the ears with no phone: the listener says which setting is quieter; `scripts/by_ear.py`. |

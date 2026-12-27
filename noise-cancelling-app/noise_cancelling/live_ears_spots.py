@@ -1,9 +1,10 @@
-"""Measure many spots around each ear, so that the anti-tones can follow the head at high pitches. Start at `SpotEars`.
+"""Measure a few places around each ear, so that high tones can follow the head. Start at `SpotEars`.
 
 `scripts/live_cancel.py --ears --spots`. After the usual pause at each ear, the phone goes back to an ear and stays
-there while the head moves about: move a little, hold, and it measures that spot. While cancelling, the anti-tones
-are worked out from the spots nearest to where the camera sees the head (`solve/ear_positions.ears_at_spots`).
-Tried in simulation only (docs/experiments/2026-12-27_11-00_following_the_ears_among_many_spots.md).
+there while the head goes to five places: as it usually is, then left, right, forward and back, holding at each
+(`--spots 9` adds the four corners). While cancelling, the anti-tones are worked out from the places nearest to
+where the camera sees the head (`solve/ear_positions.ears_at_spots`). Tried in simulation only
+(docs/experiments/2026-12-27_12-00_fewer_places_for_following_the_ears.md).
 """
 
 from __future__ import annotations
@@ -18,16 +19,22 @@ from noise_cancelling.live_ears_hands import AT_EAR_SEC, seen_at_ear, wait_for
 from noise_cancelling.live_ears_raw import ear_from
 from noise_cancelling.solve.ear_positions import MeasuredPosition, Spots
 
-SPOTS = 25  # at each ear: 7 to 9 dB at 900 Hz within 7 cm of where the head started, simulated
-FEWEST = 10
-NEW_M = 0.025  # a spot this far from all the others is worth measuring
+# Where the head goes, from where it usually is: (to the right, towards the screen), and how to say it. Five places
+# keep most of what 25 give at 4 to 8 cm, simulated, in under a minute for both ears by estimate.
+PLACES = (((0, 0), "as you usually sit"), ((-1, 0), "to the left"), ((1, 0), "to the right"),
+          ((0, 1), "towards the screen"), ((0, -1), "back"), ((-1, 1), "left and forward"),
+          ((1, 1), "right and forward"), ((-1, -1), "left and back"), ((1, -1), "right and back"))
+FEWEST = 3
+OUT_M = 0.06  # how far the head is asked to go
+SHORT_OF_M = 0.02  # this much short of it will do
 STILL_M, STILL_SEC = 0.01, 0.5  # the head has stopped once it has stayed within this for so long
-NO_NEW_SEC = 20.0  # without a new place for this long, that will be all
+GIVE_UP_SEC = 12.0  # a place not reached in this long is left out
 LOOK_SEC = 0.1
 
 
 class SpotEars(LiveEars):
     spots: list[Spots] | None = None  # for the left and the right ear
+    count = 5  # how many of `PLACES` are measured
 
     def calibrate(self) -> None:
         if self.head is None or self.take_raw is None:
@@ -37,7 +44,9 @@ class SpotEars(LiveEars):
 
     def phone_down(self) -> None:
         """Called once both ears are measured where the head is: the spots come before the phone is put down."""
-        self.spots = [_around_ear(self, side, name) for side, name in enumerate(("LEFT", "RIGHT"))]
+        usual = self.head.offset()  # where the head was as the ears were just measured
+        usual = np.zeros(3) if usual is None else usual
+        self.spots = [_around_ear(self, side, name, usual) for side, name in enumerate(("LEFT", "RIGHT"))]
         super().phone_down()
 
     def command(self, line: str, at: str) -> str:
@@ -61,19 +70,18 @@ def _sounding_now(spots: Spots, factors: list[complex]) -> Spots:
     return Spots(spots.places, heard)
 
 
-def _around_ear(session: SpotEars, side: int, name: str) -> Spots:
-    wait_for(session, f"Hold the phone at your {name} ear again, screen towards the camera.",
+def _around_ear(session: SpotEars, side: int, name: str, usual: np.ndarray) -> Spots:
+    wait_for(session, f"Hold the phone at your {name} ear again, screen towards the camera, and sit as usual.",
              f"Phone at your {name.lower()} ear.", seen_at_ear(session.head, side), AT_EAR_SEC, "asked: ")
-    session.say(f"keep the phone at your {name.lower()} ear and move your head a little, hold, and move again: "
-                "a few centimetres to each side, forward and back, as far as you may get. It takes about 2 minutes.")
+    session.say(f"keep the phone at your {name.lower()} ear and move your head with it where asked, about "
+                f"{OUT_M * 100:.0f} cm, then hold until the next one. Enter skips a place.")
     places: list[np.ndarray] = []
     heard: list[np.ndarray] = []
-    while len(places) < SPOTS:
-        session.voice(f"Move a little, then hold. {len(places)} of {SPOTS}.")
-        place = _new_place(session, places)
-        if place is None:
-            break
-        if (spot := _measure(session, place)) is not None:
+    for number, (way, words) in enumerate(PLACES[: session.count], 1):
+        session.say(f"{number} of {session.count}: {words}, and hold")
+        session.voice(f"{words.capitalize()}. Hold.")
+        place = _held(session, usual, np.array(way, dtype=float))
+        if place is not None and (spot := _measure(session, place)) is not None:
             places.append(place)
             heard.append(spot)
     if len(places) < FEWEST:
@@ -84,15 +92,15 @@ def _around_ear(session: SpotEars, side: int, name: str) -> Spots:
     return Spots(np.array(places), np.array(heard))
 
 
-def _new_place(session: SpotEars, places: list[np.ndarray]) -> np.ndarray | None:
-    """Wait until the head is still somewhere not yet measured. None if it finds no such place."""
+def _held(session: SpotEars, usual: np.ndarray, way: np.ndarray) -> np.ndarray | None:
+    """Wait until the head is still where it was asked to go. None if it does not get there."""
     since, began, held = session.clock(), None, None
-    while session.clock() - since < NO_NEW_SEC:
+    while session.clock() - since < GIVE_UP_SEC:
         if (line := session.read()) is not None:
             session.leave_if_asked(line)
-            return None  # Enter: that is enough
+            return None
         seen = session.head.offset()
-        if seen is None or any(np.linalg.norm(seen - one) < NEW_M for one in places):
+        if seen is None or not _there(seen - usual, way):
             held = None
         elif held is None or np.linalg.norm(seen - held) > STILL_M:
             began, held = session.clock(), seen
@@ -100,6 +108,13 @@ def _new_place(session: SpotEars, places: list[np.ndarray]) -> np.ndarray | None
             return held
         session.sleep(LOOK_SEC)
     return None
+
+
+def _there(moved: np.ndarray, way: np.ndarray) -> bool:
+    """Far enough each way it was asked to go. Sitting as usual is anywhere near where it began."""
+    if not way.any():
+        return float(np.linalg.norm(moved[:2])) < OUT_M - SHORT_OF_M
+    return all(moved[axis] * way[axis] >= OUT_M - SHORT_OF_M for axis in (0, 1) if way[axis])
 
 
 def _measure(session: SpotEars, place: np.ndarray) -> np.ndarray | None:

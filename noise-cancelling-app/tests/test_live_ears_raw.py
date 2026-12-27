@@ -8,7 +8,7 @@ from test_live_ears import Room
 from noise_cancelling.ear_session import _probe
 from noise_cancelling.first_run.session_log import decode
 from noise_cancelling.live_ears_raw import Take, _record
-from noise_cancelling.live_ears_spots import SPOTS, SpotEars
+from noise_cancelling.live_ears_spots import PLACES, SpotEars
 from noise_cancelling.solve.raw_hold import DELAYS, TURN_SEC, TURNS, demodulate, demodulate_all, solve_hold
 
 RATE = 4000
@@ -143,32 +143,31 @@ def test_bursts_of_other_noise_do_not_spoil_a_reading() -> None:
     assert np.abs(np.abs(heard[1]) - 2e-5).max() < 2e-6
 
 
-class Wandering:
-    """A camera that sees the head at another still place each time the last one has been measured."""
+class Obeying:
+    """A camera that sees the head go where it was last asked to."""
 
     def __init__(self, room: Room) -> None:
-        self.room, self.looks = room, 0
+        self.room = room
 
     def offset(self) -> np.ndarray:
-        self.looks += 1
-        step = self.looks // 12
-        return np.array([0.03 * (step % 7), 0.03 * (step // 7), 0.0])
+        asked = next((words for words in reversed(self.room.said) if " and hold" in words), "")
+        way = next((way for way, words in reversed(PLACES) if words in asked), (0, 0))
+        return np.array([0.06 * way[0], 0.06 * way[1], 0.0])
 
     def restart(self) -> None:
         pass
 
 
-def test_many_places_are_measured_and_the_nearest_ones_aim() -> None:
+def test_a_few_places_are_measured_and_the_nearest_ones_aim() -> None:
     room = Room(["e", "c", "q"], camera=False)
-    session = SpotEars(room.rig, room.desk, room.desk, args=room.session.args, positions=1, head=Wandering(room),
+    session = SpotEars(room.rig, room.desk, room.desk, args=room.session.args, positions=1, head=Obeying(room),
                        max_tones=2, read=room.read, tell=room.tell, clock=room.desk.clock, sleep=room.desk.sleep)
     room.session = session
     session.take_raw = raw_sound(room)
-    # While the spots are measured nothing is typed: Enter there means "that is enough".
+    # While the places are measured nothing is typed: Enter there skips one.
     session.read = lambda: None if session.references and session.spots is None and not room.answer else room.read()
     session.run()
 
-    assert [len(spots.places) for spots in session.spots] == [SPOTS, SPOTS], room.said
-    assert session.spots[0].heard.shape == (SPOTS, 2, 3)
-    assert min(db for _, _, db in [(e["aim"], e["side"], e["reduction_db"])
-                                    for e in session.history if e["kind"] == "check"]) > 10.0
+    assert [len(spots.places) for spots in session.spots] == [5, 5], room.said
+    assert session.spots[0].heard.shape == (5, 2, 3)
+    assert min(e["reduction_db"] for e in session.history if e["kind"] == "check") > 10.0

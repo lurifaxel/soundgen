@@ -128,7 +128,7 @@ def run(args: Namespace) -> None:
                            **{"read": read, **typing},
                            **_how_to_measure(args, bool(more), rig, phone, settings),
                            **_follower(args))
-            session.takes = log.folder
+            session.takes, session.count = log.folder, args.spots
             session.extra = rig if more else None
             session.run()
     except KeyboardInterrupt:
