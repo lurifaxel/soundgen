@@ -45,6 +45,10 @@ from noise_cancelling.solve.ear_follow import FOLLOWING, TRYING, EarFollower
 LEARN_SEC = 2.5  # of following, in which the offset of what is heard from the silence is learnt
 MOVED = 0.25  # rad from the held phase, for `RECENT_SEC`, and the noise is taken to have moved
 RECENT_SEC = 3.0
+# Times the noise that the anti-tone may be at the MacBook microphone for the noise still to be read under it. At 16
+# times, what was left after taking its own sound away was mostly error, and the timing jumped about (axel, 100 Hz).
+FOLLOW_AT_MOST = 3.0
+MOVE_MOST = 1.0  # rad: a move further than this, where `slew` is set, is taken for a misreading
 FIT_SEC = 10.0  # at a move, the noise's turning is fitted over this much
 FIT_LEAST_SEC = 4.0  # before this much has been heard, the pitch is kept as it was
 LEVELS = 9  # silent readings, the middle one of which is the level played: one louder moment does not set it
@@ -98,6 +102,8 @@ class SteadyFollower(LiveFollower):
         self.why = ""  # what silenced it last, or "" while it plays
         self.holding = False  # someone is moving the aim by hand (`aim_to`): play it, and judge nothing
         self._listened: list[tuple[float, float]] = []  # time, phase: what `hold_from` and `hear_again` heard
+        self.slew = math.inf  # rad/s at most that the timing of what plays is corrected
+        self._played: tuple[float, float] | None = None  # time and timing last played
         self._silent_before = None  # the latest reading of the noise alone
         self._wander: deque[float] = deque(maxlen=WANDER_KEPT)  # changes from one silence to the next
 
@@ -184,6 +190,12 @@ class SteadyFollower(LiveFollower):
     def _play_at(self, time_sec: float, phase: float) -> None:
         level = float(np.median(self._loudness)) if self._loudness else self.heard_level
         self.why = "" if self._worth() else "the tone does not fit the noise"
+        if math.isfinite(self.slew) and self._played:
+            then, last = self._played
+            expected = last + self.drift * (time_sec - then)
+            step = self.slew * max(0.0, time_sec - then)
+            phase = expected + max(-step, min(step, self._near(phase, expected) - expected))
+        self._played = (time_sec, phase)
         turned_back = level * cmath.exp(1j * (phase - self.drift * time_sec))
         self.previous = (time_sec, turned_back)
         self._play(self.aim * turned_back, self._worth())
@@ -245,6 +257,9 @@ class SteadyFollower(LiveFollower):
 
     def _move(self, time_sec: float, away: float) -> None:
         """Take up the noise where it is now heard, and its pitch if enough has been heard to tell."""
+        if math.isfinite(self.slew) and abs(away) > MOVE_MOST:
+            self._turns.clear()
+            return
         times, phases = (np.array(column) for column in zip(*self._turns, strict=True))
         if times[-1] - times[0] < FIT_LEAST_SEC:
             self._lock = (time_sec, self._held(time_sec) + away)
@@ -278,6 +293,18 @@ class SteadyFollower(LiveFollower):
         self.drift = self._within(float(slope))
         self._lock = (float(at[-1]), float(at_last))
         return float(np.median(slipped))
+
+    def drowns(self) -> bool:
+        """Whether the anti-tone is so much louder than the noise at the MacBook that nothing read under it can be
+        trusted."""
+        return bool(abs(np.dot(self.aim, self.paths.now)) > FOLLOW_AT_MOST)
+
+    def pitch_doubt_hz(self) -> float:
+        """How far off the pitch from the silences may well be: the standard error of its fit."""
+        at, phases = (np.array(column) for column in zip(*self._listened, strict=True))
+        spread = at - at.mean()
+        left = phases - phases.mean() - spread * np.dot(spread, phases) / np.dot(spread, spread)
+        return float(np.sqrt(np.sum(left**2) / (len(at) - 2) / np.dot(spread, spread)) / (2.0 * math.pi))
 
     def followed_phase(self, time_sec: float) -> float:
         """The phase the noise is taken to have at `time_sec`, in rad."""
