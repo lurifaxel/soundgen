@@ -38,6 +38,11 @@ def test_verdict_says_what_a_listener_might_notice(samples, level):
     assert judge(samples, RATE)["level"] == level
 
 
+def test_talk_over_a_hum_gets_no_verdict():
+    talk = sound(0.0, hiss=0.01) * (np.sin(2 * np.pi * 1.5 * np.arange(8 * RATE) / RATE) > 0.3)  # in bursts
+    assert judge(sound(0.02) + talk.astype(np.float32), RATE)["level"] == "talk"
+
+
 def test_louder_hum_shows_higher():
     near, far = (look(sound(level), RATE)["tones"][0] for level in (0.04, 0.01))
     assert abs(near["hz"] - 120.0) < 0.2 and near["db"] - far["db"] == pytest.approx(12.0, abs=0.5)
