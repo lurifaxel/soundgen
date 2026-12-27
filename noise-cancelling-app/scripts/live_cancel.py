@@ -73,6 +73,7 @@ def main(argv: list[str] | None = None) -> None:
                         help="with --ears: also play on this output, such as a Bluetooth speaker beside your head")
     parser.add_argument("--unattended", type=float, default=0.0, metavar="SEC",
                         help="with --ears: nobody is there; measure at the phone's spot after 10 s and after SEC")
+    parser.add_argument("--one-check", action="store_true", help="with --unattended: one check, then stop")
     parser.add_argument("--lid-deg", type=float, default=110.0, help="how far the lid is open; 90 is upright")
     parser.add_argument("--microphone", default="MacBook Pro Microphone")
     args = parser.parse_args(argv)
