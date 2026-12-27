@@ -3,6 +3,9 @@
 It starts the phone's server and `run.py` by itself and shows the screens `run.py` prints. Closing it
 switches the sound off.
 
+Opened with nothing asked for (`main`), it starts always-on (`always_screen.py`) at once. "Improve" stops that
+and goes on to `run.py`, which asks phone or sliders.
+
 D shows and hides what the camera sees, beside the screen; the window is wider while it shows.
 """
 
@@ -10,6 +13,7 @@ from __future__ import annotations
 
 import faulthandler
 import json
+import os
 import signal
 import subprocess
 import sys
@@ -18,6 +22,7 @@ import traceback
 from collections.abc import Callable
 
 from noise_cancelling.paths import APP_ROOT
+from noise_cancelling.user_mode import always_screen
 from noise_cancelling.user_mode.camera_view import VIEW_WIDTH, CameraView
 from noise_cancelling.user_mode.ear_drawing import EarDrawing
 from noise_cancelling.user_mode.night_screen import NIGHT_BUTTON, NightScreen
@@ -70,7 +75,7 @@ class PushButton(tk.Label):
 
 
 class UserWindow(tk.Tk):
-    def __init__(self, options: list[str], *, start: Callable[[list[str]], Run] = Run,
+    def __init__(self, options: list[str], *, always: bool = False, start: Callable[[list[str]], Run] = Run,
                  server: Callable[[], subprocess.Popen | None] = lambda: start_server(
                      APP_ROOT / "runs" / "user" / "phone_server.log")) -> None:
         super().__init__()
@@ -79,6 +84,7 @@ class UserWindow(tk.Tk):
         self.geometry(f"{WIDTH}x{HEIGHT}")
         self.resizable(False, False)
         self.options, self._start = options, start
+        self.always, self.improving = always, False
         self.log = APP_ROOT / "runs" / "user" / "app.log"
         self.run: Run | None = None
         self.screen: dict = FIRST
@@ -115,7 +121,8 @@ class UserWindow(tk.Tk):
         self.focus_force()
 
     def start(self) -> None:
-        command = run_command([word for word in self.options if word != "--first-time" or self.run is None])
+        words = [word for word in self.options if word != "--first-time" or self.run is None]
+        command = always_screen.command(words) if self.always else run_command(words)
         self.show(FIRST)
         self.view.forget()
         self.view.off = bool({"--by-ear", "--no-camera"} & set(self.options))
@@ -132,9 +139,14 @@ class UserWindow(tk.Tk):
             self._keep(line)
             self.view.heard(line)
             if line.startswith(SCREEN_LINE):
-                self.show(json.loads(line[len(SCREEN_LINE):]))
+                said = json.loads(line[len(SCREEN_LINE):])
+                if not self.improving:
+                    self.show(always_screen.screen_of(said) if self.always else said)
         run.overdue()
-        if ended and self.screen["screen"] != "stopped":
+        if ended and self.improving:  # always-on has let go of the sound: on to phone or sliders
+            self.always = self.improving = False
+            self.start()
+        elif ended and self.screen["screen"] != "stopped":
             self.show(ENDED)
 
     def report_callback_exception(self, kind, problem, where) -> None:
@@ -164,6 +176,11 @@ class UserWindow(tk.Tk):
     def press(self, line: str) -> None:
         if line == "again":
             self.start()
+            return
+        if line == always_screen.IMPROVE[1]:
+            self.improving = True
+            self.show(FIRST)
+            self.run.stop()
             return
         self.run.send(line)
         if self.screen["screen"] == "how" and line == "e":
@@ -251,7 +268,10 @@ def main(argv: list[str] | None = None) -> None:
         faulthandler.enable(crashes)  # a crash in Tk or a library leaves where it was
         if hasattr(signal, "SIGUSR1"):
             faulthandler.register(signal.SIGUSR1, crashes)  # `kill -USR1` a stuck window to see where it is
-        UserWindow(list(sys.argv[1:] if argv is None else argv)).mainloop()
+        options = list(sys.argv[1:] if argv is None else argv)
+        os.environ["NOISE_VIEW_IN_WINDOW"] = "1"  # the camera's page must not open a browser
+        always = not {"--bed", "--by-ear", "--first-time", "--tune"} & set(options)
+        UserWindow([word for word in options if word != "--tune"], always=always).mainloop()
 
 
 if __name__ == "__main__":

@@ -26,7 +26,8 @@ checkout is old: run `git pull`.
 
 ## As a user would get it
 
-Double-click `Quiet.command` in Finder, or run `./.venv/bin/python scripts/quiet.py`. Every start asks how to tune it: with your
+Double-click `Quiet.command` in Finder, or run `./.venv/bin/python scripts/quiet.py`. It starts always-on (below) by itself: what it cancels, on and off, and "is it quieter?". "Improve with phone or
+sliders" stops that and asks how to tune it (`--tune` starts there): with your
 phone, by ear with sliders, or, once the phone has measured your ears, the same as last time. With the phone, one
 window does the rest: it listens for a hum, shows a code for the phone, says where to hold it, and goes quiet. At each ear hold the phone
 sideways, straight out, screen towards the Mac, bottom edge at the ear opening, as the window draws it. Its page
