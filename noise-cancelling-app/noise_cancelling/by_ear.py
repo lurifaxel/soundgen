@@ -43,20 +43,18 @@ class _Stop(Exception):
 class ByEar:
     def __init__(self, rig, args: Namespace, *, tones: int = 1, read: Callable[[], str | None],
                  say: Callable[[str], object] = print, clock: Callable[[], float] = time.monotonic,
-                 store: Path | None = None) -> None:
+                 store: Path | None = None, references: list | None = None) -> None:
         self.rig, self.args, self.max_tones = rig, args, tones
         self.read, self.say, self.clock = read, say, clock
         self.searches: list[KnobSearch | None] = []
         self.followers: list[SteadyFollower] = []
         self.tone, self.new, self.off = 0, True, False  # which tone, whether the new setting plays, all silent
         self.history: list[dict] = []
+        self.references = references  # the speaker test's, where one has just been made
         self.store = store  # where what was found is kept, as so many times the setting that cancels at the Mac
 
     def run(self) -> None:
-        self.say("Sit as you will sit. The MacBook listens, then the speakers play short test tones.")
-        frequencies = self.rig.find_tones(self.args.listen_sec, self.max_tones)
-        self.say("the MacBook hears " + ", ".join(f"{f:.1f} Hz" for f in frequencies))
-        references = tune_in(self.rig, learn_speakers(self.args, self.rig, len(frequencies)))
+        frequencies, references = self._test_speakers()
         limit = self.args.max_anti_amplitude
         self.followers = [SteadyFollower(one, np.zeros(2, dtype=complex), limit) for one in references]
         self.searches = [None] * len(frequencies)
@@ -72,6 +70,16 @@ class ByEar:
         finally:
             self._keep()
             self.rig.play(np.zeros((len(self.followers), 2), dtype=complex))
+
+    def _test_speakers(self) -> tuple[list, list]:
+        """The tones and how the MacBook hears the speakers: as just measured, or found and tested now."""
+        if self.references and len(self.references) == len(self.rig.frequencies):
+            getattr(self.rig, "watch", lambda: None)()  # a stall while waiting has spoiled nothing
+            return list(self.rig.frequencies), self.references
+        self.say("Sit as you will sit. The MacBook listens, then the speakers play short test tones.")
+        frequencies = self.rig.find_tones(self.args.listen_sec, self.max_tones)
+        self.say("the MacBook hears " + ", ".join(f"{f:.1f} Hz" for f in frequencies))
+        return frequencies, tune_in(self.rig, learn_speakers(self.args, self.rig, len(frequencies)))
 
     def _stopped(self, why: str) -> None:
         self.say(f"the anti-tone is off: {why}. Start again.")
@@ -94,22 +102,22 @@ class ByEar:
         """A search for this tone, once the MacBook has heard how loud it is."""
         if (found := self._starting_point(tone)) is None:
             return None
-        scale, largest, first = found
-        self.searches[tone] = KnobSearch(scale, largest, first)
+        at_mac, largest, first = found
+        self.searches[tone] = KnobSearch(min(largest, abs(at_mac)), largest, first)
         self.new = True
         self.say(f"tone {tone + 1} of {len(self.searches)}. Is the new setting quieter?"
                  + (" It is what was found last time." if first is not None else ""))
         return self.searches[tone]
 
-    def _starting_point(self, tone: int) -> tuple[float, float, complex | None] | None:
-        """The size that would cancel at the MacBook, the largest knob, and what was found last time."""
+    def _starting_point(self, tone: int) -> tuple[complex, float, complex | None] | None:
+        """The knob that would cancel at the MacBook, the largest knob, and what was found last time."""
         heard = self.followers[tone].heard_level
         if heard <= 0.0:
             return None
         largest, at_mac = self.args.max_anti_amplitude / heard, self._at_mac(tone)
         pitch = self.rig.frequencies[tone]
         kept = next((found for hz, found in self._kept() if abs(hz - pitch) <= SAME_PITCH_HZ), None)
-        return min(largest, abs(at_mac)), largest, None if kept is None else kept * at_mac
+        return at_mac, largest, None if kept is None else kept * at_mac
 
     def _at_mac(self, tone: int) -> complex:
         """The knob that would cancel at the MacBook microphone, per unit of noise there."""
@@ -166,3 +174,4 @@ class ByEar:
             aim = np.zeros(2, dtype=complex) if self.off else np.repeat(knob, 2)
             if not np.array_equal(aim, follower.aim):
                 follower.aim_to(aim)
+                getattr(follower, "turn", lambda: None)()  # heard at once: the slider is being moved

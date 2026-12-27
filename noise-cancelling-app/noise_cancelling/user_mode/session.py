@@ -139,7 +139,7 @@ class QuietSession(LiveEars):
     def _put_slide(self) -> None:
         slides = self.fine.slides
         self.put("slide", text=f"Step {slides.done + 1} of {len(slides.slides)}. Go slowly, all the way to both "
-                 "ends, then back to the best spot.", slider=slides.done + 1)
+                 "ends, then back to the best spot.", slider=slides.shown)
 
     def _put_quiet(self) -> None:
         if self.fine and not self.fine.slides.over:

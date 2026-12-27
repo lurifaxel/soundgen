@@ -9,6 +9,7 @@ from noise_cancelling import ear_session
 from noise_cancelling.by_ear import ByEar
 from noise_cancelling.first_run.rehearsal import SimulatedRig
 from noise_cancelling.solve.by_ear_search import KnobSearch
+from noise_cancelling.solve.by_ear_slide import Slides
 from noise_cancelling.user_mode.by_ear_screens import QuietByEar
 
 
@@ -120,7 +121,7 @@ def test_it_silences_everything_if_the_noise_seems_to_grow() -> None:
     assert np.abs(rig.commands).max() == 0.0
 
 
-def test_a_listener_who_slides_three_times_gets_both_ears_quieter() -> None:
+def test_a_listener_who_slides_gets_both_ears_quieter() -> None:
     rig = SimulatedRig()
     ears, lines, seen = Listener(rig, 0), [], []
 
@@ -152,3 +153,16 @@ def test_a_listener_who_slides_three_times_gets_both_ears_quieter() -> None:
     session.run()
     assert not session.why, session.history
     assert min(-20.0 * np.log10(seen[-1])) > 6.0, -20.0 * np.log10(seen[-1])
+
+
+def test_a_slide_left_at_its_end_comes_again_and_can_be_searched_wider() -> None:
+    slides = Slides(1 + 0j, 100.0)
+    start = complex(slides.best[0])
+    assert abs(start) == pytest.approx(10 ** 0.4) and np.angle(start, deg=True) == pytest.approx(45.0)
+    slides.position = 1.0
+    slides.confirm()
+    assert slides.done == 0 and slides.shown == 2  # the same slide, around where it was left
+    assert np.angle(slides.best[0], deg=True) == pytest.approx(90.0)
+    slides.widen()
+    slides.position = 0.0
+    assert np.angle(slides.candidate()[0], deg=True) == pytest.approx(-90.0)  # half a turn back

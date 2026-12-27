@@ -148,7 +148,8 @@ def by_ear_store() -> Path:
 def _without_phone(session: QuietSession, read) -> None:
     """Go on by ear, where that is what was chosen."""
     if session.by_ear:
-        session.without_phone = QuietByEar(session.rig, session.args, read=read, show=show, store=by_ear_store())
+        session.without_phone = QuietByEar(session.rig, session.args, read=read, show=show, store=by_ear_store(),
+                                           references=getattr(session, "references", None))
         session.without_phone.run()
 
 
