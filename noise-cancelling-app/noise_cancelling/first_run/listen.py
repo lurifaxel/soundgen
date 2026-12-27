@@ -138,6 +138,8 @@ def _until_key(session, rig: Faded, followers: list, guard, on: bool, spent: flo
     def watch(followers: list) -> None:
         nonlocal spent
         again(followers)
+        session.log.event("followers", states=[f.state for f in followers], shares=[f._share() for f in followers],
+                          why=[getattr(f, "why", "") for f in followers])
         spent += FOLLOW_SETTLE_SEC + FOLLOW_WINDOW_SEC
         pressed = _pressed(session)
         if pressed is not None:
