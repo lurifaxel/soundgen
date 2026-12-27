@@ -56,7 +56,8 @@ class Hunt:
 
     def saved(self) -> list[dict]:
         found = [json.loads(path.read_text()) for path in sorted(self.folder.glob("*/spot.json"))]
-        return [{"name": s["name"], "level": s["verdict"]["level"], "quieter_db": s["verdict"].get("quieter_db", 0.0)}
+        return [{"name": s["name"], "level": s["verdict"]["level"], "quieter_db": s["verdict"].get("quieter_db", 0.0),
+                 "drone": bool(s["verdict"].get("drone"))}
                 for s in found]
 
     def _record(self, block: np.ndarray) -> None:

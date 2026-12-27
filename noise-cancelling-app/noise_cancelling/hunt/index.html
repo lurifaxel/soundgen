@@ -21,6 +21,7 @@
   #recording { position: sticky; top: 0; background: #b00; color: #fff; padding: 12px; border-radius: 12px; }
   #recording:empty, #said:empty, #problem:empty { display: none; }
   #problem { color: #b00; font-weight: bold; }
+  #drone:empty { display: none; }
   li { margin: 4px 0; } .note { color: #666; font-size: 15px; }
 </style>
 <h1>Hum hunter</h1>
@@ -29,6 +30,7 @@
 <button id="start">Start listening</button>
 <div id="live" hidden>
   <p id="verdict">Listening… hold still for a few seconds.</p>
+  <p id="drone"></p>
   <div id="tones"></div>
   <p class="note">Walk towards a hum: its bar grows. The red line is the loudest it has been.
     Hold still for 8 seconds for the verdict. <a href="#" id="reset">Reset red lines</a></p>

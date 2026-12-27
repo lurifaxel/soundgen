@@ -30,6 +30,12 @@ def test_verdict_is_about_the_whole_sound(samples, level):
     assert judge(samples, RATE)["level"] == level
 
 
+@pytest.mark.parametrize("samples, drone", [(sound(0.002, hiss=0.008), True), (sound(0.0, hiss=0.008), False)])
+def test_a_tone_heard_by_itself_gets_a_second_line(samples, drone):
+    seen = judge(samples, RATE)
+    assert seen["level"] == "no" and bool(seen["drone"]) is drone
+
+
 def test_louder_hum_shows_higher():
     near, far = (look(sound(level), RATE)["tones"][0] for level in (0.04, 0.01))
     assert abs(near["hz"] - 120.0) < 0.2 and near["db"] - far["db"] == pytest.approx(12.0, abs=0.5)
@@ -43,7 +49,8 @@ def test_a_saved_spot_records_the_next_ten_seconds(tmp_path):
     for index, block in enumerate(blocks):
         shown = hunt.hear("a", RATE, index * block.size, block)
     assert shown["said"].startswith("Saved") and shown["recording"] is None
-    assert shown["spots"] == [{"name": "Fridge / kitchen", "level": "clearly", "quieter_db": shown["spots"][0]["quieter_db"]}]
+    assert shown["spots"] == [{"name": "Fridge / kitchen", "level": "clearly", "quieter_db": shown["spots"][0]["quieter_db"],
+                               "drone": False}]
     (wav,) = tmp_path.glob("*/fridge-kitchen.wav")
     assert wav.stat().st_size > 10 * RATE * 4
 

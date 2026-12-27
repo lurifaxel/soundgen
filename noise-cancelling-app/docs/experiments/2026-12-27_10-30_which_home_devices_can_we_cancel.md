@@ -78,3 +78,10 @@ Best new test recordings (today / followed, dB): 268220 lamp 0.0 / 15.5, 124017 
 
 ## Next Step
 Better following (50 recordings wait on it). At home, try the fridge from the next room, and anything that buzzes.
+
+## Added about 10:45 UTC: the hunter's second line
+After a "no", the hum hunter now says "the drone should get fainter; the rest stays" when a steady tone from 90 to
+450 Hz stands 6 dB or more out of the noise in its critical band (`hum_check.stands_out_db` on the recording as it
+is, no loudness calibration). The main verdict is unchanged. On the 142 new recordings, 112 are mostly "no", and
+33 of those get the second line (threshold and measure are simpler than in the table above, so the counts differ).
+No person has judged it, and it assumes following that today's ear mode often does not manage.

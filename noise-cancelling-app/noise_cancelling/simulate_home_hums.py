@@ -16,13 +16,12 @@ from pathlib import Path
 
 import numpy as np
 
-from noise_cancelling.listen.hum_check import check, read
+from noise_cancelling.listen.hum_check import check, read, stands_out_db
 
 RATE = 48_000
 SECONDS = 4
 P0 = 20e-6  # 0 dB SPL, in pascal
 SCALE_DBA = 35.0  # what a recording is taken to be
-BAND_HZ = 100.0  # the ear's critical band at low pitches
 # Up to this pitch, dB the app takes off a tone: (Hz, Mac speakers, two speakers beside the head)
 REMOVED = ((160.0, 10.0, 13.0), (320.0, 7.0, 11.0))
 LOWEST_HZ = 90.0
@@ -67,20 +66,6 @@ def cancel(pascal: np.ndarray, pitches: list[float], column: int) -> np.ndarray:
         removed = next(row[column] for row in REMOVED if pitch <= row[0])
         spectrum[np.abs(hz - pitch) <= 1.0] *= 10 ** (-removed / 20)
     return np.fft.irfft(spectrum, pascal.size)
-
-
-def stands_out_db(pascal: np.ndarray, pitch: float) -> float:
-    """A tone's level over what the noise in its critical band would mask; below 0 it is hardly heard.
-
-    After ISO/TS 20065, simplified: the noise is the median of the spectrum near the tone.
-    """
-    window = np.hanning(pascal.size)
-    power = np.abs(np.fft.rfft(pascal * window)) ** 2 * 2 / np.sum(window**2) / pascal.size
-    hz = np.fft.rfftfreq(pascal.size, 1 / RATE)
-    off = np.abs(hz - pitch)
-    tone = power[off <= 1.0].sum()
-    noise = np.median(power[(off > 2.0) & (off <= BAND_HZ / 2)]) / np.log(2) * BAND_HZ * pascal.size / RATE
-    return float(10 * np.log10(tone / max(noise, 1e-30)) + 2.0)
 
 
 def sones(pascal: np.ndarray) -> float | None:
