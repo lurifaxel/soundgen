@@ -28,7 +28,7 @@ def test_a_sound_that_would_be_too_loud_stays_softer() -> None:
 
 def test_keys_reach_the_program_as_from_a_terminal(tmp_path) -> None:
     echo = "import sys,tty; tty.setcbreak(0); print('ready', flush=True)\nwhile (k := sys.stdin.read(1)) != 'q': print('got', k, flush=True)"
-    assert runs.drive([sys.executable, "-c", echo], tmp_path / "screen.txt", seconds=1.5, full_at=0.7) == 0
+    assert runs.drive([sys.executable, "-c", echo], tmp_path / "screen.txt", seconds=1.5, presses=[(0.7, b"y")]) == 0
     assert "got y" in (tmp_path / "screen.txt").read_text()
 
 
@@ -51,3 +51,17 @@ def test_the_run_judges_itself_where_always_on_can(tmp_path) -> None:
     assert "--expect" not in runs.command_for(150.0, 60, script)
     script.write_text('add_argument("--expect")')
     assert runs.command_for(150.0, 60, script)[-4:] == ["--seconds", "60", "--expect", "150"]
+
+
+def test_the_phone_says_how_much_quieter_the_tone_got() -> None:
+    off, on = _tone(0.01, 150.0), _tone(0.0025, 150.0)
+    found = runs.quieter_at_phone({"on": (on, runs.RATE), "off": (off, runs.RATE)}, 150.0)
+    assert abs(found["quieter_db"] - 12) < 0.5
+    assert "skipped" in runs.quieter_at_phone({"on": RuntimeError("no sound")}, 150.0)
+
+
+def test_something_can_run_beside_the_program(tmp_path) -> None:
+    done = []
+    program = "import time; time.sleep(1.0)"
+    runs.drive([sys.executable, "-c", program], tmp_path / "screen.txt", 5.0, [], [(0.2, lambda: done.append(1))])
+    assert done == [1]
