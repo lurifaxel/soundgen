@@ -8,6 +8,7 @@ For each noise: set its level from one soft reading (or the saved one), start it
 say what the run's log shows, with the run's own RESULT line where always_on.py gives one. The MacBook
 microphone cannot tell what ears hear. Where a phone answers (its page open, lying where the head usually is),
 it stands in for an ear: the run switches the anti-tone off and on, and the tone is measured there both ways.
+Then `phone_beside.py --yes` cancels the same tone beside that phone, and a list at the end compares the two.
 Delete runs/home-runs/levels.json when a
 Mac has moved.
 
@@ -20,6 +21,7 @@ import argparse
 import json
 import os
 import pty
+import re
 import subprocess
 import sys
 import threading
@@ -42,6 +44,7 @@ MOST_A_DBFS = -68.0  # and never louder than this by ear (A-weighted), whatever 
 SILENT_DBFS = -90.0  # the microphone gives nothing: no permission, or the wrong input
 RUNS = APP / "runs" / "home-runs"
 PHONE_URL, PHONE_WAIT_SEC, HEAR_SEC = "http://127.0.0.1:8765", 10.0, 5.0
+BESIDE_SEC, BESIDE_MOST_SEC = 20.0, 240.0  # two checks at the phone; it may first wait and listen in silence
 # With a phone, seconds from the start of always_on.py: y, then listen with the anti-tone on, o, listen without, o.
 FULL_AT, ON_AT, OFF_KEY_AT, OFF_AT, ON_KEY_AT, PHONE_RUN_SEC = 35.0, 44.0, 52.0, 56.0, 64.0, 75.0
 DUCKED = APP / "runs" / "user" / "20261227-220244-426740" / "report.json"  # where the anti-tone ducked
@@ -211,6 +214,32 @@ def always_on(noise: str | float, seconds: float, screen: Path) -> tuple[int, di
     return code, quieter_at_phone(heard, noise)
 
 
+def beside(screen: Path) -> dict:
+    """`phone_beside.py` on the tone that is playing, with nobody there: what it says it took off at the phone."""
+    command = [sys.executable, str(APP / "scripts" / "phone_beside.py"), "--yes", "--seconds", f"{BESIDE_SEC:g}",
+               "--no-camera"]
+    drive(command, screen, BESIDE_MOST_SEC, [])
+    return beside_said(screen.read_text(errors="replace"))
+
+
+def beside_said(screen: str) -> dict:
+    """The middle of its checks at the phone, and its RESULT line."""
+    gains = [float(found) for found in re.findall(r"at the phone: (-?[\d.]+) dB quieter with the anti-tone on", screen)]
+    result = next((line for line in reversed(screen.splitlines()) if line.startswith("RESULT")),
+                  "RESULT: FAIL: it ended without a result")
+    return {"quieter_db": round(float(np.median(gains)), 1) if gains else None, "result": result}
+
+
+def compared(runs_found: list[dict]) -> str:
+    """One line for each tone: dB quieter at the phone with always-on, and with phone_beside."""
+    def said(part: object) -> str:
+        db = part.get("quieter_db") if isinstance(part, dict) else None
+        return "not measured" if db is None else f"{db:.1f} dB"
+
+    return "\n".join(f"{run['noise']:g} Hz: always-on {said(run.get('phone'))}, phone beside {said(run.get('beside'))}"
+                     for run in runs_found if isinstance(run.get("noise"), float))
+
+
 def command_for(noise: str | float, seconds: float, script: Path = APP / "scripts" / "always_on.py") -> list[str]:
     """always_on.py, asking it to judge the run itself if it knows how."""
     command = [sys.executable, str(script), "--no-camera"]
@@ -228,11 +257,13 @@ def one(url: str, noise: str | float, seconds: float) -> dict:
     try:
         ask(url, noise, volume)
         code, at_phone = always_on(noise, seconds, folder / "screen.txt")
+        besides = beside(folder / "beside.txt") if at_phone else None  # the same tone, level and spot
     finally:
         ask(url, None, 0)
     new = sorted(set((APP / "runs" / "always-on").glob("*")) - before)
     found = {"noise": noise, "volume": volume, "why": why, "exit_code": code, "run": new[-1].name if new else None,
-             "phone": at_phone or "none answered"}
+             "phone": at_phone or "none answered",
+             "beside": besides}
     if new and (new[-1] / "report.json").exists():
         report = json.loads((new[-1] / "report.json").read_text())
         found |= summary(report["history"]) | {"its_own": report.get("summary")}
@@ -279,11 +310,12 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     awake = subprocess.Popen(["caffeinate", "-dimsu", "-w", str(os.getpid())]) if sys.platform == "darwin" else None
     try:
-        for noise in args.noises:
-            one(args.player.rstrip("/"), noise if noise.endswith(".wav") else float(noise), args.seconds)
+        runs_found = [one(args.player.rstrip("/"), noise if noise.endswith(".wav") else float(noise), args.seconds)
+                      for noise in args.noises]
         if args.replay.exists():
             timing_of(args.player.rstrip("/"), args.replay)
         mac_profile()
+        print("quieter at the phone:\n" + compared(runs_found), flush=True)
     finally:
         if awake:
             awake.terminate()

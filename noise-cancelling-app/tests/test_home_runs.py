@@ -65,3 +65,16 @@ def test_something_can_run_beside_the_program(tmp_path) -> None:
     program = "import time; time.sleep(1.0)"
     runs.drive([sys.executable, "-c", program], tmp_path / "screen.txt", 5.0, [], [(0.2, lambda: done.append(1))])
     assert done == [1]
+
+
+def test_the_two_ways_are_listed_by_tone() -> None:
+    screen = ("at the phone: 8.0 dB quieter with the anti-tone on, 5 s after it began\n"
+              "at the phone: 10.0 dB quieter with the anti-tone on, 20 s after it began\n"
+              "RESULT: PASS: 9.0 dB quieter at the phone\nsaved x\n")
+    said = runs.beside_said(screen)
+    assert said == {"quieter_db": 9.0, "result": "RESULT: PASS: 9.0 dB quieter at the phone"}
+    assert "without a result" in runs.beside_said("Traceback")["result"]
+    lines = runs.compared([{"noise": 150.0, "phone": {"quieter_db": 4.0}, "beside": said},
+                           {"noise": 100.0, "phone": "none answered", "beside": None}])
+    assert lines == ("150 Hz: always-on 4.0 dB, phone beside 9.0 dB\n"
+                     "100 Hz: always-on not measured, phone beside not measured")
