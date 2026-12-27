@@ -35,7 +35,7 @@ of the recorded home hums with a tone at 90 to 160 Hz (every fourth), loudest to
 | ended by the runaway stop | 2 | 4 |
 
 - The four stops after: the machine hum, and three recordings. In the two looked at, the recording itself grew or
-  swung in level by more than the stop's 1.6 times, with a path error of 9 to 22 degrees on top.
+  swung in level by more than the stop's 1.6 times, with a path error on top (22 degrees in one, 40% in size in the other).
 - One recording had one tone 6 dB louder at the made-up ears while another was quieter.
 - The same sequence as the first real run still gives -10 dB after `y` and comes back after stalls.
 
