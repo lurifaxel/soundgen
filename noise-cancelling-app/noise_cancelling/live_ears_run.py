@@ -37,7 +37,7 @@ from noise_cancelling.play.mac_audio import SAMPLE_RATE, MacAudio
 from noise_cancelling.play.players import ToneSet
 from noise_cancelling.see.apart import WatchApart
 from noise_cancelling.solve.continuous_follow import ContinuousFollower
-from noise_cancelling.solve.phone_follow import PhoneFollower
+from noise_cancelling.solve.phone_follow import PhoneFollower, wait_until_answering
 from noise_cancelling.solve.steady_follow import LiveFollower
 
 CAMERA_EVERY_SEC = 1 / 12  # faces looked for this often at most
@@ -113,6 +113,8 @@ def run(args: Namespace) -> None:
         if noise:
             noise.stream.start()
         phone.prepare()
+        if args.phone_by_noise:
+            wait_until_answering(phone, show_large)
         typing = {}
         if args.unattended:
             nobody = Unattended(args.unattended, once=args.one_check)
