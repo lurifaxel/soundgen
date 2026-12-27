@@ -423,7 +423,7 @@ class LiveEars:
 
     def _take_key(self) -> None:
         line = self.typed_ahead.pop(0) if self.typed_ahead else self.read()
-        if line is not None and (to := self.command(line, "ears")):
+        if line is not None and not self.follower.takes_key(line, self.say) and (to := self.command(line, "ears")):
             raise _Leave(to)
 
     def _watch_the_limit(self, followers: list, count: list[int]) -> None:
@@ -437,7 +437,7 @@ class LiveEars:
 
     def _follow(self, rig, followers: list) -> str:
         self.say(f"{NOW}at the ears, {AIMS[self.aimed][0]}")
-        self.say("Quiet at your ears. p moves it to the phone, b l r choose the ears, c checks, a aims again, q stops.")
+        self.follower.announce(self.say)
         guard, checking = RunawayGuard(rig, self._steer()), False
         while True:
             try:

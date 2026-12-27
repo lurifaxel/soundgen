@@ -19,6 +19,7 @@ from __future__ import annotations
 import cmath
 import math
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
@@ -75,6 +76,16 @@ class EarFollower:
     max_drift_change = MAX_DRIFT_CHANGE
     caution = 0.0  # how much the aim holds the speakers back (`ear_aim.aim`)
     gone_share = GONE_SHARE  # of the level at the start: below this there is no noise to cancel
+
+    @classmethod
+    def announce(cls, say: Callable[[str], object]) -> None:
+        """What is said as following at the ears begins."""
+        say("Quiet at your ears. p moves it to the phone, b l r choose the ears, c checks, a aims again, q stops.")
+
+    @staticmethod
+    def takes_key(line: str, say: Callable[[str], object]) -> bool:
+        """Whether a key pressed while following is the follower's own, and dealt with."""
+        return False
 
     def __init__(self, reference: Reference, aim: np.ndarray, limit: float, *, step_size: float = 0.7,
                  drift_gain: float = 0.3) -> None:

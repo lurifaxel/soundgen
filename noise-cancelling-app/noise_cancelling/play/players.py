@@ -23,7 +23,7 @@ class ToneSet:
         self.balances = [(1 + 0j, 1 + 0j)] * count  # left, right
         self.sample_index = 0
         self.origin_sec = 0.0  # added to the played time, to line it up with the phone clock
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
 
     def __call__(self, outdata: np.ndarray, frames: int, _time: Any, status: Any) -> None:
         if status:
@@ -51,6 +51,14 @@ class ToneSet:
                 self.carried[i] = (self.carried[i] + step * frames) % (2.0 * math.pi)
             self.sample_index += frames
             return np.clip(signal, -1.0, 1.0)
+
+    def together(self) -> threading.RLock:
+        """Held while several tones are changed, so that no block is rendered from half of a change.
+
+        A new pitch and the balance that goes with it make sense only together: one without the other is heard as
+        a click.
+        """
+        return self._lock
 
     def clock_sec(self) -> float:
         return self.sample_index / self.sample_rate + self.origin_sec
