@@ -181,7 +181,8 @@ class NoPhone(Person):
         super().see(screen)
         if screen["screen"] == "slide" and screen["slider"] != self.step:
             self.step, self.shown_at = screen["slider"], time.monotonic()
-            self.lines = ["v 0.2", "v 0.7", "v 0.6", "y"]
+            stop = 0.6 if screen["slider"] == 1 else screen["at"]  # the strength is left where it starts
+            self.lines = ["v 0.2", "v 0.7", f"v {stop:.3f}", "y"]
 
     def read(self) -> str | None:
         shown = self.names()[-1] if self.screens else ""
