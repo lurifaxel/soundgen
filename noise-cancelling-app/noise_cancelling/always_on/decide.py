@@ -19,6 +19,7 @@ import numpy as np
 from noise_cancelling.always_on.follow import Hum
 from noise_cancelling.always_on.profile import predicted_knob
 from noise_cancelling.always_on.take import TAKE_SEC, new_hums
+from noise_cancelling.listen.hum_check import a_weight
 
 RATE = 48_000
 LOOK_EVERY_SEC = 2
@@ -67,6 +68,8 @@ class AlwaysOn:
     refused: list[float] = field(default_factory=list)  # pitches the listener called worse
     confirmed: list[float] = field(default_factory=list)  # and quieter: a yes says nothing about other hums
     moved_on: list[float] = field(default_factory=list)  # a pitch once for each "no" to a setting of it
+    tuning: bool = False  # one hum at a time, after a "not quieter"
+    trying: float | None = None  # the pitch now being tried
     silent_because: str = ""
     noise: np.ndarray = field(default_factory=lambda: np.zeros(0))  # the last step's sound, ours taken off
     _noise: np.ndarray = field(default_factory=lambda: np.zeros(0))
@@ -91,18 +94,7 @@ class AlwaysOn:
         self.noise = noise
         self._noise = np.concatenate([self._noise, noise])[-TAKE_SEC * self.rate :]
         self._away_sec = 0.0 if context.face else self._away_sec + seconds
-        if context.worse:
-            for hz in [t.hum.hz for t in self.tones if t.share > 0]:
-                said_yes = any(abs(hz - other) <= SAME_HZ for other in self.confirmed)
-                if said_yes or self.setting(hz) == len(SETTINGS_DEG) - 1:
-                    self.refused.append(hz)
-                else:
-                    self.moved_on.append(hz)
-                    for tone in self.tones:
-                        if abs(tone.hum.hz - hz) <= SAME_HZ:
-                            tone.share = tone.strength = 0.0  # the next setting fades in
-        if context.quieter:
-            self.confirmed += [t.hum.hz for t in self.tones if t.share > 0]
+        self._answer(context)
         away = "nobody at the desk" if self._away_sec >= AWAY_SEC else ""
         self.silent_because = "switched off" if context.off else away
         for tone in self.tones:
@@ -115,6 +107,41 @@ class AlwaysOn:
             self._since_look = 0.0
             self._look()
         return {t.played_hz: t.command for t in self.tones if t.command}
+
+    def _answer(self, context: Context) -> None:
+        """"Quieter" keeps what plays. The first "not quieter" starts on one hum at a time, loudest as heard first,
+        at full strength, so that each can be judged by ear and keeps its own answer."""
+        if context.worse:
+            unsure = [t.hum.hz for t in self.tones if t.share > 0 and not _near(t.hum.hz, self.confirmed)]
+            if self.trying is not None:
+                self._not_quieter(self.trying)
+            elif unsure:
+                self.tuning = True
+            else:
+                self.refused += [t.hum.hz for t in self.tones if t.share > 0]
+        if context.quieter:
+            playing = [t.hum.hz for t in self.tones if t.share > 0]
+            self.confirmed += playing if self.trying is None else [self.trying]
+        if self.tuning:
+            self._pick()
+
+    def _not_quieter(self, hz: float) -> None:
+        if self.setting(hz) == len(SETTINGS_DEG) - 1:
+            self.refused.append(hz)
+            return
+        self.moved_on.append(hz)
+        for tone in self.tones:
+            if abs(tone.hum.hz - hz) <= SAME_HZ:
+                tone.share = tone.strength = 0.0  # the next setting fades in
+
+    def _pick(self) -> None:
+        """The hum being tried stays until it has its answer; then the loudest one without."""
+        left = [t for t in self.tones if self.path(t.hum.hz) != 0 and predicted_knob(self.model, t.hum.hz) is not None
+                and not _near(t.hum.hz, self.confirmed) and not _near(t.hum.hz, self.refused)]
+        same = next((t for t in left if self.trying is not None and abs(t.hum.hz - self.trying) <= SAME_HZ), None)
+        chosen = same or max(left, key=lambda t: abs(t.hum.z) ** 2 * float(a_weight(t.hum.hz)), default=None)
+        self.trying = None if chosen is None else chosen.hum.hz
+        self.tuning = chosen is not None
 
     def setting(self, hz: float) -> int:
         """Which of `SETTINGS_DEG` a hum at this pitch is at."""
@@ -158,18 +185,23 @@ class AlwaysOn:
         knob = predicted_knob(self.model, hum.hz)
         sure = self.path(hum.hz) != 0 and not in_a_dip(self.path, hum.hz)
         tone.wait_sec = max(0.0, tone.wait_sec - seconds)
+        yes, tried = _near(hum.hz, self.confirmed), self.trying is not None and abs(hum.hz - self.trying) <= SAME_HZ
+        waiting = self.tuning and not (yes or tried)  # its turn to be tried has not come
         wanted = (not self.silent_because and not hum.lost and knob is not None and sure and not tone.wait_sec
-                  and all(abs(hum.hz - hz) > SAME_HZ for hz in self.refused))
+                  and not waiting and not _near(hum.hz, self.refused))
         tone.share = float(np.clip(tone.share + (RISE_PER_SEC if wanted else -FALL_PER_SEC) * seconds, 0.0, 1.0))
-        tone.silent_sec = 0.0 if wanted or self.silent_because else tone.silent_sec + seconds
+        tone.silent_sec = 0.0 if wanted or waiting or self.silent_because else tone.silent_sec + seconds
         tone.played_hz, tone.command = hum.hz, 0j
         if tone.share > 0.0 and knob is not None and self.path(hum.hz) != 0:
-            yes = any(abs(hum.hz - hz) <= SAME_HZ for hz in self.confirmed)
             knob *= np.exp(1j * np.radians(SETTINGS_DEG[self.setting(hum.hz)]))
-            aim = TRUSTED if yes else self.strength
+            aim = TRUSTED if yes or tried else self.strength
             tone.strength = min(aim, tone.strength + STRONGER_PER_SEC * seconds) if tone.strength else aim
             command = tone.share * tone.strength * knob * -hum.z / self.path(hum.hz)
             tone.command = complex(command / max(1.0, abs(command) / self.largest))
+
+
+def _near(hz: float, pitches: list[float]) -> bool:
+    return any(abs(hz - other) <= SAME_HZ for other in pitches)
 
 
 def in_a_dip(path: Callable[[float], complex], hz: float) -> bool:
