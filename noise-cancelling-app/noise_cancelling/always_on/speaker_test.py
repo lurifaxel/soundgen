@@ -45,10 +45,10 @@ class _Hum:
 
 
 def measure(play: Callable[[list[tuple[float, complex, complex]]], None], rig, hums: list[float],
-            playing: list[tuple[float, complex]], largest: float) -> list[Speakers]:
-    """Each of `hums` tried; `playing` (pitch, command) goes on. `play` takes (pitch, left, right) for each."""
+            playing: list[tuple[float, complex, complex]], largest: float) -> list[Speakers]:
+    """Each of `hums` tried; `playing` (pitch, left, right) goes on. `play` takes (pitch, left, right) for each."""
     tried = [_Hum(hz) for hz in hums]
-    going = [(hz, command, command) for hz, command in playing]
+    going = list(playing)
 
     def turn(speaker: int | None) -> np.ndarray:
         play(going + _tones(tried, speaker, largest))

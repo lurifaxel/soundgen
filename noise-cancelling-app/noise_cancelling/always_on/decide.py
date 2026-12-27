@@ -34,6 +34,8 @@ RISE_PER_SEC, FALL_PER_SEC = 0.4, 1.0  # share of full: in over 2.5 s, out withi
 STRONGER_PER_SEC = 0.15  # after a yes: not all at once
 PLAYING_GAIN = 0.25  # of each reading taken in while playing: a wrong path then settles instead of swinging
 SETTLE_SEC = 1.0  # after a gap, listen this long before playing again
+STEP_MOST = 0.15  # of the setting's size: the most one move towards the listener's own setting changes it
+HOLD_SEC = 1.5  # after the listener changed a setting, the hum is held: readings would mix two settings
 
 
 @dataclass
@@ -57,6 +59,11 @@ class Tone:
     frozen: bool = False  # play on at the hum as last heard, without following it
     wait_sec: float = 0.0
     main: bool = False  # the loudest: played in full
+    own: tuple[complex, complex] | None = None  # the listener's setting, per speaker, times what cancels at the Mac
+    times: tuple[complex, complex] = (0j, 0j)  # as now played, the same way
+    pair: tuple[complex, complex] = (0j, 0j)  # the command for each speaker; `command` is what they add up to
+    moves: list[tuple[float, complex]] = field(default_factory=list)  # (when heard, command until then), this second
+    held_sec: float = 0.0
 
 
 @dataclass
@@ -64,6 +71,8 @@ class AlwaysOn:
     path: Callable[[float], complex]  # both speakers to the MacBook microphone; 0 where not tested or not sure
     largest: float  # the speakers' limit for a command, as elsewhere in the app
     model: str = "stand-in"
+    split: Callable[[float], tuple[complex, complex]] = lambda hz: (0.5, 0.5)  # each speaker's share of `path`
+    recall: Callable[[float], tuple[complex, complex] | None] = lambda hz: None  # a setting saved for this pitch
     strength: float = CAUTIOUS
     rate: int = RATE
     tones: list[Tone] = field(default_factory=list)
@@ -101,7 +110,8 @@ class AlwaysOn:
         self.silent_because = "switched off" if context.off else away
         self._lead()
         for tone in self.tones:
-            if not tone.frozen:
+            tone.held_sec = max(0.0, tone.held_sec - seconds)
+            if not (tone.frozen or tone.held_sec):
                 tone.hum.hear(noise, first, self.rate, PLAYING_GAIN if tone.command else 1.0)
             self._set(tone, seconds)
         self.tones = [t for t in self.tones if t.silent_sec < DROP_SEC]
@@ -114,7 +124,10 @@ class AlwaysOn:
     def _answer(self, context: Context) -> None:
         """"Quieter" keeps what plays. The first "not quieter" starts on one hum at a time, loudest as heard first,
         at full strength, so that each can be judged by ear and keeps its own answer."""
-        if context.worse:
+        if context.worse and (mine := [t for t in self.tones if t.share > 0 and t.own]):
+            for tone in mine:  # "not quieter" of the listener's own setting: back to the guess
+                tone.own, self.recall = None, _without(self.recall, tone.hum.hz)
+        elif context.worse:
             unsure = [t.hum.hz for t in self.tones if t.share > 0 and not _near(t.hum.hz, self.confirmed)]
             if self.trying is not None:
                 self._not_quieter(self.trying)
@@ -155,22 +168,43 @@ class AlwaysOn:
         self._samples, self._noise, self._since_look = sample, np.zeros(0), 0.0
         for tone in self.tones:
             if playing_on and tone.command:
-                tone.before = (tone.played_hz, tone.command)
+                tone.before, tone.moves = (tone.played_hz, tone.command), []
                 continue
             tone.share, tone.strength, tone.command, tone.before, tone.frozen = 0.0, 0.0, 0j, (0.0, 0j), False
             tone.hum.variance = abs(tone.hum.z) ** 2  # its timing may have moved: take the next reading as it is
             tone.hum.surprised = tone.hum.quiet = 0
+            tone.moves, tone.pair, tone.held_sec = [], (0j, 0j), 0.0
             tone.wait_sec = SETTLE_SEC
 
     def _own(self, times: np.ndarray) -> np.ndarray:
         """What the microphone hears of the Mac's own anti-tones."""
         own = np.zeros(times.size)
         for tone in self.tones:
-            for (hz, command), heard in ((tone.before, times < self.switch_sec),
-                                         ((tone.played_hz, tone.command), times >= self.switch_sec)):
+            until = [self.switch_sec, *(at for at, _ in tone.moves)]
+            played = [tone.before, *((tone.played_hz, c) for _, c in tone.moves), (tone.played_hz, tone.command)]
+            for (hz, command), start, end in zip(played, [-np.inf, *until], [*until, np.inf], strict=True):
                 if command:
+                    heard = (times >= start) & (times < end)
                     own[heard] += np.real(self.path(hz) * command * np.exp(2j * np.pi * hz * times[heard]))
         return own
+
+    def nudge(self, heard_at: float) -> bool:
+        """Between steps: move towards the listener's own settings, a little. True if anything changed."""
+        changed = False
+        for tone in self.tones:
+            if tone.own is None or not tone.command or _close(tone.times, tone.own):
+                continue
+            tone.moves.append((heard_at, tone.command))
+            tone.times = _towards(tone.times, tone.own)
+            self._command(tone)
+            tone.held_sec, tone.frozen, changed = HOLD_SEC, False, True
+        return changed
+
+    def _command(self, tone: Tone) -> None:
+        cancel = -tone.hum.z / self.path(tone.hum.hz)
+        pair = [complex(tone.share * times * cancel) for times in tone.times]
+        tone.pair = tuple(one / max(1.0, abs(one) / self.largest) for one in pair)
+        tone.command = complex(sum(part * one for part, one in zip(self.split(tone.hum.hz), tone.pair, strict=True)))
 
     def _look(self) -> None:
         """Take on the tones that have held still for all of the last `TAKE_SEC`."""
@@ -201,7 +235,7 @@ class AlwaysOn:
     def _set(self, tone: Tone, seconds: float) -> None:
         """Fade the tone towards where it should be and command it as the hum now is."""
         hum = tone.hum
-        tone.before = (tone.played_hz, tone.command)
+        tone.before, tone.moves = (tone.played_hz, tone.command), []
         knob = predicted_knob(self.model, hum.hz)
         sure = self.path(hum.hz) != 0 and not in_a_dip(self.path, hum.hz)
         tone.wait_sec = max(0.0, tone.wait_sec - seconds)
@@ -211,13 +245,38 @@ class AlwaysOn:
                   and not waiting and not _near(hum.hz, self.refused))
         tone.share = float(np.clip(tone.share + (RISE_PER_SEC if wanted else -FALL_PER_SEC) * seconds, 0.0, 1.0))
         tone.silent_sec = 0.0 if wanted or waiting or self.silent_because else tone.silent_sec + seconds
-        tone.played_hz, tone.command = hum.hz, 0j
+        tone.played_hz, tone.command, tone.pair = hum.hz, 0j, (0j, 0j)
+        if tone.own is None and sure:
+            tone.own = self.recall(hum.hz)
         if tone.share > 0.0 and knob is not None and self.path(hum.hz) != 0:
-            knob *= np.exp(1j * np.radians(SETTINGS_DEG[self.setting(hum.hz)]))
-            aim = TRUSTED if yes or tried or tone.main else self.strength
-            tone.strength = min(aim, tone.strength + STRONGER_PER_SEC * seconds) if tone.strength else aim
-            command = tone.share * tone.strength * knob * -hum.z / self.path(hum.hz)
-            tone.command = complex(command / max(1.0, abs(command) / self.largest))
+            self._aim(tone, knob, TRUSTED if yes or tried or tone.main else self.strength, seconds)
+
+    def _aim(self, tone: Tone, knob: complex, aim: float, seconds: float) -> None:
+        """Command a tone that plays: the guess, or the listener's own setting."""
+        knob *= np.exp(1j * np.radians(SETTINGS_DEG[self.setting(tone.hum.hz)]))
+        tone.strength = min(aim, tone.strength + STRONGER_PER_SEC * seconds) if tone.strength else aim
+        if tone.own is None:
+            tone.times = (complex(tone.strength * knob),) * 2
+        else:  # a tone that is not yet heard starts at the listener's setting
+            tone.times = _towards(tone.times, tone.own) if tone.before[1] else tone.own
+        self._command(tone)
+
+
+def _close(one: tuple[complex, complex], other: tuple[complex, complex]) -> bool:
+    return max(abs(a - b) for a, b in zip(one, other, strict=True)) < 1e-9
+
+
+def _towards(now: tuple[complex, complex], wanted: tuple[complex, complex]) -> tuple[complex, complex]:
+    """One gradual move: at most `STEP_MOST` of the setting's size."""
+    moved = []
+    for a, b in zip(now, wanted, strict=True):
+        most = STEP_MOST * max(abs(a), abs(b))
+        moved.append(b if abs(b - a) <= most else a + (b - a) / abs(b - a) * most)
+    return moved[0], moved[1]
+
+
+def _without(recall: Callable, hz: float) -> Callable:
+    return lambda other: None if abs(other - hz) <= SAME_HZ else recall(other)
 
 
 def _near(hz: float, pitches: list[float]) -> bool:

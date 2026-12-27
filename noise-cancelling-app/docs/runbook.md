@@ -61,6 +61,11 @@ While nothing plays it says every 5 s what it hears and why it is not cancelling
 - If a hum seems to grow, everything is silenced and listened to. It fades back in; a tone that grows twice is
   left alone, and after four such times the app stops.
 - After a stall or a volume change it is silent for a moment and fades back in; no new test.
+- Sliders, in a window over `--ui` (`always_on/ui.py`; the Quiet window will use it): "Fine-tune" opens them at what is playing (timing, then strength 12 dB
+  either way, "Search wider" for the whole range) and the cancelling goes on while you slide. "Back to before"
+  undoes, and again redoes. From 175 Hz each speaker can be set alone, though no hum that high is taken yet.
+  The result is kept per pitch, `--place` (default `desk`) and Mac model in `runs/always-on/settings.json` and used
+  at the next start. `n` while it plays forgets it.
 - With the camera (on by default) it is quiet after 10 s with nobody in view, once someone has been seen.
   `--no-camera` leaves the camera off.
 
