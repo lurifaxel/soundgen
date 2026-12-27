@@ -65,6 +65,8 @@ def plain_reason(words: str) -> str:
 
 
 class QuietSession(LiveEars):
+    offers_by_ear = True  # not in bed mode: by ear there are none of the night's limits
+
     def __init__(self, *args, show: Callable[[dict], object], phone_ready: Callable[[], bool],
                  address: Callable[[], str], began: float | None = None,
                  camera: Callable[[], object] | None = None, **how) -> None:
@@ -91,7 +93,10 @@ class QuietSession(LiveEars):
     def put(self, screen: str, **changed: object) -> None:
         title, text, buttons = SCREENS[screen]
         self.screen = screen
-        self.show({"screen": screen, "title": title, "text": text, "buttons": buttons, **changed})
+        content = {"screen": screen, "title": title, "text": text, "buttons": buttons, **changed}
+        if screen in ("left", "right") and self.offers_by_ear:  # the phone page may still be on from last time
+            content["buttons"] = [*content["buttons"], NO_PHONE]
+        self.show(content)
 
     def did(self, what: str) -> None:
         self.steps.append((round(self.clock() - self.began, 1), what))
@@ -237,6 +242,14 @@ class QuietSession(LiveEars):
         self.turned_off = False
         return to
 
+    def leave_if_asked(self, line: str) -> None:
+        """Also where the phone is asked for: the user would do without it."""
+        if line == NO_PHONE[1] and self.offers_by_ear:
+            self.by_ear = True
+            self.did("no phone")
+            raise _Leave("q")
+        super().leave_if_asked(line)
+
     def sit_sec(self) -> float:
         return 0.0  # the screen says to sit; a pause on top is only waiting
 
@@ -265,10 +278,6 @@ class QuietSession(LiveEars):
             while not self.phone_ready():
                 if (line := self.read()) is not None:
                     self.leave_if_asked(line)
-                    if line == NO_PHONE[1]:
-                        self.by_ear = True
-                        self.did("no phone")
-                        raise _Leave("q")
                 if self.clock() > deadline:
                     raise RuntimeError("no phone")
                 self.sleep(0.5)
