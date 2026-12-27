@@ -17,6 +17,7 @@ from collections.abc import Callable
 from noise_cancelling.paths import APP_ROOT
 from noise_cancelling.user_mode.camera_view import VIEW_WIDTH, CameraView
 from noise_cancelling.user_mode.ear_drawing import EarDrawing
+from noise_cancelling.user_mode.night_screen import NIGHT_BUTTON, NightScreen
 from noise_cancelling.user_mode.phone_page import start_server
 from noise_cancelling.user_mode.run import SCREEN_LINE
 from noise_cancelling.user_mode.session import SCREENS
@@ -78,7 +79,7 @@ class UserWindow(tk.Tk):
         self.run: Run | None = None
         self.screen: dict = FIRST
         screen = tk.Frame(self, bg=BACKGROUND, width=WIDTH - 2 * SIDE, height=HEIGHT - 2 * TOP)
-        screen.pack(side="left")
+        screen.pack(side="left", expand=True)
         screen.pack_propagate(False)  # the same place whether or not the camera shows beside it
         self.view = CameraView(self)
         self.bind("<KeyPress-d>", lambda _: self.toggle_view())
@@ -94,6 +95,9 @@ class UserWindow(tk.Tk):
         self.buttons.pack(side="bottom")
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.bind("<space>", lambda _: self.press("t") if self._offers("t") else None)
+        self.night = NightScreen(self) if "--bed" in options else None
+        if self.night:  # one key each, to find in the dark
+            self.bind("<KeyPress-s>", lambda _: self.press("x") if self._offers("x") else None)
         self.server = server()
         self.start()
         self.lift()
@@ -157,8 +161,11 @@ class UserWindow(tk.Tk):
         for old in self.buttons.winfo_children():
             old.destroy()
         for i, (label, line) in enumerate(screen["buttons"]):
-            PushButton(self.buttons, label, lambda line=line: self.press(line),
-                       OTHER_COLOURS if i else MAIN_COLOURS, 14 if i else 18).pack(pady=5, fill="x")
+            colours = NIGHT_BUTTON if self.night else OTHER_COLOURS if i else MAIN_COLOURS
+            PushButton(self.buttons, label, lambda line=line: self.press(line), colours,
+                       18 if not i or screen["screen"] == "which_ear" else 14).pack(pady=5, fill="x")
+        if self.night:
+            self.night.show(screen["screen"])
 
     def _draw_code(self, address: str) -> None:
         self.code.pack_forget()

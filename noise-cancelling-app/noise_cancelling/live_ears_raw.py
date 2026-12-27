@@ -195,10 +195,12 @@ def quieter_by_tone(session, ears: list[EarResponse], off: np.ndarray | None = N
 
 
 def quick_ears(session) -> list[MeasuredPosition]:
-    found = [_one_ear(session, side, name) for side, name in enumerate(("LEFT", "RIGHT"))]
+    sides = getattr(session, "sides", (0, 1))  # bed mode measures the upper ear alone
+    found = [_one_ear(session, side, ("LEFT", "RIGHT")[side]) for side in sides]
     _leave_out(session, [each for _, each in found])
     seen = session.head.offset() if session.head else None
     pairs = [list(pair) for pair in zip(*(ears for ears, _ in found), strict=True)]
+    pairs = [pair * (2 // len(sides)) for pair in pairs]  # one ear stands for both
     return [MeasuredPosition(np.zeros(3) if seen is None else seen, pairs)]
 
 
@@ -209,7 +211,7 @@ def _leave_out(session, gains: list[np.ndarray]) -> None:
     for i in sorted(session.left_out):
         each = " and ".join(f"{one[i]:.0f}" for one in gains)
         session.say(f"{session.rig.frequencies[i]:.0f} Hz is left out: its anti-tone did not make it clearly "
-                    f"quieter at both ears ({each} dB, left and right)")
+                    f"quieter at {'both ears' if len(gains) > 1 else 'your ear'} ({each} dB)")
     session.note("tones", frequencies_hz=list(session.rig.frequencies), quieter_db=[list(one) for one in gains],
                  left_out=sorted(session.left_out))
     if len(session.left_out) == len(worst):

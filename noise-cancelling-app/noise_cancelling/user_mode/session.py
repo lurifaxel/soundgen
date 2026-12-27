@@ -23,6 +23,8 @@ EAR_TEXT = "Within 2 cm of your ear, and still to 1 cm.\nMove the phone, not you
 # Screens: name, title, text, buttons as (label, the line it types).
 SCREENS = {
     "starting": ("Waking up", "One moment.", []),
+    "which_ear": ("Which ear is up?", "Lie as you will sleep.\nOn your back, pick the ear nearer the Mac.",
+                  [("Left ear", "l"), ("Right ear", "r")]),
     "listening": ("Listening", "Stay as you are. I'm finding the hum.", []),
     "waiting": ("Waiting for a hum", "Switch on whatever hums. I'll start by myself.\n"
                 "I can't help with rushing air, voices or music.", []),
@@ -34,6 +36,7 @@ SCREENS = {
     "right": ("Now your right ear", EAR_TEXT, []),
     "quiet": ("It's quiet now", "Nothing else to do.", [OFF_BUTTON, MEASURE_AGAIN]),
     "off": ("Quiet is off", "Turn it back on whenever you like.", [ON_BUTTON]),
+    "paused": ("Paused", "Something got louder, so I stopped. I'll try again in a few minutes.", [OFF_BUTTON]),
     "hum_gone": ("The hum stopped", "I'll carry on when it comes back.", [OFF_BUTTON]),
 }
 NO_HUM = "I can't hear a steady hum any more."

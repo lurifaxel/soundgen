@@ -35,6 +35,17 @@ month). It sets the Mac to volume 55. `--first-time` forgets what was
 measured, `--no-camera` replaces the camera with a button. What each start asked of you is in
 `runs/user/<time>/report.json`. Press D to see what the camera sees. Read the [notice](first-test.md) before playing it through real speakers.
 
+## Bed mode
+
+Double-click `Bed.command`, or run `./.venv/bin/python scripts/quiet.py --bed`. The window is black and full
+screen. It asks which ear is up, then has the phone held at that ear only, and closes the camera once it is quiet.
+The words go black after 10 seconds; move the pointer to see them. The anti-tones fade in over 15 seconds, fade
+down when the Mac hears a rustle or a voice, and never play more than 1.5 times what was measured. The Mac stays
+awake. Turn on Do Not Disturb yourself. It does not follow the head, and the Mac cannot hear that you turned over:
+press S (or "I turned over") and it switches to the other ear, which needs the phone only the first time. So measure
+both sides before sleep: press S, hold the phone, and press S again. With `--try-again`, the safety stop against a
+noise that grows does not end the night: it stays silent for 2 minutes (then 4, then 8) and starts again. Each ear's measurement is kept apart from the day's (`runs/user/bed-left.json`, `bed-right.json`).
+
 ## Masking a fan's rush
 
 Double-click `Mask.command`, or run `./.venv/bin/python scripts/mask.py`. No phone. It listens for 5 seconds,
