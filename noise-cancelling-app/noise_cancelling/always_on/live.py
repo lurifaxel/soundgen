@@ -1,7 +1,7 @@
 """`decide.AlwaysOn` on the Mac's speakers and microphone. Start at `Live.step`.
 
-Each second it takes what the microphone heard and plays what the app says. A hum at a new pitch is first tried
-with each speaker alone, softly, at that very pitch, so the hum only swells and dips. When the anti-tone fades in
+Each second it takes what the microphone heard and plays what the app says. Hums at new pitches are first tried
+with each speaker alone, softly, at those very pitches (`speaker_test.py`). When the anti-tone fades in
 or up, the hum is held as last heard, and the change at the microphone shows what the speakers really add: the
 path is corrected from that before the hum is followed again. The same after a stall or a change of volume, with no new
 test. If the noise seems to grow it falls silent and listens: still loud, and it was the room; gone, and it was
@@ -19,22 +19,20 @@ import numpy as np
 from noise_cancelling.always_on.decide import CAUTIOUS, MOST_TONES, SAME_HZ, AlwaysOn, Context, Tone
 from noise_cancelling.always_on.follow import reading
 from noise_cancelling.always_on.profile import predicted_knob
-from noise_cancelling.ear_session import learn_speakers
-from noise_cancelling.first_run.checks import RUNAWAY_RATIO, RUNAWAY_UPDATES, path_change
+from noise_cancelling.always_on.speaker_test import Speakers, measure
+from noise_cancelling.first_run.checks import RUNAWAY_RATIO, RUNAWAY_UPDATES
 from noise_cancelling.play.mac_audio import SAMPLE_RATE
-from noise_cancelling.solve.ear_aim import Reference
 
 RATE = 4000  # the app listens at this rate: a twelfth of the work, so the sound does not stall
 STEP = SAMPLE_RATE // RATE
 LOW_PASS = np.sinc(2 * 800 / SAMPLE_RATE * np.arange(-120, 121)) * np.hamming(241)
 LOW_PASS /= LOW_PASS.sum()
 SLOTS = MOST_TONES  # tones the player needs
-TURNS = ((0, 0), (1, 0), (0, 0), (0, 1), (0, 0))  # the soft test: left alone, then right alone
-PROBES = (0.012, 0.03, 0.06)  # its loudness: the next where the hum hardly changed
-HARDLY = 0.15  # a test tone adding less than this share of the hum is hardly heard
 SPEAKERS_APART_DB = 13.0  # one speaker this much weaker than the other at the microphone: a dip
-SAME_TEST = 0.25  # how far two speaker tests may differ, as a share of the paths
-RETRY_SEC = 20.0
+RETRY_SEC, RETRY_MOST_SEC = 20.0, 160.0  # after an unsure speaker test, twice as long each time
+HARDLY = 0.15  # a sound adding less than this share of the hum is hardly heard
+SIZE, TURNED = (0.6, 1.6), np.pi / 3  # how far a path read while playing may be from the tested one
+FOLLOWED_LEAST = 0.5  # of the way from the tested path to the one read while playing, after an unsure test
 REFINE_SEC = 8.0  # of fading in or up, with the hum held, while the path is corrected
 TAIL = int(0.6 * SAMPLE_RATE)  # the end of each second, when the latest command is what is heard
 GLIDE_SEC = 0.1  # from one command to the next
@@ -48,6 +46,8 @@ class Tested:
     hz: float
     path: complex  # both speakers to the microphone, at `hz`
     bad: str = ""  # why this hum is not to be played against
+    anchor: complex | None = None  # the path as first measured: later readings must be near it
+    spread: float = 0.0  # how unsure the test was: a wavering hum, which also misleads the later readings
 
 
 @dataclass
@@ -56,7 +56,8 @@ class Refining:
     command: complex  # and what was playing then
     hz: float
     until: float  # seconds on the sound's clock
-    measured: bool = False
+    weight: float = 0.0  # of the readings of the path so far
+    mean: complex = 0j  # of those readings
 
 
 @dataclass
@@ -67,6 +68,7 @@ class Live:
     say: Callable[[str], object] = print
     tested: list[Tested] = field(default_factory=list)
     history: list[dict] = field(default_factory=list)
+    failed: list[tuple[float, int, float]] = field(default_factory=list)  # hums the test was unsure of
     stopped: str = ""
     expected: str = ""  # the last predicted drop said
 
@@ -77,7 +79,6 @@ class Live:
         self.refining: dict[int, Refining] = {}  # by the tone's `id`
         self.levels: dict[float, float] = {}  # each hum's level when it was first played against
         self.loud = 0
-        self.wait_until = 0.0
         self.said = ""
         self._restart(self.rig.mac.heard_samples)
 
@@ -103,7 +104,7 @@ class Live:
         self._test_new()
 
     def hush(self) -> None:
-        self._set_player([])
+        self._play_each([])
 
     def expected_db(self, tone: Tone) -> float:
         """How much quieter this hum should be at the ears, if the guess of what they need is right."""
@@ -112,12 +113,12 @@ class Live:
         left = max(abs(1.0 - tone.share * tone.strength), 10.0 ** (CLOSEST_DB / 20.0))
         return float(20.0 * np.log10(left))
 
-    def _restart(self, sample: int) -> None:
+    def _restart(self, sample: int, playing_on: bool = False) -> None:
         """Hear from `sample` on, the app's clock in step with the microphone's."""
         first = -(-(sample + LOW_PASS.size // 2) // STEP)  # the first slow sample that can be made from there
         self.at = sample
         self._raw, self._raw_start, self._next = np.zeros(0), sample, first
-        self.app.skip_to(first)
+        self.app.skip_to(first, playing_on)
         self.refining.clear()
 
     def _new_sound(self) -> tuple[np.ndarray, int]:
@@ -142,16 +143,8 @@ class Live:
         self._raw, self._raw_start = self._raw[drop:], self._raw_start + drop
         return slow
 
-    def _set_player(self, playing: list[tuple[float, complex]]) -> None:
-        pad = SLOTS - len(playing)
-        player = self.rig.mac.player
-        with player.together():
-            player.glide(GLIDE_SEC)
-            self.rig.frequencies = [hz for hz, _ in playing] + [100.0] * pad
-            self.rig.play(np.array([[c, c] for _, c in playing] + [[0j, 0j]] * pad, dtype=complex))
-
     def _play(self) -> None:
-        self._set_player([(t.played_hz, t.command) for t in self.app.tones if t.command][:MOST_TONES])
+        self._play_each([(t.played_hz, t.command, t.command) for t in self.app.tones if t.command][:MOST_TONES])
         self.app.switch_sec = self.rig.mac.heard_samples / SAMPLE_RATE + self.delay_sec
 
     def _tested(self, hz: float) -> Tested | None:
@@ -165,56 +158,55 @@ class Live:
         return complex(one.path * np.exp(-2j * np.pi * (hz - one.hz) * self.delay_sec))
 
     def _test_new(self) -> None:
-        tone = next((t for t in self.app.tones if self._tested(t.hum.hz) is None and not t.hum.lost
-                     and not t.wait_sec), None)
-        if tone is None or self.at / SAMPLE_RATE < self.wait_until:
+        now = self.at / SAMPLE_RATE
+        new = [t for t in self.app.tones if self._tested(t.hum.hz) is None and not t.hum.lost and not t.wait_sec
+               and now >= self._failed(t.hum.hz)[1]]
+        if not new:
             return
-        hz, level = tone.hum.hz, abs(tone.hum.z)
-        self.say(f"a hum at {hz:.0f} Hz: trying each speaker on it, softly, about 10 seconds. "
+        hums = [(t.hum.hz, abs(t.hum.z)) for t in new]
+        names = ", ".join(f"{hz:.0f} Hz" for hz, _ in hums)
+        self.say(f"a hum at {names}: trying each speaker on it, softly, 10 to 25 seconds. "
                  "You will hear the hum swell and dip.")
-        found = self._try_speakers(hz, level)
-        self._restart(self.rig.mac.heard_samples)
-        if found is None:
-            self.wait_until = self.at / SAMPLE_RATE + RETRY_SEC
-            self.say("something else was too loud just then: trying again later")
-            self._log("test spoiled", hz=hz)
+        playing = [(t.played_hz, t.command) for t in self.app.tones if t.command]
+        found = measure(self._play_each, self.rig, [hz for hz, _ in hums], playing, self.args.max_anti_amplitude)
+        if why := self.rig.spoiled():
+            self._carry_on(why)
             return
-        left, right = found.paths[:2]
-        path = complex(left + right)
-        self.tested.append(Tested(hz, path, self._why_not(hz, level, left, right)))
+        self._restart(self.rig.mac.heard_samples, playing_on=True)
+        for (hz, level), speakers in zip(hums, found, strict=True):
+            self._take_test(hz, level, speakers)
+
+    def _take_test(self, hz: float, level: float, speakers: Speakers) -> None:
+        left, right = speakers.left, speakers.right
+        said = {"hz": hz, "level": level, "left": left, "right": right, "spread": speakers.spread,
+                "rounds": speakers.rounds, "loudness": speakers.loudness}
+        if not speakers.sure:
+            times = self._failed(hz)[0] + 1
+            wait = min(RETRY_SEC * 2 ** (times - 1), RETRY_MOST_SEC)
+            self.failed = [f for f in self.failed if abs(f[0] - hz) > SAME_HZ]
+            self.failed.append((hz, times, self.at / SAMPLE_RATE + wait))
+            self.say(f"{hz:.0f} Hz: the hum wavered too much to measure the speakers: trying again in {wait:.0f} s")
+            self._log("test unsure", **said)
+            return
+        path = left + right
+        self.tested.append(Tested(hz, path, self._why_not(hz, level, left, right), anchor=path, spread=speakers.spread))
         bad = self.tested[-1].bad
         news = f"left alone, {bad}. Moving the Mac may help." if bad else f"quieting it softly. {ASK}"
         self.say(f"{hz:.0f} Hz: {news}")
-        self._log("tested", hz=hz, bad=bad, path=path, left=complex(left), right=complex(right), level=level)
+        self._log("tested", bad=bad, path=path, **said)
 
-    def _try_speakers(self, hz: float, level: float) -> Reference | None:
-        """Each speaker's path, from two tries that agree; louder only where the hum hardly changed."""
-        self.rig.frequencies = [hz] + [100.0] * (SLOTS - 1)
-        for loudness in PROBES:
-            tries = [self._try_once(loudness) for _ in range(2)]
-            path = tries[0].paths + tries[1].paths
-            if max(abs(path / 2)) * loudness >= HARDLY * level:
-                break
-        self.hush()
-        if path_change([tries[0]], [tries[1]]) > SAME_TEST and max(abs(path / 2)) * loudness >= HARDLY * level:
-            return None
-        return Reference(path / 2, tries[0].drift)
+    def _failed(self, hz: float) -> tuple[int, float]:
+        """How often the test of this hum has been unsure, and when it may be tried again."""
+        return next(((times, again) for known, times, again in self.failed if abs(known - hz) <= SAME_HZ), (0, 0.0))
 
-    def _try_once(self, loudness: float) -> Reference:
-        args = argparse.Namespace(**{**vars(self.args), "probe_amplitude": loudness})
-        turns = tuple(tuple(complex(on) for on in turn) for turn in TURNS)
-        quiet = np.zeros((1, 2))
-
-        def play(commands: np.ndarray, drifts: np.ndarray | None = None) -> None:
-            with self.rig.mac.player.together():  # only the hum's own pitch sounds, and fades in and out
-                self.rig.mac.player.glide(GLIDE_SEC)
-                type(self.rig).play(self.rig, np.vstack([commands[:1], np.repeat(quiet, SLOTS - 1, axis=0)]), drifts)
-
-        self.rig.play = play
-        try:
-            return learn_speakers(args, self.rig, 1, turns)[0]
-        finally:
-            del self.rig.play
+    def _play_each(self, tones: list[tuple[float, complex, complex]]) -> None:
+        """Play (pitch, left, right) for each, gliding from what played before."""
+        pad = SLOTS - len(tones)
+        player = self.rig.mac.player
+        with player.together():
+            player.glide(GLIDE_SEC)
+            self.rig.frequencies = [hz for hz, _, _ in tones] + [100.0] * pad
+            self.rig.play(np.array([[left, right] for _, left, right in tones] + [[0j, 0j]] * pad, dtype=complex))
 
     def _why_not(self, hz: float, level: float, left: complex, right: complex) -> str:
         both, apart = abs(left + right), np.abs([left, right])
@@ -252,14 +244,22 @@ class Live:
                 self._correct(one, held, tone, added)
             if not tone.share or self.at / SAMPLE_RATE >= held.until:
                 tone.frozen = False
+                if one is not None and held.weight and one.anchor is None:
+                    one.anchor = one.path  # after a stall: the new path to keep near
                 del self.refining[id(tone)]
 
     def _correct(self, one: Tested, held: Refining, tone: Tone, added: complex) -> None:
-        # A stall turns the path by any angle but keeps its size; far off in size is something else.
-        if not 0.6 < abs(added) / abs(one.path) < 1.6:
+        # While playing, the speakers are heard somewhat differently than when tested. A reading far from that is a
+        # hum whose pitch moved while it was held. After a stall the path may have turned by any angle.
+        turned = added / (one.anchor or one.path)
+        if not SIZE[0] < abs(turned) < SIZE[1] or (one.anchor is not None and abs(np.angle(turned)) > TURNED):
             return
-        one.path = added if not held.measured else one.path + 0.6 * (added - one.path)
-        held.measured = True
+        weight = abs(tone.command - held.command) ** 2  # a bigger change shows the path better
+        held.weight += weight
+        held.mean += (added - held.mean) * weight / held.weight
+        # A wavering hum is in every reading of a hold: the less sure the test, the less a tested path follows them.
+        follow = max(FOLLOWED_LEAST, 1.0 - 4.0 * one.spread)
+        one.path = held.mean if one.anchor is None else one.anchor + follow * (held.mean - one.anchor)
         tone.hum.z = held.heard - one.path * held.command  # the hum without what we played then
         self._log("path", hz=held.hz, path=complex(one.path))
 
@@ -283,8 +283,8 @@ class Live:
         self.hush()
         self.rig.sleep(2.5)
         heard, start = self.rig.mac.recent(2.0)
-        still = any(abs(reading(heard, start, SAMPLE_RATE, hz)[0]) > RUNAWAY_RATIO * self.levels[self._key(hz)]
-                    for hz in playing)
+        base = {hz: self.levels.get(self._key(hz), np.inf) for hz in playing}  # none for a tone only fading in
+        still = any(abs(reading(heard, start, SAMPLE_RATE, hz)[0]) > RUNAWAY_RATIO * base[hz] for hz in playing)
         self.loud = 0
         self._restart(self.rig.mac.heard_samples)
         self._log("listened alone", still_loud=still)
@@ -301,6 +301,8 @@ class Live:
         self.say(f"silent for a moment: {why}. It fades back in by itself.")
         self._log("spoiled", why=why, stream_stalls=self.rig.mac.slips)
         self.levels.clear()
+        for one in self.tested:
+            one.anchor = None
         self.rig.watch()
         self._restart(self.rig.mac.heard_samples)
 

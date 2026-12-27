@@ -1,0 +1,105 @@
+"""How does the microphone hear each speaker, at the pitch of a hum that will not stop? Start at `measure`.
+
+All hums not yet tried are tried together, softly: nothing, the left speaker, nothing, the right, round after
+round. What a speaker adds is each turn less the quiet turns just before and after it, so a hum that wavers
+slowly drops out, and many rounds average out the rest. It ends when the average is sure enough, and grows louder
+only where the hum's own wavering is too much for the tone. Anti-tones already playing go on as they are.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from noise_cancelling.always_on.follow import reading
+from noise_cancelling.play.mac_audio import SAMPLE_RATE
+
+SETTLE_SEC, WINDOW_SEC = 0.3, 0.6  # of each turn: the change reaching the microphone, then the reading
+ROUNDS_LEAST, ROUNDS_MOST = 2, 6  # a round is about 4 s
+FIRST_LOUDNESS = 0.015  # per speaker, of full scale
+SURE = 0.2  # the standard error of both speakers' path, as a share of it, that is enough
+ENOUGH = 0.4  # and what will still do after the last round: fading in corrects the path further
+
+
+@dataclass
+class Speakers:
+    left: complex  # microphone per unit of command
+    right: complex
+    spread: float  # the standard error of `left + right`, as a share of it
+    loudness: float  # of the last round
+    rounds: int
+
+    @property
+    def sure(self) -> bool:
+        return self.spread < ENOUGH
+
+
+@dataclass
+class _Hum:
+    hz: float
+    loudness: float = FIRST_LOUDNESS
+    done: bool = False
+    added: list[tuple[int, complex, float]] = field(default_factory=list)  # speaker, what, loudness
+
+
+def measure(play: Callable[[list[tuple[float, complex, complex]]], None], rig, hums: list[float],
+            playing: list[tuple[float, complex]], largest: float) -> list[Speakers]:
+    """Each of `hums` tried; `playing` (pitch, command) goes on. `play` takes (pitch, left, right) for each."""
+    tried = [_Hum(hz) for hz in hums]
+    going = [(hz, command, command) for hz, command in playing]
+
+    def turn(speaker: int | None) -> np.ndarray:
+        play(going + _tones(tried, speaker, largest))
+        rig.sleep(SETTLE_SEC + WINDOW_SEC)
+        heard, start = rig.mac.recent(WINDOW_SEC)
+        return np.array([reading(heard, start, SAMPLE_RATE, hum.hz)[0] for hum in tried])
+
+    found = [Speakers(0j, 0j, np.inf, 0.0, 0) for _ in hums]
+    before = turn(None)
+    for rounds in range(1, ROUNDS_MOST + 1):
+        for speaker in (0, 1):
+            during, after = turn(speaker), turn(None)
+            for hum, what in zip(tried, during - (before + after) / 2, strict=True):
+                if not hum.done:
+                    hum.added.append((speaker, complex(what), hum.loudness))
+            before = after
+        if rounds >= ROUNDS_LEAST:
+            _judge(tried, found, rounds, largest)
+        if all(hum.done for hum in tried):
+            break
+    play(going)
+    return found
+
+
+def _tones(tried: list[_Hum], speaker: int | None, largest: float) -> list[tuple[float, complex, complex]]:
+    """One turn: the test tone of each hum still being tried, on `speaker` alone or on neither."""
+    tones = []
+    for hum in tried:
+        on = [0j, 0j]
+        if speaker is not None and not hum.done:
+            on[speaker] = complex(min(hum.loudness, largest))
+        tones.append((hum.hz, on[0], on[1]))
+    return tones
+
+
+def _judge(tried: list[_Hum], found: list[Speakers], rounds: int, largest: float) -> None:
+    """Which hums are sure enough; the others get louder."""
+    for i, hum in enumerate(tried):
+        if not hum.done:
+            found[i] = _average(hum.added, hum.loudness, rounds)
+            hum.done = found[i].spread < SURE
+            hum.loudness = hum.loudness if hum.done else min(2 * hum.loudness, largest)
+
+
+def _average(added: list[tuple[int, complex, float]], loudness: float, rounds: int) -> Speakers:
+    paths, variance = [], 0.0
+    for speaker in (0, 1):
+        said = np.array([what for one, what, _ in added if one == speaker])
+        loud = np.array([at for one, _, at in added if one == speaker])
+        path = np.sum(said * loud) / np.sum(loud**2)
+        variance += float(np.sum(np.abs(said - path * loud) ** 2) / (said.size - 1) / np.sum(loud**2))
+        paths.append(complex(path))
+    spread = np.sqrt(variance) / max(abs(paths[0] + paths[1]), 1e-12)
+    return Speakers(paths[0], paths[1], float(spread), loudness, rounds)

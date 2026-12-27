@@ -97,6 +97,7 @@ class SteadyFollower(LiveFollower):
         self._heard_as: deque[complex] = deque(maxlen=TRIES_KEPT)  # of the speaker test's paths, as tries said
         self.why = ""  # what silenced it last, or "" while it plays
         self.holding = False  # someone is moving the aim by hand (`aim_to`): play it, and judge nothing
+        self._listened: list[tuple[float, float]] = []  # time, phase: what `hold_from` and `hear_again` heard
         self._silent_before = None  # the latest reading of the noise alone
         self._wander: deque[float] = deque(maxlen=WANDER_KEPT)  # changes from one silence to the next
 
@@ -264,6 +265,23 @@ class SteadyFollower(LiveFollower):
         self._loudness.append(self.heard_level)
         self.previous = (float(times[-1]), self.heard_level * cmath.exp(1j * (at_last - self.drift * times[-1])))
         self.state, self.holding = FOLLOWING, True
+        self._listened = list(zip(times.tolist(), phases.tolist(), strict=True))
+
+    def hear_again(self, times: np.ndarray, heard: np.ndarray) -> float:
+        """Further readings in silence while `holding`. Returns how far the noise had slipped from the held phase,
+        in rad, and takes pitch and timing from everything heard so far: the longer apart, the truer."""
+        expected = np.array([self._held(at) for at in times])
+        slipped = np.angle(heard * np.exp(-1j * expected))
+        self._listened += zip(times.tolist(), (expected + slipped).tolist(), strict=True)
+        at, phases = (np.array(column) for column in zip(*self._listened, strict=True))
+        slope, at_last = np.polyfit(at - at[-1], phases, 1)
+        self.drift = self._within(float(slope))
+        self._lock = (float(at[-1]), float(at_last))
+        return float(np.median(slipped))
+
+    def followed_phase(self, time_sec: float) -> float:
+        """The phase the noise is taken to have at `time_sec`, in rad."""
+        return float(np.angle(np.exp(1j * self._held(time_sec))))
 
     def aim_to(self, aim: np.ndarray) -> None:
         """Another aim while following: it changes what is heard, so the offset of that is learnt anew."""

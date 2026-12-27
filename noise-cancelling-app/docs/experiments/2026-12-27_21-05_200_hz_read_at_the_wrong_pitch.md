@@ -32,3 +32,21 @@ A wrong pitch on a faint tone is the likely reason no setting stayed right.
 
 ## Next Step
 Refine the pitch for longer when the tone is faint and keep checking it, and save the followed phase each second.
+
+## Checked afterwards (20:10 to 20:25 UTC, the saved run)
+
+The wrong pitch is **not confirmed**, so the reading and conclusion above are too sure.
+
+- The ten seconds of silence measure the pitch on their own, after the speaker test, and came within 0.00003 Hz of
+  199.971. An error of 0.037 Hz would have shown as 2.4 rad of turning across them.
+- "The same value at every answer" is by design: with a faint tone nothing was listened to after those ten seconds.
+- Why this run read 199.971 and earlier ones 200.009 is not known.
+- What the sliders did: the strength ended at +7 dB against the Mac's own null, as in the 18:23 run (+8.6 dB). The
+  saved ear measurements at 200 Hz put the best setting at +15.5 to +22 dB, where +7 dB cancels at most about 3 dB.
+  Whether the ears now want something else than then cannot be read from this run.
+
+**Changed:** between two sliders the app now listens in silence for a few seconds, logs how far the hum had slipped
+from where it was taken to be (`checked`), and takes pitch and timing from all the silences. The followed phase is
+logged every second (`followed`). Tried in simulation only.
+
+**Next:** measure 200 Hz once at both ears with the phone. It says where the best setting is now, and for each ear.
