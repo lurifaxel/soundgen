@@ -273,6 +273,9 @@ def follow(rig, followers: list[EarFollower], seconds: float,
     (see `solve/ear_positions.py`).
     """
     hush(rig, followers)
+    loop = getattr(followers[0], "loop", None)  # `solve/continuous_follow.py`, where it suits the desk
+    if loop and loop(rig, followers, seconds, reaim):
+        return
     planned = max(1, int(seconds / (FOLLOW_SETTLE_SEC + FOLLOW_WINDOW_SEC)))
     for reading in range(planned + MAX_CHECK_READINGS):
         if followers[0].lost or (reading >= planned and not any(f.checking for f in followers)):

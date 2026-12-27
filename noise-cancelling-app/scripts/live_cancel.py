@@ -64,6 +64,8 @@ def main(argv: list[str] | None = None) -> None:
                         help="with --ears: how long the phone first records at each ear")
     parser.add_argument("--holds", action="store_true",
                         help="with --ears: measure by long holds, at --positions head positions")
+    parser.add_argument("--continuous", action="store_true",
+                        help="with --ears: follow a drifting hum every 0.1 s (new, tried in simulation only)")
     parser.add_argument("--adaptive", action="store_true",
                         help="with --ears: also adjust level and speaker paths while following, as the guided run does")
     parser.add_argument("--no-camera", action="store_true", help="with --ears: do not follow the head")

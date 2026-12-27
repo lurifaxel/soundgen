@@ -210,7 +210,8 @@ class _Keys:
         pass
 
 
-def test_from_start_to_finish_with_the_camera_and_the_noise_stopping(app, monkeypatch, capfd) -> None:
+@pytest.mark.parametrize("options", [(), ("--continuous",)], ids=["", "continuous"])
+def test_from_start_to_finish_with_the_camera_and_the_noise_stopping(app, monkeypatch, capfd, options) -> None:
     videos = app.folder / "videos"
     videos.mkdir()
     rehearsal_camera.make_videos(videos)
@@ -242,7 +243,7 @@ def test_from_start_to_finish_with_the_camera_and_the_noise_stopping(app, monkey
                    noise(False), silent_again, noise(True), person.wait_until("the noise is back"), playing,
                    person.type("q")]
 
-    history = app(person)
+    history = app(person, *options)
 
     printed = capfd.readouterr()
     assert "no camera" not in printed.out and "the camera stopped" not in printed.out, printed.out + printed.err
