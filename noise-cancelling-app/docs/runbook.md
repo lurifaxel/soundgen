@@ -180,7 +180,7 @@ then you lay the phone by the noise, well away from the Mac. It helps with tones
 anti-tones (tried once, then fixed). To try it: `python scripts/phone_by_noise.py`, wait for QUIET NOW, then space for
 off and on and judge by ear, as no microphone is at your ears to check with.
 
-`scripts/predict_ears.py` is another way: it predicts the noise's waveform from the MacBook microphone instead of
+`scripts/predict_ears.py` (parked after its first try) is another way: it predicts the noise's waveform from the MacBook microphone instead of
 following tones, and may quiet more of a noise that is not steady, such as a fridge. Tried in simulation only
 (`python -m noise_cancelling.simulate_predict_ears fridge.wav`). `python scripts/predict_ears.py` does all of it:
 it starts the phone's page and waits for the phone and for a steady hum; hold the phone at each ear for 33 s of soft
