@@ -29,7 +29,14 @@ import pytest
 import rehearsal_camera
 from fake_desk import PHONE_RATE, RATE, Desk, FakePhone, SoundDevices
 
-from noise_cancelling import ear_rig, ear_session, live_ears_measure, live_ears_run, simulate_live_ears
+from noise_cancelling import (
+    ear_rig,
+    ear_session,
+    live_ears_beside,
+    live_ears_measure,
+    live_ears_run,
+    simulate_live_ears,
+)
 from noise_cancelling.first_run.checks import RunawayGuard
 from noise_cancelling.phone import client
 from noise_cancelling.play import devices, mac_audio
@@ -388,3 +395,35 @@ def _free_ports() -> tuple[int, int]:
     for holder in holders:
         holder.close()
     return ports[0], ports[1]
+
+
+def test_beside_one_enter_then_quiet_where_the_phone_lies(app, monkeypatch) -> None:
+    """`scripts/phone_beside.py`: the phone is put down once, one Enter, one measurement, off and on."""
+    monkeypatch.setattr(live_ears_run, "connect_phone", lambda *args: None)  # its page is open already
+    desk = app.desk
+    person = Person(desk, app.folder, camera=False)
+    monkeypatch.setattr(live_ears_run, "BesideEars", partial(live_ears_run.BesideEars, tell=person.tell))
+    began = {}
+
+    def quiet() -> bool:
+        if not person.heard(live_ears_beside.QUIET):
+            return False
+        began.setdefault("at", time.monotonic())
+        return time.monotonic() - began["at"] > 3.0
+
+    def silent() -> bool:
+        return person.heard("cancelling OFF") and float(np.abs(desk.played[desk.heard - RATE // 2 : desk.heard]).max()) < 1e-3
+
+    person.plan = [quiet, person.type(TOGGLE), silent, person.type(TOGGLE),
+                   person.wait_until("cancelling beside your head"), person.type("q")]
+    started = time.monotonic()
+
+    history = app(person, "--beside")
+
+    print(f"quiet after {began['at'] - started:.0f} s")
+    assert not person.plan, person.said[-15:]
+    assert [w for w in person.said if w.startswith("asked: ")] == [f"asked: {live_ears_beside.PUT_DOWN}"]
+    [hold] = [e for e in history if e["kind"] == "raw hold"]
+    assert hold["quieter_db"] > 10.0, hold  # at full strength, as the measurement tries it
+    assert any(np.abs(np.array(e["commands"]["complex"] if isinstance(e["commands"], dict) else e["commands"])).max() > 0
+               for e in history if e["kind"] == "following"), history

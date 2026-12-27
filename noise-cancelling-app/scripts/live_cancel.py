@@ -70,6 +70,8 @@ def main(argv: list[str] | None = None) -> None:
                         help="with --ears: follow a drifting hum every 0.1 s (new, tried in simulation only)")
     parser.add_argument("--phone-by-noise", action="store_true",
                         help="with --ears: after measuring, lay the phone by the noise and follow it from there")
+    parser.add_argument("--beside", action="store_true",
+                        help="with --ears: measure once, with the phone lying beside your head")
     parser.add_argument("--adaptive", action="store_true",
                         help="with --ears: also adjust level and speaker paths while following, as the guided run does")
     parser.add_argument("--no-camera", action="store_true", help="with --ears: do not follow the head")

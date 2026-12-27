@@ -26,6 +26,7 @@ from noise_cancelling.extra_speaker import ExtraPlayer, ExtraRig
 from noise_cancelling.first_run.recording import RecordingRig
 from noise_cancelling.first_run.session_log import SessionLog
 from noise_cancelling.live_ears import ASKED, NOW, LiveEars
+from noise_cancelling.live_ears_beside import BesideEars
 from noise_cancelling.live_ears_hands import show_large
 from noise_cancelling.live_ears_raw import recorder
 from noise_cancelling.live_ears_spots import SpotEars
@@ -35,6 +36,7 @@ from noise_cancelling.play.devices import resolve_input_device
 from noise_cancelling.play.keys import single_keys
 from noise_cancelling.play.mac_audio import SAMPLE_RATE, MacAudio
 from noise_cancelling.play.players import ToneSet
+from noise_cancelling.predict_ears import connect_phone
 from noise_cancelling.see.apart import WatchApart
 from noise_cancelling.solve.continuous_follow import ContinuousFollower
 from noise_cancelling.solve.phone_follow import PhoneFollower, wait_until_answering
@@ -105,15 +107,17 @@ def run(args: Namespace) -> None:
         stream = mac.open(resolve_input_device(args.microphone), anti_device)
         noise = TestNoise(args, anti_device) if args.source_wav else None
         phone = Phone(args.server_url, args.server_root, STEADY_MIC)
-        if not (args.no_camera or args.unattended):
+        if not (args.no_camera or args.unattended or args.beside):
             head = _camera(log, args.lid_deg)
         settings = ear_session.parse_args([])
         settings.speakers, settings.microphone = args.speakers, args.microphone
+        if args.beside:
+            connect_phone(args.server_url, APP_ROOT / "runs" / "web_phone" / "server.log", lambda: None)
         stream.start()
         if noise:
             noise.stream.start()
         phone.prepare()
-        if args.phone_by_noise:
+        if args.phone_by_noise or args.beside:
             wait_until_answering(phone, show_large)
         typing = {}
         if args.unattended:
@@ -124,7 +128,7 @@ def run(args: Namespace) -> None:
         rig.tone_floor_db = FAINTEST_TONE_DB
         rig, more = _with_extra(rig, args.extra_speaker)
         with single_keys() as read:
-            kind = SpotEars if args.spots else LiveEars
+            kind = BesideEars if args.beside else SpotEars if args.spots else LiveEars
             session = kind(RecordingRig(rig, log), phone, mac.player, args=settings,
                            positions=1 if args.unattended else args.positions, head=head,
                            max_tones=args.max_tones, voice=show_large,
@@ -171,7 +175,7 @@ def _finish(args: Namespace, log: SessionLog, session: LiveEars | None, streams:
                               "positions": args.positions, "source_wav": str(args.source_wav or ""),
                               "adaptive": args.adaptive, "continuous": args.continuous,
                               "phone_by_noise": args.phone_by_noise, "sweep": args.sweep,
-                              "spots": args.spots,
+                              "spots": args.spots, "beside": args.beside,
                               "history": session.history if session else []})
     print("saved", log.folder / "report.json", flush=True)
     closers = [close for stream in streams if stream for close in (stream.stop, stream.close)]
