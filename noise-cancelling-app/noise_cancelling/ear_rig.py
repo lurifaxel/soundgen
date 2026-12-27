@@ -103,11 +103,16 @@ class Rig:
         """Play `commands` (a row per tone: left, right), each turning at its drift in rad/s."""
         player = self.mac.player
         drifts = np.zeros(len(self.frequencies)) if drifts is None else drifts
-        for i, (tone, command, drift) in enumerate(zip(self.frequencies, commands, drifts, strict=True)):
-            frequency = tone + drift / (2.0 * math.pi)
-            player.align(i, frequency)
-            player.set_balance(i, command[0], command[1])
-            player.set(i, frequency, 1.0, 0.0)
+        with player.together():
+            for i, (tone, command, drift) in enumerate(zip(self.frequencies, commands, drifts, strict=True)):
+                frequency = tone + drift / (2.0 * math.pi)
+                player.align(i, frequency)
+                player.set_balance(i, command[0], command[1])
+                player.set(i, frequency, 1.0, 0.0)
+
+    def played_sec(self) -> float:
+        """The speakers' clock, which each tone's turning is counted on."""
+        return self.mac.player.clock_sec()
 
     def mac_tones(self, seconds: float) -> tuple[np.ndarray, float]:
         """Each tone's phasor at the MacBook over the latest `seconds`, and the middle of that window."""

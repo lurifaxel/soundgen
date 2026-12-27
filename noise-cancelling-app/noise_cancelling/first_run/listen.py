@@ -52,11 +52,24 @@ class Faded:
         before = np.zeros_like(commands) if self.last is None else self.last
         if np.any(before.any(axis=-1) != commands.any(axis=-1)):  # any one tone: each cuts in and out by itself
             turning = drifts if commands.any() else self.drifts
+            before = self._turning_at(before, turning)
             for step in range(1, FADE_STEPS):
                 self.rig.play(before + (commands - before) * step / FADE_STEPS, turning)
                 self.rig.sleep(FADE_STEP_SEC)
         self.rig.play(commands, drifts)
         self.last, self.drifts = commands, drifts
+
+    def _turning_at(self, commands: np.ndarray, drifts: np.ndarray | None) -> np.ndarray:
+        """`commands`, last played turning at `self.drifts`, so that they sound the same turning at `drifts`.
+
+        A command's phase counts from when the sound started, so a drift changed by a tenth of a radian a second is,
+        some minutes in, a different phase altogether.
+        """
+        clock = getattr(self.rig, "played_sec", None)
+        now = clock() if clock else None
+        if now is None or drifts is None or self.drifts is None:
+            return commands
+        return commands * np.exp(1j * (np.asarray(self.drifts) - np.asarray(drifts)) * now)[:, None]
 
 
 class _Switch(Exception):

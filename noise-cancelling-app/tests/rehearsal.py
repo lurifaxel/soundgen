@@ -33,6 +33,7 @@ from noise_cancelling import ear_rig, ear_session, live_ears_measure, live_ears_
 from noise_cancelling.first_run.checks import RunawayGuard
 from noise_cancelling.phone import client
 from noise_cancelling.play import devices, mac_audio
+from noise_cancelling.play.keys import TOGGLE
 from noise_cancelling.see.apart import WatchApart
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -274,13 +275,25 @@ def test_from_a_phone_lying_by_the_noise_the_ears_get_quieter(app) -> None:
         ears["db"] = 10 * math.log10(np.mean(noise**2) / np.mean(heard**2))
         return True
 
-    person.plan = [person.wait_until("Quiet at your ears"), quieter, person.type(" "), person.type(" "),
-                   person.type("q")]
+    def later(seconds: float):
+        def step() -> bool:
+            ears.setdefault("mark", desk.heard)
+            if desk.heard - ears["mark"] < seconds * RATE:
+                return False
+            del ears["mark"]
+            return True
+
+        return step
+
+    # as on axel's Mac, with space pressed again and again: single keys turn it into TOGGLE
+    person.plan = [person.wait_until("QUIET NOW"), person.type(TOGGLE), later(1.0), person.type(TOGGLE), later(1.0),
+                   person.type(TOGGLE), later(5.0), person.type(TOGGLE), quieter, person.type("q")]
 
     app(person, "--phone-by-noise", "--positions", "1", "--no-camera")
 
     assert not person.plan, person.said[-15:]
     assert desk.phone_at == "by the noise" and ears["db"] > 6.0, (ears, person.said[-15:])
+    assert sum("Setting up" in said for said in person.said) == 1, person.said  # space only mutes
 
 
 def test_an_ear_measured_wrong_is_measured_again_and_not_played_louder(app, monkeypatch) -> None:
