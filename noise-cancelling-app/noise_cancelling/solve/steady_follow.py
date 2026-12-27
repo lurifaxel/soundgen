@@ -22,6 +22,10 @@ silenced a tone.
 The level cannot grow, so it cannot run away. A noise that stays much louder or quieter for a few seconds is
 listened to in silence again, which sets the level anew.
 
+A hum of near tones, or a recorded one, changes by itself between a silence and the try after it, which looked
+like speakers not heard as calibrated: the anti-tone came and went (axel's Mac, 2026-12-27). So a try is allowed
+to be off by as much as the noise has changed from one silence to the next, up to `WANDER_MOST`.
+
 The pitch is not corrected from one reading to the next. `EarFollower` does that, counting whole turns in
 between by how fast the noise turned within a window. In live mode a window with the sound fading in made that
 wild: on the Macs the pitch jumped by 0.35 Hz after switching back on, and the anti-tone came out at any phase.
@@ -36,7 +40,7 @@ from collections import deque
 
 import numpy as np
 
-from noise_cancelling.solve.ear_follow import FOLLOWING, EarFollower
+from noise_cancelling.solve.ear_follow import FOLLOWING, TRYING, EarFollower
 
 LEARN_SEC = 2.5  # of following, in which the offset of what is heard from the silence is learnt
 MOVED = 0.25  # rad from the held phase, for `RECENT_SEC`, and the noise is taken to have moved
@@ -64,6 +68,9 @@ LEAST_FIT = 0.4  # below this it is not played
 HEARD_TRUST = 0.4  # how far from the speaker test a try may say the speakers are heard, and be believed
 TRIES_KEPT = 5  # whose middle is taken
 PATH_DOUBT = 0.1  # of what the speakers add, that a reading of the noise may be off by while they play
+WANDER_MOST = 0.25  # of the noise's level: how far a try may be off because the noise changes by itself
+WANDER_APART_SEC = 3.0  # silences this close say how much it does,
+WANDER_KEPT = 9  # the middle of this many of them
 
 
 class LiveFollower(EarFollower):
@@ -90,6 +97,8 @@ class SteadyFollower(LiveFollower):
         self._heard_as: deque[complex] = deque(maxlen=TRIES_KEPT)  # of the speaker test's paths, as tries said
         self.why = ""  # what silenced it last, or "" while it plays
         self.holding = False  # someone is moving the aim by hand (`aim_to`): play it, and judge nothing
+        self._silent_before = None  # the latest reading of the noise alone
+        self._wander: deque[float] = deque(maxlen=WANDER_KEPT)  # changes from one silence to the next
 
     def _trim_drift(self, time_sec: float, turned_back: complex) -> None:
         """Nothing: the pitch follows from the silences and `_move` alone."""
@@ -103,8 +112,22 @@ class SteadyFollower(LiveFollower):
 
     def _heard_in_silence(self) -> None:
         if not self._dying_away:
+            self._note_wander()
             self._note_silence(self._readings[-1].time, self._readings[-1].heard)
         super()._heard_in_silence()
+
+    def _note_wander(self) -> None:
+        now, before = self._readings[-1], self._silent_before
+        self._silent_before = now
+        if before and self.level and 0.0 < now.time - before.time <= WANDER_APART_SEC:
+            change = now.turned_back(self.drift).heard - before.turned_back(self.drift).heard
+            self._wander.append(abs(change) / self.level)
+
+    def _as_calibrated(self, played: np.ndarray, added: complex, slack: float) -> bool:
+        """A try after a silence may also be off by what the noise changes by itself."""
+        if self.state == TRYING and self._wander:
+            slack += min(WANDER_MOST, float(np.median(self._wander))) * self.level
+        return super()._as_calibrated(played, added, slack)
 
     def _note_silence(self, time_sec: float, heard: complex) -> None:
         """What is heard now is the noise alone: hold its phase, and take the pitch from the silences so far."""

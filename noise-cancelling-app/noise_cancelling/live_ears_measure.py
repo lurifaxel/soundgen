@@ -21,6 +21,7 @@ from noise_cancelling.solve.ear_positions import MeasuredPosition, ears_at
 CYCLES = 2  # of on and off in a check
 ON_SEC, SKIP_STEPS = 8.0, 5  # how long the anti-tones play in a cycle, and how many first corrections do not count
 OFF_READINGS = 3
+STEADY_SHARE = 0.7  # of the most a tone's anti-tone played in the check: below it, it was ramping or silenced
 TRIALS, BETTER_DB = 2, 1.0  # the old aim against the new, on and off, and by how much the new must win
 PLAUSIBLE = (0.5, 2.0)  # how much the noise can plausibly have changed against the speakers, for a re-aim
 
@@ -49,9 +50,9 @@ def check(session, rig, followers: list, side: str) -> None:
     hush(rig, followers)
     session.ask(f"Hold the phone at your {side.upper()} ear again, keep it there for half a minute "
                 "and press Enter.")
-    on, off, cycles = [], [], []
+    on, off, played, cycles = [], [], [], []
     for _ in range(CYCLES):
-        heard = _heard_on(session, rig, followers)
+        heard, sizes = _heard_on(session, rig, followers)
         stopped = any(f.noise_gone for f in followers)
         hush(rig, followers)
         rig.sleep(SETTLE_SEC)
@@ -60,36 +61,58 @@ def check(session, rig, followers: list, side: str) -> None:
             session.say(f"{side} ear: the noise stopped during the check, so no figure. Type c when it is back.")
             session.note("check cut short", side=side)
             return
-        quiet = [float(np.linalg.norm(rig.phone_tones()[0])) for _ in range(OFF_READINGS)]
+        quiet = [np.abs(rig.phone_tones()[0]) for _ in range(OFF_READINGS)]
         on += heard
+        played += sizes
         off += quiet
         cycles.append(_gain(quiet, heard))
-    gain = _gain(off, on)
-    session.note("check", side=side, reduction_db=gain, cycles_db=cycles, readings=[len(on), len(off)])
+    gain, apart = _gain(off, on), _steady(np.array(off), np.array(on), np.array(played))
+    session.note("check", side=side, reduction_db=gain, cycles_db=cycles, readings=[len(on), len(off)], **apart)
+    steady = "" if apart["steady_db"] is None else f" {apart['steady_db']:.1f} dB with the anti-tone steady."
     session.say(f"{side} ear: {gain:.1f} dB quieter with the anti-tones on ({' and '.join(f'{c:.1f}' for c in cycles)}"
-                f" in the two rounds, {len(on)} readings on)")
+                f" in the two rounds, {len(on)} readings on).{steady}")
 
 
-def _heard_on(session, rig, followers: list) -> list[float]:
-    """The level at the phone, reading after reading, while the anti-tones are followed."""
+def _steady(off: np.ndarray, on: np.ndarray, played: np.ndarray) -> dict:
+    """The gain without the moments an anti-tone was ramping or silenced: in all, and tone by tone.
+
+    Rows are readings, columns tones. "In all" goes by when the anti-tone of the loudest tone was steady. A tone
+    that never played has no figure.
+    """
+    most = played.max(axis=0)
+    full = (played >= STEADY_SHARE * most) & (most > 0.0)
+    loudest = int(np.argmax(np.mean(off, axis=0)))
+    return {"steady_db": _gain(off, on[full[:, loudest]]) if full[:, loudest].any() else None,
+            "tones_db": [_gain(off[:, i], on[full[:, i], i]) if full[:, i].any() else None
+                         for i in range(on.shape[1])],
+            "steady_share": [round(float(share), 2) for share in full.mean(axis=0)]}
+
+
+def _heard_on(session, rig, followers: list) -> tuple[list[np.ndarray], list[np.ndarray]]:
+    """Each tone's level at the phone and the size of its anti-tone, reading after reading, while followed."""
     rig.phone_tones()  # sets the phone to listen for these tones
-    heard: dict[float, float] = {}
+    heard: dict[float, tuple[np.ndarray, np.ndarray]] = {}
     steps = [0]
+
+    def sizes() -> np.ndarray:
+        return np.array([np.abs(f.commands(0.0)).max() for f in followers])
 
     def collect(_followers: list) -> None:
         session.listen_for_off()
         steps[0] += 1
         if steps[0] > SKIP_STEPS and (latest := rig.phone_latest()) is not None:
-            heard[latest[1]] = float(np.linalg.norm(latest[0]))
+            heard[latest[1]] = (np.abs(latest[0]), sizes())
 
     follow(rig, followers, ON_SEC, collect)
     if followers[0].lost == ear_session.SLIPPED:
         raise Spoiled(STALLED)
-    return list(heard.values()) or [float(np.linalg.norm(rig.phone_tones()[0]))]
+    found = list(heard.values()) or [(np.abs(rig.phone_tones()[0]), sizes())]
+    return [level for level, _ in found], [size for _, size in found]
 
 
-def _gain(off: list[float], on: list[float]) -> float:
-    power = [float(np.mean(np.square(levels))) for levels in (off, on)]
+def _gain(off, on) -> float:
+    """dB quieter, from readings of one tone or rows of them, whose powers add."""
+    power = [float(np.mean([np.sum(np.square(reading)) for reading in levels])) for levels in (off, on)]
     return 10.0 * math.log10(max(power[0], 1e-18) / max(power[1], 1e-18))
 
 
