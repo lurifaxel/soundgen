@@ -19,6 +19,7 @@ from noise_cancelling.user_mode.session import CONFIRM, MEASURE_AGAIN, OFF_BUTTO
 ASK_MORE = ("Still hear it? Fine-tune", MEASURE_AGAIN[1])
 WIDER = ("Not in here? Search wider", "w")
 NOTHING = ("Hardly any difference?", "w")  # on a timing slide that already goes all round
+CHANGED = ("I hear a change", CONFIRM[1])  # on the level slide, where nothing is the quietest yet
 # The MacBook is a poor guide where it hears the hum this faintly, or one speaker this much weaker than the other:
 # it probably sits in a dip of the pitch. At 100 to 300 Hz, moving it an eighth of a wavelength leaves the dip's bottom.
 FAINT_AT_MAC = 10.0 ** (-70.0 / 20.0)  # amplitude, of full scale
@@ -90,7 +91,7 @@ class QuietByEar(ByEar):
             title, hint = "Slide right until the hum changes", "Louder or quieter both count."
         elif what == "strength":
             hint = "The right end is as loud as the speakers may play."
-        buttons = [CONFIRM]
+        buttons = [CHANGED if what == "level" else CONFIRM]
         if not slides.wide:
             buttons.append(WIDER)
         elif what == "timing" and not slides.blind:
