@@ -30,6 +30,10 @@ MOST = 2.5  # times each tone's level at the start
 LISTEN_SEC = 3.0  # of silence at the start: the loudest it is heard then is the level, so a swell is not a runaway
 DELAY_SEC = 0.1  # from a command to the microphone hearing it. Simulated: 50 ms off costs little.
 LOUDEST = 6.0  # times the noise that an anti-tone may be at the microphone for this to be used; 8 was harmful
+TRIES = 5  # of the anti-tones on and off, to hear how the speakers sound at the level they are about to play
+SETTLE_SEC = 0.3  # after a change, before such a reading
+PATHS_TRUST = 0.4  # how far from the speaker test a try may say the speakers are heard, and be believed
+SPREAD_WEIGHT = 4.0  # how much tries that disagree count against what they say
 SLIPPED = "the Mac's sound stalled"
 
 
@@ -40,6 +44,10 @@ class ContinuousFollower(SteadyFollower):
     def loop(cls, rig, followers: list, seconds: float, reaim: Callable[[list], object]) -> bool:
         """Follow for `seconds`, the speakers being silent at the start. False if the desk does not suit it."""
         loudness = max((abs(f.aim @ f.paths.now) for f in followers if not f.muted), default=0.0)
+        how = "following continuously" if loudness <= LOUDEST else "following as without --continuous"
+        if how != getattr(followers[0], "how", ""):
+            followers[0].how = how
+            print(f"{how}: the microphone hears an anti-tone {loudness:.1f} times as loud as the noise", flush=True)
         if loudness > LOUDEST:
             return False
         loop = _Loop(rig, followers, cls.delay_sec)
@@ -68,7 +76,46 @@ class _Loop:
         self.held = heard * np.exp(-1j * np.array([f.drift for f in followers]) * mid)
         for follower, level in zip(followers, loudest, strict=True):
             follower.level = max(follower.level, float(level))
+        mid = self.measure_paths(mid)
         self.send(mid)
+
+    def read_after(self, commands: np.ndarray, drifts: np.ndarray) -> tuple[np.ndarray, float]:
+        """Each tone turned back by its drift, once `commands` have been heard for a while."""
+        self.rig.play(commands, drifts)
+        self.rig.sleep(SETTLE_SEC + WINDOW_SEC)
+        heard, mid = self.rig.mac_tones(WINDOW_SEC)
+        return heard * np.exp(-1j * drifts * mid), mid
+
+    def measure_paths(self, mid: float) -> float:
+        """Correct the paths by how the speakers are heard playing the anti-tones themselves, once a desk.
+
+        They are not heard quite alike at every loudness (axel's Mac: up to a fifth and 0.3 rad off), and what is
+        off reads as noise. The noise between a silence before and one after is taken to have changed evenly.
+        """
+        if not TRIES or any(getattr(f, "paths_measured", False) for f in self.followers):
+            return mid
+        for follower, level in zip(self.followers, self.held, strict=True):
+            follower._play(follower.aim * level)
+        commands = np.array([f.commands(0.0) for f in self.followers])
+        drifts = np.array([f.drift for f in self.followers])
+        silent, ratios = np.zeros_like(commands), []
+        before, _ = self.read_after(silent, drifts)
+        for _ in range(TRIES):
+            during, _ = self.read_after(commands, drifts)
+            after, mid = self.read_after(silent, drifts)
+            between = before * np.sqrt(after / np.where(before == 0, 1, before))
+            expected = np.array([c @ f.paths.now for c, f in zip(commands, self.followers, strict=True)])
+            ratios.append((during - between) / np.where(expected == 0, 1, expected))
+            before = after
+        for follower, ratio in zip(self.followers, np.array(ratios).T, strict=True):
+            middle = complex(np.median(ratio.real), np.median(ratio.imag))
+            apart = float(np.median(np.abs(ratio - middle))) ** 2
+            if abs(middle - 1.0) <= PATHS_TRUST:  # taken up as far as the tries agree
+                sure = abs(middle - 1.0) ** 2 / max(abs(middle - 1.0) ** 2 + SPREAD_WEIGHT * apart, 1e-24)
+                follower.paths.now = follower.paths.now * (1.0 + sure * (middle - 1.0))
+            follower.paths_measured = True
+        self.held = before
+        return mid
 
     def ours(self, mid: float) -> np.ndarray:
         """What our speakers put into the window around `mid`, as far as the paths know."""
@@ -112,6 +159,7 @@ class _Loop:
             self.held[i] *= min(1.0, MOST * follower.level / max(abs(self.held[i]), 1e-12))
             gone = abs(noise[i]) <= follower.gone_share * follower.level
             follower.state, follower.drift = SILENT if gone else FOLLOWING, float(drift[i])
+            follower.why = "continuous"  # for the log: which way it was followed
             follower.heard_level = float(abs(noise[i]))
             follower.previous = (mid, complex(self.held[i]))
         sounding = np.array([f.state == FOLLOWING for f in self.followers])

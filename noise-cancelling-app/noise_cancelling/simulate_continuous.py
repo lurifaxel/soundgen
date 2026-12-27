@@ -22,6 +22,7 @@ from noise_cancelling import ear_session
 from noise_cancelling import simulate_live_ears as desk
 from noise_cancelling.first_run.checks import Runaway, RunawayGuard
 from noise_cancelling.solve.continuous_follow import ContinuousFollower
+from noise_cancelling.solve.ear_positions import turn_down_high_tones
 
 RATE = desk.RATE
 SECONDS, SETTLE = 60.0, 12.0
@@ -29,13 +30,14 @@ SECONDS, SETTLE = 60.0, 12.0
 OFF = (1 / (1.09 * np.exp(0.11j)), 1 / 1.18, 1 / (0.93 * np.exp(-0.3j)), 1 / 1.1, np.exp(0.2j) / 1.1)
 # How much louder the MacBook hears its speakers than usual, how its paths are off, and the delay assumed for
 # the sound's way out (the true one is `desk.OUTPUT_SEC`, 0.03 s).
-DESKS = {"ideal": (1.0, (), 0.03), "paths off": (1.0, OFF, 0.03), "delay off": (1.0, OFF, 0.08),
-         "mic near noise": (0.3, OFF, 0.03), "speakers 3x": (3.0, OFF, 0.03)}
+DESKS = {"ideal": (1.0, (), 0.03, 0.0), "paths off": (1.0, OFF, 0.03, 0.0), "delay off": (1.0, OFF, 0.08, 0.0),
+         "mic near noise": (0.3, OFF, 0.03, 0.0), "speakers 3x": (3.0, OFF, 0.03, 0.0),
+         "head 4 cm": (1.0, OFF, 0.03, 0.04), "head 8 cm": (1.0, OFF, 0.03, 0.08)}
 
 
 def follow_continuously(noise: np.ndarray, name: str) -> float:
-    """dB(A) quieter at the ears on the desk `name`, the head still, with the app's own loop and runaway guard."""
-    mac_hears, off, delay_sec = DESKS[name]
+    """dB(A) quieter at the ears on the desk `name`, with the app's own loop, high tone guard and runaway guard."""
+    mac_hears, off, delay_sec, moved_m = DESKS[name]
     args = ear_session.parse_args([])
     settings = desk.Settings(seconds=SECONDS)
     looped = np.resize(noise, int((SECONDS + 30.0) * RATE))
@@ -45,10 +47,12 @@ def follow_continuously(noise: np.ndarray, name: str) -> float:
         return 0.0
     references = ear_session.tune_in(rig, ear_session.learn_speakers(args, rig, len(rig.frequencies)))
     kind = type("Assumed", (ContinuousFollower,), {"delay_sec": delay_sec})
-    followers = ear_session.start_following(args, rig, references, rig.ears(settings.path_error), kind)
+    ears = rig.ears(settings.path_error, moved_m=moved_m)
+    followers = ear_session.start_following(args, rig, references, ears, kind)
     began = rig.done
     try:
-        ear_session.follow(rig, followers, SECONDS - 5.0, RunawayGuard(rig, lambda followers: None))
+        guard = RunawayGuard(rig, lambda followers: turn_down_high_tones(followers, rig.frequencies, moved_m))
+        ear_session.follow(rig, followers, SECONDS - 5.0, guard)
     except Runaway:
         pass
     first = began + int(SETTLE * RATE)
