@@ -18,6 +18,7 @@ import numpy as np
 from noise_cancelling.always_on.decide import CAUTIOUS, MOST_TONES, SAME_HZ, AlwaysOn, Context, Tone
 from noise_cancelling.always_on.follow import reading
 from noise_cancelling.always_on.growth import TONE_STRIKES, Guard
+from noise_cancelling.always_on.hearing import hearing
 from noise_cancelling.always_on.profile import predicted_knob
 from noise_cancelling.always_on.speaker_test import Speakers, measure
 from noise_cancelling.play.mac_audio import SAMPLE_RATE
@@ -32,6 +33,8 @@ RETRY_SEC, RETRY_MOST_SEC = 20.0, 160.0  # after an unsure speaker test, twice a
 HARDLY = 0.15  # a sound adding less than this share of the hum is hardly heard
 SIZE, TURNED = (0.6, 1.6), np.pi / 3  # how far a path read while playing may be from the tested one
 FOLLOWED_LEAST = 0.5  # of the way from the tested path to the one read while playing, after an unsure test
+SPARE_SEC = 0.5
+TELL_SEC = 5.0  # how often it says what it hears while nothing plays
 REFINE_SEC = 8.0  # of fading in or up, with the hum held, while the path is corrected
 TAIL = int(0.6 * SAMPLE_RATE)  # the end of each second, when the latest command is what is heard
 GLIDE_SEC = 0.1  # from one command to the next
@@ -69,6 +72,7 @@ class Live:
     history: list[dict] = field(default_factory=list)
     failed: list[tuple[float, int, float]] = field(default_factory=list)  # hums the test was unsure of
     stopped: str = ""
+    told: float = 0.0  # when it last said what it hears
     expected: str = ""  # the last predicted drop said
 
     def __post_init__(self) -> None:
@@ -100,7 +104,32 @@ class Live:
             self._listen_alone(grown)
             return
         self._play()
+        self._tell()
         self._test_new()
+
+    def _tell(self) -> None:
+        """While nothing plays, say and log what is heard and what it is waiting for."""
+        now = self.at / SAMPLE_RATE
+        if now < self.told + TELL_SEC or self.app.listened.size < RATE:
+            return
+        self.told = now
+        line, log = hearing(self.app, self.app.listened.size / RATE, self._why_silent)
+        self._log("hearing", **log)
+        if not any(t.command for t in self.app.tones):
+            self.say(line)
+
+    def _why_silent(self, tone: Tone) -> str:
+        if tone.command:
+            return "cancelling it"
+        tested = self._tested(tone.hum.hz)
+        if tone.hum.lost:
+            return "taken, but its timing is lost: listening"
+        if any(abs(tone.hum.hz - hz) <= SAME_HZ for hz in self.app.refused):
+            return "left alone, as it got worse"
+        if tested is not None:
+            return f"left alone, {tested.bad}" if tested.bad else "about to fade in"
+        wait = self._failed(tone.hum.hz)[1] - self.at / SAMPLE_RATE
+        return f"speakers unsure, trying again in {wait:.0f} s" if wait > 0 else "about to try the speakers"
 
     def hush(self) -> None:
         self._play_each([])
@@ -121,9 +150,15 @@ class Live:
         self.refining.clear()
 
     def _new_sound(self) -> tuple[np.ndarray, int]:
-        missed = min(self.rig.mac.heard_samples - self.at, int(KEPT_SEC * SAMPLE_RATE))
-        heard, start = self.rig.mac.recent(missed / SAMPLE_RATE)
-        if start != self.at:
+        missed = self.rig.mac.heard_samples - self.at
+        # Ask for more than was missed and cut: more may arrive meanwhile, and seconds do not round to samples.
+        wanted = min(missed / SAMPLE_RATE + SPARE_SEC, KEPT_SEC, (self.rig.mac.heard_samples + 0.5) / SAMPLE_RATE)
+        heard, start = self.rig.mac.recent(wanted)
+        if start <= self.at:
+            heard, start = heard[self.at - start :], self.at
+        else:
+            if self.app.listened.size:  # the very first fetch has nothing to lose
+                self._log("gap", samples=start - self.at)
             self._restart(start)
         self.at = start + heard.size
         return heard, start

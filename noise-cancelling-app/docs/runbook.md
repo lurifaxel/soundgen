@@ -46,6 +46,8 @@ A hum is taken after about 20 s, also if it starts during talk or music. The spe
 time, softly, at the pitches of all new hums together, for 10 to 25 s (the hums swell and dip), and the anti-tones
 fade in at half strength. A hum that wavers too much to measure is tried again later, without silencing the others.
 
+While nothing plays it says every 5 s what it hears and why it is not cancelling it.
+
 - `y`: it got quieter. The playing anti-tone goes to full strength over about 4 s.
 - `n`: it got worse. `o`: off and on. `q`: stop.
 - If a hum seems to grow, everything is silenced and listened to. It fades back in; a tone that grows twice is

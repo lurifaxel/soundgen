@@ -75,6 +75,11 @@ class AlwaysOn:
     _away_sec: float = 0.0
     switch_sec: float = 0.0  # when the latest commands reach the microphone, set by who plays them
 
+    @property
+    def listened(self) -> np.ndarray:
+        """The sound at the microphone since the last gap, ours taken off, at most `TAKE_SEC` of it."""
+        return self._noise
+
     def step(self, heard: np.ndarray, context: Context) -> dict[float, complex]:
         """`heard` is the last second at the microphone; the answer is what to play next, by pitch."""
         seconds = heard.size / self.rate

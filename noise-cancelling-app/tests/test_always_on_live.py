@@ -86,3 +86,32 @@ def test_other_sound_during_the_speaker_test() -> None:
     live.rig.other = looped(np.random.default_rng(2).standard_normal(8000), 1e-5)
     run(live, 70)
     assert live.tested and at_ears_db(live, 100.0) < -3
+
+
+def test_step_lengths_that_do_not_round_lose_nothing() -> None:
+    """A real run took no hum: its steps were 59247 samples, which as seconds come back as 59246."""
+    live = made_up({100.0: 0.004}, dead_hz=None)
+    ask, late = live.rig.mac.recent, [1]
+
+    def recent(seconds: float):
+        if late:  # more sound arrives between asking how much there is and fetching it
+            live.rig.sleep(0.025)
+        return ask(seconds)
+
+    live.rig.mac.recent = recent
+    for _ in range(25):
+        live.rig.sleep(59247 / 48_000 - 1.0)
+        live.step()
+    late.clear()
+    assert not any(e["kind"] == "gap" for e in live.history)
+    assert [round(t.hum.hz) for t in live.app.tones] == [100]
+
+
+def test_it_says_what_it_hears_and_why_it_waits() -> None:
+    live = made_up({200.0: 0.004}, dead_hz=None)
+    said: list[str] = []
+    live.say = said.append
+    run(live, 25)
+    assert any("200 Hz" in words and "outside 90 to 160 Hz" in words for words in said)
+    run(live, 6, off=True)
+    assert any("switched off (press o)" in words for words in said)
