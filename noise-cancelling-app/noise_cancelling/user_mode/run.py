@@ -172,7 +172,8 @@ def quiet(args, log: SessionLog, mac: MacAudio, camera: Camera | None, store: Pa
     """Keep it quiet until told to stop, listening for a hum first where none has been measured. Each session
     is in `begun` from the start, as closing the window interrupts this before it returns."""
     session = None
-    listen = not store.is_file()  # with ears saved, ear mode finds the tone itself
+    # With ears saved, ear mode finds the tone itself. By ear would stop with an error on one that has only just begun.
+    listen = args.by_ear or not store.is_file()
     while not listen or wait_for_hum(mac, read):
         session = _session(args, mac, camera, store, read, began, side)
         session.takes = log.folder

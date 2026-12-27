@@ -30,6 +30,8 @@ SPEAKERS_APART = 10.0 ** (13.0 / 20.0)
 SOUND_M_PER_SEC = 343.0
 # Listened to in silence where the hum is heard badly, to know its pitch well enough to play against it unheard.
 SILENT_READINGS, SILENT_APART_SEC, SILENT_WINDOW_SEC = 20, 0.5, 0.3
+CHECK_READINGS = 6  # between two sliders, to see that the hum is still where it is taken to be
+FOLLOWED_SEC = 1.0  # how often the followed phase is logged
 TOO_LOUD = "This hum may be too loud for the speakers to match. Turn the noise down if you can."
 LOOK_SEC = 0.05  # how often the slider is read: the follower's own readings are 0.6 s apart, far too slow to drag
 HOLD_SEC = 1.5  # after the slider last moved, the follower judges nothing it hears
@@ -61,6 +63,7 @@ class QuietByEar(ByEar):
         self.since = 0.0  # when the slider now up was put up
         self.moved_at = -HOLD_SEC
         self.asking = False  # "Is it quieter?" is up
+        self.logged_at = -math.inf  # when the followed phase was last logged
         self.faint = False  # the MacBook is a poor guide here, to the start and to following the noise
         self.opened = self.clock()  # when the app was opened, for the log
 
@@ -140,16 +143,25 @@ class QuietByEar(ByEar):
 
     def _listen_in_silence(self, tone: int) -> None:
         self._screen("testing", "Listening", "Keep it quiet for ten seconds.", [])
+        follower = self.followers[tone]
+        follower.hold_from(*self._silent_readings(tone, SILENT_READINGS))
+        self.note("held", off_pitch_hz=follower.drift / (2.0 * math.pi), noise_at_mac=follower.heard_level)
+
+    def _check_hum(self, tone: int) -> None:
+        self._screen("testing", "Listening", "A few seconds of quiet.", [])
+        follower = self.followers[tone]
+        slipped = follower.hear_again(*self._silent_readings(tone, CHECK_READINGS))
+        self.note("checked", slipped_deg=math.degrees(slipped), off_pitch_hz=follower.drift / (2.0 * math.pi))
+
+    def _silent_readings(self, tone: int, count: int) -> tuple[np.ndarray, np.ndarray]:
         self.rig.play(np.zeros((len(self.followers), 2), dtype=complex))
         times, heard = [], []
-        for _ in range(SILENT_READINGS + 2):
+        for _ in range(count + 2):
             self.rig.sleep(SILENT_APART_SEC)
             phasors, at = self.rig.mac_tones(SILENT_WINDOW_SEC)
             times.append(at)
             heard.append(phasors[tone])
-        follower = self.followers[tone]
-        follower.hold_from(np.array(times[2:]), np.array(heard[2:]))  # not the sound still dying away
-        self.note("held", off_pitch_hz=follower.drift / (2.0 * math.pi), noise_at_mac=follower.heard_level)
+        return np.array(times[2:]), np.array(heard[2:])  # not the sound still dying away
 
     def _steer(self, followers: list) -> None:
         if self.searches[0] is None and self._begin(0) is None:
@@ -170,6 +182,11 @@ class QuietByEar(ByEar):
         # Where the MacBook hears the hum badly, what it reads while we play says little: play it as heard in silence.
         self.followers[0].holding = self.faint or self.clock() - self.moved_at < HOLD_SEC
         self._aim()
+        if self.clock() - self.logged_at >= FOLLOWED_SEC:
+            self.logged_at = self.clock()
+            follower = self.followers[0]
+            self.note("followed", phase_deg=math.degrees(follower.followed_phase(follower.previous[0])),
+                      off_pitch_hz=follower.drift / (2.0 * math.pi), holding=follower.holding)
 
     def _answer(self, key: str, slides: Slides) -> None:
         if key == TOGGLE:
@@ -202,6 +219,8 @@ class QuietByEar(ByEar):
             follower = self.followers[0]
             self.note("answer", step=step, position=position, knob=slides.best, seconds=self.clock() - self.since,
                       follower=follower.state, silenced=follower.why, off_pitch_hz=follower.drift / (2.0 * math.pi))
+            if self.faint and not slides.over:
+                self._check_hum(0)
             if slides.over:
                 self._put_rest()
             else:
