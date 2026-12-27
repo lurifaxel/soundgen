@@ -19,6 +19,7 @@ TYPICAL_LOG, SPREAD_LOG = 1.1, 1.0  # before any answer: how large the best sett
 LEFT_OVER = 0.25  # share of the noise assumed left at the best setting: one anti-tone cannot suit both ears fully
 JUDGE_DB, SLIP = 1.5, 0.03  # how far off a comparison is assumed to be, and the share answered by mistake
 FORGET = 0.001  # per answer: the noise creeps, so old answers count a little less
+WORTH_KEEPING = 5  # answers before what was found is saved
 DRAWN = 48  # likely places offered as candidates
 NEAR = (0.3, -0.3, 0.3j, -0.3j, 1.0, -1.0, 1j, -1j)  # and steps from the best setting, in its own size
 SHORTLIST = 200  # most likely places among which the best setting is chosen
@@ -36,6 +37,10 @@ class KnobSearch:
         self.answers = 0
         self._best = 0j  # in `scale`, as everything inside
         self._tried = self._choose() if first is None else self._held(np.array(first / scale))[()]
+
+    @property
+    def worth_keeping(self) -> bool:
+        return self.answers >= WORTH_KEEPING
 
     @property
     def best(self) -> np.ndarray:

@@ -33,7 +33,6 @@ FOREVER_SEC = 10 * 3600.0
 HELP = ("space: hear the best so far / the new one   y: the new one is quieter   n: it is not   "
         "s: next tone   o: off / on   q: stop")
 ENOUGH = 10  # answers, after which there is little left to gain (simulated)
-WORTH_KEEPING = 5  # answers before what was found is saved
 SAME_PITCH_HZ = 2.0
 
 
@@ -93,18 +92,24 @@ class ByEar:
 
     def _begin(self, tone: int) -> KnobSearch | None:
         """A search for this tone, once the MacBook has heard how loud it is."""
+        if (found := self._starting_point(tone)) is None:
+            return None
+        scale, largest, first = found
+        self.searches[tone] = KnobSearch(scale, largest, first)
+        self.new = True
+        self.say(f"tone {tone + 1} of {len(self.searches)}. Is the new setting quieter?"
+                 + (" It is what was found last time." if first is not None else ""))
+        return self.searches[tone]
+
+    def _starting_point(self, tone: int) -> tuple[float, float, complex | None] | None:
+        """The size that would cancel at the MacBook, the largest knob, and what was found last time."""
         heard = self.followers[tone].heard_level
         if heard <= 0.0:
             return None
         largest, at_mac = self.args.max_anti_amplitude / heard, self._at_mac(tone)
         pitch = self.rig.frequencies[tone]
         kept = next((found for hz, found in self._kept() if abs(hz - pitch) <= SAME_PITCH_HZ), None)
-        first = None if kept is None else kept * at_mac
-        self.searches[tone] = KnobSearch(min(largest, abs(at_mac)), largest, first)
-        self.new = True
-        self.say(f"tone {tone + 1} of {len(self.searches)}. Is the new setting quieter?"
-                 + (" It is what was found last time." if kept is not None else ""))
-        return self.searches[tone]
+        return min(largest, abs(at_mac)), largest, None if kept is None else kept * at_mac
 
     def _at_mac(self, tone: int) -> complex:
         """The knob that would cancel at the MacBook microphone, per unit of noise there."""
@@ -121,7 +126,7 @@ class ByEar:
             return
         found = self._kept()
         for i, search in enumerate(self.searches):
-            if search is None or search.answers < WORTH_KEEPING:
+            if search is None or not search.worth_keeping:
                 continue
             hz, times = self.rig.frequencies[i], complex(search.best[0]) / self._at_mac(i)
             found = [(hz, times), *((old, one) for old, one in found if abs(old - hz) > SAME_PITCH_HZ)]

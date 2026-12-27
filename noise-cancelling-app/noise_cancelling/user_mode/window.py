@@ -78,6 +78,7 @@ class UserWindow(tk.Tk):
         self.log = APP_ROOT / "runs" / "user" / "app.log"
         self.run: Run | None = None
         self.screen: dict = FIRST
+        self.at_step: int | None = None  # which slide the slider was last set for
         screen = tk.Frame(self, bg=BACKGROUND, width=WIDTH - 2 * SIDE, height=HEIGHT - 2 * TOP)
         screen.pack(side="left", expand=True)
         screen.pack_propagate(False)  # the same place whether or not the camera shows beside it
@@ -93,6 +94,9 @@ class UserWindow(tk.Tk):
         self.address = tk.Label(screen, bg=BACKGROUND, fg=FAINT, font=("Helvetica", 12))
         self.buttons = tk.Frame(screen, bg=BACKGROUND)
         self.buttons.pack(side="bottom")
+        self.slider = tk.Scale(screen, from_=0, to=1000, orient="horizontal", showvalue=False, length=440,
+                               width=36, sliderlength=48, bg=BACKGROUND, highlightthickness=0,
+                               command=lambda at: self.run.send(f"v {int(at) / 1000:.3f}"))
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.bind("<space>", lambda _: self.press("t") if self._offers("t") else None)
         self.night = NightScreen(self) if "--bed" in options else None
@@ -159,6 +163,7 @@ class UserWindow(tk.Tk):
         self.words.config(text=screen["text"])
         self.ear.draw(screen["screen"])
         self._draw_code(screen.get("qr", ""))
+        self._draw_slider(screen.get("slider"))
         if same_buttons:  # redrawn, a button being pressed would be lost
             return
         for old in self.buttons.winfo_children():
@@ -169,6 +174,16 @@ class UserWindow(tk.Tk):
                        18 if not i or screen["screen"] == "which_ear" else 14).pack(pady=5, fill="x")
         if self.night:
             self.night.show(screen["screen"])
+
+    def _draw_slider(self, step: int | None) -> None:
+        """A screen with a `slider` has one, back in the middle at each new step."""
+        if step is None:
+            self.slider.pack_forget()
+            self.at_step = None
+        elif step != self.at_step:
+            self.at_step = step
+            self.slider.pack(pady=24)
+            self.slider.set(500)
 
     def _draw_code(self, address: str) -> None:
         self.code.pack_forget()

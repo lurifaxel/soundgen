@@ -1,23 +1,22 @@
-"""The way with no phone, as a user meets it: listen to two settings and say which is quieter. See `QuietByEar`.
+"""The way with no phone, as a user meets it: slide until it is quietest, three times. See `QuietByEar`.
 
-It is `by_ear.py` with its keys turned into two buttons. The two settings take turns by themselves: 1 is the best
-so far (silence at first), 2 the new one. After `ROUND` answers it stays on the best, and offers more.
+It is `by_ear.py` with its yes/no questions turned into a slider (`solve/by_ear_slide.py`). What the slider says
+arrives as lines "v 0.42", and "y" confirms where it stands. After the slides it stays there, and offers two more.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
 
-from noise_cancelling.by_ear import ByEar
+from noise_cancelling.by_ear import ByEar, _Stop
 from noise_cancelling.play.keys import TOGGLE
-from noise_cancelling.solve.by_ear_search import KnobSearch
+from noise_cancelling.solve.by_ear_slide import Slides
 from noise_cancelling.user_mode.session import MEASURE_AGAIN, OFF_BUTTON, SCREENS
 
-HEAR_SEC = 3.0  # each of the two plays this long, in turn
-HEARD_SHARE = 0.3  # of that: an answer counts once 2 has played this long
-ROUND, MORE = 10, 5  # answers at first, and each time more are asked for
-ANSWERS = (("1 was quieter", "n"), ("2 was quieter", "y"))
-ASK_MORE = ("Still hear it? Ask me more", MEASURE_AGAIN[1])
+SLID = "v "  # a line that says where the slider stands
+CONFIRM = ("That's the quietest", "y")
+ASK_MORE = ("Still hear it? Fine-tune", MEASURE_AGAIN[1])
+MOST_LINES = 200  # taken between two readings: a moving slider says many
 
 
 class QuietByEar(ByEar):
@@ -25,9 +24,6 @@ class QuietByEar(ByEar):
         how.setdefault("say", lambda words: print(words, flush=True))  # for the log
         super().__init__(rig, args, tones=1, **how)
         self.show = show
-        self.asking, self.until = True, ROUND  # answers after which it stops asking
-        self.since = 0.0  # when the setting now playing started
-        self.heard_both = False
         self.why = ""  # why it turned itself off
 
     def run(self) -> None:
@@ -36,58 +32,57 @@ class QuietByEar(ByEar):
         if any(event["kind"] == "lost" for event in self.history):
             self.why = "Your Mac got too busy, or something near it moved. Try again."
 
-    def _screen(self, name: str, title: str, text: str, buttons: list) -> None:
-        self.show({"screen": name, "title": title, "text": text, "buttons": list(buttons)})
+    def _screen(self, name: str, title: str, text: str, buttons: list, **more: object) -> None:
+        self.show({"screen": name, "title": title, "text": text, "buttons": list(buttons), **more})
 
-    def _put_question(self) -> None:
-        answered = self.searches[0].answers
-        self._screen("ask", "Which is quieter?", f"Playing {2 if self.new else 1}\n\nQuestion {answered + 1} of "
-                     f"{self.until}. Listen to both, then answer.", ANSWERS)
+    def _put_slide(self) -> None:
+        slides = self.searches[0]
+        self._screen("slide", "Slide until it's quietest",
+                     f"Step {slides.done + 1} of {len(slides.slides)}. Go slowly, all the way to both ends, then "
+                     "back to the best spot.", [CONFIRM], slider=slides.done + 1)
 
     def _put_rest(self) -> None:
         if self.off:
             self._screen("off", *SCREENS["off"])
         else:
-            self._screen("quiet", "That's the quietest I found", "Still hear it? I can ask you more.",
+            self._screen("quiet", "That's the quietest you found", "Still hear it? You can fine-tune it.",
                          [OFF_BUTTON, ASK_MORE])
 
-    def _ask(self) -> None:
-        """Play 1, then 2, and so on until answered."""
-        self.new, self.heard_both, self.since = False, False, self.clock()
-        self._put_question()
-
-    def _begin(self, tone: int) -> KnobSearch | None:
-        if (search := super()._begin(tone)) is not None:
-            self._ask()
-        return search
+    def _begin(self, tone: int) -> Slides | None:
+        """The sliders, once the MacBook has heard how loud the tone is."""
+        if (found := self._starting_point(tone)) is None:
+            return None
+        scale, largest, first = found
+        self.searches[tone] = Slides(scale, largest, first)
+        self._put_slide()
+        return self.searches[tone]
 
     def _steer(self, followers: list) -> None:
-        search = self.searches[0] or self._begin(0)
-        if search is None:
+        slides = self.searches[0] or self._begin(0)
+        if slides is None:
             return
-        if (key := self.read()) is not None:
-            self._take(key, search)
-        if self.asking and not self.off and self.clock() - self.since >= HEAR_SEC:
-            self.heard_both = self.heard_both or self.new
-            self.new, self.since = not self.new, self.clock()
-            self._put_question()
+        for _ in range(MOST_LINES):
+            if (line := self.read()) is None:
+                break
+            self._take(line, slides)
         self._aim()
 
-    def _take(self, key: str, search: KnobSearch) -> None:
+    def _take(self, key: str, slides: Slides) -> None:
         if key == "q":
-            super()._take(key, search)
-        elif key in ("y", "n") and self.asking and (
-                self.heard_both or (self.new and self.clock() - self.since >= HEARD_SHARE * HEAR_SEC)):
-            super()._take(key, search)
-            if search.answers < self.until:
-                self._ask()
-            else:
-                self.asking, self.new = False, False
+            raise _Stop
+        if key.startswith(SLID) and not slides.over:
+            slides.position = min(1.0, max(0.0, float(key[len(SLID):])))
+        elif key == CONFIRM[1] and not slides.over:
+            slides.confirm()
+            self.note("answer", step=slides.done, knob=slides.best)
+            if slides.over:
                 self._put_rest()
-        elif key == TOGGLE and not self.asking:
+            else:
+                self._put_slide()
+        elif key == TOGGLE and slides.over:
             self.off = not self.off
             self.note("off" if self.off else "on")
             self._put_rest()
-        elif key == ASK_MORE[1] and not self.asking and not self.off:
-            self.asking, self.until = True, search.answers + MORE
-            self._ask()
+        elif key == ASK_MORE[1] and slides.over and not self.off:
+            slides.ask_more()
+            self._put_slide()

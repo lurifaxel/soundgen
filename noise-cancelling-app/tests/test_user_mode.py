@@ -14,7 +14,6 @@ from noise_cancelling.phone.server.app import PhoneNoiseLabServer
 from noise_cancelling.phone.server.handler import PhoneNoiseLabHandler
 from noise_cancelling.phone.server.state import PhoneNoiseLabState
 from noise_cancelling.play import devices, mac_audio
-from noise_cancelling.user_mode import by_ear_screens
 from noise_cancelling.user_mode import run as user_run
 from noise_cancelling.user_mode.session import plain_reason
 
@@ -127,32 +126,29 @@ def test_a_buzz_of_three_tones_goes_the_same_way(desk, monkeypatch) -> None:
 
 
 class NoPhone(Person):
-    """Has no phone at hand, and answers each question once both settings have played."""
+    """Has no phone at hand, and slides and confirms a little after each step is shown."""
 
     def __init__(self, desk: Desk) -> None:
         super().__init__(desk)
-        self.answers, self.waiting = 0, None
+        self.step, self.shown_at, self.lines = 0, 0.0, []
 
     def see(self, screen: dict) -> None:
         super().see(screen)
-        if screen["screen"] == "ask" and self.waiting is None:
-            self.waiting = time.monotonic()
+        if screen["screen"] == "slide" and screen["slider"] != self.step:
+            self.step, self.shown_at = screen["slider"], time.monotonic()
+            self.lines = ["v 0.2", "v 0.7", "v 0.6", "y"]
 
     def read(self) -> str | None:
         shown = self.names()[-1] if self.screens else ""
         if shown == "phone" and not self.pressed:
             self.pressed = True
             return "e"
-        if self.waiting and time.monotonic() - self.waiting > 2.5 * by_ear_screens.HEAR_SEC:
-            self.waiting = None
-            self.answers += 1
-            return "y" if self.answers % 3 else "n"
+        if shown == "slide":
+            return self.lines.pop(0) if self.lines and time.monotonic() - self.shown_at > 0.5 else None
         return super().read()
 
 
-def test_with_no_phone_it_asks_which_is_quieter(desk, monkeypatch) -> None:
-    monkeypatch.setattr(by_ear_screens, "HEAR_SEC", 0.2)
-    monkeypatch.setattr(by_ear_screens, "ROUND", 3)
+def test_with_no_phone_it_asks_to_slide(desk, monkeypatch) -> None:
     monkeypatch.setattr(user_run, "phone_ready", lambda url: False)
     monkeypatch.setattr(user_run, "address", lambda: "https://mac.local:8443")
     person = NoPhone(desk)
@@ -162,7 +158,7 @@ def test_with_no_phone_it_asks_which_is_quieter(desk, monkeypatch) -> None:
 
     names = person.names()
     assert names[:4] == ["listening", "found", "testing", "phone"] and names[-1] == "quiet", person.screens
-    assert names.count("ask") >= 6 and person.answers >= 3, person.screens
+    assert [s["slider"] for s in person.screens if s["screen"] == "slide"] == [1, 2, 3], person.screens
     [report] = (desk.root / "runs" / "user").glob("*/report.json")
     report = json.loads(report.read_text())
     assert [event["kind"] for event in report["by_ear"]] == ["start", "answer", "answer", "answer"], report
