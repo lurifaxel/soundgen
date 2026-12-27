@@ -43,5 +43,7 @@ No real room. A stop for another reason (volume, lid) would repeat after each wa
 ## Decision
 `keep`. Whether to start again after a safety stop is for the person.
 
+Chosen by axel on 2026-12-27: start again, up to three times. It is now on by default (`--no-try-again` turns it off).
+
 ## Next Step
 A real night try with `Bed.command`.
