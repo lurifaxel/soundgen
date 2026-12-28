@@ -4,6 +4,23 @@ The goal is at the top of [README.md](README.md#goal). Read it first, and change
 
 Use `docs/runbook.md` as the source of truth for milestones, prerequisites, and run commands.
 
+## Currently working on
+
+**Hardware in use by:** nobody
+
+Agents at work (one line each: who, what):
+
+- none
+
+Add your line when you start and remove it when you are done, so that more agents can work at once. Change
+only your own line, and get each change onto main right away. On a merge conflict, keep the other lines.
+
+Only one agent may use the hardware (the Macs and the phone) at a time. To claim it, pull the latest main,
+check that the hardware line says nobody, and replace that with who you are, which Macs and phone, what for,
+since when and until about when (UTC). Get that claim onto main, on its own, before the first sound. If the
+push or merge is refused, pull and check again. Set the line back to nobody when you are done. If a claim is
+well past its end time, its agent may have stopped: check with the coordinator before taking over.
+
 ## Operating Rules
 
 - Prefer deterministic, repeatable, one-shot workflows.
@@ -62,13 +79,6 @@ If prerequisites cannot be confirmed, stop and ask.
 
 While someone is running an experiment on the Mac, start no tests, uploads or other heavy work there: it can
 stall the sound and spoil the run.
-
-## Work Log
-
-Keep a work log while you work: one short file per task in [agents/](agents/README.md) saying what you are
-working on now, what you tried and how it went, and what comes next. Update it when the task starts, after
-each step and when it ends, and merge it to main, so that another agent can pick up the work if you stop.
-Read the open logs before you start.
 
 ## Experiment Notes
 
