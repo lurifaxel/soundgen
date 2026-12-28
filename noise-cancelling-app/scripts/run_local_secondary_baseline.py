@@ -11,9 +11,11 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 from datetime import UTC, datetime
 from pathlib import Path
+from queue import Empty, Queue
 
 import numpy as np
 import sounddevice as sd
@@ -52,16 +54,25 @@ def tone(hz: float, amplitude: float, seconds: float) -> np.ndarray:
 def calibrate_auxiliary(hz: float, microphone: str, speakers: str) -> dict:
     """Measure the local path and choose a safe amplitude near the target mic peak."""
     devices = (resolve_input_device(microphone), resolve_output_device(speakers, role="auxiliary")[0])
+    silence = sd.playrec(np.zeros((3 * RATE, 1), dtype=np.float32), samplerate=RATE,
+                         channels=1, device=devices, dtype="float32", blocking=True)[:, 0]
+    floor = demodulate(silence[RATE:], hz)
     probe = tone(hz, TEST_AMPLITUDE, 3.0)
     heard = sd.playrec(probe[:, None], samplerate=RATE, channels=1, device=devices,
                        dtype="float32", blocking=True)[:, 0]
     measured = demodulate(heard[RATE:], hz)
-    if not np.isfinite(measured) or measured <= 1e-8:
+    if not np.isfinite(measured) or measured <= max(1e-8, 3 * floor):
         raise RuntimeError(f"auxiliary path was not measurable: {measured!r}")
     amplitude = TEST_AMPLITUDE * TARGET_MIC_PEAK / measured
     if not np.isfinite(amplitude) or amplitude > MAX_AMPLITUDE:
         raise RuntimeError(f"target auxiliary path needs unsafe digital peak: {amplitude!r}")
-    return {"hz": hz, "probe_peak": TEST_AMPLITUDE, "measured_mic_peak": measured,
+    repeat = sd.playrec(tone(hz, amplitude, 3.0)[:, None], samplerate=RATE, channels=1,
+                        device=devices, dtype="float32", blocking=True)[:, 0]
+    repeated = demodulate(repeat[RATE:], hz)
+    if not 0.5 * TARGET_MIC_PEAK <= repeated <= 2 * TARGET_MIC_PEAK:
+        raise RuntimeError(f"auxiliary repeat missed target: {repeated!r}")
+    return {"hz": hz, "floor_mic_peak": floor, "probe_peak": TEST_AMPLITUDE,
+            "measured_mic_peak": measured, "repeat_mic_peak": repeated,
             "target_mic_peak": TARGET_MIC_PEAK, "selected_peak": amplitude,
             "max_peak": MAX_AMPLITUDE, "microphone": microphone, "speakers": speakers}
 
@@ -73,8 +84,11 @@ class AuxiliaryTone:
         self.hz, self.amplitude, self.onset = hz, amplitude, onset
         self.started = time.monotonic()
         self.samples = 0
+        self.callback_errors = []
 
-    def __call__(self, outdata: np.ndarray, frames: int, _time, _status) -> None:
+    def __call__(self, outdata: np.ndarray, frames: int, _time, status) -> None:
+        if status:
+            self.callback_errors.append(str(status))
         t = (self.samples + np.arange(frames)) / RATE
         active = (t >= self.onset) & (t < AUXILIARY_LIMIT_SEC)
         outdata.fill(0)
@@ -92,46 +106,105 @@ def dry_run() -> None:
     print("dry-run: cleanup bounds and 19.0 s relative onset validated", flush=True)
 
 
-def comparison(args: argparse.Namespace, result: dict, folder: Path) -> tuple[subprocess.Popen, object]:
-    """Run the existing paired comparison and start the auxiliary for its glide case."""
+def start_auxiliary(args: argparse.Namespace, result: dict) -> tuple[object, AuxiliaryTone]:
+    """Start the auxiliary output stream at the controller-relative onset estimate."""
+    onset = CONTROLLER_ONSET_SEC + SETUP_LEAD_SEC
+    player = AuxiliaryTone(args.secondary_hz, result["auxiliary"]["selected_peak"], onset)
+    device = resolve_output_device(args.speakers, role="auxiliary")[0]
+    stream = sd.OutputStream(device=device, channels=2, samplerate=RATE,
+                             dtype="float32", callback=player)
+    stream.start()
+    result["_stream"] = stream
+    result["auxiliary_relative_onset_sec"] = onset
+    result["auxiliary_started_utc"] = datetime.now(UTC).isoformat()
+    return stream, player
+
+
+def maybe_start_auxiliary(line: str, args: argparse.Namespace, result: dict,
+                          stream, with_secondary: bool):
+    """Start once when the child announces the glide case."""
+    if with_secondary and line.strip() == "Running glide" and stream is None:
+        stream, player = start_auxiliary(args, result)
+        result["auxiliary_player"] = player
+        return stream, True
+    return stream, False
+
+
+def consume_output(process, args: argparse.Namespace, result: dict, folder: Path,
+                   with_secondary: bool) -> tuple[object, bool]:
+    """Drain child output under a watchdog and optionally start the auxiliary."""
+    lines: Queue[str | None] = Queue()
+
+    def read_output() -> None:
+        for line in process.stdout or ():
+            lines.put(line)
+        lines.put(None)
+
+    threading.Thread(target=read_output, daemon=True).start()
+    deadline, marker, stream = time.monotonic() + 220, False, None
+    with (folder / "comparison.log").open("w", encoding="utf-8") as log:
+        while time.monotonic() < deadline:
+            try:
+                line = lines.get(timeout=0.2)
+            except Empty:
+                if process.poll() is not None:
+                    break
+                continue
+            if line is None:
+                break
+            log.write(line)
+            log.flush()
+            print(line, end="", flush=True)
+            started, matched = maybe_start_auxiliary(line, args, result, stream, with_secondary)
+            if matched:
+                stream, marker = started, True
+    return stream, marker
+
+
+def comparison(args: argparse.Namespace, result: dict, folder: Path,
+               with_secondary: bool) -> tuple[subprocess.Popen, object]:
+    """Run the comparison with a watchdog and optionally start the auxiliary on glide."""
     result["command"] = [sys.executable, "runs/two_mac_glide.py", args.player,
                          "--source-volume", str(SOURCE_VOLUME), "--local-volume", str(LOCAL_VOLUME)]
     process = subprocess.Popen(result["command"], cwd=APP, stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, text=True, bufsize=1,
                                env={**os.environ, "PYTHONUNBUFFERED": "1"})
     result["_process"] = process
-    stream = None
-    with (folder / "comparison.log").open("w", encoding="utf-8") as log:
-        for line in process.stdout or ():
-            log.write(line)
-            log.flush()
-            print(line, end="", flush=True)
-            if line.strip() == "Running glide" and stream is None:
-                onset = CONTROLLER_ONSET_SEC + SETUP_LEAD_SEC
-                player = AuxiliaryTone(args.secondary_hz, result["auxiliary"]["selected_peak"], onset)
-                device = resolve_output_device(args.speakers, role="auxiliary")[0]
-                stream = sd.OutputStream(device=device, channels=2, samplerate=RATE,
-                                         dtype="float32", callback=player)
-                stream.start()
-                result["_stream"] = stream
-                result["auxiliary_relative_onset_sec"] = onset
-                result["auxiliary_started_utc"] = datetime.now(UTC).isoformat()
-    process.wait(timeout=220)
+    stream, marker = consume_output(process, args, result, folder, with_secondary)
+    if process.poll() is None:
+        process.send_signal(signal.SIGTERM)
+        process.wait(timeout=10)
+        raise TimeoutError("paired comparison exceeded 220 seconds")
     result["comparison_exit"] = process.returncode
     if process.returncode:
         raise RuntimeError(f"comparison failed with exit {process.returncode}")
+    if with_secondary:
+        if not marker or stream is None:
+            raise RuntimeError("glide marker or auxiliary stream was missing")
+        player = result.pop("auxiliary_player")
+        result["auxiliary_callback_errors"] = player.callback_errors
+        result["auxiliary_callback_samples"] = player.samples
+        if player.callback_errors or not player.samples:
+            raise RuntimeError("auxiliary callback was unhealthy")
     return process, stream
 
 
 def restore(args: argparse.Namespace, folder: Path, result: dict, process, stream,
             settings_before: bytes | None, before_volume: int | None) -> None:
     """Stop both playback paths and restore the saved settings."""
+    result.pop("auxiliary_player", None)
     if stream is not None:
-        stream.stop()
-        stream.close()
+        try:
+            stream.stop()
+            stream.close()
+        except Exception as problem:
+            result["auxiliary_close_error"] = str(problem)
     if process is not None and process.poll() is None:
-        process.send_signal(signal.SIGTERM)
-        process.wait(timeout=10)
+        try:
+            process.send_signal(signal.SIGTERM)
+            process.wait(timeout=10)
+        except Exception as problem:
+            result["comparison_close_error"] = str(problem)
     try:
         import urllib.request
         request = urllib.request.Request(
@@ -142,12 +215,18 @@ def restore(args: argparse.Namespace, folder: Path, result: dict, process, strea
         urllib.request.urlopen(request, timeout=5)
     except Exception as problem:
         result["remote_stop_error"] = str(problem)
-    if settings_before is None:
-        SETTINGS.unlink(missing_ok=True)
-    else:
-        SETTINGS.write_bytes(settings_before)
+    try:
+        if settings_before is None:
+            SETTINGS.unlink(missing_ok=True)
+        else:
+            SETTINGS.write_bytes(settings_before)
+    except Exception as problem:
+        result["settings_restore_error"] = str(problem)
     if before_volume is not None:
-        ensure_macos_output_volume(before_volume)
+        try:
+            result["volume_restore"] = ensure_macos_output_volume(before_volume)
+        except Exception as problem:
+            result["volume_restore_error"] = str(problem)
     (folder / "summary.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(f"saved {folder}", flush=True)
 
@@ -166,10 +245,22 @@ def run(args: argparse.Namespace) -> Path:
             raise RuntimeError("could not set or read local volume 40")
         result["initial_volume"] = before_volume
         result["auxiliary"] = calibrate_auxiliary(args.secondary_hz, args.microphone, args.speakers)
-        process, stream = comparison(args, result, folder)
+        control = {}
+        result["glide_control"] = control
+        control_folder = folder / "glide-control"
+        control_folder.mkdir()
+        process, stream = comparison(args, control, control_folder, False)
+        control.pop("_process", None)
+        control.pop("_stream", None)
+        secondary_folder = folder / "glide-secondary"
+        secondary_folder.mkdir()
+        process, stream = comparison(args, result, secondary_folder, True)
     finally:
         process = result.pop("_process", process)
         stream = result.pop("_stream", stream)
+        control = result.get("glide_control", {})
+        process = control.pop("_process", process)
+        stream = control.pop("_stream", stream)
         restore(args, folder, result, process, stream, settings_before, before_volume)
     return folder
 
