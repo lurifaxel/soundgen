@@ -111,6 +111,7 @@ class AuxiliaryTone:
     def __init__(self, hz: float, amplitude: float, onset: float) -> None:
         self.hz, self.amplitude, self.onset = hz, amplitude, onset
         self.started = time.monotonic()
+        self.first_nonzero_callback_monotonic_sec = None
         self.samples = 0
         self.callback_errors = []
 
@@ -119,6 +120,8 @@ class AuxiliaryTone:
             self.callback_errors.append(str(status))
         t = (self.samples + np.arange(frames)) / RATE
         active = (t >= self.onset) & (t < AUXILIARY_LIMIT_SEC)
+        if np.any(active) and self.first_nonzero_callback_monotonic_sec is None:
+            self.first_nonzero_callback_monotonic_sec = time.monotonic()
         outdata.fill(0)
         outdata[active, :] = (self.amplitude * np.sin(2 * np.pi * self.hz * t[active]))[:, None]
         self.samples += frames
@@ -145,6 +148,7 @@ def start_auxiliary(args: argparse.Namespace, result: dict) -> tuple[object, Aux
     result["_stream"] = stream
     result["auxiliary_relative_onset_sec"] = onset
     result["auxiliary_started_utc"] = datetime.now(UTC).isoformat()
+    result["auxiliary_started_monotonic_sec"] = player.started
     return stream, player
 
 
@@ -156,6 +160,22 @@ def maybe_start_auxiliary(line: str, args: argparse.Namespace, result: dict,
         result["auxiliary_player"] = player
         return stream, True
     return stream, False
+
+
+def record_output_line(line: str, arrival: float, result: dict, timing) -> None:
+    """Record one child line on the parent's monotonic clock."""
+    text = line.rstrip("\n")
+    timing.write(json.dumps({"event": "stdout", "arrival_monotonic_sec": arrival,
+                             "line": text}) + "\n")
+    timing.flush()
+    result.setdefault("stdout_events", []).append({"arrival_monotonic_sec": arrival,
+                                                    "line": text})
+    result.setdefault("stdout_first_arrival_monotonic_sec", arrival)
+    if line.lower().startswith("saved "):
+        result["child_saved_folder"] = line[6:].strip()
+    if any(token in text.lower() for token in ("silent", "hush", "seemed to grow")):
+        result.setdefault("hush_events", []).append({"arrival_monotonic_sec": arrival,
+                                                       "line": text})
 
 
 def stop_process(process) -> None:
@@ -180,32 +200,57 @@ def comparison_command(args: argparse.Namespace) -> list[str]:
 def consume_output(process, args: argparse.Namespace, result: dict, folder: Path,
                    with_secondary: bool) -> tuple[object, bool]:
     """Drain child output under a watchdog and optionally start the auxiliary."""
-    lines: Queue[str | None] = Queue()
+    lines: Queue[tuple[str | None, float]] = Queue()
 
     def read_output() -> None:
         for line in process.stdout or ():
-            lines.put(line)
-        lines.put(None)
+            lines.put((line, time.monotonic()))
+        lines.put((None, time.monotonic()))
 
     threading.Thread(target=read_output, daemon=True).start()
     deadline, marker, stream = time.monotonic() + 220, False, None
     with (folder / "comparison.log").open("w", encoding="utf-8") as log:
+        timing = (folder / "comparison_timing.jsonl").open("w", encoding="utf-8")
+        result["timing_log"] = str(timing.name)
         while time.monotonic() < deadline:
             try:
-                line = lines.get(timeout=0.2)
+                line, arrival = lines.get(timeout=0.2)
             except Empty:
                 if process.poll() is not None:
                     break
                 continue
             if line is None:
                 break
+            record_output_line(line, arrival, result, timing)
             log.write(line)
             log.flush()
             print(line, end="", flush=True)
             started, matched = maybe_start_auxiliary(line, args, result, stream, with_secondary)
             if matched:
                 stream, marker = started, True
+                result["glide_marker_arrival_monotonic_sec"] = arrival
+        timing.close()
     return stream, marker
+
+
+def child_timing(result: dict) -> dict:
+    """Extract child controller and phone-window clocks from its saved summary."""
+    folder = result.get("child_saved_folder")
+    if not folder:
+        return {}
+    path = Path(folder) / "summary.json"
+    if not path.exists():
+        return {}
+    summary = json.loads(path.read_text(encoding="utf-8"))
+    cases = []
+    for case in summary.get("cases", []):
+        windows = {name: {key: value.get(key) for key in ("started_monotonic_sec",
+                                                           "completed_since_controller_sec")}
+                   for name, value in case.get("windows", {}).items()}
+        cases.append({"source": case.get("source"),
+                      "controller_started_monotonic_sec": case.get("controller_started_monotonic_sec"),
+                      "windows": windows})
+    return {"summary": str(path), "controller_cases": cases}
 
 
 def comparison(args: argparse.Namespace, result: dict, folder: Path,
@@ -216,6 +261,7 @@ def comparison(args: argparse.Namespace, result: dict, folder: Path,
                                stderr=subprocess.STDOUT, text=True, bufsize=1,
                                env={**os.environ, "PYTHONUNBUFFERED": "1"}, start_new_session=True)
     result["_process"] = process
+    result["process_created_monotonic_sec"] = time.monotonic()
     stream, marker = consume_output(process, args, result, folder, with_secondary)
     if process.poll() is None:
         stop_process(process)
@@ -223,10 +269,14 @@ def comparison(args: argparse.Namespace, result: dict, folder: Path,
     result["comparison_exit"] = process.returncode
     if process.returncode:
         raise RuntimeError(f"comparison failed with exit {process.returncode}")
+    result["child_timing"] = child_timing(result)
     if with_secondary:
         if not marker or stream is None:
             raise RuntimeError("glide marker or auxiliary stream was missing")
         player = result.pop("auxiliary_player")
+        result["auxiliary_first_nonzero_callback_monotonic_sec"] = (
+            player.first_nonzero_callback_monotonic_sec
+        )
         result["auxiliary_callback_errors"] = player.callback_errors
         result["auxiliary_callback_samples"] = player.samples
         if player.callback_errors or not player.samples:
