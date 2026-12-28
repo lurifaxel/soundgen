@@ -222,7 +222,7 @@ class AlwaysOn:
             return
         seconds = QUICK_SEC if self._noise.size >= QUICK_SEC * self.rate else SAVED_SEC
         part = self._noise[-seconds * self.rate :]
-        hum = clean_hum(part, self._samples - part.size, self.rate)
+        hum = clean_hum(part, self._samples - part.size, self.rate, self.recall)
         if hum and (seconds == QUICK_SEC or self.recall(hum.hz)):
             self.tones.append(Tone(hum))
 

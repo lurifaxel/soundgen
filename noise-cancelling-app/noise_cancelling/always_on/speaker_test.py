@@ -85,24 +85,23 @@ def probe(play: Callable[[list[tuple[float, complex, complex]]], None], rig, hz:
           settle: float = SETTLE_SEC) -> tuple[complex, float]:
     """Both speakers at once, one turn, for a pitch whose speakers are known but for their timing.
 
-    Nothing plays at `hz` yet, so what was just heard is the quiet turn before. Returns the microphone per unit of
-    command on both, and how much the quiet turns differ, as a share of what the speakers added.
+    Nothing plays at `hz` yet, so what was just heard is the quiet before. Returns the microphone per unit of command
+    on both, and how much the two halves of the turn differ, as a share of what the speakers added.
     """
-    def read() -> complex:
-        heard, start = rig.mac.recent(WINDOW_SEC)
-        return complex(reading(heard, start, SAMPLE_RATE, hz)[0])
+    def read(seconds: float) -> list[complex]:
+        heard, start = rig.mac.recent(seconds)
+        half = heard.size // 2
+        return [complex(reading(heard[i * half : (i + 1) * half], start + i * half, SAMPLE_RATE, hz)[0])
+                for i in (0, 1)]
 
     loud = min(FIRST_LOUDNESS, largest)
-    before = read()
-    heard = []
-    for on in (loud, 0.0):
-        play([*playing, (hz, complex(on), complex(on))])
-        rig.sleep(settle + WINDOW_SEC)
-        heard.append(read())
+    before = sum(read(2 * WINDOW_SEC)) / 2
+    play([*playing, (hz, complex(loud), complex(loud))])
+    rig.sleep(settle + 2 * WINDOW_SEC)
+    first, second = read(2 * WINDOW_SEC)
     play(list(playing))
-    during, after = heard
-    added = during - (before + after) / 2
-    return added / loud, abs(after - before) / max(abs(added), 1e-12)
+    added = (first + second) / 2 - before
+    return added / loud, abs(second - first) / max(abs(added), 1e-12)
 
 
 def _tones(tried: list[_Hum], speaker: int | None, largest: float) -> list[tuple[float, complex, complex]]:

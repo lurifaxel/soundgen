@@ -34,9 +34,10 @@ HARDLY = 0.15  # a sound adding less than this share of the hum is hardly heard
 SIZE, TURNED = (0.6, 1.6), np.pi / 3  # how far a path read while playing may be from the tested one
 FOLLOWED_LEAST = 0.5  # of the way from the tested path to the one read while playing, after an unsure test
 SPARE_SEC = 0.5
-# A probe of known speakers is believed if its quiet turns differ by less than this share, and it hears them about as
-# loud as when the setting was saved.
-PROBE_DRIFT, PROBE_SIZE = 0.2, (0.75, 1.33)
+# A probe of known speakers gives only their timing: how loud they are heard is taken as saved, since a hum that
+# wavers upsets one short reading by a third. It is believed if its halves differ by less than this share, and it
+# does not hear them wholly louder or weaker than saved, as after a change of volume or a moved Mac.
+PROBE_DOUBT, PROBE_SIZE = 0.5, (0.5, 2.0)
 SETTLE_SPARE_SEC = 0.1  # of a test turn, beyond the delay from speakers to microphone
 TELL_SEC = 5.0  # how often it says what it hears while nothing plays
 REFINE_SEC = 8.0  # of fading in or up, with the hum held, while the path is corrected
@@ -242,23 +243,25 @@ class Live:
         split, size = known
         self.say(f"a hum at {hz:.0f} Hz, set before: checking the speakers on it, a few seconds.")
         playing = [(t.played_hz, *t.pair) for t in self.app.tones if t.command]
-        path, drift = probe(self._play_each, self.rig, hz, playing, self.args.max_anti_amplitude,
+        read, doubt = probe(self._play_each, self.rig, hz, playing, self.args.max_anti_amplitude,
                             settle=max(SETTLE_SEC, self.delay_sec + SETTLE_SPARE_SEC))
         if why := self.rig.spoiled():
             self._carry_on(why)
             return True
         self._restart(self.rig.mac.heard_samples, playing_on=True)
-        heard = abs(path) / max(size, 1e-12)
-        if drift > PROBE_DRIFT or not PROBE_SIZE[0] < heard < PROBE_SIZE[1]:
-            self._log("probe refused", hz=hz, path=path, drift=drift, heard=heard)
+        heard = abs(read) / max(size, 1e-12)
+        if doubt > PROBE_DOUBT or not PROBE_SIZE[0] < heard < PROBE_SIZE[1]:
+            self._log("probe refused", hz=hz, path=read, doubt=doubt, heard=heard)
             return False
+        path = complex(size * read / abs(read))
         left, right = split[0] * path, split[1] * path
-        self.tested.append(Tested(hz, path, self._why_not(hz, level, left, right), anchor=path, spread=drift,
+        self.tested.append(Tested(hz, path, self._why_not(hz, level, left, right), anchor=path, spread=doubt,
                                   split=split))
         bad = self.tested[-1].bad
         self.say(f"{hz:.0f} Hz: " + (f"left alone, {bad}. Moving the Mac may help." if bad else
                                      f"playing what was set before. {ASK}"))
-        self._log("tested", bad=bad, hz=hz, level=level, path=path, left=left, right=right, spread=drift, rounds=0,
+        self._log("tested", bad=bad, hz=hz, level=level, path=path, left=left, right=right, spread=doubt, rounds=0,
+                  heard=heard,
                   loudness=min(FIRST_LOUDNESS, self.args.max_anti_amplitude), probed=True)
         return True
 
