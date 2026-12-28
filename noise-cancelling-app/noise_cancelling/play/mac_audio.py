@@ -28,15 +28,17 @@ STAMPS = ("inputBufferAdcTime", "outputBufferDacTime")
 
 
 def open_duplex(input_device: int, output_device: int, sample_rate: int, callback: Callable,
-                blocksize: int = 0) -> sd.Stream:
+                blocksize: int = 0, latency: float | None = None) -> sd.Stream:
     """One stream of microphone and two speakers whose callback is Python, set up not to stall.
 
-    No latency is asked for: with the low ones the sound system keeps too little in hand to wait for Python,
-    and stalls again and again (docs/experiments/lessons.md). Every stall spoils what was measured.
+    No low latency is asked for: with the low ones the sound system keeps too little in hand to wait for Python,
+    and stalls again and again (docs/experiments/lessons.md). Every stall spoils what was measured. An app to
+    which delay does not matter may ask for more than the default.
     """
     sys.setswitchinterval(SWITCH_SEC)
     return sd.Stream(device=(input_device, output_device), channels=(1, 2), samplerate=sample_rate,
-                     blocksize=blocksize, dtype="float32", callback=callback)
+                     blocksize=blocksize, dtype="float32", callback=callback,
+                     **({} if latency is None else {"latency": latency}))
 
 
 class MacAudio:
@@ -49,15 +51,23 @@ class MacAudio:
         self.level_dbfs = (-120.0, -120.0, -120.0)  # microphone, left and right speaker, latest block
         self.slips = 0  # stalls since the stream started
         self.hushed = False
+        self.last_slip: dict = {}  # what the latest stall looked like, to tell its causes apart
+        self._called = 0.0
         self._due = (0.0, 0.0)  # when the next block's timestamps should be; 0 is unknown
         self._lock = threading.Lock()
 
     def __call__(self, indata: np.ndarray, outdata: np.ndarray, frames: int, _time: Any, status: Any) -> None:
+        began = time.monotonic()
         self.player(outdata, frames, _time, status)
         if self.hushed:
             outdata.fill(0)
-        if self._slipped(frames, _time, status):
+        gap, self._called = began - self._called if self._called else 0.0, began
+        stamps_jumped = self._slipped(frames, _time, status)
+        if stamps_jumped:
             self.slips += 1
+            self.last_slip = {"dropped": [name for name in DROPPED if getattr(status, name, False)],
+                              "since_last_ms": round(1000 * gap, 1), "block_ms": round(1000 * frames / SAMPLE_RATE, 1),
+                              "render_ms": round(1000 * (time.monotonic() - began), 1)}
         self.level_dbfs = tuple(level_dbfs(signal) for signal in (indata[:, 0], outdata[:, 0], outdata[:, 1]))
         with self._lock:
             self.blocks.append((self.heard_samples, indata[:, 0].astype(float)))
@@ -76,8 +86,9 @@ class MacAudio:
         """Silence from the next block on, for good: the run is ending."""
         self.hushed = True
 
-    def open(self, input_device: int, output_device: int) -> sd.Stream:
-        return open_duplex(input_device, output_device, SAMPLE_RATE, self)
+    def open(self, input_device: int, output_device: int, blocksize: int = 0,
+             latency: float | None = None) -> sd.Stream:
+        return open_duplex(input_device, output_device, SAMPLE_RATE, self, blocksize, latency)
 
     def recent(self, seconds: float) -> tuple[np.ndarray, int]:
         """The latest samples, and the number of the first one on the stream's clock."""

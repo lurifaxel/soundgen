@@ -45,14 +45,15 @@ class _Hum:
 
 
 def measure(play: Callable[[list[tuple[float, complex, complex]]], None], rig, hums: list[float],
-            playing: list[tuple[float, complex, complex]], largest: float) -> list[Speakers]:
+            playing: list[tuple[float, complex, complex]], largest: float,
+            settle: float = SETTLE_SEC) -> list[Speakers]:
     """Each of `hums` tried; `playing` (pitch, left, right) goes on. `play` takes (pitch, left, right) for each."""
     tried = [_Hum(hz) for hz in hums]
     going = list(playing)
 
     def turn(speaker: int | None) -> np.ndarray:
         play(going + _tones(tried, speaker, largest))
-        rig.sleep(SETTLE_SEC + WINDOW_SEC)
+        rig.sleep(settle + WINDOW_SEC)
         heard, start = rig.mac.recent(WINDOW_SEC)
         return np.array([reading(heard, start, SAMPLE_RATE, hum.hz)[0] for hum in tried])
 

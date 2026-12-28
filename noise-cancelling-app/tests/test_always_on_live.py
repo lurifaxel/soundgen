@@ -3,7 +3,7 @@ import json
 import numpy as np
 import pytest
 
-from noise_cancelling.always_on import tune
+from noise_cancelling.always_on import made_up_mac, rehearse_live, tune
 from noise_cancelling.always_on.decide import Context
 from noise_cancelling.always_on.rehearse_live import at_ears_db, looped, made_up
 from noise_cancelling.always_on.tune import Store, Tuning
@@ -181,3 +181,13 @@ def test_each_speaker_can_be_set_alone_without_stopping(monkeypatch, tmp_path) -
     assert tuning.slides is None and left != right and not live.stopped
     assert live.app.tones[0].pair[0] != live.app.tones[0].pair[1]
     assert np.abs(live.rig.played).max() < 0.1
+
+
+def test_a_long_delay_from_speakers_to_microphone_still_tests_and_quiets(monkeypatch) -> None:
+    ways = ((0.8, 24_000), (0.7, 24_060))  # half a second: what the larger sound buffer may give
+    monkeypatch.setattr(made_up_mac, "WAYS", ways)
+    monkeypatch.setattr(rehearse_live, "WAYS", ways)
+    live = made_up({100.0: 0.004}, dead_hz=None)
+    run(live, 45)
+    assert live.delay_sec == 0.5 and not live.stopped
+    assert at_ears_db(live, 100.0) < -3

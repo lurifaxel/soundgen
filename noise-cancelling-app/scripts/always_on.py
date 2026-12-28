@@ -47,6 +47,9 @@ from noise_cancelling.testbed.mac_audio import (  # noqa: E402
 )
 from noise_cancelling.user_mode import leaving  # noqa: E402
 
+# A stall costs seconds of silence; delay costs nothing here, so the sound system gets far more in hand than it
+# asks for by itself, to sit out a busy moment of Python or the Mac.
+BLOCK, LATENCY_SEC = 2048, 0.25
 CAMERA_EVERY_SEC = 0.2  # whether anyone is there needs no more
 HISTORY_MOST = 40_000  # entries of the report kept, some hours
 HELP = "y: that got quieter   n: it did not: try one hum at a time, or the next setting   o: off / on   q: stop"
@@ -145,13 +148,15 @@ def main(argv: list[str] | None = None) -> None:
         watched = leaving.watch(mac.hush)
         report = Report(None, None, args.place)
         report.send(state="starting")
-    stream = mac.open(resolve_input_device(args.microphone), resolve_output_device(args.speakers, role="anti")[0])
+    stream = mac.open(resolve_input_device(args.microphone), resolve_output_device(args.speakers, role="anti")[0],
+                      BLOCK, LATENCY_SEC)
     live, chair = None, Chair()
     try:
         chair = chair if args.no_camera else open_camera(log.folder / "camera")  # before the sound starts
         stream.start()
         live = Live(Rig(mac, None), ear_session.parse_args([]), mac_model(), say=lambda words: print(words, flush=True))
         live.delay_sec = float(np.sum(getattr(stream, "latency", 0.0)))
+        print(f"sound delay {live.delay_sec:.2f} s", flush=True)
         print(f"profile: {profile()} ({mac_model() or 'unknown Mac'}). Listening; a new hum takes about 20 s.\n{HELP}",
               flush=True)
         typed = window_lines(sys.stdin) if args.ui else None
