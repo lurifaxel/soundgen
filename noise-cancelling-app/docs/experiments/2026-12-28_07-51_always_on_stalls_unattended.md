@@ -46,3 +46,16 @@ The same two unattended runs. If it still stalls, the `slip` entries say whether
 ## Next Step
 `python scripts/always_on.py --no-camera --seconds 60 --expect 150 --big-buffer`, then the same without the flag.
 If the first has no stalls and macOS logs no overload, make the big buffer the default.
+
+## Big buffer against the real stalls (2026-12-28, 08:02 UTC, `buffer-check-20261228-0902.zip`)
+- Without `--big-buffer`: 3 stalls, matching 3 overloads in macOS's log. With it: no overload, but 41 false stalls.
+  The big buffer does stop the real overloads.
+- The recorded timings show why: one block in every 12 or 13 is stamped two blocks (85 ms) early, and the check
+  went by the earliest of the last four. Replayed, that check counts 13 stalls in the first 100 blocks.
+- Now a stall is a shift that four blocks in a row show: 0 on the recorded timings of both runs, and a lasting
+  shift of one block is still counted. How stamps move at a real overload is not recorded, so each stall now logs
+  the last 8 blocks' stamps (`stamps_late_ms`). Dropped-audio flags count as before, but none has been seen set.
+
+## Next Step
+Both runs again. With `--big-buffer`, no stall entries are expected. Without it, the entries should still match
+macOS's overloads; if they do not, the new rule misses real stalls.

@@ -33,6 +33,17 @@ def test_a_stall_is_counted(how: dict, slips: int) -> None:
     assert stream(**how).slips == slips
 
 
+def test_the_real_mac_stamping_a_large_block_early_is_no_stall() -> None:
+    """The timings of the run of 28 Dec with blocks of 2048: one in every 12 or 13 stamped two blocks early."""
+    early = {12, 25, 36, 49, 62, 73, 86, 99}
+    mac = MacAudio(lambda outdata, *_: None)
+    for block in range(300):
+        at = 100.0 + (block - (2 if block % 100 in early else 0) + (1 if block >= 205 else 0)) * 2048 / SAMPLE_RATE
+        mac(np.zeros((2048, 1)), np.zeros((2048, 2)), 2048,
+            SimpleNamespace(inputBufferAdcTime=at, outputBufferDacTime=at + 0.2), None)
+        assert mac.slips == (block >= 208)  # and a lasting shift of one block still is one
+
+
 class Follower:
     lost = ""
     checking = False
