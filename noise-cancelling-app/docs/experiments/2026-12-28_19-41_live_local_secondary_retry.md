@@ -2,7 +2,7 @@
 
 ## Status
 
-`planned`. Written 2026-12-28 19:41 UTC before sound.
+`blocked`. Planned 2026-12-28 19:41 UTC. Calibration passed, but the control stopped before the drift case.
 
 ## Command
 
@@ -27,3 +27,14 @@ The existing 3 dB phone growth guard, 48-second auxiliary limit, watchdog, and r
 Record quiet floor, each pilot result, selected level, repeat result, controller startup, full secondary
 test interval, phone reduction during and after that test, and off-reading agreement. Stop on any failed
 calibration, growth, callback, controller, or cleanup check. Release the rig and verify both players idle.
+
+## Result
+
+Preflight passed. Calibration measured a quiet floor of `2.3148e-06 FS` and a `0.001 FS` pilot of
+`3.5074e-05 FS`; no retry was needed. The selected digital peak was `0.0049895 FS`, below the cap.
+The repeat measured `0.0002776 FS` against a repeat floor of `1.0976e-05 FS`.
+
+The primary-only control hit the existing 3 dB phone growth abort before reaching the drift case.
+No secondary tone or intervention ran, so no secondary test interval or post-test window exists.
+The event is a control confound, not evidence of physical growth. The remote player is idle at volume 0,
+local volume is restored to 40, and the runner saved `runs/local-secondary-hardware/20261228-194143/summary.json`.
