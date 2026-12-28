@@ -22,6 +22,20 @@ phone. Drops are against the median of the three readings with it off. main at 8
 - At 120 Hz the readings at 5, 9, 13 and 19 s showed -0.3, -0.4, -0.3 and 1.2 dB.
 - Off and on kept the drop. No stalls.
 
+After PR 410 (09:17 to 09:21 UTC), always-on alone, two runs per tone, the phone not moved, `y` pressed at 20 s.
+Seconds are from starting always-on; drops are against one reading with the anti-tone off.
+
+| Run | quick start | 6 dB quieter by | at 11 to 17 s | at 21 s |
+| --- | --- | --- | --- | --- |
+| 120 Hz, 1 | yes | 11 s | about 9 dB | 10.7 dB |
+| 120 Hz, 2 | yes | 10 s | about 9 dB | 10.2 dB |
+| 100 Hz, 1 | yes | 10 s | about 9 dB | 13.0 dB |
+| 100 Hz, 2 | yes | 11 s | about 7 dB | 10.2 dB |
+
+- No refused quick start and no stalls. All four played from 6 s.
+- At 6 to 7 s, while the speakers were checked, three of the runs were 2 to 3 dB louder or quieter than without.
+- The last step up came after `y`: without it the sound stays at the first, lower strength.
+
 ## Limits
 One run per tone, the phone and the Mac not moved between measurement and use. Nothing heard or measured at the ears.
 
