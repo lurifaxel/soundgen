@@ -28,6 +28,15 @@ Quieter at the phone, one run each:
 - `mac_profile.py` ran; its two sweeps differed by up to 98%, so it is doubtful.
 - A first attempt set the other Mac to volume 1, as other sound counted as the tone's loudness. Fixed.
 
+Later (08:02 UTC, main at 0eda818, which counts only a lasting shift as a stall), 150 Hz at 46:
+
+| always-on | stalls counted | overloads in macOS's log | played | quieter at the phone |
+| --- | --- | --- | --- | --- |
+| as usual | 3 | 3 | from 24 s on, all of it | 2.7 dB |
+| `--big-buffer` | 41, one each 1.5 s | 0 | never | 0.0 dB |
+
+The big buffer stopped the overloads, but the stalls are still miscounted with it on this Mac.
+
 ## Limits
 One run per tone and way. The phone stands in for an ear; nothing was measured or heard at the ears.
 
