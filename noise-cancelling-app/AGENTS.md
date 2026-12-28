@@ -6,11 +6,11 @@ Use `docs/runbook.md` as the source of truth for milestones, prerequisites, and 
 
 ## Currently working on
 
-**Hardware in use by:** nobody
+**Hardware in use by:** "Run experiments with both Macs": both Macs and the iPhone, 100 and 120 Hz cancelling tests, since 12:04, until about 12:35 (UTC, 2026-12-28)
 
 Agents at work (one line each: who, what):
 
-- none
+- "Run experiments with both Macs": how well kept settings and a drifting tone hold, at the iPhone
 
 Add your line when you start and remove it when you are done, so that more agents can work at once. Change
 only your own line, and get each change onto main right away. On a merge conflict, keep the other lines.
