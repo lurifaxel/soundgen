@@ -18,7 +18,7 @@ import numpy as np
 
 from noise_cancelling.always_on.follow import Hum
 from noise_cancelling.always_on.profile import predicted_knob
-from noise_cancelling.always_on.take import QUICK_SEC, TAKE_SEC, clean_hum, new_hums
+from noise_cancelling.always_on.take import QUICK_SEC, SAVED_SEC, TAKE_SEC, clean_hum, new_hums
 from noise_cancelling.listen.hum_check import a_weight
 
 RATE = 48_000
@@ -217,11 +217,13 @@ class AlwaysOn:
                 self.tones.append(Tone(hum))
 
     def _look_quickly(self) -> None:
-        """One clean tone and nothing else needs no long listening."""
-        if self.tones or self._noise.size < QUICK_SEC * self.rate:
+        """One clean tone and nothing else needs no long listening, and one set before even less."""
+        if self.tones or self._noise.size < SAVED_SEC * self.rate:
             return
-        part = self._noise[-QUICK_SEC * self.rate :]
-        if hum := clean_hum(part, self._samples - part.size, self.rate):
+        seconds = QUICK_SEC if self._noise.size >= QUICK_SEC * self.rate else SAVED_SEC
+        part = self._noise[-seconds * self.rate :]
+        hum = clean_hum(part, self._samples - part.size, self.rate)
+        if hum and (seconds == QUICK_SEC or self.recall(hum.hz)):
             self.tones.append(Tone(hum))
 
     def _lead(self) -> None:

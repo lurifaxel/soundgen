@@ -4,6 +4,8 @@ All hums not yet tried are tried together, softly: nothing, the left speaker, no
 round. What a speaker adds is each turn less the quiet turns just before and after it, so a hum that wavers
 slowly drops out, and many rounds average out the rest. It ends when the average is sure enough, and grows louder
 only where the hum's own wavering is too much for the tone. Anti-tones already playing go on as they are.
+
+Where a saved setting says how the two speakers were heard, `probe` plays one turn to find the timing alone.
 """
 
 from __future__ import annotations
@@ -76,6 +78,31 @@ def measure(play: Callable[[list[tuple[float, complex, complex]]], None], rig, h
             break
     play(going)
     return found
+
+
+def probe(play: Callable[[list[tuple[float, complex, complex]]], None], rig, hz: float,
+          playing: list[tuple[float, complex, complex]], largest: float,
+          settle: float = SETTLE_SEC) -> tuple[complex, float]:
+    """Both speakers at once, one turn, for a pitch whose speakers are known but for their timing.
+
+    Nothing plays at `hz` yet, so what was just heard is the quiet turn before. Returns the microphone per unit of
+    command on both, and how much the quiet turns differ, as a share of what the speakers added.
+    """
+    def read() -> complex:
+        heard, start = rig.mac.recent(WINDOW_SEC)
+        return complex(reading(heard, start, SAMPLE_RATE, hz)[0])
+
+    loud = min(FIRST_LOUDNESS, largest)
+    before = read()
+    heard = []
+    for on in (loud, 0.0):
+        play([*playing, (hz, complex(on), complex(on))])
+        rig.sleep(settle + WINDOW_SEC)
+        heard.append(read())
+    play(list(playing))
+    during, after = heard
+    added = during - (before + after) / 2
+    return added / loud, abs(after - before) / max(abs(added), 1e-12)
 
 
 def _tones(tried: list[_Hum], speaker: int | None, largest: float) -> list[tuple[float, complex, complex]]:

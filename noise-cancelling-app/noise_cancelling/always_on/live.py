@@ -20,7 +20,7 @@ from noise_cancelling.always_on.follow import reading
 from noise_cancelling.always_on.growth import TONE_STRIKES, Guard
 from noise_cancelling.always_on.hearing import hearing
 from noise_cancelling.always_on.profile import predicted_knob
-from noise_cancelling.always_on.speaker_test import SETTLE_SEC, Speakers, measure
+from noise_cancelling.always_on.speaker_test import FIRST_LOUDNESS, SETTLE_SEC, Speakers, measure, probe
 from noise_cancelling.play.mac_audio import SAMPLE_RATE
 
 RATE = 4000  # the app listens at this rate: a twelfth of the work, so the sound does not stall
@@ -34,6 +34,9 @@ HARDLY = 0.15  # a sound adding less than this share of the hum is hardly heard
 SIZE, TURNED = (0.6, 1.6), np.pi / 3  # how far a path read while playing may be from the tested one
 FOLLOWED_LEAST = 0.5  # of the way from the tested path to the one read while playing, after an unsure test
 SPARE_SEC = 0.5
+# A probe of known speakers is believed if its quiet turns differ by less than this share, and it hears them about as
+# loud as when the setting was saved.
+PROBE_DRIFT, PROBE_SIZE = 0.2, (0.75, 1.33)
 SETTLE_SPARE_SEC = 0.1  # of a test turn, beyond the delay from speakers to microphone
 TELL_SEC = 5.0  # how often it says what it hears while nothing plays
 REFINE_SEC = 8.0  # of fading in or up, with the hum held, while the path is corrected
@@ -77,6 +80,8 @@ class Live:
     told: float = 0.0  # when it last said what it hears
     between: Callable[[], object] = lambda: None  # called every tenth of a second: the listener's sliders
     trial: tuple[int, int] | None = None  # the pitch and setting last announced
+    # For a saved pitch: each speaker's share and how much the two are heard (`saved.Store.speakers_at`).
+    known: Callable[[float], tuple[tuple[complex, complex], float] | None] = lambda hz: None
 
     def __post_init__(self) -> None:
         self.app = AlwaysOn(self._path, self.args.max_anti_amplitude, model=self.model, rate=RATE)
@@ -212,6 +217,7 @@ class Live:
         now = self.at / SAMPLE_RATE
         new = [t for t in self.app.tones if self._tested(t.hum.hz) is None and not t.hum.lost and not t.wait_sec
                and now >= self._failed(t.hum.hz)[1]]
+        new = [t for t in new if not self._probed(t.hum.hz, abs(t.hum.z))]
         if not new:
             return
         hums = [(t.hum.hz, abs(t.hum.z)) for t in new]
@@ -227,6 +233,34 @@ class Live:
         self._restart(self.rig.mac.heard_samples, playing_on=True)
         for (hz, level), speakers in zip(hums, found, strict=True):
             self._take_test(hz, level, speakers)
+
+    def _probed(self, hz: float, level: float) -> bool:
+        """A saved pitch takes one turn: only the timing has changed since. False where the full test is needed."""
+        known = self.known(hz)
+        if known is None:
+            return False
+        split, size = known
+        self.say(f"a hum at {hz:.0f} Hz, set before: checking the speakers on it, a few seconds.")
+        playing = [(t.played_hz, *t.pair) for t in self.app.tones if t.command]
+        path, drift = probe(self._play_each, self.rig, hz, playing, self.args.max_anti_amplitude,
+                            settle=max(SETTLE_SEC, self.delay_sec + SETTLE_SPARE_SEC))
+        if why := self.rig.spoiled():
+            self._carry_on(why)
+            return True
+        self._restart(self.rig.mac.heard_samples, playing_on=True)
+        heard = abs(path) / max(size, 1e-12)
+        if drift > PROBE_DRIFT or not PROBE_SIZE[0] < heard < PROBE_SIZE[1]:
+            self._log("probe refused", hz=hz, path=path, drift=drift, heard=heard)
+            return False
+        left, right = split[0] * path, split[1] * path
+        self.tested.append(Tested(hz, path, self._why_not(hz, level, left, right), anchor=path, spread=drift,
+                                  split=split))
+        bad = self.tested[-1].bad
+        self.say(f"{hz:.0f} Hz: " + (f"left alone, {bad}. Moving the Mac may help." if bad else
+                                     f"playing what was set before. {ASK}"))
+        self._log("tested", bad=bad, hz=hz, level=level, path=path, left=left, right=right, spread=drift, rounds=0,
+                  loudness=min(FIRST_LOUDNESS, self.args.max_anti_amplitude), probed=True)
+        return True
 
     def _take_test(self, hz: float, level: float, speakers: Speakers) -> None:
         left, right = speakers.left, speakers.right

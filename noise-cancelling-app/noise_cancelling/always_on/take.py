@@ -17,6 +17,7 @@ from noise_cancelling.listen.tones import find_tones
 
 TAKE_SEC = 16
 QUICK_SEC = 4  # enough for one clean tone far above everything else
+SAVED_SEC = 2  # and for one at a pitch with a saved setting
 QUICK_ABOVE_DB = 15.0  # that far above the next peak
 QUICK_AGREE = 0.1  # and this steady
 SAME_HZ = 1.0
