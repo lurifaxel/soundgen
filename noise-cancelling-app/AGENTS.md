@@ -6,7 +6,7 @@ Use `docs/runbook.md` as the source of truth for milestones, prerequisites, and 
 
 ## Currently working on
 
-**Hardware in use by:** nobody
+**Hardware in use by:** Codex/Luna, both Macs and iPhone, local secondary retry, 2026-12-28 19:41 UTC to about 20:20 UTC
 
 Agents at work (one line each: who, what):
 
