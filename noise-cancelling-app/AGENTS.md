@@ -6,7 +6,7 @@ Use `docs/runbook.md` as the source of truth for milestones, prerequisites, and 
 
 ## Currently working on
 
-**Hardware in use by:** Codex/Luna, both Macs and iPhone, fresh placement baseline, 2026-12-28 19:08 UTC to about 19:45 UTC
+**Hardware in use by:** nobody
 
 Agents at work (one line each: who, what):
 
