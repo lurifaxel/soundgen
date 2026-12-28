@@ -19,8 +19,9 @@ DRIFT = 0.3   # how much of itself a hum is expected to change in a second
 SURPRISE = 5.0  # standard deviations
 GONE_AFTER = 3  # surprising quiet readings
 MOVED_SEC = 6.0  # longer than a note or a syllable
-# The pitch follows a drift this fast, but no reading moves it further than `PITCH_STEP`: a jolt is not a new pitch.
-PITCH_GAIN, PITCH_STEP = 0.15, 0.003
+# The pitch follows a drift this fast, but no reading moves it further than `PITCH_STEP`: a jolt is not a new pitch. At
+# the real Mac's delay a slower one trailed a gliding hum by 30 to 70 degrees of timing, and more the longer it took.
+PITCH_GAIN, PITCH_STEP = 0.6, 0.01
 LOST, FOUND = 0.6, 0.4  # standard deviation as a share of the hum: fade out above, back in below
 
 

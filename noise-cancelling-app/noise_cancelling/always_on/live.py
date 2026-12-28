@@ -42,6 +42,9 @@ SPARE_SEC = 0.5
 # than saved, as after a change of volume or a moved Mac.
 PROBE_DOUBT, PROBE_SIZE = 0.5, (0.5, 2.0)
 PROBE_SHARE, CLEAR_DOUBT, SOFT_DOUBT = 0.15, 0.05, 0.3
+# A full test less sure than this is corrected while fading in, and then only: the correction holds the hum still for
+# `REFINE_SEC`, and on the real Mac a drifting hum moved 70 degrees meanwhile and spoilt both the path and the drop.
+HOLD_DOUBT = 0.15
 PATH_STEP = 0.15  # of the path's size: the most one reading while playing changes it
 SETTLE_SPARE_SEC = 0.1  # of a test turn, beyond the delay from speakers to microphone
 TELL_SEC = 5.0  # how often it says what it hears while nothing plays
@@ -267,8 +270,8 @@ class Live:
             return False
         path = read if doubt <= CLEAR_DOUBT else complex(size * read / abs(read))
         left, right = split[0] * path, split[1] * path
-        self.tested.append(Tested(hz, path, self._why_not(hz, level, left, right), anchor=path, spread=doubt,
-                                  split=split))
+        self.tested.append(Tested(hz, path, self._why_not(hz, level, left, right), anchor=path, spread=0.0,
+                                  split=split))  # a probe that passed is never corrected: see `CLEAR_DOUBT`
         bad = self.tested[-1].bad
         self.say(f"{hz:.0f} Hz: " + (f"left alone, {bad}. Moving the Mac may help." if bad else
                                      "playing what was set before, at full strength."))
@@ -328,8 +331,8 @@ class Live:
             if not (fading_in or (louder and tone.share > 0.0)):
                 continue
             one = self._tested(tone.hum.hz)
-            if one is not None and one.anchor is not None and one.spread <= CLEAR_DOUBT:
-                continue  # just measured, clearly: a hum that drifts during a hold would only spoil it
+            if one is not None and one.anchor is not None and one.spread <= HOLD_DOUBT:
+                continue  # just measured: a hum that drifts during a hold would only spoil it
             tone.frozen = True
             hz, command = tone.hum.hz, tone.before[1]
             now = tone.hum.z if fading_in else reading(heard[-TAIL:], start + heard.size - TAIL, SAMPLE_RATE, hz)[0]
