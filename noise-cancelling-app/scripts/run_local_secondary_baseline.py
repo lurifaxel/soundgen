@@ -130,6 +130,18 @@ def maybe_start_auxiliary(line: str, args: argparse.Namespace, result: dict,
     return stream, False
 
 
+def stop_process(process) -> None:
+    """Stop the runner child, escalating within its own process group if needed."""
+    if process is None or process.poll() is not None:
+        return
+    process.send_signal(signal.SIGTERM)
+    try:
+        process.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        os.killpg(process.pid, signal.SIGKILL)
+        process.wait(timeout=5)
+
+
 def consume_output(process, args: argparse.Namespace, result: dict, folder: Path,
                    with_secondary: bool) -> tuple[object, bool]:
     """Drain child output under a watchdog and optionally start the auxiliary."""
@@ -168,12 +180,11 @@ def comparison(args: argparse.Namespace, result: dict, folder: Path,
                          "--source-volume", str(SOURCE_VOLUME), "--local-volume", str(LOCAL_VOLUME)]
     process = subprocess.Popen(result["command"], cwd=APP, stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, text=True, bufsize=1,
-                               env={**os.environ, "PYTHONUNBUFFERED": "1"})
+                               env={**os.environ, "PYTHONUNBUFFERED": "1"}, start_new_session=True)
     result["_process"] = process
     stream, marker = consume_output(process, args, result, folder, with_secondary)
     if process.poll() is None:
-        process.send_signal(signal.SIGTERM)
-        process.wait(timeout=10)
+        stop_process(process)
         raise TimeoutError("paired comparison exceeded 220 seconds")
     result["comparison_exit"] = process.returncode
     if process.returncode:
@@ -201,8 +212,7 @@ def restore(args: argparse.Namespace, folder: Path, result: dict, process, strea
             result["auxiliary_close_error"] = str(problem)
     if process is not None and process.poll() is None:
         try:
-            process.send_signal(signal.SIGTERM)
-            process.wait(timeout=10)
+            stop_process(process)
         except Exception as problem:
             result["comparison_close_error"] = str(problem)
     try:
