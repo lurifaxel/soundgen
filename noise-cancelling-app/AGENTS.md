@@ -63,6 +63,13 @@ If prerequisites cannot be confirmed, stop and ask.
 While someone is running an experiment on the Mac, start no tests, uploads or other heavy work there: it can
 stall the sound and spoil the run.
 
+## Work Log
+
+Keep a work log while you work: one short file per task in [agents/](agents/README.md) saying what you are
+working on now, what you tried and how it went, and what comes next. Update it when the task starts, after
+each step and when it ends, and merge it to main, so that another agent can pick up the work if you stop.
+Read the open logs before you start.
+
 ## Experiment Notes
 
 Before starting or changing an experiment, create or update a note in `docs/experiments/`.
