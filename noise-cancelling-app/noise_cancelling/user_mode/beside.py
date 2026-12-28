@@ -26,6 +26,10 @@ class BesideSession(QuietSession, BesideEars):
     def ask(self, prompt: str) -> str:
         return "" if prompt == PUT_DOWN else super().ask(prompt)  # the window has asked already
 
+    def _wait_for_a_tone(self) -> None:
+        """No listening of its own first: always-on was just cancelling a hum, and every second here is one without.
+        With no hum after all, the calibration says so, and `run.py` waits for one."""
+
     def heard_words(self, words: str) -> None:
         if words == QUIET or words.startswith(NOW + "cancelling beside your head"):  # QUIET: after listening
             print(words, flush=True)
