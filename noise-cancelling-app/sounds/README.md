@@ -22,3 +22,6 @@ Why these three: [the note](../docs/experiments/2026-12-26_11-05_recorded_hums_f
 
 `machine-hum-120Hz.wav` is the one for comparing with and without `live_cancel.py --continuous`
 (`scripts/compare_following.py`, part of `scripts/real_tests.py`): its tones drift.
+
+`glide-120-to-120.2Hz.wav` is made, not recorded: a tone that rises evenly from 120.0 to 120.2 Hz over one minute and
+falls back over the next, so that it loops without a jump. For testing how well a drifting hum is followed.
