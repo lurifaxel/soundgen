@@ -38,6 +38,8 @@ SIDE, TOP = 20, 36  # the space around
 SLIDER_LONG, SLIDER_KNOB = 440, 48
 PHONE_LOOK_MS = 700
 QUIET_MARGIN = 4  # white modules around the code, without which a camera may not find it
+STOP = ("Turn off", "stop")  # the window's own, where the sound side offers no way to: it ends the run
+SILENT = ("stopped", "starting", "how", "which_ear")  # screens with nothing playing
 FIRST = dict(zip(("title", "text", "buttons"), SCREENS["starting"], strict=True), screen="starting")
 ENDED = {"screen": "stopped", "title": "Quiet is off", "text": "Something went wrong. Give it another go.",
          "buttons": [("Try again", "again")]}
@@ -91,6 +93,7 @@ class UserWindow(tk.Tk):
         self.next_mode = ""  # what to start once the run has let go of the sound
         self.phone_ready, self.phone_address = phone
         self.placing = False  # the phone is being put beside the head, always-on still playing
+        self.halted = False  # turned off by ending the run: what it still says is not shown
         self.latest: dict = FIRST  # always-on's last screen, to come back to
         self.log = APP_ROOT / "runs" / "user" / "app.log"
         self.run: Run | None = None
@@ -128,6 +131,7 @@ class UserWindow(tk.Tk):
         self.focus_force()
 
     def start(self) -> None:
+        self.halted = False
         words = [word for word in self.options if word != "--first-time" or self.run is None]
         if self.mode == "always":
             command = always_screen.command(words)
@@ -152,7 +156,7 @@ class UserWindow(tk.Tk):
                 said = json.loads(line[len(SCREEN_LINE):])
                 if self.mode == "always":
                     self.latest = said = always_screen.screen_of(said)
-                if not (self.next_mode or self.placing):
+                if not (self.next_mode or self.placing or self.halted):
                     self.show(said)
         run.overdue()
         if ended and self.next_mode:
@@ -191,9 +195,13 @@ class UserWindow(tk.Tk):
             return
         switch = {always_screen.IMPROVE[1]: "tune", beside.PLACED[1]: "beside", beside.AUTOMATIC[1]: "always"}
         if line in switch:
-            self.placing, self.next_mode = False, switch[line]
-            self.show(FIRST)
+            self._switch(switch[line])
+            return
+        if line == STOP[1]:
+            self.placing, self.halted = False, True
             self.run.stop()
+            self.show({**ENDED, "text": "Turn it back on whenever you like.",
+                       "buttons": [("Turn on", "again"), *([] if self.mode == "always" else [beside.AUTOMATIC])]})
             return
         if line == beside.BESIDE[1]:
             self.placing = True
@@ -208,6 +216,17 @@ class UserWindow(tk.Tk):
             self.view.off = True  # by ear, the camera is never opened
         if line == "":  # measuring takes a few seconds: say the press was heard
             self.show({**self.screen, "text": "Measuring. Keep it still, to within 1 cm.", "buttons": []})
+
+    def _switch(self, mode: str) -> None:
+        """Start `mode` once this run has let go of the sound."""
+        self.placing = False
+        self.show(FIRST)
+        if self.run.ended():  # turned off before: nothing is polling it
+            self.mode = mode
+            self.start()
+        else:
+            self.next_mode = mode
+            self.run.stop()
 
     def _place(self) -> None:
         """Ask for the phone to be put down, or first for its page, looking again until it is there."""
@@ -224,6 +243,7 @@ class UserWindow(tk.Tk):
         return any(one == line for _, one in self.screen.get("buttons", []))
 
     def show(self, screen: dict) -> None:
+        screen = self._with_off(screen)
         same_buttons = screen["buttons"] == self.screen.get("buttons") and self.buttons.winfo_children()
         self.screen = screen
         self.heading.config(text=screen["title"], fg=GREEN if screen["screen"] == "quiet" else INK)
@@ -241,6 +261,13 @@ class UserWindow(tk.Tk):
                        18 if not i or screen["screen"] == "which_ear" else 14).pack(pady=5, fill="x")
         if self.night:
             self.night.show(screen["screen"])
+
+    def _with_off(self, screen: dict) -> dict:
+        """There is always a way to silence: a button is added where the sound side offers none."""
+        if screen["screen"] in SILENT or {line for _, line in screen["buttons"]} & {"t", STOP[1]}:
+            return screen
+        own = ("Turn off", "t") if self.mode == "always" and not self.placing else STOP
+        return {**screen, "buttons": [*screen["buttons"], own]}
 
     def _draw_slider(self, step: int | None, at: float, mark: bool) -> None:
         """A screen with a `slider` has one, put `at` its start at each new step, which `mark` points out as likely."""
