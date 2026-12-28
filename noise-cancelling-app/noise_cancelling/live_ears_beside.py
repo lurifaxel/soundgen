@@ -62,7 +62,7 @@ class BesideEars(LiveEars):
 
     def _begin_again(self) -> None:
         self.full: list = []  # each follower's aim
-        self.began = self.listened_at = None
+        self.cancelling_since = self.listened_at = None
         self.due = FIRST_CHECK_SEC
 
     def calibrate(self) -> None:
@@ -120,7 +120,7 @@ class BesideEars(LiveEars):
         def beside(followers: list) -> None:
             if not self.full:
                 self.full = [follower.aim.copy() for follower in followers]
-                self.began = self.clock()
+                self.cancelling_since = self.clock()
                 for follower in followers:
                     follower.slew = SLEW
             steer(followers)
@@ -166,7 +166,7 @@ class BesideEars(LiveEars):
             _resume(self.played_on, followers)
 
     def _check_when_due(self, followers: list) -> None:
-        since = self.clock() - self.began
+        since = self.clock() - self.cancelling_since
         if since < min(self.due, self.unattended):
             return
         last = since >= self.unattended

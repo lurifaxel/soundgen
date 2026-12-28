@@ -42,6 +42,11 @@ adds a first slide that raises the level until the hum changes at all.
 In simulation that works at 100 and 150 Hz, not from 200 Hz up. What each start asked of you is in
 `runs/user/<time>/report.json`. On saved ears and a hum of one tone, "Still hear it? Fine-tune" offers two slides first. Press D to see what the camera sees. Read the [notice](first-test.md) before playing it through real speakers.
 
+While always-on runs, "Put the phone beside your head" (`scripts/quiet.py`) shows the phone's code if its page is not
+open yet, then asks for the phone about 20 cm from your head. Always-on plays until you press "It's there"; then it
+stops, one measurement is made (about half a minute) and the tone is cancelled where the phone lies
+(`scripts/phone_beside.py` is the same without the window). "Back to automatic" returns.
+
 ## Always on
 
 `python scripts/always_on.py` quiets low steady hums (90 to 160 Hz) by itself, with no phone and nothing to set.

@@ -9,15 +9,16 @@ from noise_cancelling.always_on.rehearse_live import made_up
 from noise_cancelling.always_on.tune import Store, Tuning
 from noise_cancelling.always_on.ui import Report
 from noise_cancelling.user_mode.always_screen import IMPROVE, NO, SLIDERS, YES, command, screen_of
+from noise_cancelling.user_mode.beside import BESIDE
 
 
 def test_cancelling_shows_the_hum_and_asks_whether_it_is_quieter() -> None:
     screen = screen_of({"state": "cancelling", "tones": [{"hz": 150.2, "db_quieter": 11.6}], "place": None,
                         "ask": True, "sliders": None, "buttons": [["Fine-tune", "f"]]})
     assert screen["screen"] == "quiet" and "150 Hz hum: about 12 dB quieter" in screen["text"]
-    assert screen["buttons"] == [YES, NO, ("Turn off", "t"), IMPROVE]
+    assert screen["buttons"] == [YES, NO, ("Turn off", "t"), BESIDE, IMPROVE]
     answered = screen_of({"state": "cancelling", "ask": False, "buttons": [["Fine-tune", "f"]]})
-    assert answered["buttons"] == [SLIDERS, ("Turn off", "t"), IMPROVE]
+    assert answered["buttons"] == [BESIDE, SLIDERS, ("Turn off", "t"), IMPROVE]
 
 
 def test_off_offers_on_and_listening_says_what_it_can_do() -> None:

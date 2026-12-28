@@ -291,6 +291,30 @@ def test_each_start_offers_sliders_or_the_phone_also_with_ears_saved(desk, monke
     assert person.names()[:2] == ["how", "listening"] and person.names()[-2:] == ["ask", "quiet"], person.screens
 
 
+def test_with_the_phone_lying_beside_the_head_it_measures_once_and_cancels(desk, monkeypatch) -> None:
+    class Mutes(Person):
+        presses = ["t", "t"]
+
+        def read(self) -> str | None:
+            if self.screens and self.names()[-1] in ("quiet", "off") and self.presses:
+                return self.presses.pop(0)
+            return super().read()
+
+    person = Mutes(desk)
+    monkeypatch.setattr(user_run, "show", person.see)
+    phone = FakePhone(desk, desk.url)
+    try:
+        user_run.run(user_run.parse(["--beside", "--server-url", desk.url, "--server-root", str(desk.root)]),
+                     person.read)
+    finally:
+        phone.close()
+
+    assert person.names() == ["testing", "quiet", "off", "quiet"], person.screens
+    assert ("Back to automatic", "automatic") in person.screens[-1]["buttons"]
+    [report] = (desk.root / "runs" / "user").glob("*/report.json")
+    print("seconds to quiet", json.loads(report.read_text())["hassle"]["seconds_to_quiet"])
+
+
 def test_said_to_be_quieter_it_stays_without_a_slider(desk, monkeypatch) -> None:
     person = NoPhone(desk)
     person.answer = "y"
