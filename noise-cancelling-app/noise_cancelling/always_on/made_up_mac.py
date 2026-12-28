@@ -31,7 +31,7 @@ class MadeUpRig(Rig):
         self.rng = np.random.default_rng(seed)
         self.played = np.zeros((seconds * SAMPLE_RATE, 2))
         self.trouble = ""
-        self.paired = False  # blocks in pairs, as the real Mac gives large ones: every other one stamped early
+        self.early = False  # as the real Mac with large blocks: one in every 12 stamped two blocks early
         self.stalled_sec = 0.0  # how much later than the samples say the stream is, after stalls
         self._seen_slips = 0
 
@@ -42,8 +42,8 @@ class MadeUpRig(Rig):
         return self.trouble or (STALLED if self.mac.slips > self._seen_slips else "")
 
     def stamps(self, start: int) -> SimpleNamespace:
-        second = self.paired and start // BLOCK % 2
-        at = 100.0 + start / SAMPLE_RATE + self.stalled_sec - (BLOCK / SAMPLE_RATE if second else 0.0)
+        early = 2 * BLOCK if self.early and start // BLOCK % 12 == 0 else 0
+        at = 100.0 + (start - early) / SAMPLE_RATE + self.stalled_sec
         return SimpleNamespace(inputBufferAdcTime=at, outputBufferDacTime=at + 0.2)
 
     def ways(self) -> list[tuple[int, float, int]]:

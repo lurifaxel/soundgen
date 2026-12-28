@@ -193,9 +193,9 @@ def test_a_long_delay_from_speakers_to_microphone_still_tests_and_quiets(monkeyp
     assert at_ears_db(live, 100.0) < -3
 
 
-def test_blocks_in_pairs_are_no_stall_and_a_real_one_still_is() -> None:
+def test_blocks_stamped_early_are_no_stall_and_a_real_one_still_is() -> None:
     live = made_up({100.0: 0.004}, dead_hz=None)
-    live.rig.paired = True
+    live.rig.early = True
     run(live, 45)
     assert not any(e["kind"] == "spoiled" for e in live.history) and at_ears_db(live, 100.0) < -3
     live.rig.stalled_sec = 0.035
