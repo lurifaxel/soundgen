@@ -6,7 +6,7 @@ Use `docs/runbook.md` as the source of truth for milestones, prerequisites, and 
 
 ## Currently working on
 
-**Hardware in use by:** nobody
+**Hardware in use by:** Luna: both Macs and iPhone, fresh Wi-Fi calibration plus bounded drifting-tone A/B, since 19:56 until 20:15 UTC
 
 Agents at work (one line each: who, what):
 
