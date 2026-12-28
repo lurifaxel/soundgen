@@ -6,11 +6,9 @@ Use `docs/runbook.md` as the source of truth for milestones, prerequisites, and 
 
 ## Currently working on
 
-**Hardware in use by:** Codex coordination, both Macs and iPhone, confidence-fix comparison, 14:04 to about 14:10 UTC on 2026-12-28
+**Hardware in use by:** nobody
 
 Agents at work (one line each: who, what):
-
-- Codex coordination: reproduce the late glide loss and validate a correction
 
 - "Run experiments with both Macs": how well kept settings and a drifting tone hold, at the iPhone
 
