@@ -47,10 +47,10 @@ class Hum:
         self.lost = bool(share > (FOUND if self.lost else LOST))
 
     def follow_phase(self, heard: complex, others: float, seconds: float, middle: float, most: float) -> None:
-        """Follow a gradual timing change while keeping the previously heard level."""
-        self._predict(seconds)
+        """Follow a gradual timing change without aging the estimate on rejected test readings."""
         if not self.z or not heard or abs(np.angle(heard / self.z)) > 2 * np.pi * PITCH_STEP * seconds:
             return
+        self._predict(seconds)
         before, level = self.hz, abs(self.z)
         self._correct(heard, others, most)
         if abs(self.z):

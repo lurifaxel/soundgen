@@ -82,3 +82,15 @@ def test_hums_are_tried_one_at_a_time_loudest_first_and_each_keeps_its_answer():
     assert app.confirmed == [100.0] and app.trying == 120.0 and playing() == [100.0, 120.0]
     app.step(quiet, Context(quieter=True))
     assert not app.tuning and app.trying is None and app.setting(100.0) == 1 and app.setting(120.0) == 0
+
+
+def test_rejected_phase_updates_preserve_confidence_until_normal_reading() -> None:
+    level = 0.0028
+    variance = (0.2 * level) ** 2
+    hum = Hum(120.0, level + 0j, variance)
+    for _ in range(15):
+        hum.follow_phase(level * np.exp(0.25j), 1e-12, 1.3, 0.0, 0.5)
+    assert hum.variance == variance and abs(hum.z) == level
+    samples = np.arange(4000)
+    hum.hear(level * np.cos(2 * np.pi * 120 * samples / 4000), 0, 4000, 0.5)
+    assert not hum.lost and abs(hum.z) == pytest.approx(level)
