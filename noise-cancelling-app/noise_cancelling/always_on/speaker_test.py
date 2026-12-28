@@ -82,7 +82,7 @@ def measure(play: Callable[[list[tuple[float, complex, complex]]], None], rig, h
 
 def probe(play: Callable[[list[tuple[float, complex, complex]]], None], rig, hz: float,
           playing: list[tuple[float, complex, complex]], largest: float,
-          settle: float = SETTLE_SEC) -> tuple[complex, float]:
+          settle: float = SETTLE_SEC, loud: float = FIRST_LOUDNESS) -> tuple[complex, float]:
     """Both speakers at once, one turn, for a pitch whose speakers are known but for their timing.
 
     Nothing plays at `hz` yet, so what was just heard is the quiet before. Returns the microphone per unit of command
@@ -94,7 +94,7 @@ def probe(play: Callable[[list[tuple[float, complex, complex]]], None], rig, hz:
         return [complex(reading(heard[i * half : (i + 1) * half], start + i * half, SAMPLE_RATE, hz)[0])
                 for i in (0, 1)]
 
-    loud = min(FIRST_LOUDNESS, largest)
+    loud = min(loud, largest)
     before = sum(read(2 * WINDOW_SEC)) / 2
     play([*playing, (hz, complex(loud), complex(loud))])
     rig.sleep(settle + 2 * WINDOW_SEC)

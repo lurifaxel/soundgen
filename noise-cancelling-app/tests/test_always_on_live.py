@@ -231,3 +231,23 @@ def test_a_saved_pitch_plays_after_one_test_turn(tmp_path, monkeypatch) -> None:
     live, slow = session(size_off=3.0)  # heard a third as loud as when saved: something moved, so all of the test
     assert any(e["kind"] == "probe refused" for e in live.history) and slow > took + 2
     assert at_ears_db(live, 100.0) < -10
+
+
+def test_with_the_real_macs_delay_an_unsure_path_is_still_corrected_and_a_drifting_hum_followed(monkeypatch) -> None:
+    ways = ((0.8, 45_120), (0.7, 45_180))  # 0.94 s: longer than a step leaves time for, after a new command
+    monkeypatch.setattr(made_up_mac, "WAYS", ways)
+    monkeypatch.setattr(rehearse_live, "WAYS", ways)
+    monkeypatch.setattr("noise_cancelling.always_on.live.CLEAR_DOUBT", -1.0)  # every test counts as unsure
+    live = made_up({100.0: 0.004}, dead_hz=None)
+    run(live, 45)
+    assert any(e["kind"] == "path" for e in live.history) and at_ears_db(live, 100.0) < -8
+
+    monkeypatch.undo()
+    monkeypatch.setattr(made_up_mac, "WAYS", ways)
+    monkeypatch.setattr(rehearse_live, "WAYS", ways)
+    live = made_up({100.0: 0.004}, dead_hz=None)
+    run(live, 40)
+    live.rig.hums = {100.003: 0.004}  # a pump a little faster than when it was taken
+    for _ in range(60):
+        live.step()
+    assert abs(live.app.tones[0].hum.hz - 100.003) < 0.001 and not live.stopped
