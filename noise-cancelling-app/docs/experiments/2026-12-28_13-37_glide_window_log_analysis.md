@@ -36,12 +36,15 @@ Saved phone windows and controller reports from the comparison.
 | 42 to 46 s | 7.30 dB | 2.78 dB | 120.155 to 120.181 |
 
 - Late steady command magnitude was 0.0547 to 0.0552. Late glide was 0.0374 to 0.0512.
-- Late glide estimated level fell from 0.00241 to 0.00176. Command magnitude and estimated level correlated at 1.000 across four updates.
+- The glide estimated level reached 0.00176 at 41.216 s, then rose to 0.00241 at 45.099 s.
+- Command magnitude and estimated level correlated at 1.000 across four updates.
+- The last glide update before the speaker test was 24.960 s. The test ended at 38.613 s, and the next update was 39.893 s.
+- The steady test ran from the last update at 23.467 s to completion at 37.120 s. Its next update was 38.443 s.
 - The glide phone peak was 120.154 Hz late. It describes the residual, so it cannot establish the source frequency by itself.
 - Both runs tested 93 Hz during the middle window and had it active throughout the late window.
 - Its late estimated level was 0.00013 to 0.00016 in the glide and 0.00013 to 0.00020 in the steady run.
 
-The controller reduces its command as its estimated hum level falls. That coincides with the lost phone reduction.
+The controller's command follows its estimated hum level. The glide estimate was lowest near the start of the late window.
 The data cannot show whether estimation error, actual source variation, or phase mismatch caused the fall.
 ## Decision
 `repeat` with synchronized source and controller timing if the loss persists.
