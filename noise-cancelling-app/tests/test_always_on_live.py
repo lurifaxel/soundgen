@@ -286,3 +286,52 @@ def test_a_hum_that_glides_as_on_the_real_mac_keeps_its_drop(monkeypatch) -> Non
     left_over = np.mean((0.7 * own[last] - wanted[last]) ** 2) / np.mean(wanted[last] ** 2)
     assert 10 * np.log10(left_over) < -8  # an exact setting at 0.7 gives -10.5, the run on the Mac read -1 to -12
     assert not any(e["kind"] == "path" for e in live.history)
+
+
+def _glide_with_secondary_test(monkeypatch, follow: bool) -> float:
+    from noise_cancelling.always_on import live as live_module
+    from noise_cancelling.always_on import speaker_test
+
+    ways = ((0.8, 45_120), (0.7, 45_180))
+    monkeypatch.setattr(made_up_mac, "WAYS", ways)
+    monkeypatch.setattr(rehearse_live, "WAYS", ways)
+    monkeypatch.setattr(speaker_test, "_judge_quickly", lambda *args: None)
+    monkeypatch.setattr(speaker_test, "ROUNDS_MOST", 2)
+    if not follow:
+        def old_measure(live, hums, playing):
+            return live_module.measure(live._play_each, live.rig, hums, playing, live.args.max_anti_amplitude,
+                                       settle=max(speaker_test.SETTLE_SEC, live.delay_sec + live_module.SETTLE_SPARE_SEC))
+
+        monkeypatch.setattr(Live, "_measure_following", old_measure)
+    live = made_up({}, dead_hz=None)
+    rate = made_up_mac.SAMPLE_RATE
+
+    def phase(samples):
+        t = samples / rate
+        return 2 * np.pi * (120 * t + (t + 6) ** 2 * 0.2 / 120)
+
+    def room(samples):
+        t = samples / rate
+        return 0.0028 * np.cos(phase(samples)) + 0.00015 * (t > 9) * np.cos(2 * np.pi * 93 * t)
+
+    live.rig.other = room
+    left, right = (live.rig.path(120.0) * part / 1.5 for part in (0.8, 0.7))
+    both = left + right
+    setting = predicted_knob(rehearse_live.MODEL, 120.0) * rehearse_live.EARS_DIFFER
+    live.app.recall = lambda hz: (setting, setting)
+    live.known = lambda hz: ((left / both, right / both), abs(both)) if abs(hz - 120) < 1 else None
+    while live.rig.mac.heard_samples < 46 * rate and not live.stopped:
+        live.step()
+    assert not live.stopped
+    assert any(e["kind"] == "tested" and e["rounds"] == 2 for e in live.history)
+    samples = np.arange(42 * rate, 46 * rate)
+    own = sum(gain * live.rig.played[samples - late, speaker] for speaker, gain, late in live.rig.ways())
+    wanted = -np.real(setting * 0.0028 * np.exp(1j * phase(samples)))
+    return float(10 * np.log10(np.mean((0.7 * own - wanted) ** 2) / np.mean(wanted ** 2)))
+
+
+def test_a_long_secondary_test_keeps_following_the_glide(monkeypatch) -> None:
+    with monkeypatch.context() as control:
+        baseline = _glide_with_secondary_test(control, False)
+    corrected = _glide_with_secondary_test(monkeypatch, True)
+    assert corrected < -6 and corrected < baseline - 2

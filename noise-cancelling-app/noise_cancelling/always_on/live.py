@@ -16,12 +16,28 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from noise_cancelling.always_on.decide import CAUTIOUS, MOST_TONES, SAME_HZ, SETTINGS_DEG, AlwaysOn, Context, Tone
-from noise_cancelling.always_on.follow import reading
+from noise_cancelling.always_on.decide import (
+    CAUTIOUS,
+    MOST_TONES,
+    PLAYING_GAIN,
+    SAME_HZ,
+    SETTINGS_DEG,
+    AlwaysOn,
+    Context,
+    Tone,
+)
+from noise_cancelling.always_on.follow import follow_playing, reading
 from noise_cancelling.always_on.growth import TONE_STRIKES, Guard
 from noise_cancelling.always_on.hearing import hearing
 from noise_cancelling.always_on.profile import predicted_knob
-from noise_cancelling.always_on.speaker_test import FIRST_LOUDNESS, SETTLE_SEC, Speakers, measure, probe
+from noise_cancelling.always_on.speaker_test import (
+    FIRST_LOUDNESS,
+    SETTLE_SEC,
+    Speakers,
+    measure,
+    probe,
+)
+from noise_cancelling.always_on.speaker_test import WINDOW_SEC as TEST_WINDOW_SEC
 from noise_cancelling.play.mac_audio import SAMPLE_RATE
 
 RATE = 4000  # the app listens at this rate: a twelfth of the work, so the sound does not stall
@@ -237,14 +253,41 @@ class Live:
         self.say(f"a hum at {names}: trying each speaker on it, softly, 10 to 25 seconds. "
                  "You will hear the hum swell and dip.")
         playing = [(t.played_hz, *t.pair) for t in self.app.tones if t.command]
-        found = measure(self._play_each, self.rig, [hz for hz, _ in hums], playing, self.args.max_anti_amplitude,
-                        settle=max(SETTLE_SEC, self.delay_sec + SETTLE_SPARE_SEC))
+        found = self._measure_following([hz for hz, _ in hums], playing)
         if why := self.rig.spoiled():
             self._carry_on(why)
             return
         self._restart(self.rig.mac.heard_samples, playing_on=True)
         for (hz, level), speakers in zip(hums, found, strict=True):
             self._take_test(hz, level, speakers)
+
+    def _measure_following(self, hums, playing) -> list[Speakers]:
+        """Keep established tones aligned between full speaker-test turns."""
+        tones = [tone for tone in self.app.tones if tone.command]
+        last = self.rig.mac.heard_samples
+        first = True
+
+        def play(commands):
+            nonlocal last, first
+            if len(commands) == len(playing):  # restore the latest commands without another update
+                self._replace_playing(commands, tones)
+            elif not first:
+                if tones:
+                    window = self.rig.mac.recent(TEST_WINDOW_SEC)
+                    seconds = (self.rig.mac.heard_samples - last) / SAMPLE_RATE
+                    follow_playing(self.app, tones, window, SAMPLE_RATE, seconds, PLAYING_GAIN)
+                self._replace_playing(commands, tones)
+            first = False
+            last = self.rig.mac.heard_samples
+            self._play_each(commands)
+
+        return measure(play, self.rig, hums, playing, self.args.max_anti_amplitude,
+                       settle=max(SETTLE_SEC, self.delay_sec + SETTLE_SPARE_SEC))
+
+    @staticmethod
+    def _replace_playing(commands, tones) -> None:
+        for index, tone in enumerate(tones):
+            commands[index] = (tone.played_hz, *tone.pair)
 
     def _probed(self, hz: float, level: float) -> bool:
         """A saved pitch takes one turn: only the timing has changed since. False where the full test is needed."""

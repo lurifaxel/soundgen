@@ -3,7 +3,7 @@
 All hums not yet tried are tried together, softly: nothing, the left speaker, nothing, the right, round after
 round. What a speaker adds is each turn less the quiet turns just before and after it, so a hum that wavers
 slowly drops out, and many rounds average out the rest. It ends when the average is sure enough, and grows louder
-only where the hum's own wavering is too much for the tone. Anti-tones already playing go on as they are.
+only where the hum's own wavering is too much for the tone. Anti-tones already playing continue during the test.
 
 Where a saved setting says how the two speakers were heard, `probe` plays one turn to find the timing alone.
 """

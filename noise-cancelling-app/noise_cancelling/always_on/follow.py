@@ -9,7 +9,7 @@ or plainly moved (the same surprise for `MOVED_SEC`).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -46,6 +46,17 @@ class Hum:
         share = np.sqrt(self.variance) / max(abs(self.z), 1e-12)
         self.lost = bool(share > (FOUND if self.lost else LOST))
 
+    def follow_phase(self, heard: complex, others: float, seconds: float, middle: float, most: float) -> None:
+        """Follow a gradual timing change while keeping the previously heard level."""
+        self._predict(seconds)
+        if not self.z or not heard or abs(np.angle(heard / self.z)) > 2 * np.pi * PITCH_STEP * seconds:
+            return
+        before, level = self.hz, abs(self.z)
+        self._correct(heard, others, most)
+        if abs(self.z):
+            self.z *= level / abs(self.z)
+        self.z *= np.exp(2j * np.pi * (before - self.hz) * middle)
+
     def _predict(self, seconds: float) -> None:
         self.variance += (DRIFT * abs(self.z)) ** 2 * seconds
 
@@ -66,6 +77,24 @@ class Hum:
             self.hz += float(np.clip(by, -PITCH_STEP, PITCH_STEP))
         self.z += gain * error
         self.variance *= 1.0 - gain
+
+
+def follow_playing(app, tones, window, rate: int, seconds: float, gain: float) -> None:
+    """Follow established tones during a full speaker test."""
+    heard, start = window
+    for tone in tones:
+        if tone.frozen or tone.held_sec or tone.hum.lost:
+            continue
+        before = replace(tone.hum)
+        observed, others = reading(heard, start, rate, tone.hum.hz)
+        source = observed - app.path(tone.played_hz) * tone.command
+        middle = (start + heard.size / 2) / rate
+        tone.hum.follow_phase(source, others, seconds, middle, gain)
+        if not app.path(tone.hum.hz):
+            tone.hum = before
+            continue
+        tone.played_hz = tone.hum.hz
+        app._command(tone)
 
 
 def reading(sound: np.ndarray, first_sample: int, rate: int, hz: float) -> tuple[complex, float]:
