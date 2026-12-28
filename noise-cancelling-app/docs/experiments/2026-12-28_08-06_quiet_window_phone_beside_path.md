@@ -19,6 +19,11 @@ Three runs.
   as it was watched (19 and 100 s), although the sound side had gone on to cancel after 34 s.
 - Run 1 had four stall messages during always-on; runs 2 and 3 none.
 
+After the fix (PR 399, 08:23 to 08:27 UTC), two more runs, both through the listening path:
+- The window left "Listening" for its quiet screen after 34 s. "Turn off" and on worked after it. At the phone against
+  the anti-tone off: phone beside 9.5 dB, after off and on 9.3 dB, always-on alone -1.5 dB. No stalls.
+- "Turn off" pressed while it listened showed "Quiet is off" at once and no app process was left.
+
 ## Limits
 One tone and spot. Off and on was reached in one run. Nobody saw or clicked the window.
 
@@ -30,4 +35,4 @@ The path works and gives most of what phone beside gives. The window gets stuck 
 listen: `BesideSession.heard_words` does not turn the line that follows into the "quiet" screen.
 
 ## Next Step
-Fix the stuck screen and run the path again.
+Fixed and run again. Next, someone tries it in the shown window.
