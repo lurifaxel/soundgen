@@ -37,6 +37,17 @@ Later (08:02 UTC, main at 0eda818, which counts only a lasting shift as a stall)
 
 The big buffer stopped the overloads, but the stalls are still miscounted with it on this Mac.
 
+With the new stall check (PR 395, 08:14 to 08:19 UTC), one run each:
+
+| Tone | buffer | stalls counted | overloads | played | quieter at the phone |
+| --- | --- | --- | --- | --- | --- |
+| 150 Hz | big | 0 | 0 | from 26 s, all of it | 1.4 dB |
+| 150 Hz | as usual | 2 | 2, same times | all of it | 1.8 dB |
+| 100 Hz | big | 0 | 0 | from 26 s, all of it | 2.0 dB |
+| 120 Hz | big | 0 | 0 | from 26 s, all of it | -0.3 dB |
+
+With the big buffer always-on runs without stalls, but stays far from what phone beside gave at the same spot.
+
 ## Limits
 One run per tone and way. The phone stands in for an ear; nothing was measured or heard at the ears.
 
