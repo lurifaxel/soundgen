@@ -167,3 +167,30 @@ def test_the_phone_is_put_beside_the_head_while_always_on_still_plays() -> None:
         assert any(word.endswith("always_on.py") for word in window.run.command)
     finally:
         window.close()
+
+
+def test_every_screen_with_sound_can_be_turned_off() -> None:
+    try:
+        from noise_cancelling.user_mode.window import UserWindow
+
+        class Stops(FakeRun):
+            def stop(self) -> None:
+                self.over = True
+
+        window = UserWindow([], start=Stops, server=lambda: None)
+    except tk.TclError as problem:
+        pytest.skip(f"no display: {problem}")
+    try:
+        run = window.run
+        run.say("listening", [])
+        window.poll()
+        assert [button.cget("text") for button in window.buttons.winfo_children()] == ["Turn off"]
+        window.press("stop")
+        assert run.over and window.screen["screen"] == "stopped"
+        run.say("quiet", [])
+        window.poll()
+        assert window.screen["screen"] == "stopped"
+        window.press("automatic")  # after the run has gone, at once
+        assert window.run is not run and window.mode == "always"
+    finally:
+        window.close()

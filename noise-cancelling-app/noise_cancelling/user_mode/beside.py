@@ -7,7 +7,7 @@ always-on still plays, and only then stops it and starts this, so that the cance
 from __future__ import annotations
 
 from noise_cancelling.live_ears import NOW
-from noise_cancelling.live_ears_beside import PUT_DOWN, BesideEars
+from noise_cancelling.live_ears_beside import PUT_DOWN, QUIET, BesideEars
 from noise_cancelling.play.keys import TOGGLE
 from noise_cancelling.user_mode.session import OFF_BUTTON, ON_BUTTON, QuietSession
 
@@ -27,7 +27,7 @@ class BesideSession(QuietSession, BesideEars):
         return "" if prompt == PUT_DOWN else super().ask(prompt)  # the window has asked already
 
     def heard_words(self, words: str) -> None:
-        if words.startswith(NOW + "cancelling beside your head"):
+        if words == QUIET or words.startswith(NOW + "cancelling beside your head"):  # QUIET: after listening
             print(words, flush=True)
             self._put_beside()
         elif words.startswith(NOW + "waiting for a steady tone"):

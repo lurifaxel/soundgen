@@ -10,6 +10,7 @@ import fake_desk
 import pytest
 from fake_desk import Desk, FakePhone, SoundDevices
 
+from noise_cancelling import live_ears_beside
 from noise_cancelling.phone.server.app import PhoneNoiseLabServer
 from noise_cancelling.phone.server.handler import PhoneNoiseLabHandler
 from noise_cancelling.phone.server.state import PhoneNoiseLabState
@@ -291,13 +292,19 @@ def test_each_start_offers_sliders_or_the_phone_also_with_ears_saved(desk, monke
     assert person.names()[:2] == ["how", "listening"] and person.names()[-2:] == ["ask", "quiet"], person.screens
 
 
-def test_with_the_phone_lying_beside_the_head_it_measures_once_and_cancels(desk, monkeypatch) -> None:
+@pytest.mark.parametrize("faint", [False, True])
+def test_with_the_phone_lying_beside_the_head_it_measures_once_and_cancels(desk, monkeypatch, faint) -> None:
+    if faint:  # the MacBook hears the hum too faintly to follow under the anti-tone, so it listens first
+        monkeypatch.setattr(live_ears_beside, "FAINT_AT_MAC", 1.0)
     class Mutes(Person):
         presses = ["t", "t"]
 
         def read(self) -> str | None:
-            if self.screens and self.names()[-1] in ("quiet", "off") and self.presses:
+            listened = not faint or "listening" in self.names()
+            if self.screens and listened and self.names()[-1] in ("quiet", "off") and self.presses:
                 return self.presses.pop(0)
+            if faint and not listened:
+                return None  # not to quit before the listening has begun
             return super().read()
 
     person = Mutes(desk)
@@ -309,7 +316,8 @@ def test_with_the_phone_lying_beside_the_head_it_measures_once_and_cancels(desk,
     finally:
         phone.close()
 
-    assert person.names() == ["testing", "quiet", "off", "quiet"], person.screens
+    names = [name for i, name in enumerate(person.names()) if not i or name != person.names()[i - 1]]
+    assert names == ["testing", "quiet", *(["listening", "quiet"] if faint else []), "off", "quiet"], person.screens
     assert ("Back to automatic", "automatic") in person.screens[-1]["buttons"]
     [report] = (desk.root / "runs" / "user").glob("*/report.json")
     print("seconds to quiet", json.loads(report.read_text())["hassle"]["seconds_to_quiet"])
