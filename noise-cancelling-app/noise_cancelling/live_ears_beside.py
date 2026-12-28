@@ -8,6 +8,9 @@ and on, q stops. Why: docs/experiments, "the phone as an extra microphone" (simu
 The MacBook follows the noise. Where it cannot hear the noise well under the anti-tone, it does not follow what it
 reads then, as the by-ear mode does not: it listens in silence first, holds that, and listens again now and then.
 
+What it found is kept for always-on (`always_on/saved.py`), which then starts from it without the phone. A later
+check at the phone that reads less than `PASS_DB` quieter takes it back.
+
 With `unattended`, in seconds, nobody is asked anything: the phone stays where it was left, how much quieter it hears
 the tone is measured off against on, early, every `CHECK_EVERY_SEC` and at the end, and `verdict` sums it up.
 """
@@ -20,10 +23,12 @@ from dataclasses import replace
 
 import numpy as np
 
+from noise_cancelling.always_on.saved import Store
 from noise_cancelling.ear_session import _resume
 from noise_cancelling.live_ears import NOW, LiveEars, _Leave
 from noise_cancelling.play.keys import TOGGLE
 from noise_cancelling.solve.ear_positions import MeasuredPosition
+from noise_cancelling.solve.start_guess import mac_model
 from noise_cancelling.solve.steady_follow import (
     FAINT_AT_MAC,
     FOLLOW_AT_MOST,
@@ -123,6 +128,7 @@ class BesideEars(LiveEars):
                 self.cancelling_since = self.clock()
                 for follower in followers:
                     follower.slew = SLEW
+                self._keep(followers, True)  # the measurement has already heard it quieter at the phone
             steer(followers)
             self._hold_where_drowned(followers)
             self._set(followers, not self.switched_off)
@@ -130,6 +136,15 @@ class BesideEars(LiveEars):
                 self._check_when_due(followers)
 
         return beside
+
+    def _keep(self, followers: list, good: bool) -> None:
+        """Save each tone's setting for always-on, or forget it where the phone did not hear it quieter."""
+        if not self.takes or self.full[0].size != 2:  # nothing to keep it by, or a third speaker
+            return
+        store = Store(self.takes.parents[1] / "always-on" / "settings.json", "desk", mac_model())
+        for hz, full, follower in zip(self.rig.frequencies, self.full, followers, strict=True):
+            if np.any(full):  # not left out
+                store.put(hz, tuple(complex(one) for one in -full * follower.paths.now.sum()) if good else None)
 
     def _unheard(self, follower, full: np.ndarray) -> bool:
         """Whether what the MacBook reads while the anti-tone plays says too little to follow by."""
@@ -192,6 +207,7 @@ class BesideEars(LiveEars):
         off, on = (float(np.median(heard[state])) for state in (False, True))
         gain = 20.0 * math.log10(max(off, 1e-12) / max(on, 1e-12))
         self.checks.append({"at_sec": since, "quieter_db": gain, "off": off, "on": on})
+        self._keep(followers, float(np.median([check["quieter_db"] for check in self.checks])) >= PASS_DB)
         self.note("phone check", at_sec=since, quieter_db=gain)
         self.say(f"at the phone: {gain:.1f} dB quieter with the anti-tone on, {since:.0f} s after it began")
 
