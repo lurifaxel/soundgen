@@ -10,8 +10,6 @@ Use `docs/runbook.md` as the source of truth for milestones, prerequisites, and 
 
 Agents at work (one line each: who, what):
 
-- Codex/Luna integration: evaluate drift-resistant saved speaker probes.
-
 - "Run experiments with both Macs": how well kept settings and a drifting tone hold, at the iPhone
 
 Add your line when you start and remove it when you are done, so that more agents can work at once. Change
