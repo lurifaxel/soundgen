@@ -5,6 +5,10 @@ Some items below are from older LG_H870 phone-tone or phone-reference experiment
 
 ## Current Learnings
 
+- 2026-12-28, Core Audio `--list` on the main Mac (44.1 kHz): most built-in delay is `kAudioStreamPropertyLatency`
+  (speakers 639 smp / 14.5 ms of 17.6 ms; mic 1328 smp / 30.1 ms of 31.8 ms). `External Headphones` drops stream
+  latency to 24 smp (0.5 ms; 3.6 ms total). Do not tune buffers or hog mode to beat built-in speaker DSP; use analog
+  wired I/O on the jack or a USB interface.
 - On 2026-12-28, a two-Mac test with an iPhone found that the short speaker check rejected a setting from a different volume.
   At volume 40, a fresh setting started both tones in 6.2 s. The glide fell from 7.4 to 2.8 dB reduction late.
 - In the 2026-12-28 simulation, the raw Mac level threshold fired on the steady control and missed the first louder listening window.
