@@ -47,7 +47,8 @@ from noise_cancelling.testbed.mac_audio import (  # noqa: E402
 )
 from noise_cancelling.user_mode import leaving  # noqa: E402
 
-# More slack for a late callback, to try against the stalls; not yet the default.
+# A stall costs seconds of silence and delay costs next to nothing here, so much more sound is kept in hand than
+# the sound system asks for by itself: that stopped the overloads on the Mac.
 BIG_BLOCK, BIG_LATENCY_SEC = 2048, 0.25
 CAMERA_EVERY_SEC = 0.2  # whether anyone is there needs no more
 HISTORY_MOST = 40_000  # entries of the report kept, some hours
@@ -132,7 +133,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--no-camera", action="store_true", help="do not go quiet when the chair is empty")
     parser.add_argument("--place", default="desk", help="where the Mac stands: saved settings are kept apart")
     parser.add_argument("--ui", action="store_true", help="print lines for a window: see always_on/ui.py")
-    parser.add_argument("--big-buffer", action="store_true", help="a try against stalls: more sound kept in hand")
+    parser.add_argument("--big-buffer", action=argparse.BooleanOptionalAction, default=True,
+                        help="keep much sound in hand, against stalls (the default)")
     args = parser.parse_args(argv)
     if not route_macos_output(args.speakers)["ok"]:
         print(f"warning: check that the Mac's sound output is {args.speakers}", flush=True)
