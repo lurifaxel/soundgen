@@ -20,7 +20,7 @@ from noise_cancelling.always_on.follow import reading
 from noise_cancelling.always_on.growth import TONE_STRIKES, Guard
 from noise_cancelling.always_on.hearing import hearing
 from noise_cancelling.always_on.profile import predicted_knob
-from noise_cancelling.always_on.speaker_test import Speakers, measure
+from noise_cancelling.always_on.speaker_test import SETTLE_SEC, Speakers, measure
 from noise_cancelling.play.mac_audio import SAMPLE_RATE
 
 RATE = 4000  # the app listens at this rate: a twelfth of the work, so the sound does not stall
@@ -34,6 +34,7 @@ HARDLY = 0.15  # a sound adding less than this share of the hum is hardly heard
 SIZE, TURNED = (0.6, 1.6), np.pi / 3  # how far a path read while playing may be from the tested one
 FOLLOWED_LEAST = 0.5  # of the way from the tested path to the one read while playing, after an unsure test
 SPARE_SEC = 0.5
+SETTLE_SPARE_SEC = 0.1  # of a test turn, beyond the delay from speakers to microphone
 TELL_SEC = 5.0  # how often it says what it hears while nothing plays
 REFINE_SEC = 8.0  # of fading in or up, with the hum held, while the path is corrected
 TAIL = int(0.6 * SAMPLE_RATE)  # the end of each second, when the latest command is what is heard
@@ -219,7 +220,8 @@ class Live:
         self.say(f"a hum at {names}: trying each speaker on it, softly, 10 to 25 seconds. "
                  "You will hear the hum swell and dip.")
         playing = [(t.played_hz, *t.pair) for t in self.app.tones if t.command]
-        found = measure(self._play_each, self.rig, [hz for hz, _ in hums], playing, self.args.max_anti_amplitude)
+        found = measure(self._play_each, self.rig, [hz for hz, _ in hums], playing, self.args.max_anti_amplitude,
+                        settle=max(SETTLE_SEC, self.delay_sec + SETTLE_SPARE_SEC))
         if why := self.rig.spoiled():
             self._carry_on(why)
             return
@@ -337,7 +339,7 @@ class Live:
         """After a stall or a change of volume: silent, listen, and fade back in. The test is not run again."""
         self.hush()
         self.say(f"silent for a moment: {why}. It fades back in by itself.")
-        self._log("spoiled", why=why, stream_stalls=self.rig.mac.slips)
+        self._log("spoiled", why=why, stream_stalls=self.rig.mac.slips, slip=dict(self.rig.mac.last_slip))
         self.guard.forget()
         for one in self.tested:
             one.anchor = None
