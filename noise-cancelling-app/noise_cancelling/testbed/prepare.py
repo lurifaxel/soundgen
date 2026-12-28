@@ -1,6 +1,6 @@
 """Get the testbed ready for a run, one step at a time, and report each step.
 
-Mac audio, USB ports, phone server, Metro, phone app, microphone, then a final check.
+Prepare Android over USB or verify a running browser microphone over Wi-Fi.
 """
 
 from __future__ import annotations
@@ -37,6 +37,8 @@ from noise_cancelling.testbed.services import (
 def main() -> int:
     args = parse_args()
     setup = Setup(args)
+    if args.wifi_phone:
+        return prepare_wifi_phone(args, setup)
     prepare_mac_audio(args, setup)
     adb = connect_usb(args, setup)
     if args.start_phone_server:
@@ -79,12 +81,31 @@ class Setup:
         raise SystemExit(message)
 
 
-def prepare_mac_audio(args, setup: Setup) -> None:
+def prepare_wifi_phone(args, setup: Setup) -> int:
+    """Verify a live browser microphone without touching the phone server."""
+    try:
+        status = wait_for_phone_app_ready(args.server_url, timeout_sec=args.wait_sec, require_fresh=True)
+    except (OSError, RuntimeError):
+        setup.record("phone_ready", {"ok": False, "detail": "Open the phone page and start its microphone."})
+        return finish(setup, ok=False)
+    mic = status.get("mic_meter") or {}
+    ready = status.get("app_marker") == "phone-web-page" and bool(mic.get("is_streaming"))
+    detail = "Browser microphone is streaming." if ready else "Open the phone page and start its microphone."
+    setup.record("phone_ready", {"ok": ready, "detail": detail})
+    return finish(setup, ok=ready and prepare_mac_audio(args, setup))
+
+
+def prepare_mac_audio(args, setup: Setup) -> bool:
     if not args.route_mac_output:
-        setup.record("mac_output_volume", get_macos_output_volume())
-        return
-    setup.record("mac_output", route_macos_output(args.mac_output))
-    setup.record("mac_output_volume", ensure_macos_output_volume(args.mac_output_volume))
+        volume = get_macos_output_volume()
+        setup.record("mac_output_volume", volume)
+        return volume["ok"]
+    output = route_macos_output(args.mac_output)
+    setup.record("mac_output", output)
+    volume = ensure_macos_output_volume(args.mac_output_volume)
+    setup.record("mac_output_volume", volume)
+    return (output["ok"] and output.get("current_output") == args.mac_output
+            and volume["ok"] and volume.get("current_volume") == args.mac_output_volume)
 
 
 def connect_usb(args, setup: Setup) -> str:
@@ -164,8 +185,12 @@ def calibrate_phone_volume(args, setup: Setup) -> None:
 def final_check(args, setup: Setup) -> int:
     preflight = run_setup_preflight(args.server_url, adb_reverse_port=args.adb_reverse_port)
     setup.record("preflight", preflight)
+    return finish(setup, ok=bool(preflight.get("ok")))
+
+
+def finish(setup: Setup, *, ok: bool) -> int:
     report = setup.report
-    report["ok"] = bool(preflight.get("ok"))
+    report["ok"] = ok
     report["artifacts"] = {
         "setup_report": str(setup.path),
         "phone_server_log": "phone_server.log",

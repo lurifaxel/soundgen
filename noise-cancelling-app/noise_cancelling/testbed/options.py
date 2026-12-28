@@ -6,11 +6,15 @@ import argparse
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Deterministically prepare the Mac/Android phone testbed.")
+    parser = argparse.ArgumentParser(description="Prepare the Mac and phone testbed.")
+    parser.add_argument("--wifi-phone", action="store_true", help="check the already-running browser microphone")
     _add_server_options(parser)
     _add_mac_options(parser)
     _add_phone_options(parser)
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.mac_output_volume is None:
+        args.mac_output_volume = 40 if args.wifi_phone else 100
+    return args
 
 
 def _add_server_options(parser: argparse.ArgumentParser) -> None:
@@ -27,7 +31,7 @@ def _add_server_options(parser: argparse.ArgumentParser) -> None:
 
 def _add_mac_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--mac-output", default="MacBook Pro Speakers")
-    parser.add_argument("--mac-output-volume", type=int, default=100)
+    parser.add_argument("--mac-output-volume", type=int, choices=range(101), metavar="0-100")
     parser.add_argument("--route-mac-output", action="store_true", default=True)
     parser.add_argument("--no-route-mac-output", dest="route_mac_output", action="store_false")
 

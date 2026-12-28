@@ -16,6 +16,7 @@ def test_restart_phone_server_starts_a_fresh_server(tmp_path: Path, monkeypatch)
     calls: list[tuple[str, object]] = []
 
     args = SimpleNamespace(
+        wifi_phone=False,
         server_url="http://127.0.0.1:8765",
         public_base_url="http://127.0.0.1:8765",
         server_host="0.0.0.0",
@@ -72,6 +73,7 @@ def test_clear_phone_metro_cache_restarts_healthy_metro(tmp_path: Path, monkeypa
     calls: list[tuple[str, object]] = []
 
     args = SimpleNamespace(
+        wifi_phone=False,
         server_url="http://127.0.0.1:8765",
         public_base_url="http://127.0.0.1:8765",
         server_host="0.0.0.0",
@@ -123,6 +125,7 @@ def test_phone_media_volume_calibration_runs_after_phone_ready(tmp_path: Path, m
     calls: list[tuple[str, object]] = []
 
     args = SimpleNamespace(
+        wifi_phone=False,
         server_url="http://127.0.0.1:8765",
         public_base_url="http://127.0.0.1:8765",
         server_host="0.0.0.0",
@@ -182,3 +185,24 @@ def test_a_server_in_another_folder_is_not_ours(tmp_path: Path, monkeypatch) -> 
 
 def test_the_delay_limit_fits_within_the_followers_wait() -> None:
     assert MAX_LATENCY_SEC < FOLLOW_SETTLE_SEC
+
+
+@pytest.mark.parametrize(("marker", "streaming", "expected"), [
+    ("phone-web-page", True, 0),
+    ("phone-web-page", False, 1),
+    ("native-app", True, 1),
+])
+def test_wifi_setup_requires_a_streaming_browser(tmp_path, monkeypatch, marker, streaming, expected) -> None:
+    monkeypatch.setattr("sys.argv", [
+        "prepare_phone_testbed.py", "--wifi-phone", "--mac-output-volume", "40", "--run-dir", str(tmp_path),
+    ])
+    monkeypatch.setattr(prepare, "wait_for_phone_app_ready", lambda *args, **kwargs: {
+        "app_marker": marker, "mic_meter": {"is_streaming": streaming},
+    })
+    monkeypatch.setattr(prepare, "route_macos_output", lambda name: {"ok": True, "current_output": name})
+    monkeypatch.setattr(prepare, "ensure_macos_output_volume", lambda volume: {"ok": True, "current_volume": volume})
+    monkeypatch.setattr(prepare, "find_adb", lambda: pytest.fail("Wi-Fi setup must not use ADB"))
+
+    assert prepare.main() == expected
+    (report,) = tmp_path.glob("*/setup_report.json")
+    assert json.loads(report.read_text())["ok"] is (expected == 0)

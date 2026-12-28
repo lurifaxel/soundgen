@@ -384,6 +384,14 @@ python scripts/web_phone.py
 Scan the code, accept the warning about the certificate, and tap **Start microphone**. Keep the page open
 and the screen on. This much makes no sound; note what the phone says under "Sound processing".
 
+Before a browser-microphone run, check the stream and set a low speaker volume:
+
+```bash
+python scripts/prepare_phone_testbed.py --wifi-phone --mac-output-volume 40
+```
+
+Wait for `"ok": true`. The browser mode keeps the existing phone server running.
+
 To compare with USB (this plays test tones): without moving the Mac or the noise, do one run with
 `python3 scripts/live_run.py` over the cable, then unplug, start `web_phone.py` again, and in another
 terminal run:
