@@ -6,7 +6,7 @@ Use `docs/runbook.md` as the source of truth for milestones, prerequisites, and 
 
 ## Currently working on
 
-**Hardware in use by:** nobody
+**Hardware in use by:** Codex coordination, both Macs and iPhone, confidence-fix comparison, 14:04 to about 14:10 UTC on 2026-12-28
 
 Agents at work (one line each: who, what):
 
