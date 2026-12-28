@@ -42,5 +42,5 @@ def verdict(history: list[dict], expect_hz: float | None = None, stopped: str = 
     found["passed"] = not why
     if why:
         return f"RESULT: FAIL: {'; '.join(why)}", found
-    return (f"RESULT: PASS: {found['hz']:.1f} Hz played from {found['played_sec']:.0f} s, predicted "
-            f"{found['expected_db']:.0f} dB (not measured at the ears)"), found
+    return (f"RESULT: PASS: {found['hz']:.1f} Hz played from {found['played_sec']:.0f} s "
+            "(how much quieter it is was not measured)"), found
