@@ -5,6 +5,7 @@ import pytest
 
 from noise_cancelling.always_on import made_up_mac, rehearse_live, tune
 from noise_cancelling.always_on.decide import Context
+from noise_cancelling.always_on.live import Live
 from noise_cancelling.always_on.profile import predicted_knob
 from noise_cancelling.always_on.rehearse_live import at_ears_db, looped, made_up
 from noise_cancelling.always_on.tune import Store, Tuning
@@ -237,7 +238,8 @@ def test_with_the_real_macs_delay_an_unsure_path_is_still_corrected_and_a_drifti
     ways = ((0.8, 45_120), (0.7, 45_180))  # 0.94 s: longer than a step leaves time for, after a new command
     monkeypatch.setattr(made_up_mac, "WAYS", ways)
     monkeypatch.setattr(rehearse_live, "WAYS", ways)
-    monkeypatch.setattr("noise_cancelling.always_on.live.CLEAR_DOUBT", -1.0)  # every test counts as unsure
+    monkeypatch.setattr("noise_cancelling.always_on.live.HOLD_DOUBT", -1.0)  # every test counts as unsure
+    monkeypatch.setattr(Live, "_probed", lambda *args: False)
     live = made_up({100.0: 0.004}, dead_hz=None)
     run(live, 45)
     assert any(e["kind"] == "path" for e in live.history) and at_ears_db(live, 100.0) < -8
@@ -251,3 +253,36 @@ def test_with_the_real_macs_delay_an_unsure_path_is_still_corrected_and_a_drifti
     for _ in range(60):
         live.step()
     assert abs(live.app.tones[0].hum.hz - 100.003) < 0.001 and not live.stopped
+
+
+def test_a_hum_that_glides_as_on_the_real_mac_keeps_its_drop(monkeypatch) -> None:
+    ways = ((0.8, 45_120), (0.7, 45_180))
+    monkeypatch.setattr(made_up_mac, "WAYS", ways)
+    monkeypatch.setattr(rehearse_live, "WAYS", ways)
+    live = made_up({}, dead_hz=None)
+    at = made_up_mac.SAMPLE_RATE
+    def glide(s: np.ndarray) -> np.ndarray:  # as sample `s` of the room hears it
+        return 0.0028 * np.cos(2 * np.pi * (120.0 * s / at + (s / at + 6.0) ** 2 * 0.2 / 60 / 2))
+
+    def room(s: np.ndarray) -> np.ndarray:  # and a little other sound, as a room has
+        wob = np.cos(2 * np.pi * 0.37 * s / at + 1.0) * np.cos(2 * np.pi * 120.0 * s / at + 2.0)
+        return glide(s) + 0.02 * 0.0028 * wob
+
+    live.rig.other = room
+    left, right = (live.rig.path(120.0) * part / 1.5 for part in (0.8, 0.7))
+    both = left + right
+    setting = predicted_knob(rehearse_live.MODEL, 120.0) * rehearse_live.EARS_DIFFER
+    live.app.recall = lambda hz: (setting, setting)
+    live.known = lambda hz: ((left / both, right / both), abs(both))
+    while live.rig.mac.heard_samples < 45 * at:
+        live.step()
+
+    heard = live.rig.mac.heard_samples
+    own = sum(gain * np.concatenate([np.zeros(late), live.rig.played[: heard - late, speaker]])
+              for speaker, gain, late in live.rig.ways())
+    last = slice(heard - 25 * at, heard)
+    phase = 2 * np.pi * (120.0 * np.arange(heard) / at + (np.arange(heard) / at + 6.0) ** 2 * 0.2 / 60 / 2)
+    wanted = -np.real(setting * 0.0028 * np.exp(1j * phase))
+    left_over = np.mean((0.7 * own[last] - wanted[last]) ** 2) / np.mean(wanted[last] ** 2)
+    assert 10 * np.log10(left_over) < -8  # an exact setting at 0.7 gives -10.5, the run on the Mac read -1 to -12
+    assert not any(e["kind"] == "path" for e in live.history)
