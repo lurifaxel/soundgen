@@ -10,8 +10,9 @@ import sys
 
 from noise_cancelling.paths import APP_ROOT
 from noise_cancelling.play.keys import TOGGLE
+from noise_cancelling.user_mode.beside import BESIDE
 
-IMPROVE = ("Improve with your phone", "improve")  # the window's own: it stops always-on and asks how (`run.py`)
+IMPROVE = ("Phone at your ears, and more", "improve")  # the window's own: it stops always-on and asks how (`run.py`)
 SLIDERS = ("Improve with sliders", "f")  # the script's: they are set while it goes on cancelling
 YES, NO = ("Yes, it's quieter", "y"), ("No", "n")
 FOR_MINUTES = 60 * 24 * 365  # always on: until the window closes
@@ -38,8 +39,9 @@ def screen_of(said: dict) -> dict:
                 "slider": slider["id"], "at": slider["at"], "mark": False}
     switch = ("Turn on" if state == "off" else "Turn off", TOGGLE)
     theirs = [SLIDERS if button[1] == SLIDERS[1] else button for button in theirs]
-    first = [YES, NO] if said.get("ask") else theirs  # one question at a time, and they all fit
-    return {**screen, "buttons": [*first, switch, IMPROVE]}
+    if said.get("ask"):  # one question at a time, and they all fit
+        return {**screen, "buttons": [YES, NO, switch, BESIDE, IMPROVE]}
+    return {**screen, "buttons": [BESIDE, *theirs, switch, IMPROVE]}  # the strongest way first
 
 
 def _words(said: dict) -> str:

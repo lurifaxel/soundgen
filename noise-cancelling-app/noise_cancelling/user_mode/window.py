@@ -5,6 +5,7 @@ switches the sound off.
 
 Opened with nothing asked for (`main`), it starts always-on (`always_screen.py`) at once. "Improve" stops that
 and goes on to `run.py`, which asks phone or sliders.
+"Put the phone beside your head" (`beside.py`) keeps always-on playing until the phone is in place.
 
 D shows and hides what the camera sees, beside the screen; the window is wider while it shows.
 """
@@ -22,11 +23,11 @@ import traceback
 from collections.abc import Callable
 
 from noise_cancelling.paths import APP_ROOT
-from noise_cancelling.user_mode import always_screen
+from noise_cancelling.user_mode import always_screen, beside
 from noise_cancelling.user_mode.camera_view import VIEW_WIDTH, CameraView
 from noise_cancelling.user_mode.ear_drawing import EarDrawing
 from noise_cancelling.user_mode.night_screen import NIGHT_BUTTON, NightScreen
-from noise_cancelling.user_mode.phone_page import start_server
+from noise_cancelling.user_mode.phone_page import URL, address, phone_ready, start_server
 from noise_cancelling.user_mode.run import SCREEN_LINE
 from noise_cancelling.user_mode.session import SCREENS
 from noise_cancelling.window.app import BACKGROUND, BLUE, FAINT, GREEN, INK, POLL_MS
@@ -35,6 +36,7 @@ from noise_cancelling.window.process import Run
 WIDTH, HEIGHT, CODE_PX = 560, 660, 300
 SIDE, TOP = 20, 36  # the space around
 SLIDER_LONG, SLIDER_KNOB = 440, 48
+PHONE_LOOK_MS = 700
 QUIET_MARGIN = 4  # white modules around the code, without which a camera may not find it
 FIRST = dict(zip(("title", "text", "buttons"), SCREENS["starting"], strict=True), screen="starting")
 ENDED = {"screen": "stopped", "title": "Quiet is off", "text": "Something went wrong. Give it another go.",
@@ -77,14 +79,19 @@ class PushButton(tk.Label):
 class UserWindow(tk.Tk):
     def __init__(self, options: list[str], *, always: bool = False, start: Callable[[list[str]], Run] = Run,
                  server: Callable[[], subprocess.Popen | None] = lambda: start_server(
-                     APP_ROOT / "runs" / "user" / "phone_server.log")) -> None:
+                     APP_ROOT / "runs" / "user" / "phone_server.log"),
+                 phone: tuple = (lambda: phone_ready(URL), address)) -> None:
         super().__init__()
         self.title("Quiet")
         self.configure(bg=BACKGROUND, padx=SIDE, pady=TOP)
         self.geometry(f"{WIDTH}x{HEIGHT}")
         self.resizable(False, False)
         self.options, self._start = options, start
-        self.always, self.improving = always, False
+        self.mode = "always" if always else "tune"
+        self.next_mode = ""  # what to start once the run has let go of the sound
+        self.phone_ready, self.phone_address = phone
+        self.placing = False  # the phone is being put beside the head, always-on still playing
+        self.latest: dict = FIRST  # always-on's last screen, to come back to
         self.log = APP_ROOT / "runs" / "user" / "app.log"
         self.run: Run | None = None
         self.screen: dict = FIRST
@@ -122,10 +129,13 @@ class UserWindow(tk.Tk):
 
     def start(self) -> None:
         words = [word for word in self.options if word != "--first-time" or self.run is None]
-        command = always_screen.command(words) if self.always else run_command(words)
+        if self.mode == "always":
+            command = always_screen.command(words)
+        else:
+            command = run_command([*words, "--beside"] if self.mode == "beside" else words)
         self.show(FIRST)
         self.view.forget()
-        self.view.off = bool({"--by-ear", "--no-camera"} & set(self.options))
+        self.view.off = self.mode == "beside" or bool({"--by-ear", "--no-camera"} & set(self.options))
         self.run = self._start(command)
         self.after(POLL_MS, self.poll)
 
@@ -140,11 +150,13 @@ class UserWindow(tk.Tk):
             self.view.heard(line)
             if line.startswith(SCREEN_LINE):
                 said = json.loads(line[len(SCREEN_LINE):])
-                if not self.improving:
-                    self.show(always_screen.screen_of(said) if self.always else said)
+                if self.mode == "always":
+                    self.latest = said = always_screen.screen_of(said)
+                if not (self.next_mode or self.placing):
+                    self.show(said)
         run.overdue()
-        if ended and self.improving:  # always-on has let go of the sound: on to phone or sliders
-            self.always = self.improving = False
+        if ended and self.next_mode:
+            self.mode, self.next_mode = self.next_mode, ""
             self.start()
         elif ended and self.screen["screen"] != "stopped":
             self.show(ENDED)
@@ -177,16 +189,36 @@ class UserWindow(tk.Tk):
         if line == "again":
             self.start()
             return
-        if line == always_screen.IMPROVE[1]:
-            self.improving = True
+        switch = {always_screen.IMPROVE[1]: "tune", beside.PLACED[1]: "beside", beside.AUTOMATIC[1]: "always"}
+        if line in switch:
+            self.placing, self.next_mode = False, switch[line]
             self.show(FIRST)
             self.run.stop()
+            return
+        if line == beside.BESIDE[1]:
+            self.placing = True
+            self._place()
+            return
+        if line == beside.BACK[1]:
+            self.placing = False
+            self.show(self.latest)
             return
         self.run.send(line)
         if self.screen["screen"] == "how" and line == "e":
             self.view.off = True  # by ear, the camera is never opened
         if line == "":  # measuring takes a few seconds: say the press was heard
             self.show({**self.screen, "text": "Measuring. Keep it still, to within 1 cm.", "buttons": []})
+
+    def _place(self) -> None:
+        """Ask for the phone to be put down, or first for its page, looking again until it is there."""
+        if not self.placing:
+            return
+        ready = self.phone_ready()
+        screen = beside.placing(ready, "" if ready else self.phone_address())
+        if screen["screen"] != self.screen["screen"]:
+            self.show(screen)
+        if not ready:
+            self.after(PHONE_LOOK_MS, self._place)
 
     def _offers(self, line: str) -> bool:
         return any(one == line for _, one in self.screen.get("buttons", []))

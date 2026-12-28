@@ -42,6 +42,7 @@ from noise_cancelling.testbed.mac_audio import (
 )
 from noise_cancelling.user_mode import leaving
 from noise_cancelling.user_mode.bed import OTHER_SIDE, SIDE_NAMES, BedSession
+from noise_cancelling.user_mode.beside import BesideSession
 from noise_cancelling.user_mode.by_ear_screens import QuietByEar
 from noise_cancelling.user_mode.phone_page import address, phone_ready, wait_for_server
 from noise_cancelling.user_mode.session import NO_HUM, SCREENS, QuietSession
@@ -76,6 +77,7 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--first-time", action="store_true", help="forget what was measured before")
     parser.add_argument("--no-camera", action="store_true", help="press a button instead of being seen")
     parser.add_argument("--by-ear", action="store_true", help="for tests: straight to the slider, with no phone")
+    parser.add_argument("--beside", action="store_true", help="the phone already lies beside the head: measure there")
     parser.add_argument("--bed", action="store_true", help="quiet at the upper ear of someone lying down")
     parser.add_argument("--try-again", action=argparse.BooleanOptionalAction, default=True,
                         help="with --bed: after the safety stop, wait and start again, three times at most")
@@ -125,6 +127,9 @@ def ask_first(args, read: Callable[[], str | None]) -> str:
     args.measure = False  # with the phone, anew
     if args.bed:
         return which_ear(read)
+    if args.beside:
+        args.no_camera = True  # the phone does not move
+        return ""
     if args.by_ear:
         return ""
     buttons = [WITH_PHONE, BY_EAR]
@@ -195,7 +200,7 @@ def quiet(args, log: SessionLog, mac: MacAudio, camera: Camera | None, store: Pa
     is in `begun` from the start, as closing the window interrupts this before it returns."""
     session = None
     # With ears saved, ear mode finds the tone itself. By ear would stop with an error on one that has only just begun.
-    listen = args.by_ear or args.measure or not store.is_file()
+    listen = not args.beside and (args.by_ear or args.measure or not store.is_file())  # beside: it waits itself
     while not listen or wait_for_hum(mac, read):
         session = _session(args, mac, camera, store, read, began, side)
         session.takes = log.folder
@@ -264,6 +269,7 @@ def _session(args, mac: MacAudio, camera: Camera | None, store: Path, read, bega
     rig.tone_floor_db = live_ears_run.FAINTEST_TONE_DB
     rig.listen_ahead = True  # the sound has been on since before the camera started
     kind = partial(BedSession, side=side, try_again=args.try_again) if side else QuietSession
+    kind = BesideSession if args.beside else kind
     return kind(rig, phone, mac.player, args=settings, positions=1, camera=camera, max_tones=MAX_TONES,
                         take_raw=recorder(rig, phone, settings), store=store, read=read, began=began, show=show,
                         phone_ready=lambda: phone_ready(args.server_url), address=address)

@@ -120,10 +120,50 @@ def test_opened_plainly_it_is_on_at_once_and_improve_goes_on_to_tuning() -> None
         first.lines.append(SCREEN_LINE + json.dumps({"state": "cancelling", "tones": [{"hz": 100, "db_quieter": None}]}))
         window.poll()
         assert window.heading.cget("text") == "Cancelling" and "100 Hz hum" in window.words.cget("text")
-        assert [button.cget("text") for button in window.buttons.winfo_children()][0] == "Turn off"
+        assert [button.cget("text") for button in window.buttons.winfo_children()][1] == "Turn off"
         window.press("improve")
         assert first.over and first.sent == []
         window.poll()
         assert window.run is not first and "noise_cancelling.user_mode.run" in window.run.command
+    finally:
+        window.close()
+
+
+def test_the_phone_is_put_beside_the_head_while_always_on_still_plays() -> None:
+    try:
+        from noise_cancelling.user_mode.window import UserWindow
+
+        class Stops(FakeRun):
+            def __init__(self, command: list[str]) -> None:
+                super().__init__(command)
+                self.command = command
+
+            def stop(self) -> None:
+                self.over = True
+
+        ready = [False]
+        window = UserWindow([], always=True, start=Stops, server=lambda: None,
+                            phone=(lambda: ready[0], lambda: "https://192.168.1.2:8443/?k=abc"))
+    except tk.TclError as problem:
+        pytest.skip(f"no display: {problem}")
+    try:
+        first = window.run
+        window.press("beside")
+        assert window.screen["screen"] == "phone" and window.code.find_all()
+        ready[0] = True
+        window._place()
+        assert window.screen["screen"] == "beside" and not first.over  # still cancelling
+        first.lines.append(SCREEN_LINE + json.dumps({"state": "cancelling"}))
+        window.poll()
+        assert window.screen["screen"] == "beside"
+        window.press("back")
+        assert window.heading.cget("text") == "Cancelling"
+        window.press("beside")
+        window.press("placed")
+        window.poll()
+        assert "--beside" in window.run.command and first.over
+        window.press("automatic")
+        window.poll()
+        assert any(word.endswith("always_on.py") for word in window.run.command)
     finally:
         window.close()
