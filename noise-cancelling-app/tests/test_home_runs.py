@@ -78,3 +78,9 @@ def test_the_two_ways_are_listed_by_tone() -> None:
                            {"noise": 100.0, "phone": "none answered", "beside": None}])
     assert lines == ("150 Hz: always-on 4.0 dB, phone beside 9.0 dB\n"
                      "100 Hz: always-on not measured, phone beside not measured")
+
+
+def test_talk_during_the_reading_does_not_turn_a_tone_down() -> None:
+    sound = _tone(10 ** (-66 / 20), 150.0) + _tone(10 ** (-40 / 20), 1500.0)  # the tone, and someone else
+    volume, why = runs.volume_for(*runs.heard(sound, np.zeros(sound.size), 150.0))
+    assert 35 <= volume <= 55 and why == "its tone is strong enough"
