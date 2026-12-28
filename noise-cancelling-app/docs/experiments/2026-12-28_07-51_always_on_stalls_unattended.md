@@ -33,3 +33,16 @@ Nothing here can reproduce Core Audio.
 
 ## Next Step
 The same two unattended runs. If it still stalls, the `slip` entries say whether the callback was late.
+
+## The fix ran (2026-12-28, 07:52 UTC, `stalls-after-fix-20261228.zip`)
+- 274 "stalls" in 72 s, no tone taken. Nothing was dropped, rendering took 0.6 to 2 ms and macOS logged no
+  overload: the blocks of 2048 came in pairs (about 90 ms, then 1 ms apart) and the timestamp check took every
+  other one for a stall. The three stalls before the fix were real: macOS logged "skipping cycle due to overload".
+- The bigger buffer is out of the default again. The check now asks for a shift that lasts (the earliest of the
+  last four stamps), and the simulated Mac can give paired blocks. How the real stamps are off is inferred, not
+  logged: each run now keeps the first 100 blocks' timing (`blocks` in `report.json`).
+- `phone_beside` opens the sound with no block size or latency asked, as always-on does again.
+
+## Next Step
+`python scripts/always_on.py --no-camera --seconds 60 --expect 150 --big-buffer`, then the same without the flag.
+If the first has no stalls and macOS logs no overload, make the big buffer the default.

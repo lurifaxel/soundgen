@@ -13,11 +13,12 @@ from noise_cancelling.play.mac_audio import SAMPLE_RATE, MacAudio
 BLOCK = 512
 
 
-def stream(late_sec: float = 0.0, status: str = "", late_block: int = 200) -> MacAudio:
+def stream(late_sec: float = 0.0, status: str = "", late_block: int = 200, paired: bool = False) -> MacAudio:
     """Three seconds of blocks. One may come late, and everything after it stays late."""
     mac = MacAudio(lambda outdata, *_: None)
     for block in range(3 * SAMPLE_RATE // BLOCK):
         at = 100.0 + block * BLOCK / SAMPLE_RATE + (late_sec if block >= late_block else 0.0)
+        at -= BLOCK / SAMPLE_RATE if paired and block % 2 else 0.0  # as large blocks come on the real Mac
         stamps = SimpleNamespace(inputBufferAdcTime=at, outputBufferDacTime=at + 0.2)
         flags = SimpleNamespace(input_overflow=block == late_block and status == "overflow")
         mac(np.zeros((BLOCK, 1)), np.zeros((BLOCK, 2)), BLOCK, stamps, flags)
@@ -26,7 +27,8 @@ def stream(late_sec: float = 0.0, status: str = "", late_block: int = 200) -> Ma
 
 @pytest.mark.parametrize(("how", "slips"), [({}, 0), ({"late_sec": 0.002}, 0), ({"late_sec": 0.07}, 1),
                                             ({"status": "overflow"}, 1),
-                                            ({"status": "overflow", "late_block": 3}, 0)])
+                                            ({"status": "overflow", "late_block": 3}, 0),
+                                            ({"paired": True}, 0), ({"paired": True, "late_sec": 0.035}, 1)])
 def test_a_stall_is_counted(how: dict, slips: int) -> None:
     assert stream(**how).slips == slips
 
