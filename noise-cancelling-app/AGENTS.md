@@ -6,9 +6,11 @@ Use `docs/runbook.md` as the source of truth for milestones, prerequisites, and 
 
 ## Currently working on
 
-**Hardware in use by:** "Run experiments with both Macs": both Macs and the iPhone, 100 and 120 Hz cancelling tests, since 12:04, until about 12:35 (UTC, 2026-12-28)
+**Hardware in use by:** nobody
 
 Agents at work (one line each: who, what):
+
+- Codex coordination: saved-setting and drift simulations, then the two-Mac iPhone testbed if ready
 
 - "Run experiments with both Macs": how well kept settings and a drifting tone hold, at the iPhone
 
