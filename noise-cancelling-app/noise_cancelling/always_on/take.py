@@ -8,6 +8,8 @@ there each part of the stretch is read where little else sounded, and must still
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import numpy as np
 
 from noise_cancelling.always_on.follow import WINDOW_SEC, Hum, reading, readings
@@ -54,19 +56,29 @@ def new_hums(noise: np.ndarray, first_sample: int, rate: int, known: list[float]
     return hums
 
 
-def clean_hum(noise: np.ndarray, first_sample: int, rate: int) -> Hum | None:
-    """The one tone in `noise`, `QUICK_SEC` of a quiet room, if it is clearly the only thing there and dead steady."""
+def clean_hum(noise: np.ndarray, first_sample: int, rate: int,
+              saved: Callable[[float], object] = lambda hz: None) -> Hum | None:
+    """The one tone in `noise`, `QUICK_SEC` of a quiet room, if it is clearly the only thing there and dead steady.
+
+    At a pitch with a `saved` setting it need only hold, as after long listening: other sounds do not matter, since
+    the listener has had this one quietened before.
+    """
     window = np.hanning(noise.size)
     level = np.abs(np.fft.rfft(noise * window, 4 * noise.size))
     bin_hz = rate / (4 * noise.size)
     low, high, top = (int(hz / bin_hz) for hz in (LOWEST_HZ, HIGHEST_HZ, CLEAN_UP_TO_HZ))
     peak = low + int(np.argmax(level[low:high]))
+    if saved(peak * bin_hz):
+        return _in_range(_held(noise, first_sample, rate, float(peak * bin_hz), _whole))
     others = level[int(CLEAN_FROM_HZ / bin_hz):top].copy()
     apart = int(APART_HZ / bin_hz)
     others[peak - int(CLEAN_FROM_HZ / bin_hz) - apart : peak - int(CLEAN_FROM_HZ / bin_hz) + apart] = 0.0
     if level[peak] < others.max() * 10.0 ** (QUICK_ABOVE_DB / 20.0):
         return None
-    hum = _held(noise, first_sample, rate, float(peak * bin_hz), _whole, QUICK_AGREE)
+    return _in_range(_held(noise, first_sample, rate, float(peak * bin_hz), _whole, QUICK_AGREE))
+
+
+def _in_range(hum: Hum | None) -> Hum | None:
     return hum if hum and LOWEST_HZ <= hum.hz <= HIGHEST_HZ else None
 
 

@@ -5,7 +5,8 @@ setting is, for each speaker, so many times what would cancel at the Mac, which 
 used further than `SAVED_HZ` from its pitch: 2 Hz off made things louder far more often in simulation.
 
 With it go each speaker's share of what the Mac hears of the two, and how much that is. Both hold through a new start
-too (within 10% on the real Mac), so the next start need only find the timing: one test turn instead of several.
+too (within 10% on the real Mac), so the next start need only find the timing: one test turn instead of
+several, and no long listening first.
 """
 
 from __future__ import annotations

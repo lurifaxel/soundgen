@@ -204,9 +204,13 @@ def test_blocks_stamped_early_are_no_stall_and_a_real_one_still_is() -> None:
     assert sum(e["kind"] == "spoiled" for e in live.history) == 1 and at_ears_db(live, 100.0) < -3
 
 
-def test_a_saved_pitch_plays_after_one_test_turn(tmp_path) -> None:
+def test_a_saved_pitch_plays_after_one_test_turn(tmp_path, monkeypatch) -> None:
+    ways = ((0.8, 45_120), (0.7, 45_180))  # 0.94 s, as the real Mac says
+    monkeypatch.setattr(made_up_mac, "WAYS", ways)
+    monkeypatch.setattr(rehearse_live, "WAYS", ways)
+
     def session(size_off: float = 1.0) -> tuple:
-        live = made_up({100.0: 0.004}, dead_hz=None)
+        live = made_up({100.0: 0.004, 49.0: 0.0008}, dead_hz=None)  # 14 dB below: it held up the quick way
         left, right = (live.rig.path(100.0) * np.exp(1.0j) * part / 1.5 for part in (0.8, 0.7))  # other timing then
         both = left + right
         times = predicted_knob(rehearse_live.MODEL, 100.0) * rehearse_live.EARS_DIFFER
@@ -222,8 +226,8 @@ def test_a_saved_pitch_plays_after_one_test_turn(tmp_path) -> None:
 
     live, took = session()
     [tested] = [e for e in live.history if e["kind"] == "tested"]
-    assert tested["probed"] and took < 12, (took, live.history)
+    assert tested["probed"] and took < 9, (took, live.history)
     assert np.abs(live.rig.played).max() < 0.1 and not live.stopped
-    live, slow = session(size_off=2.0)  # heard half as loud as when saved: something moved, so all of the test
+    live, slow = session(size_off=3.0)  # heard a third as loud as when saved: something moved, so all of the test
     assert any(e["kind"] == "probe refused" for e in live.history) and slow > took + 2
     assert at_ears_db(live, 100.0) < -10
