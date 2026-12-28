@@ -424,6 +424,12 @@ def test_beside_one_enter_then_quiet_where_the_phone_lies(app, monkeypatch) -> N
     print(f"quiet after {began['at'] - started:.0f} s")
     assert not person.plan, person.said[-15:]
     assert [w for w in person.said if w.startswith("asked: ")] == [f"asked: {live_ears_beside.PUT_DOWN}"]
+    mac, spot = (np.array([gain * np.exp(-2j * np.pi * fake_desk.HUM_HZ[0] * delay / RATE)
+                           for gain, delay in fake_desk.SPEAKERS[place]]) for place in ("mac", "left"))
+    z_mac, z_spot = (level * np.exp(1j * angle) for level, angle in (fake_desk.HUM[at][0] for at in ("mac", "left")))
+    cancels = -live_ears_beside.STRENGTH * z_spot * np.conj(spot) / np.sum(np.abs(spot) ** 2)
+    [saved] = json.loads((app.folder / "runs" / "always-on" / "settings.json").read_text())  # for always-on
+    np.testing.assert_allclose([complex(*pair) for pair in saved["speakers"]], -cancels / z_mac * mac.sum(), rtol=0.2)
     [hold] = [e for e in history if e["kind"] == "raw hold"]
     assert hold["quieter_db"] > 10.0, hold  # at full strength, as the measurement tries it
     assert any(np.abs(np.array(e["commands"]["complex"] if isinstance(e["commands"], dict) else e["commands"])).max() > 0

@@ -11,45 +11,17 @@ A setting is, for each speaker, so many times what would cancel at the Mac, whic
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
-from pathlib import Path
 
 from noise_cancelling.always_on.decide import SAME_HZ, AlwaysOn, Tone
 from noise_cancelling.always_on.profile import predicted_knob
+from noise_cancelling.always_on.saved import Store
 from noise_cancelling.solve.by_ear_slide import Slides
 from noise_cancelling.user_mode.by_ear_screens import EACH, EACH_TURNS, EARS_DIFFER_HZ, WIDER
 from noise_cancelling.user_mode.session import CONFIRM, SLID
 
-SAVED_HZ = 2.0
 SLIDES = (("timing", 3.141592653589793), ("strength", 4.0))
 OPEN, BACK = ("Fine-tune", "f"), ("Back to before", "b")
-
-
-class Store:
-    """Saved settings: a list of {hz, place, model, speakers}, newest first."""
-
-    def __init__(self, path: Path, place: str, model: str) -> None:
-        self.path, self.place, self.model = path, place, model
-
-    def _all(self) -> list[dict]:
-        return json.loads(self.path.read_text(encoding="utf-8")) if self.path.is_file() else []
-
-    def _mine(self, one: dict, hz: float) -> bool:
-        return (one["place"], one["model"]) == (self.place, self.model) and abs(one["hz"] - hz) <= SAVED_HZ
-
-    def get(self, hz: float) -> tuple[complex, complex] | None:
-        found = next((one for one in self._all() if self._mine(one, hz)), None)
-        return None if found is None else tuple(complex(*pair) for pair in found["speakers"])
-
-    def put(self, hz: float, speakers: tuple[complex, complex] | None) -> None:
-        """None forgets it."""
-        kept = [one for one in self._all() if not self._mine(one, hz)]
-        if speakers is not None:
-            kept.insert(0, {"hz": hz, "place": self.place, "model": self.model,
-                            "speakers": [[one.real, one.imag] for one in speakers]})
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps(kept), encoding="utf-8")
 
 
 @dataclass
