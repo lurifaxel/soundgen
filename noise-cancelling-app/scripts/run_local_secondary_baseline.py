@@ -33,6 +33,7 @@ SOURCE_VOLUME = 30
 TEST_AMPLITUDE = 0.001
 MAX_AMPLITUDE = 0.005
 TARGET_MIC_PEAK = 0.000175
+CALIBRATION_SEC = 6.0
 AUXILIARY_LIMIT_SEC = 48.0
 CONTROLLER_ONSET_SEC = 13.0
 SETUP_LEAD_SEC = 6.0
@@ -54,25 +55,42 @@ def tone(hz: float, amplitude: float, seconds: float) -> np.ndarray:
 def calibrate_auxiliary(hz: float, microphone: str, speakers: str) -> dict:
     """Measure the local path and choose a safe amplitude near the target mic peak."""
     devices = (resolve_input_device(microphone), resolve_output_device(speakers, role="auxiliary")[0])
-    silence = sd.playrec(np.zeros((3 * RATE, 1), dtype=np.float32), samplerate=RATE,
+    silence = sd.playrec(np.zeros((int(CALIBRATION_SEC * RATE), 1), dtype=np.float32), samplerate=RATE,
                          channels=1, device=devices, dtype="float32", blocking=True)[:, 0]
-    floor = demodulate(silence[RATE:], hz)
-    probe = tone(hz, TEST_AMPLITUDE, 3.0)
-    heard = sd.playrec(probe[:, None], samplerate=RATE, channels=1, device=devices,
-                       dtype="float32", blocking=True)[:, 0]
-    measured = demodulate(heard[RATE:], hz)
+    quiet = silence[RATE:]
+    floor = demodulate(quiet, hz)
+    def pilot(amplitude: float) -> float:
+        heard = sd.playrec(tone(hz, amplitude, CALIBRATION_SEC)[:, None], samplerate=RATE,
+                           channels=1, device=devices, dtype="float32", blocking=True)[:, 0]
+        return demodulate(heard[RATE:], hz)
+
+    probe_peak = TEST_AMPLITUDE
+    measured = pilot(probe_peak)
+    attempts = [{"peak": probe_peak, "measured_mic_peak": measured}]
     if not np.isfinite(measured) or measured <= max(1e-8, 3 * floor):
-        raise RuntimeError(f"auxiliary path was not measurable: {measured!r}")
-    amplitude = TEST_AMPLITUDE * TARGET_MIC_PEAK / measured
+        probe_peak *= 2
+        measured = pilot(probe_peak)
+        attempts.append({"peak": probe_peak, "measured_mic_peak": measured})
+        if not np.isfinite(measured) or measured <= max(1e-8, 3 * floor):
+            raise RuntimeError(
+                f"auxiliary path was not measurable after bounded retry: floor={floor!r}, attempts={attempts!r}"
+            )
+    amplitude = probe_peak * TARGET_MIC_PEAK / measured
     if not np.isfinite(amplitude) or amplitude > MAX_AMPLITUDE:
         raise RuntimeError(f"target auxiliary path needs unsafe digital peak: {amplitude!r}")
-    repeat = sd.playrec(tone(hz, amplitude, 3.0)[:, None], samplerate=RATE, channels=1,
+    repeat_silence = sd.playrec(np.zeros((int(CALIBRATION_SEC * RATE), 1), dtype=np.float32),
+                                samplerate=RATE, channels=1, device=devices,
+                                dtype="float32", blocking=True)[:, 0]
+    repeat_quiet = repeat_silence[RATE:]
+    repeat_floor = demodulate(repeat_quiet, hz)
+    repeat = sd.playrec(tone(hz, amplitude, CALIBRATION_SEC)[:, None], samplerate=RATE, channels=1,
                         device=devices, dtype="float32", blocking=True)[:, 0]
     repeated = demodulate(repeat[RATE:], hz)
     if not 0.5 * TARGET_MIC_PEAK <= repeated <= 2 * TARGET_MIC_PEAK:
         raise RuntimeError(f"auxiliary repeat missed target: {repeated!r}")
-    return {"hz": hz, "floor_mic_peak": floor, "probe_peak": TEST_AMPLITUDE,
-            "measured_mic_peak": measured, "repeat_mic_peak": repeated,
+    return {"hz": hz, "floor_mic_peak": floor, "probe_attempts": attempts, "probe_peak": probe_peak,
+            "measured_mic_peak": measured, "repeat_floor_mic_peak": repeat_floor,
+            "repeat_mic_peak": repeated,
             "target_mic_peak": TARGET_MIC_PEAK, "selected_peak": amplitude,
             "max_peak": MAX_AMPLITUDE, "microphone": microphone, "speakers": speakers}
 
@@ -265,6 +283,9 @@ def run(args: argparse.Namespace) -> Path:
         secondary_folder = folder / "glide-secondary"
         secondary_folder.mkdir()
         process, stream = comparison(args, result, secondary_folder, True)
+    except BaseException as problem:
+        result["error"] = str(problem) or type(problem).__name__
+        raise
     finally:
         process = result.pop("_process", process)
         stream = result.pop("_stream", stream)
