@@ -75,6 +75,8 @@ While nothing plays it says every 5 s what it hears and why it is not cancelling
 - Phone beside the head (`scripts/phone_beside.py`, or the window's button) saves what it found there too, so the next
   always-on start uses it without the phone, within 1 Hz of the same pitch, after one short
   test turn instead of the whole speaker test. A check there under 3 dB forgets it.
+- A kept setting plays at full strength by itself; `y` is only asked about guesses. Its speaker check is soft and takes
+  one turn. The path is corrected while fading in only where the check or test was unsure, or after a stall.
 - With the camera (on by default) it is quiet after 10 s with nobody in view, once someone has been seen.
   `--no-camera` leaves the camera off.
 

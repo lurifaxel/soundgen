@@ -1,10 +1,11 @@
 """`decide.AlwaysOn` on the Mac's speakers and microphone. Start at `Live.step`.
 
 Each second it takes what the microphone heard and plays what the app says. Hums at new pitches are first tried
-with each speaker alone, softly, at those very pitches (`speaker_test.py`). When the anti-tone fades in
-or up, the hum is held as last heard, and the change at the microphone shows what the speakers really add: the
-path is corrected from that before the hum is followed again. The same after a stall or a change of volume, with no new
-test. If a hum seems to grow it falls silent and listens (`growth.py`, the runaway stop).
+with each speaker alone, softly, at those very pitches (`speaker_test.py`). Where that left the path unsure, and after
+a stall or a change of volume, the hum is held as last heard while the anti-tone fades in, and the change at the
+microphone shows what the speakers really add: the path is corrected from that, a little at a time, before the hum is
+followed again. A clear test is not corrected: a hum that drifts during the hold would only spoil it. No new test is
+run after a stall. If a hum seems to grow it falls silent and listens (`growth.py`, the runaway stop).
 """
 
 from __future__ import annotations
@@ -34,10 +35,14 @@ HARDLY = 0.15  # a sound adding less than this share of the hum is hardly heard
 SIZE, TURNED = (0.6, 1.6), np.pi / 3  # how far a path read while playing may be from the tested one
 FOLLOWED_LEAST = 0.5  # of the way from the tested path to the one read while playing, after an unsure test
 SPARE_SEC = 0.5
-# A probe of known speakers gives only their timing: how loud they are heard is taken as saved, since a hum that
-# wavers upsets one short reading by a third. It is believed if its halves differ by less than this share, and it
-# does not hear them wholly louder or weaker than saved, as after a change of volume or a moved Mac.
+# A probe of known speakers is soft: it adds at most `PROBE_SHARE` of the hum's level, a swell or dip of about 1 dB
+# instead of 3. How loud they are heard is taken from it only when its halves agree to `CLEAR_DOUBT`, else as saved,
+# since a hum that wavers upsets one short reading by a third. It is believed if its halves differ by less than
+# `PROBE_DOUBT` of what was heard (`SOFT_DOUBT` for the soft one), and it does not hear them wholly louder or weaker
+# than saved, as after a change of volume or a moved Mac.
 PROBE_DOUBT, PROBE_SIZE = 0.5, (0.5, 2.0)
+PROBE_SHARE, CLEAR_DOUBT, SOFT_DOUBT = 0.15, 0.05, 0.3
+PATH_STEP = 0.15  # of the path's size: the most one reading while playing changes it
 SETTLE_SPARE_SEC = 0.1  # of a test turn, beyond the delay from speakers to microphone
 TELL_SEC = 5.0  # how often it says what it hears while nothing plays
 REFINE_SEC = 8.0  # of fading in or up, with the hum held, while the path is corrected
@@ -92,6 +97,7 @@ class Live:
         self.refining: dict[int, Refining] = {}  # by the tone's `id`
         self.guard = Guard()
         self.said = ""
+        self.changed_sec, self.commanded = 0.0, []  # when the latest new command reaches the microphone
         self._restart(self.rig.mac.heard_samples)
 
     def step(self, context: Context | None = None) -> None:
@@ -122,6 +128,8 @@ class Live:
             return
         self._play()
         self.app.switch_sec = self.rig.mac.heard_samples / SAMPLE_RATE + self.delay_sec
+        if (commanded := [t.command for t in self.app.tones]) != self.commanded:
+            self.changed_sec, self.commanded = self.app.switch_sec, commanded
         self._tell()
         self._test_new()
 
@@ -243,26 +251,30 @@ class Live:
         split, size = known
         self.say(f"a hum at {hz:.0f} Hz, set before: checking the speakers on it, a few seconds.")
         playing = [(t.played_hz, *t.pair) for t in self.app.tones if t.command]
-        read, doubt = probe(self._play_each, self.rig, hz, playing, self.args.max_anti_amplitude,
-                            settle=max(SETTLE_SEC, self.delay_sec + SETTLE_SPARE_SEC))
+        settle = max(SETTLE_SEC, self.delay_sec + SETTLE_SPARE_SEC)
+        soft = min(FIRST_LOUDNESS, PROBE_SHARE * level / max(size, 1e-12))
+        for loud in (soft, FIRST_LOUDNESS):  # again, plainly, where the soft one could not be told
+            read, doubt = probe(self._play_each, self.rig, hz, playing, self.args.max_anti_amplitude, settle, loud)
+            heard = abs(read) / max(size, 1e-12)
+            if doubt <= (SOFT_DOUBT if loud == soft else PROBE_DOUBT) and PROBE_SIZE[0] < heard < PROBE_SIZE[1]:
+                break
         if why := self.rig.spoiled():
             self._carry_on(why)
             return True
         self._restart(self.rig.mac.heard_samples, playing_on=True)
-        heard = abs(read) / max(size, 1e-12)
         if doubt > PROBE_DOUBT or not PROBE_SIZE[0] < heard < PROBE_SIZE[1]:
             self._log("probe refused", hz=hz, path=read, doubt=doubt, heard=heard)
             return False
-        path = complex(size * read / abs(read))
+        path = read if doubt <= CLEAR_DOUBT else complex(size * read / abs(read))
         left, right = split[0] * path, split[1] * path
         self.tested.append(Tested(hz, path, self._why_not(hz, level, left, right), anchor=path, spread=doubt,
                                   split=split))
         bad = self.tested[-1].bad
         self.say(f"{hz:.0f} Hz: " + (f"left alone, {bad}. Moving the Mac may help." if bad else
-                                     f"playing what was set before. {ASK}"))
+                                     "playing what was set before, at full strength."))
         self._log("tested", bad=bad, hz=hz, level=level, path=path, left=left, right=right, spread=doubt, rounds=0,
                   heard=heard,
-                  loudness=min(FIRST_LOUDNESS, self.args.max_anti_amplitude), probed=True)
+                  loudness=min(loud, self.args.max_anti_amplitude), probed=True)
         return True
 
     def _take_test(self, hz: float, level: float, speakers: Speakers) -> None:
@@ -315,6 +327,9 @@ class Live:
             fading_in = was == 0.0 and tone.share > 0.0
             if not (fading_in or (louder and tone.share > 0.0)):
                 continue
+            one = self._tested(tone.hum.hz)
+            if one is not None and one.anchor is not None and one.spread <= CLEAR_DOUBT:
+                continue  # just measured, clearly: a hum that drifts during a hold would only spoil it
             tone.frozen = True
             hz, command = tone.hum.hz, tone.before[1]
             now = tone.hum.z if fading_in else reading(heard[-TAIL:], start + heard.size - TAIL, SAMPLE_RATE, hz)[0]
@@ -327,7 +342,7 @@ class Live:
             if held is None:
                 continue
             one = self._tested(held.hz)
-            steady = start + heard.size - TAIL >= (self.app.switch_sec + GLIDE_SEC) * SAMPLE_RATE
+            steady = start + heard.size - TAIL >= (self.changed_sec + GLIDE_SEC) * SAMPLE_RATE
             step = tone.command - held.command
             if one is not None and steady and heard.size >= TAIL and abs(step * one.path) > HARDLY * abs(held.heard):
                 added = (reading(heard[-TAIL:], start + heard.size - TAIL, SAMPLE_RATE, held.hz)[0] - held.heard) / step
@@ -349,7 +364,11 @@ class Live:
         held.mean += (added - held.mean) * weight / held.weight
         # A wavering hum is in every reading of a hold: the less sure the test, the less a tested path follows them.
         follow = max(FOLLOWED_LEAST, 1.0 - 4.0 * one.spread)
-        one.path = held.mean if one.anchor is None else one.anchor + follow * (held.mean - one.anchor)
+        wanted = held.mean if one.anchor is None else one.anchor + follow * (held.mean - one.anchor)
+        most = PATH_STEP * abs(one.path)  # no big jump, but after a stall: any angle then
+        if one.anchor is not None and abs(wanted - one.path) > most:
+            wanted = one.path + (wanted - one.path) / abs(wanted - one.path) * most
+        one.path = wanted
         tone.hum.z = held.heard - one.path * held.command  # the hum without what we played then
         self._log("path", hz=held.hz, path=complex(one.path))
 
@@ -383,6 +402,9 @@ class Live:
         self._restart(self.rig.mac.heard_samples)
 
     def _say_stronger(self) -> None:
+        if any(t.command for t in self.app.tones) and all(t.own for t in self.app.tones if t.command):
+            self.say("y: already at full strength, as set before")
+            return
         playing = ", ".join(f"{t.hum.hz:.0f} Hz" for t in self.app.tones if t.command)
         if not playing:
             self.say("y: nothing is playing just now, so nothing changes")
