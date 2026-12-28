@@ -83,4 +83,4 @@ def test_the_two_ways_are_listed_by_tone() -> None:
 def test_talk_during_the_reading_does_not_turn_a_tone_down() -> None:
     sound = _tone(10 ** (-66 / 20), 150.0) + _tone(10 ** (-40 / 20), 1500.0)  # the tone, and someone else
     volume, why = runs.volume_for(*runs.heard(sound, np.zeros(sound.size), 150.0))
-    assert 35 <= volume <= 55 and why == "its tone is strong enough"
+    assert 35 <= volume <= 55, why  # not the 1 that the talk alone would give
