@@ -6,7 +6,7 @@ Use `docs/runbook.md` as the source of truth for milestones, prerequisites, and 
 
 ## Currently working on
 
-**Hardware in use by:** nobody
+**Hardware in use by:** Codex coordination, both Macs and iPhone, gated 120 Hz glide validation, 13:53 to about 14:01 UTC on 2026-12-28
 
 Agents at work (one line each: who, what):
 
