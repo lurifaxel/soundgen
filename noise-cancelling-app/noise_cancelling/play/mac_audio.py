@@ -25,6 +25,10 @@ START_SEC = 1.0  # a stream may stumble while it starts, before anything is meas
 SWITCH_SEC = 0.0005  # how long another thread may keep the sound's callback waiting for Python: 5 ms otherwise
 DROPPED = ("input_underflow", "input_overflow", "output_underflow", "output_overflow")
 STAMPS = ("inputBufferAdcTime", "outputBufferDacTime")
+# A stall shifts the timestamps for good. Where blocks come in pairs (a large block size), every other one is stamped
+# off by a block, so it is the earliest of the last few that says where the stream is.
+STEADY_BLOCKS = 4
+TIMED_BLOCKS = 100  # the first blocks' timing is kept, to see how a Mac really delivers them
 
 
 def open_duplex(input_device: int, output_device: int, sample_rate: int, callback: Callable,
@@ -53,7 +57,9 @@ class MacAudio:
         self.hushed = False
         self.last_slip: dict = {}  # what the latest stall looked like, to tell its causes apart
         self._called = 0.0
-        self._due = (0.0, 0.0)  # when the next block's timestamps should be; 0 is unknown
+        self._late = [collections.deque(maxlen=STEADY_BLOCKS) for _ in STAMPS]  # stamps less the samples' time
+        self._shift: list[float | None] = [None for _ in STAMPS]  # the earliest of them, as of the block before
+        self.timings: list[tuple] = []  # (ms since the last block, block, each stamp less the samples' time, s)
         self._lock = threading.Lock()
 
     def __call__(self, indata: np.ndarray, outdata: np.ndarray, frames: int, _time: Any, status: Any) -> None:
@@ -62,8 +68,10 @@ class MacAudio:
         if self.hushed:
             outdata.fill(0)
         gap, self._called = began - self._called if self._called else 0.0, began
-        stamps_jumped = self._slipped(frames, _time, status)
-        if stamps_jumped:
+        if len(self.timings) < TIMED_BLOCKS:
+            self.timings.append((round(1000 * gap, 1), frames, *(
+                round(getattr(_time, name, 0.0) - self.heard_samples / SAMPLE_RATE, 4) for name in STAMPS)))
+        if self._slipped(_time, status):
             self.slips += 1
             self.last_slip = {"dropped": [name for name in DROPPED if getattr(status, name, False)],
                               "since_last_ms": round(1000 * gap, 1), "block_ms": round(1000 * frames / SAMPLE_RATE, 1),
@@ -75,10 +83,20 @@ class MacAudio:
             while self.blocks[0][0] < self.heard_samples - KEPT_SEC * SAMPLE_RATE:
                 self.blocks.popleft()
 
-    def _slipped(self, frames: int, stamps: Any, status: Any) -> bool:
-        now = [getattr(stamps, name, 0.0) for name in STAMPS]
-        jumped = any(due and at and abs(at - due) > SLIP_SEC for at, due in zip(now, self._due, strict=True))
-        self._due = tuple(at + frames / SAMPLE_RATE if at else 0.0 for at in now)
+    def _slipped(self, stamps: Any, status: Any) -> bool:
+        jumped = False
+        for i, name in enumerate(STAMPS):
+            at = getattr(stamps, name, 0.0)
+            if not at:  # unknown
+                self._late[i].clear()
+                self._shift[i] = None
+                continue
+            self._late[i].append(at - self.heard_samples / SAMPLE_RATE)
+            if len(self._late[i]) < STEADY_BLOCKS:
+                continue
+            shift, before = min(self._late[i]), self._shift[i]
+            jumped = jumped or (before is not None and abs(shift - before) > SLIP_SEC)
+            self._shift[i] = shift
         dropped = any(getattr(status, name, False) for name in DROPPED)
         return self.heard_samples >= START_SEC * SAMPLE_RATE and (jumped or dropped)
 

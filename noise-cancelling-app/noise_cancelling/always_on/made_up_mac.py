@@ -9,10 +9,11 @@ from __future__ import annotations
 
 import cmath
 from collections.abc import Callable
+from types import SimpleNamespace
 
 import numpy as np
 
-from noise_cancelling.ear_rig import Rig
+from noise_cancelling.ear_rig import STALLED, Rig
 from noise_cancelling.play.mac_audio import SAMPLE_RATE, MacAudio
 from noise_cancelling.play.players import ToneSet
 
@@ -30,12 +31,20 @@ class MadeUpRig(Rig):
         self.rng = np.random.default_rng(seed)
         self.played = np.zeros((seconds * SAMPLE_RATE, 2))
         self.trouble = ""
+        self.paired = False  # blocks in pairs, as the real Mac gives large ones: every other one stamped early
+        self.stalled_sec = 0.0  # how much later than the samples say the stream is, after stalls
+        self._seen_slips = 0
 
     def watch(self) -> None:
-        self.trouble = ""
+        self.trouble, self._seen_slips = "", self.mac.slips
 
     def spoiled(self) -> str:
-        return self.trouble
+        return self.trouble or (STALLED if self.mac.slips > self._seen_slips else "")
+
+    def stamps(self, start: int) -> SimpleNamespace:
+        second = self.paired and start // BLOCK % 2
+        at = 100.0 + start / SAMPLE_RATE + self.stalled_sec - (BLOCK / SAMPLE_RATE if second else 0.0)
+        return SimpleNamespace(inputBufferAdcTime=at, outputBufferDacTime=at + 0.2)
 
     def ways(self) -> list[tuple[int, float, int]]:
         """(speaker, gain, samples late) of every way to the microphone."""
@@ -65,5 +74,5 @@ class MadeUpRig(Rig):
             then = samples - late
             sound[then >= 0] += gain * self.played[then[then >= 0], speaker]
         out = np.zeros((BLOCK, 2))
-        self.mac(sound[:, None], out, BLOCK, None, None)
+        self.mac(sound[:, None], out, BLOCK, self.stamps(start), None)
         self.played[start : start + BLOCK] = out

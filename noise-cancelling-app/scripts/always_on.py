@@ -47,6 +47,8 @@ from noise_cancelling.testbed.mac_audio import (  # noqa: E402
 )
 from noise_cancelling.user_mode import leaving  # noqa: E402
 
+# More slack for a late callback, to try against the stalls; not yet the default.
+BIG_BLOCK, BIG_LATENCY_SEC = 2048, 0.25
 CAMERA_EVERY_SEC = 0.2  # whether anyone is there needs no more
 HISTORY_MOST = 40_000  # entries of the report kept, some hours
 HELP = "y: that got quieter   n: it did not: try one hum at a time, or the next setting   o: off / on   q: stop"
@@ -130,6 +132,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--no-camera", action="store_true", help="do not go quiet when the chair is empty")
     parser.add_argument("--place", default="desk", help="where the Mac stands: saved settings are kept apart")
     parser.add_argument("--ui", action="store_true", help="print lines for a window: see always_on/ui.py")
+    parser.add_argument("--big-buffer", action="store_true", help="a try against stalls: more sound kept in hand")
     args = parser.parse_args(argv)
     if not route_macos_output(args.speakers)["ok"]:
         print(f"warning: check that the Mac's sound output is {args.speakers}", flush=True)
@@ -145,7 +148,8 @@ def main(argv: list[str] | None = None) -> None:
         watched = leaving.watch(mac.hush)
         report = Report(None, None, args.place)
         report.send(state="starting")
-    stream = mac.open(resolve_input_device(args.microphone), resolve_output_device(args.speakers, role="anti")[0])
+    stream = mac.open(resolve_input_device(args.microphone), resolve_output_device(args.speakers, role="anti")[0],
+                      *((BIG_BLOCK, BIG_LATENCY_SEC) if args.big_buffer else ()))
     live, chair = None, Chair()
     try:
         chair = chair if args.no_camera else open_camera(log.folder / "camera")  # before the sound starts
@@ -168,7 +172,8 @@ def main(argv: list[str] | None = None) -> None:
         history = live.history if live else []
         line, summary = verdict(history, args.expect, live.stopped if live else "it did not start")
         log.write("report.json", encode({"started_utc": datetime.now(UTC).isoformat(), "volume": args.volume,
-                                         "model": mac_model(), "summary": summary, "history": history}))
+                                         "model": mac_model(), "summary": summary, "blocks": mac.timings,
+                                         "history": history}))
         print("saved", log.folder / "report.json", flush=True)
         print(line, flush=True)
         close_or_exit(stream.stop, stream.close, chair.close, log.close)
