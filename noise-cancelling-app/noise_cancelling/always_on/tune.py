@@ -132,7 +132,7 @@ class Tuning:
             return
         self.slides = None
         if self.store:
-            self.store.put(tone.hum.hz, tone.own)
+            self._put(tone.hum.hz, tone.own)
 
     def _back(self) -> None:
         if self.before is None:
@@ -144,7 +144,10 @@ class Tuning:
         self.before, self.slides = (hz, tone.own), None
         tone.own = setting or self._guess(tone)
         if self.store:
-            self.store.put(hz, setting)
+            self._put(hz, setting)
+
+    def _put(self, hz: float, setting: tuple[complex, complex] | None) -> None:
+        self.store.put(hz, setting, self.app.split(hz), abs(self.app.path(hz)))
 
     def _guess(self, tone: Tone) -> tuple[complex, complex]:
         knob = predicted_knob(self.app.model, tone.hum.hz) or 1.0

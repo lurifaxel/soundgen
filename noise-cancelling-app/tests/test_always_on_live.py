@@ -5,6 +5,7 @@ import pytest
 
 from noise_cancelling.always_on import made_up_mac, rehearse_live, tune
 from noise_cancelling.always_on.decide import Context
+from noise_cancelling.always_on.profile import predicted_knob
 from noise_cancelling.always_on.rehearse_live import at_ears_db, looped, made_up
 from noise_cancelling.always_on.tune import Store, Tuning
 from noise_cancelling.always_on.ui import Report
@@ -201,3 +202,28 @@ def test_blocks_stamped_early_are_no_stall_and_a_real_one_still_is() -> None:
     live.rig.stalled_sec = 0.035
     run(live, 20)
     assert sum(e["kind"] == "spoiled" for e in live.history) == 1 and at_ears_db(live, 100.0) < -3
+
+
+def test_a_saved_pitch_plays_after_one_test_turn(tmp_path) -> None:
+    def session(size_off: float = 1.0) -> tuple:
+        live = made_up({100.0: 0.004}, dead_hz=None)
+        left, right = (live.rig.path(100.0) * np.exp(1.0j) * part / 1.5 for part in (0.8, 0.7))  # other timing then
+        both = left + right
+        times = predicted_knob(rehearse_live.MODEL, 100.0) * rehearse_live.EARS_DIFFER
+        store = Store(tmp_path / f"{size_off}.json", "desk", rehearse_live.MODEL)
+        store.put(100.0, (times, times), (left / both, right / both), abs(both) * size_off)
+        live.known = store.speakers_at
+        Tuning(live.app, store)  # which makes the app recall from it
+        for _ in range(40):
+            live.step()
+            if at_ears_db(live, 100.0) < -10:
+                break
+        return live, live.rig.mac.heard_samples / made_up_mac.SAMPLE_RATE
+
+    live, took = session()
+    [tested] = [e for e in live.history if e["kind"] == "tested"]
+    assert tested["probed"] and took < 12, (took, live.history)
+    assert np.abs(live.rig.played).max() < 0.1 and not live.stopped
+    live, slow = session(size_off=2.0)  # heard half as loud as when saved: something moved, so all of the test
+    assert any(e["kind"] == "probe refused" for e in live.history) and slow > took + 2
+    assert at_ears_db(live, 100.0) < -10

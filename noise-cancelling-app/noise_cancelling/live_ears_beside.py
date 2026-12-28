@@ -144,7 +144,9 @@ class BesideEars(LiveEars):
         store = Store(self.takes.parents[1] / "always-on" / "settings.json", "desk", mac_model())
         for hz, full, follower in zip(self.rig.frequencies, self.full, followers, strict=True):
             if np.any(full):  # not left out
-                store.put(hz, tuple(complex(one) for one in -full * follower.paths.now.sum()) if good else None)
+                paths = follower.paths.now
+                both = complex(paths.sum())
+                store.put(hz, tuple(-full * both) if good else None, tuple(paths / both), abs(both))
 
     def _unheard(self, follower, full: np.ndarray) -> bool:
         """Whether what the MacBook reads while the anti-tone plays says too little to follow by."""

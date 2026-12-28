@@ -164,7 +164,8 @@ def main(argv: list[str] | None = None) -> None:
         typed = window_lines(sys.stdin) if args.ui else None
         with single_keys() as keys_pressed:
             read = keys_pressed if typed is None else (lambda: None if typed.empty() else typed.get())
-            tuning = Tuning(live.app, Store(APP_ROOT / "runs" / "always-on" / "settings.json", args.place, mac_model()))
+            store = Store(APP_ROOT / "runs" / "always-on" / "settings.json", args.place, mac_model())
+            live.known, tuning = store.speakers_at, Tuning(live.app, store)
             if report:
                 report.live, report.tuning = live, tuning
             run(live, read, args.seconds or args.minutes * 60.0, chair, tuning, report)
