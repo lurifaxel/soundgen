@@ -30,6 +30,9 @@ The source onset is configurable. Generated WAV files stay outside Git unless ex
 
 Use `--secondary-hz 107` for the matched 107 Hz variant.
 
+For a two-round test that completes before the post-test window, use:
+`OPENBLAS_NUM_THREADS=1 ./.venv/bin/python -m scripts.make_glide_fixtures --secondary-hz 93 --onset 19 --check-timing`
+
 ## Artifacts
 `scripts/make_glide_fixtures.py` and generated WAV files under `runs/glide-fixtures/`.
 
@@ -47,14 +50,19 @@ The check now runs controls and timed sources separately.
 The early startup test is 3.00 to 4.85 s in every case. Each frequency produces matched
 steady/glide WAVs, alone and with the softly ramped weak secondary.
 
+The default one-round case leaves 42 to 46 s after the test. The default two-round case does not:
+it is still running through 46.90 s. The alternate onset 19.0 s places the two-round test at
+28.85 to 41.90 s, leaving the same post-test window.
+
 ## Decision
 The controls had only the early startup test. Both timed frequencies had the late full test.
 The offline timing check completed without hardware or network. Generated WAVs remain outside Git.
 
 ## Conclusion
 Source onset 24.0 s reliably places the weak 93 or 107 Hz fixture's full test from 33.85 to 41.10 s.
-This leaves the 42 to 46 s post-test window for measuring glide loss. The matched controls do not
-trigger that late test in the offline model.
+This leaves the 42 to 46 s post-test window for one-round measurement. The matched controls do not
+trigger that late test in the offline model. Use onset 19.0 s for a two-round measurement in the
+same post-test window.
 
 ## Next Step
 Verify the selected fixture on the remote player after deployment and preflight.
