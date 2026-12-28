@@ -2,7 +2,7 @@
 
 ## Status
 
-`planned`. Written 2026-12-28 19:34 UTC before sound.
+`blocked`. Planned 2026-12-28 19:34 UTC. Calibration stopped at 19:34 UTC before the A/B comparison.
 
 ## Purpose
 
@@ -33,6 +33,18 @@ local volume 40, the existing drift source, a 48-second auxiliary limit, and the
 Record the measured auxiliary path and callback health, the full secondary test interval, and the first
 42 to 46 second post-test phone window. Verify the remote player, auxiliary stream, system volume, and
 saved settings are restored before releasing the rig.
+
+## Result
+
+The phone stream and Mac output preflight passed. The 0.001 FS auxiliary probe measured
+`4.5832e-05 FS` at the Mac microphone, but the quiet-floor ratio gate rejected that path.
+No Steep source, primary control, or secondary tone was run. The runner restored system volume 40,
+and the remote player reports `sounding=false` at volume 0.
+
+Artifact: `runs/local-secondary-hardware/20261228-193439/summary.json`.
+
+This run provides no secondary-test interval or post-test window. The measured path must be reviewed
+before another attempt; no amplitude was inferred from the failed gate.
 
 ## Stop conditions
 
