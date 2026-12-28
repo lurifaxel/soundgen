@@ -36,6 +36,9 @@ from noise_cancelling.window.process import Run
 WIDTH, HEIGHT, CODE_PX = 560, 660, 300
 SIDE, TOP = 20, 36  # the space around
 SLIDER_LONG, SLIDER_KNOB = 440, 48
+TEXT_WIDE = WIDTH - 2 * SIDE - 60  # where lines of text break, clear of the window's sides
+BUTTON_WIDE, BUTTON_INSIDE = 400, 20  # all buttons alike, with this much to each side of the words
+BUTTON_TEXT = BUTTON_WIDE - 2 * BUTTON_INSIDE
 PHONE_LOOK_MS = 700
 QUIET_MARGIN = 4  # white modules around the code, without which a camera may not find it
 STOP = ("Turn off", "stop")  # the window's own, where the sound side offers no way to: it ends the run
@@ -57,7 +60,7 @@ class PushButton(tk.Label):
     def __init__(self, parent, text: str, press: Callable[[], object], colours: tuple, size: int) -> None:
         self.rest, self.over, self.down, ink = colours
         super().__init__(parent, text=text, bg=self.rest, fg=ink, font=("Helvetica", size, "bold"),
-                         width=24, pady=12, cursor="hand2")
+                         padx=BUTTON_INSIDE, pady=12, wraplength=BUTTON_TEXT, cursor="hand2")
         self.press, self.inside, self.held = press, False, False
         self.bind("<Enter>", lambda _: self._point(inside=True))
         self.bind("<Leave>", lambda _: self._point(inside=False))
@@ -105,19 +108,21 @@ class UserWindow(tk.Tk):
         self.view = CameraView(self)
         self.bind("<KeyPress-d>", lambda _: self.toggle_view())
         self.bind("<KeyPress-D>", lambda _: self.toggle_view())
-        self.heading = tk.Label(screen, bg=BACKGROUND, fg=INK, font=("Helvetica", 28, "bold"), wraplength=WIDTH - 40)
-        self.heading.pack()
-        self.words = tk.Label(screen, bg=BACKGROUND, fg=INK, font=("Helvetica", 16), wraplength=WIDTH - 60, pady=16)
-        self.words.pack()
-        self.ear = EarDrawing(screen, BACKGROUND)
-        self.code = tk.Canvas(screen, width=CODE_PX, height=CODE_PX, bg="white", highlightthickness=0)
-        self.address = tk.Label(screen, bg=BACKGROUND, fg=FAINT, font=("Helvetica", 12))
         self.buttons = tk.Frame(screen, bg=BACKGROUND)
-        self.buttons.pack(side="bottom")
-        self.slider = tk.Scale(screen, from_=0, to=1000, orient="horizontal", showvalue=False, length=SLIDER_LONG,
+        self.buttons.pack(side="bottom", fill="x", padx=(WIDTH - 2 * SIDE - BUTTON_WIDE) // 2)
+        body = tk.Frame(screen, bg=BACKGROUND)  # what is said and shown, midway between the top and the buttons
+        body.pack(expand=True, fill="x")
+        self.heading = tk.Label(body, bg=BACKGROUND, fg=INK, font=("Helvetica", 28, "bold"), wraplength=TEXT_WIDE)
+        self.heading.pack()
+        self.words = tk.Label(body, bg=BACKGROUND, fg=INK, font=("Helvetica", 16), wraplength=TEXT_WIDE, pady=16)
+        self.words.pack()
+        self.ear = EarDrawing(body, BACKGROUND)
+        self.code = tk.Canvas(body, width=CODE_PX, height=CODE_PX, bg="white", highlightthickness=0)
+        self.address = tk.Label(body, bg=BACKGROUND, fg=FAINT, font=("Helvetica", 12))
+        self.slider = tk.Scale(body, from_=0, to=1000, orient="horizontal", showvalue=False, length=SLIDER_LONG,
                                width=36, sliderlength=SLIDER_KNOB, bg=BACKGROUND, highlightthickness=0,
                                command=lambda at: self.run.send(f"v {int(at) / 1000:.3f}"))
-        self.likely = tk.Frame(screen, width=SLIDER_LONG + 80, height=40, bg=BACKGROUND)
+        self.likely = tk.Frame(body, width=SLIDER_LONG + 80, height=40, bg=BACKGROUND)
         self.pointer = tk.Label(self.likely, text="▲\nlikely here", bg=BACKGROUND, fg=FAINT, font=("Helvetica", 12))
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.createcommand("tk::mac::Quit", self.close)  # Cmd+Q would otherwise skip `close`
