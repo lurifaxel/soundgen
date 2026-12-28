@@ -25,9 +25,10 @@ START_SEC = 1.0  # a stream may stumble while it starts, before anything is meas
 SWITCH_SEC = 0.0005  # how long another thread may keep the sound's callback waiting for Python: 5 ms otherwise
 DROPPED = ("input_underflow", "input_overflow", "output_underflow", "output_overflow")
 STAMPS = ("inputBufferAdcTime", "outputBufferDacTime")
-# A stall shifts the timestamps for good. Where blocks come in pairs (a large block size), every other one is stamped
-# off by a block, so it is the earliest of the last few that says where the stream is.
-STEADY_BLOCKS = 4
+# A stall shifts the timestamps for good. With a large block size the real Mac stamps a single block two blocks
+# early now and then, so only a shift that several blocks in a row agree on is one.
+SHIFTED_BLOCKS = 4
+SHOWN_BLOCKS = 8  # before a stall, logged with it
 TIMED_BLOCKS = 100  # the first blocks' timing is kept, to see how a Mac really delivers them
 
 
@@ -57,8 +58,9 @@ class MacAudio:
         self.hushed = False
         self.last_slip: dict = {}  # what the latest stall looked like, to tell its causes apart
         self._called = 0.0
-        self._late = [collections.deque(maxlen=STEADY_BLOCKS) for _ in STAMPS]  # stamps less the samples' time
-        self._shift: list[float | None] = [None for _ in STAMPS]  # the earliest of them, as of the block before
+        self._shift: list[float | None] = [None for _ in STAMPS]  # each stamp less its samples' time, when steady
+        self._away = [0 for _ in STAMPS]  # blocks in a row away from that
+        self._stamped: collections.deque = collections.deque(maxlen=SHOWN_BLOCKS)  # the latest of them all
         self.timings: list[tuple] = []  # (ms since the last block, block, each stamp less the samples' time, s)
         self._lock = threading.Lock()
 
@@ -75,7 +77,9 @@ class MacAudio:
             self.slips += 1
             self.last_slip = {"dropped": [name for name in DROPPED if getattr(status, name, False)],
                               "since_last_ms": round(1000 * gap, 1), "block_ms": round(1000 * frames / SAMPLE_RATE, 1),
-                              "render_ms": round(1000 * (time.monotonic() - began), 1)}
+                              "render_ms": round(1000 * (time.monotonic() - began), 1),
+                              "stamps_late_ms": [[round(1000 * (one - self._shift[i])) for i, one in enumerate(late)
+                                                  if self._shift[i] is not None] for late in self._stamped]}
         self.level_dbfs = tuple(level_dbfs(signal) for signal in (indata[:, 0], outdata[:, 0], outdata[:, 1]))
         with self._lock:
             self.blocks.append((self.heard_samples, indata[:, 0].astype(float)))
@@ -85,18 +89,20 @@ class MacAudio:
 
     def _slipped(self, stamps: Any, status: Any) -> bool:
         jumped = False
+        late = []
         for i, name in enumerate(STAMPS):
             at = getattr(stamps, name, 0.0)
             if not at:  # unknown
-                self._late[i].clear()
-                self._shift[i] = None
+                self._shift[i], self._away[i] = None, 0
                 continue
-            self._late[i].append(at - self.heard_samples / SAMPLE_RATE)
-            if len(self._late[i]) < STEADY_BLOCKS:
+            late.append(at - self.heard_samples / SAMPLE_RATE)
+            if self._shift[i] is None or abs(late[-1] - self._shift[i]) <= SLIP_SEC:
+                self._shift[i], self._away[i] = late[-1], 0  # follows the slow drift of the two clocks
                 continue
-            shift, before = min(self._late[i]), self._shift[i]
-            jumped = jumped or (before is not None and abs(shift - before) > SLIP_SEC)
-            self._shift[i] = shift
+            self._away[i] += 1
+            if self._away[i] >= SHIFTED_BLOCKS:
+                jumped, self._shift[i], self._away[i] = True, late[-1], 0
+        self._stamped.append(late)
         dropped = any(getattr(status, name, False) for name in DROPPED)
         return self.heard_samples >= START_SEC * SAMPLE_RATE and (jumped or dropped)
 
