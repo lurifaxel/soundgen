@@ -77,7 +77,6 @@ class Live:
     told: float = 0.0  # when it last said what it hears
     between: Callable[[], object] = lambda: None  # called every tenth of a second: the listener's sliders
     trial: tuple[int, int] | None = None  # the pitch and setting last announced
-    expected: str = ""  # the last predicted drop said
 
     def __post_init__(self) -> None:
         self.app = AlwaysOn(self._path, self.args.max_anti_amplitude, model=self.model, rate=RATE)
@@ -351,9 +350,8 @@ class Live:
         if not playing:
             self.say("y: nothing is playing just now, so nothing changes")
             return
-        more = -20.0 * np.log10(10.0 ** (CLOSEST_DB / 20.0))
-        self.say(f"y: {playing} goes to full strength over about 4 seconds. If the guess is right that is up to "
-                 f"{more:.0f} dB quieter in all; if it is not quieter, press n for another setting.")
+        self.say(f"y: {playing} goes to full strength over about 4 seconds. "
+                 "If it is not quieter, press n for another setting.")
 
     def _say_trial(self, context: Context) -> None:
         """Which hum is being tried, and how, each time that changes."""
@@ -384,11 +382,6 @@ class Live:
         if now != self.said:
             self.said = now
             self.say(f"playing against: {now}")
-        full = [t for t in self.app.tones if t.command and t.share >= 1.0]
-        line = ", ".join(f"{t.hum.hz:.0f} Hz about {-self.expected_db(t):.0f} dB" for t in full)
-        if line and line != self.expected:
-            self.expected = line
-            self.say(f"expected quieter at your ears: {line}")
 
     def _log(self, kind: str, **values: object) -> None:
         self.history.append({"t": self.at / SAMPLE_RATE, "kind": kind, **values})

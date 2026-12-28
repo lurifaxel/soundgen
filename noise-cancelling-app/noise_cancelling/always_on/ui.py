@@ -1,7 +1,7 @@
 """What a window over `scripts/always_on.py --ui` is told. Start at `Report.send`.
 
 One line per change, "ui " and then JSON: `state` ("starting", "listening", "cancelling", "off" or "paused"),
-`tones` ([{hz, db_quieter}], the second predicted, or null where the listener set it), `place`, `ask` (true while a
+`tones` ([{hz, db_quieter}], the second always null: nothing is measured at the ears), `place`, `ask` (true while a
 yes or no to "is it quieter?" is wanted: `y` or `n`), `note`, `sliders` (null, or {title, text, at, id}: a new `id`
 is a new slider) and `buttons` ([[label, line]] for the sliders). The window types back "t" (on/off), "y", "n",
 "q", and for the sliders "f", "v 0.42", "w", "b" and "1" (`tune.py`).
@@ -44,8 +44,8 @@ class Report:
             now["sliders"] = {"title": screen["title"], "text": screen["text"], "at": screen["at"],
                               "id": screen["slider"]}
         now["buttons"] = screen["buttons"]
-        now["tones"] = [{"hz": round(t.played_hz),
-                         "db_quieter": None if t.own else round(-self.live.expected_db(t))} for t in playing]
+        # Never a figure: nothing here measures the ears, and the guess's own was far from a phone's reading.
+        now["tones"] = [{"hz": round(t.played_hz), "db_quieter": None} for t in playing]
         now["state"] = self._state(off, playing)
         now["note"] = self.live.stopped or ("" if off else app.silent_because)
         now["ask"] = now["sliders"] is None and self._unanswered(playing)
