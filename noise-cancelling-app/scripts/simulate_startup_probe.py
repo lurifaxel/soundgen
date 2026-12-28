@@ -13,8 +13,8 @@ from unittest.mock import patch
 import numpy as np
 from scipy.io import wavfile
 
-from noise_cancelling.always_on import rehearse_live
 from noise_cancelling.always_on import live as live_module
+from noise_cancelling.always_on import rehearse_live
 from noise_cancelling.play.mac_audio import SAMPLE_RATE
 
 WAV = Path("sounds/glide-120-to-120.2Hz.wav")
