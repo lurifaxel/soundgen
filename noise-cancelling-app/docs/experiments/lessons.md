@@ -5,6 +5,10 @@ Some items below are from older LG_H870 phone-tone or phone-reference experiment
 
 ## Current Learnings
 
+- On 2026-12-28, a two-Mac test with an iPhone found that the short speaker check rejected a setting from a different volume.
+  At volume 40, a fresh setting started both tones in 6.2 s. The glide fell from 7.4 to 2.8 dB reduction late.
+- In the 2026-12-28 simulation, the raw Mac level threshold fired on the steady control and missed the first louder listening window.
+  Use the phone's off/on measurement to check the listening point directly.
 - 2026-12-27, simulated: for rushing noise only delay helps (a neural predictor added nothing). A wired mic by the noise and speakers on the headphone jack, about 8 to 10 ms if the jack's input is as fast as its output (not measured), helps 4 to 8 of the airy ten; built-in audio (52 ms) none.
 - 2026-12-27, simulated: a saved measurement plus two slides (timing, strength) is within 2 dB of a fresh one after the Mac moved up to 10 cm (150 Hz) or for a pitch 1 Hz off, not for a pitch 10 Hz off. On saved ear data, measurements at other pitches give no usable first guess.
 - 2026-12-27, simulated and measured ears: by ear, sliding until quietest (timing, level, timing) beats answering "which is quieter", above all for a listener who only notices a 3 dB step. Measuring one ear, or one neutral spot, and using it for both is not worth it.
