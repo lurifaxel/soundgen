@@ -52,24 +52,34 @@ def tone(hz: float, amplitude: float, seconds: float) -> np.ndarray:
     return (amplitude * np.sin(2 * np.pi * hz * t)).astype(np.float32)
 
 
+def measure_path(devices: tuple[int, int], hz: float, amplitude: float) -> tuple[float, float]:
+    """Measure quiet floor and sine magnitude in separate captures."""
+    silence = sd.playrec(np.zeros((int(CALIBRATION_SEC * RATE), 1), dtype=np.float32),
+                         samplerate=RATE, channels=1, device=devices, dtype="float32", blocking=True)[:, 0]
+    floor = demodulate(silence[RATE:], hz)
+    heard = sd.playrec(tone(hz, amplitude, CALIBRATION_SEC)[:, None], samplerate=RATE,
+                       channels=1, device=devices, dtype="float32", blocking=True)[:, 0]
+    return floor, demodulate(heard[RATE:], hz)
+
+
+def repeat_target(devices: tuple[int, int], hz: float, amplitude: float) -> tuple[float, float]:
+    """Measure a selected level and require a confident target-range result."""
+    floor, measured = measure_path(devices, hz, amplitude)
+    if measured <= max(1e-8, 3 * floor) or not 0.5 * TARGET_MIC_PEAK <= measured <= 2 * TARGET_MIC_PEAK:
+        raise RuntimeError(f"auxiliary repeat missed target: {measured!r}")
+    return floor, measured
+
+
 def calibrate_auxiliary(hz: float, microphone: str, speakers: str) -> dict:
     """Measure the local path and choose a safe amplitude near the target mic peak."""
     devices = (resolve_input_device(microphone), resolve_output_device(speakers, role="auxiliary")[0])
-    silence = sd.playrec(np.zeros((int(CALIBRATION_SEC * RATE), 1), dtype=np.float32), samplerate=RATE,
-                         channels=1, device=devices, dtype="float32", blocking=True)[:, 0]
-    quiet = silence[RATE:]
-    floor = demodulate(quiet, hz)
-    def pilot(amplitude: float) -> float:
-        heard = sd.playrec(tone(hz, amplitude, CALIBRATION_SEC)[:, None], samplerate=RATE,
-                           channels=1, device=devices, dtype="float32", blocking=True)[:, 0]
-        return demodulate(heard[RATE:], hz)
-
+    floor, measured = measure_path(devices, hz, TEST_AMPLITUDE)
     probe_peak = TEST_AMPLITUDE
-    measured = pilot(probe_peak)
     attempts = [{"peak": probe_peak, "measured_mic_peak": measured}]
     if not np.isfinite(measured) or measured <= max(1e-8, 3 * floor):
         probe_peak *= 2
-        measured = pilot(probe_peak)
+        retry_floor, measured = measure_path(devices, hz, probe_peak)
+        floor = max(floor, retry_floor)
         attempts.append({"peak": probe_peak, "measured_mic_peak": measured})
         if not np.isfinite(measured) or measured <= max(1e-8, 3 * floor):
             raise RuntimeError(
@@ -78,19 +88,19 @@ def calibrate_auxiliary(hz: float, microphone: str, speakers: str) -> dict:
     amplitude = probe_peak * TARGET_MIC_PEAK / measured
     if not np.isfinite(amplitude) or amplitude > MAX_AMPLITUDE:
         raise RuntimeError(f"target auxiliary path needs unsafe digital peak: {amplitude!r}")
-    repeat_silence = sd.playrec(np.zeros((int(CALIBRATION_SEC * RATE), 1), dtype=np.float32),
-                                samplerate=RATE, channels=1, device=devices,
-                                dtype="float32", blocking=True)[:, 0]
-    repeat_quiet = repeat_silence[RATE:]
-    repeat_floor = demodulate(repeat_quiet, hz)
-    repeat = sd.playrec(tone(hz, amplitude, CALIBRATION_SEC)[:, None], samplerate=RATE, channels=1,
-                        device=devices, dtype="float32", blocking=True)[:, 0]
-    repeated = demodulate(repeat[RATE:], hz)
-    if not 0.5 * TARGET_MIC_PEAK <= repeated <= 2 * TARGET_MIC_PEAK:
-        raise RuntimeError(f"auxiliary repeat missed target: {repeated!r}")
+    repeat_floor, repeated = repeat_target(devices, hz, amplitude)
+    recalculated = None
+    repeated_after = None
+    if abs(repeated - TARGET_MIC_PEAK) > 0.05 * TARGET_MIC_PEAK:
+        recalculated = amplitude * TARGET_MIC_PEAK / repeated
+        if not np.isfinite(recalculated) or recalculated > MAX_AMPLITUDE:
+            raise RuntimeError(f"auxiliary recalculation needs unsafe digital peak: {recalculated!r}")
+        repeat_floor, repeated_after = repeat_target(devices, hz, recalculated)
+        amplitude = recalculated
     return {"hz": hz, "floor_mic_peak": floor, "probe_attempts": attempts, "probe_peak": probe_peak,
             "measured_mic_peak": measured, "repeat_floor_mic_peak": repeat_floor,
-            "repeat_mic_peak": repeated,
+            "repeat_mic_peak": repeated, "recalculated_peak": recalculated,
+            "repeat_after_recalculation_mic_peak": repeated_after,
             "target_mic_peak": TARGET_MIC_PEAK, "selected_peak": amplitude,
             "max_peak": MAX_AMPLITUDE, "microphone": microphone, "speakers": speakers}
 
@@ -160,6 +170,13 @@ def stop_process(process) -> None:
         process.wait(timeout=5)
 
 
+def comparison_command(args: argparse.Namespace) -> list[str]:
+    """Select the legacy paired driver or the tracked single-drift driver."""
+    driver = "runs/two_mac_glide.py" if args.source_mode == "paired" else "scripts/run_single_drift_case.py"
+    return [sys.executable, driver, args.player,
+            "--source-volume", str(SOURCE_VOLUME), "--local-volume", str(LOCAL_VOLUME)]
+
+
 def consume_output(process, args: argparse.Namespace, result: dict, folder: Path,
                    with_secondary: bool) -> tuple[object, bool]:
     """Drain child output under a watchdog and optionally start the auxiliary."""
@@ -194,8 +211,7 @@ def consume_output(process, args: argparse.Namespace, result: dict, folder: Path
 def comparison(args: argparse.Namespace, result: dict, folder: Path,
                with_secondary: bool) -> tuple[subprocess.Popen, object]:
     """Run the comparison with a watchdog and optionally start the auxiliary on glide."""
-    result["command"] = [sys.executable, "runs/two_mac_glide.py", args.player,
-                         "--source-volume", str(SOURCE_VOLUME), "--local-volume", str(LOCAL_VOLUME)]
+    result["command"] = comparison_command(args)
     process = subprocess.Popen(result["command"], cwd=APP, stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, text=True, bufsize=1,
                                env={**os.environ, "PYTHONUNBUFFERED": "1"}, start_new_session=True)
@@ -266,7 +282,8 @@ def run(args: argparse.Namespace) -> Path:
     before_volume = get_macos_output_volume().get("volume")
     settings_before = SETTINGS.read_bytes() if SETTINGS.exists() else None
     result: dict = {"source_volume": SOURCE_VOLUME, "local_volume": LOCAL_VOLUME,
-                    "secondary_hz": args.secondary_hz, "auxiliary_limit_sec": AUXILIARY_LIMIT_SEC}
+                    "secondary_hz": args.secondary_hz, "source_mode": args.source_mode,
+                    "auxiliary_limit_sec": AUXILIARY_LIMIT_SEC}
     process = stream = None
     try:
         if before_volume is None or not ensure_macos_output_volume(LOCAL_VOLUME)["ok"]:
@@ -301,6 +318,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("player", nargs="?")
     parser.add_argument("--secondary-hz", type=float, choices=(93, 107), default=93)
+    parser.add_argument(
+        "--source-mode", choices=("paired", "drift"), default="paired",
+        help="paired keeps the legacy steady-plus-drift driver; drift uses the same asset in both branches",
+    )
     parser.add_argument("--microphone", default="MacBook Pro Microphone")
     parser.add_argument("--speakers", default="MacBook Pro Speakers")
     parser.add_argument("--dry-run", action="store_true")
