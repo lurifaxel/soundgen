@@ -65,6 +65,15 @@ def levels(sound: np.ndarray, quiet: np.ndarray) -> tuple[float, float]:
     return float(20 * np.log10(max(tone, 1e-9))), float(10 * np.log10(added))
 
 
+def heard(sound: np.ndarray, quiet: np.ndarray, noise: str | float) -> tuple[float, float]:
+    """(the tone's level, how loud by ear) of what is being played. A pitch is judged by its tone alone: whatever
+    else sounds in the room during the reading is not ours, and would turn it down to next to nothing."""
+    if isinstance(noise, str):
+        return levels(sound, quiet)
+    tone = level_at(sound, RATE, noise)
+    return tone, float(tone + 10 * np.log10(a_weight(noise)) - 3.0)  # -3: from the amplitude to the level
+
+
 def volume_for(tone_db: float, a_db: float, read_at: int = SOFT) -> tuple[int, str]:
     """The player's volume from one reading (its level is a plain factor on the sound), and why that one."""
     for_tone = read_at * 10 ** ((TONE_DBFS - tone_db) / 20)
@@ -103,7 +112,7 @@ def level_for(url: str, noise: str | float) -> tuple[int, str]:
         raise SystemExit("the microphone gives nothing: check the Mac's input and its permission")
     ask(url, noise, SOFT)
     time.sleep(1.0)
-    tone, loud = levels(record(3.0), quiet)
+    tone, loud = heard(record(3.0), quiet, noise)
     volume, why = volume_for(tone, loud)
     why = f"{why} (at {SOFT}: tone {tone:.0f} dB, by ear {loud:.0f} dB)"
     RUNS.mkdir(parents=True, exist_ok=True)
