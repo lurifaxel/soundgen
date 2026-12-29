@@ -29,6 +29,29 @@ Paths below are relative to the app directory.
 - The two drift reports end near 120.09 and 120.12 Hz respectively.
 - The beside report measured 9.17 dB quieter at 5.12 s and 7.83 dB at 60.25 s.
 
+### Measured at the phone (added from the runner's own readings)
+The phone was an old iPhone (iOS 16.7, Safari) where the head usually is, streaming at 8 kHz; main at c121e5d.
+Checked first: a 120 Hz tone stood 40 dB clear and steady within 0.2 dB over 10 s, with two glitches of about 1 s and
+one lasting 2.8 dB step in 84 s. Other Mac volume 60 at 120 Hz and 27 at 100 Hz. Settings were those kept that
+morning with another phone, about 3 hours earlier; no `y` was pressed.
+
+| Steady tone | quieter than off | same morning |
+| --- | --- | --- |
+| 120 Hz | 19 dB (by second: 12 to 31) | 11.9 dB |
+| 100 Hz | 9 dB | about 12.7 dB |
+| 100 Hz, phone beside measured anew | 8.5 dB | |
+
+Glide `sounds/glide-120-to-120.2Hz.wav`, dB quieter than off, at 10, 20, 30, 40, 50 and 60 s after starting:
+
+| Run | against off before | against off after | off after minus before |
+| --- | --- | --- | --- |
+| 1 | 14.5, 11.8, 12.1, 10.7, 14.0, 15.0 | 14.2, 11.5, 11.8, 10.4, 13.7, 14.7 | -0.3 dB |
+| 2 | 14.8, 10.5, 8.3, 8.0, 7.5, 18.6 | 8.5, 4.2, 2.0, 1.7, 1.2, 12.3 | -6.3 dB |
+| before PR 415 (09:43) | 2.8, 0.5, 3.7, 5.9, 8.0, 11.6 | 2.3, 0.0, 3.2, 5.4, 7.5, 11.1 | -0.5 dB |
+
+Run 1 holds at least 10 dB throughout. In run 2 the two "off" readings differ by 6 dB, so its figures cannot be
+trusted. No stalls or refused quick starts.
+
 ## Limits
 The reports do not establish the sound at either ear. The phone checks came from a separate run.
 The drift reports alone cannot establish acoustic reduction or compare it against a steady tone.
