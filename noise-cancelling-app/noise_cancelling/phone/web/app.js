@@ -1,7 +1,7 @@
 // The phone half of the canceller, as a web page. It follows the same commands as the app in
 // mobile/phone-noise-source and reports the same way: tone readings, raw recordings, a heartbeat.
 
-import { toneBank } from "./bank.js";
+import { lostSound, playedAtAnotherSpeed, toneBank } from "./bank.js";
 
 const DECIMATION = 6;
 const WINDOW_SEC = 0.4;
@@ -14,6 +14,10 @@ const show = (id, words) => {
 };
 
 const mic = { context: null, rate: 48000, clock: "", total: 0, offset: 0, samples: [], reported: 0, level: null };
+// Where sound was lost: no reading is sent of a window that holds any of it, the stream jumps one number, so that
+// whoever records from it starts over, and the heartbeat counts the stretches.
+const damage = { find: lostSound(), now: false, until: 0, count: 0, why: "", at: 0, fastSince: null };
+const FAST_AT_MOST_SEC = 5; // longer than this and it is the noise's own pitch, not Safari catching up
 let tones = [];
 let capture = null;
 let settings = {};
@@ -56,7 +60,16 @@ function streamOn(frames) {
     .finally(() => (flow.sending = false));
 }
 
+function spoil(why) {
+  if (!damage.now) Object.assign(damage, { count: damage.count + 1, why, at: Date.now() });
+  flow.next += damage.now ? 0 : 1;
+  damage.now = true;
+  damage.until = mic.total;
+  show("damage", `${damage.count} damaged ${damage.count === 1 ? "stretch" : "stretches"}, the last: ${why}`);
+}
+
 function hear(frames) {
+  const lost = damage.find(frames);
   streamOn(frames);
   const analysisRate = mic.rate / DECIMATION;
   let index = mic.offset;
@@ -65,6 +78,10 @@ function hear(frames) {
     mic.total += 1;
   }
   mic.offset = index - frames.length;
+  const fast = otherSpeed(analysisRate);
+  if (lost) spoil("silence where sound should be");
+  else if (fast) spoil("played at another speed to catch up");
+  else damage.now = false;
   const keep = Math.ceil(analysisRate);
   if (mic.samples.length > keep) mic.samples.splice(0, mic.samples.length - keep);
   let energy = 0;
@@ -78,11 +95,18 @@ function hear(frames) {
   if (capture) record(frames);
 }
 
+function otherSpeed(analysisRate) {
+  const fast = tones.some((hz) => playedAtAnotherSpeed(mic.samples, analysisRate, hz));
+  damage.fastSince = fast ? (damage.fastSince ?? mic.total) : null;
+  return fast && mic.total - damage.fastSince < FAST_AT_MOST_SEC * analysisRate;
+}
+
 function sendReading(analysisRate) {
   const size = Math.floor(analysisRate * WINDOW_SEC);
   if (!tones.length || mic.samples.length < size || performance.now() - mic.reported <= REPORT_EVERY_MS) return;
   mic.reported = performance.now();
   const start = mic.total - size;
+  if (start < damage.until) return;
   void post("/api/tone-bank", {
     sample_clock_id: mic.clock,
     window_start_sample: start,
@@ -155,6 +179,9 @@ function heartbeat() {
       rms_dbfs: decibels(mic.level?.rms || 0),
       peak_dbfs: decibels(mic.level?.peak || 0),
       detail: running ? "web page microphone" : "stopped: tap Start again",
+      damaged_count: damage.count,
+      damaged_why: damage.why,
+      damaged_at_ms: damage.at,
       updated_at_ms: Date.now(),
       freshness_ok: running,
     },
@@ -165,13 +192,20 @@ async function open() {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: RAW });
   const [track] = stream.getAudioTracks();
   settings = track.getSettings();
-  const context = new AudioContext();
+  // At the microphone's own rate, where the browser says it: Safari then has nothing to convert, and the rounding of
+  // that conversion is what seems to fill its buffer until it has to catch up.
+  const context = new AudioContext(settings.sampleRate ? { sampleRate: settings.sampleRate } : {});
   await context.audioWorklet.addModule("mic-worklet.js");
   const tap = new AudioWorkletNode(context, "tap");
   // A new clock id tells the Mac that angles from before and after cannot be compared.
-  const restart = () => Object.assign(mic, { clock: `web-${Date.now()}`, total: 0, offset: 0, samples: [] });
+  const restart = () => {
+    Object.assign(mic, { clock: `web-${Date.now()}`, total: 0, offset: 0, samples: [] });
+    damage.until = 0; // counted on the old clock
+  };
   restart();
   context.onstatechange = () => context.state === "running" || restart();
+  // Safari takes the microphone away for a moment on a call, an alert or a change of route.
+  track.onmute = () => spoil("the phone muted the microphone");
   tap.port.onmessage = (event) => hear(event.data);
   context.createMediaStreamSource(stream).connect(tap);
   tap.connect(context.destination); // silent: the worklet writes nothing, but it must be pulled
