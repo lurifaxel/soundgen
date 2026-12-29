@@ -1,0 +1,11 @@
+{
+  "name": "soundgen-anc-architecture",
+  "private": true,
+  "scripts": {
+    "validate": "likec4 validate .",
+    "dev": "likec4 start ."
+  },
+  "devDependencies": {
+    "likec4": "1.62.0"
+  }
+}
