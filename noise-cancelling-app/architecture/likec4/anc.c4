@@ -2,6 +2,7 @@ specification {
   element system
   element subsystem
   element stage
+  element detail
   element device
   element store
 }
@@ -13,93 +14,327 @@ model {
       description "The phone measures the residual. Each detected tone gets a phasor controller."
       detect = stage "Find tones" {
         description "Window raw phone audio, compute a zero-padded FFT, and select prominent separated peaks. listen/tones.py"
+        d_window = detail "Window samples" {
+          description "Remove the mean and apply a Hann window before the FFT. listen/tones.py"
+        }
+        d_spectrum = detail "Measure spectrum" {
+          description "Compute the zero-padded spectrum in dB. listen/tones.py"
+        }
+        d_peaks = detail "Select peaks" {
+          description "Keep prominent peaks with enough separation and estimate their frequency. listen/tones.py"
+        }
       }
       calibrate = stage "Measure speaker path" {
         description "Reuse mode plays positive and inverted probes across a frequency grid. Their difference estimates the complex path. solve/calibrate.py"
+        d_probe = detail "Play probe pairs" {
+          description "Play positive and inverted tone sets, with silence around the measurements. solve/calibrate.py"
+        }
+        d_read = detail "Read responses" {
+          description "Wait for matching phone readings and convert them to complex phasors. solve/calibrate.py"
+        }
+        d_fit = detail "Fit clock and path" {
+          description "Use repeated readings to estimate clock drift and pass the path samples to the model. solve/calibrate.py"
+        }
       }
       path = stage "Interpolate path" {
         description "Remove bulk delay and clock drift, unwrap phase, and interpolate log level and phase. Reject out-of-range frequencies or changed clocks. solve/path_model.py"
+        d_delay = detail "Estimate bulk delay" {
+          description "Fit the common delay from phase across measured frequencies. solve/path_model.py"
+        }
+        d_unwrap = detail "Unwrap phase" {
+          description "Remove the bulk delay and unwrap the remaining phase. solve/path_model.py"
+        }
+        d_lookup = detail "Interpolate response" {
+          description "Interpolate log magnitude and phase, then restore delay and clock drift at the requested time. solve/path_model.py"
+        }
       }
       meter = stage "Read tone phasors" {
         description "Convert phone level and phase to complex readings with sample-clock timestamps. listen/readings.py"
+        d_telemetry = detail "Decode telemetry" {
+          description "Read tone level, phase and sample-clock time from phone telemetry. listen/readings.py"
+        }
+        d_phasor = detail "Build measurements" {
+          description "Convert individual or bank readings into complex measurements. listen/readings.py"
+        }
+        d_demod = detail "Demodulate samples" {
+          description "Project raw samples onto a reference sinusoid when measuring directly. listen/readings.py"
+        }
       }
       control = stage "Solve and track" {
         description "Fit baseline phase drift. Probe if no path is known. Divide the negative source by the path, then correct from the residual. solve/controller.py"
+        d_baseline = detail "Fit source drift" {
+          description "Collect baseline readings and estimate phase drift. solve/controller.py"
+        }
+        d_solve = detail "Solve anti-tone" {
+          description "Use a known path or a bounded probe to estimate the command. solve/controller.py"
+        }
+        d_correct = detail "Correct residual" {
+          description "Update the command from fresh measurements, trim frequency and enforce limits. solve/controller.py"
+        }
       }
       follow = stage "Schedule updates" {
         description "Wait for fresh windows after each command. Manage one controller per tone and watch for new tones. track/follow.py and track/watch.py"
+        d_schedule = detail "Schedule reads" {
+          description "Wait for fresh telemetry after each command change. track/follow.py"
+        }
+        d_update = detail "Update controllers" {
+          description "Feed each tone measurement to its controller and apply the resulting command. track/follow.py"
+        }
+        d_watch = detail "Watch for new tones" {
+          description "Detect separated new candidates and add controllers within the tone limit. track/watch.py"
+        }
       }
       synth = stage "Render anti-tones" {
         description "Keep oscillator phase continuous across audio blocks. Apply frequency, phase and amplitude commands. play/players.py"
+        d_commands = detail "Store oscillator commands" {
+          description "Set frequency, amplitude, phase and channel balance. play/players.py"
+        }
+        d_render = detail "Render blocks" {
+          description "Generate sinusoids for each output block while carrying phase forward. play/players.py"
+        }
+        d_align = detail "Align and glide" {
+          description "Align oscillator clocks and glide changes to avoid discontinuities. play/players.py"
+        }
       }
       check = stage "Check reduction" {
         description "Compare raw recordings with anti-tones on, off and on. Report level changes per tone. check/on_off.py and check/levels.py"
+        d_capture = detail "Capture comparisons" {
+          description "Record off, on and off windows around the anti-tone command. check/on_off.py"
+        }
+        d_levels = detail "Measure levels" {
+          description "Calculate tone and band levels from the recorded audio. check/levels.py"
+        }
+        d_report = detail "Report reduction" {
+          description "Compare levels and report reduction or sustained lock. check/on_off.py and check/levels.py"
+        }
       }
     }
     local = subsystem "Mac microphone always-on mode" {
       description "Experimental local feedback using the Mac microphone and speakers on a shared audio clock."
       extract = stage "Extract local hums" {
         description "Low-pass and downsample microphone samples. Estimate tones after subtracting predicted speaker echo. always_on/live.py and decide.py"
+        d_capture = detail "Read local input" {
+          description "Receive Mac microphone blocks on the local audio clock. always_on/live.py"
+        }
+        d_subtract = detail "Subtract speaker echo" {
+          description "Estimate played sound from the speaker path and remove it from the microphone signal. always_on/live.py"
+        }
+        d_discover = detail "Find hum candidates" {
+          description "Find stable low frequency peaks in the remaining signal. always_on/take.py"
+        }
       }
       probe = stage "Test speaker paths" {
         description "Play bounded probes on each speaker. Estimate complex paths and reject uncertain or weak responses. always_on/speaker_test.py"
+        d_emit = detail "Emit bounded probes" {
+          description "Measure individual speakers with alternating probe and quiet windows. always_on/speaker_test.py"
+        }
+        d_estimate = detail "Estimate paths" {
+          description "Compare probe windows with neighboring background windows. always_on/speaker_test.py"
+        }
+        d_judge = detail "Judge response" {
+          description "Reject weak or uncertain paths before allowing a command. always_on/speaker_test.py"
+        }
       }
       estimate = stage "Follow source" {
         description "Track each hum's complex level and pitch with uncertainty. Reject surprising readings and fade out lost tones. always_on/follow.py"
+        d_read = detail "Read phasors" {
+          description "Extract tone readings and their timing from the microphone stream. always_on/follow.py"
+        }
+        d_follow = detail "Update hum tracks" {
+          description "Update complex level and pitch estimates using fresh observations. always_on/follow.py"
+        }
+        d_reject = detail "Reject surprises" {
+          description "Handle uncertain readings and tones that disappear. always_on/follow.py and decide.py"
+        }
       }
       aim = stage "Set speaker commands" {
         description "Use a saved per-pitch setting or a model guess. Divide the estimated source by the path, invert and limit each speaker command. always_on/decide.py"
+        d_context = detail "Assemble context" {
+          description "Combine current source estimates, path confidence and saved settings. always_on/decide.py"
+        }
+        d_command = detail "Choose command" {
+          description "Invert the estimated source through each speaker path or use a saved setting. always_on/decide.py"
+        }
+        d_limit = detail "Limit and fade" {
+          description "Constrain output and fade tones when tracking or path estimates fail. always_on/decide.py"
+        }
       }
       guard = stage "Runaway guard" {
         description "Check estimated source growth over consecutive updates. Silence output to distinguish a louder room from feedback. always_on/growth.py"
+        d_observe = detail "Observe growth" {
+          description "Track estimated source levels over successive updates. always_on/growth.py"
+        }
+        d_dip = detail "Test with silence" {
+          description "Dip output to distinguish a louder source from feedback. always_on/growth.py"
+        }
+        d_stop = detail "Retire unsafe output" {
+          description "Retire a suspect tone or stop output on repeated growth. always_on/growth.py"
+        }
       }
       saved = stage "Save listener settings" {
         description "Fine-tune timing and strength by ear. Store settings by pitch, place and Mac model. always_on/tune.py and saved.py"
+        d_adjust = detail "Adjust by ear" {
+          description "Collect timing and strength adjustments from the listener. always_on/tune.py"
+        }
+        d_store = detail "Persist settings" {
+          description "Store settings by pitch, place and Mac model. always_on/saved.py"
+        }
+        d_load = detail "Load settings" {
+          description "Retrieve the matching setting for a later command. always_on/saved.py"
+        }
       }
     }
     ears = subsystem "Ear targeting and guided runs" {
       description "Calibrate at each ear using the phone, then aim Mac output using local microphone readings."
       measure = stage "Measure ear paths" {
         description "Compare silent and per-speaker windows at each ear with simultaneous Mac readings. Fit noise and speaker responses. solve/ear_aim.py"
+        d_reference = detail "Measure reference" {
+          description "Collect simultaneous Mac microphone reference readings. solve/ear_aim.py"
+        }
+        d_ear = detail "Measure each ear" {
+          description "Record phone audio with silence and individual speaker probes. solve/ear_aim.py"
+        }
+        d_fit = detail "Fit responses" {
+          description "Align clocks, subtract interpolated background and fit ear paths. solve/ear_aim.py"
+        }
       }
       aim = stage "Aim at ears" {
         description "Use ear responses and the local reference to choose two speaker commands. Moving the head changes the paths. solve/ear_follow.py"
+        d_reference = detail "Read live reference" {
+          description "Estimate the current source from local microphone readings. solve/ear_follow.py"
+        }
+        d_balance = detail "Solve speaker balance" {
+          description "Use measured ear and speaker responses to choose left and right commands. solve/ear_aim.py"
+        }
+        d_guard = detail "Check assumptions" {
+          description "Check local response changes and dip or silence output when needed. solve/ear_follow.py"
+        }
       }
       guide = stage "Guide and record" {
         description "Prompt for phone placement and checks. Record settings, events and summaries even on early exit. first_run/run.py and first_run/recording.py"
+        d_steps = detail "Guide placement" {
+          description "Sequence checks and prompts for phone placement at each ear. first_run/run.py"
+        }
+        d_record = detail "Record events" {
+          description "Capture audio, settings and events during the guided session. first_run/recording.py"
+        }
+        d_writeSummary = detail "Write summary" {
+          description "Save the outcome and checks even when the session ends early. first_run/summary.py"
+        }
       }
       camera = stage "Track position" {
         description "Camera estimates head pose or locates a phone marker. Position estimates can guide re-aiming. see/ and first_run/camera.py"
+        d_capture = detail "Capture frames" {
+          description "Read camera frames for head or phone tracking. first_run/camera.py and see/track.py"
+        }
+        d_locate = detail "Locate landmarks" {
+          description "Estimate head landmarks or find the phone marker. see/track.py and see/phone_marker.py"
+        }
+        d_position = detail "Report movement" {
+          description "Convert sightings into positions and movement records. first_run/camera.py and see/track.py"
+        }
       }
       predict = stage "Predict waveform" {
         description "Separate experimental path for broadband noise. Learn filters from measured paths, predict samples and guard output. solve/predict.py and play/predict_stream.py"
+        d_calibrate = detail "Measure impulse paths" {
+          description "Play sweeps, align recordings and estimate impulse responses. solve/predict_calibrate.py"
+        }
+        d_design = detail "Design filters" {
+          description "Fit bounded filters using measured reference and ear paths. solve/predict.py"
+        }
+        d_stream = detail "Stream prediction" {
+          description "Convolve incoming reference samples and guard the output stream. play/predict_stream.py"
+        }
       }
     }
     comfort = subsystem "Listening and masking tools" {
       description "Separate tools for finding hums or masking noise. Masking does not cancel the sound wave."
       hunt = stage "Hum hunter" {
         description "Show phone microphone hum levels and save locations. hunt/hums.py and hunt/serve.py"
+        d_measure = detail "Measure hums" {
+          description "Read phone tone measurements and assess stability. hunt/hums.py"
+        }
+        d_judge = detail "Assess reachability" {
+          description "Score which drones are steady and potentially reachable. hunt/hums.py"
+        }
+        d_serve = detail "Serve map" {
+          description "Display measurements and save selected locations through the local server. hunt/serve.py"
+        }
       }
       shaping = stage "Shape masking sounds" {
         description "Estimate median band power from room audio. Shape soft noise, rain and waves within level limits. masking/sounds.py"
+        d_shape = detail "Estimate room shape" {
+          description "Estimate representative band power from room audio. masking/sounds.py"
+        }
+        d_noise = detail "Shape noise" {
+          description "Generate noise with the target spectral shape and level. masking/sounds.py"
+        }
+        d_variants = detail "Build sound choices" {
+          description "Create shaped noise, rain and wave variants. masking/sounds.py"
+        }
       }
       play = stage "Play masking audio" {
         description "Fade a selected sound in or out. Keys control level and selection after the initial measurement. masking/run.py"
+        d_select = detail "Select sound" {
+          description "Choose a sound and initial level from the key controls. masking/run.py"
+        }
+        d_fade = detail "Fade playback" {
+          description "Start or stop playback with fades and bounded level changes. masking/run.py"
+        }
+        d_save = detail "Save selection" {
+          description "Save the selected sound when requested. masking/run.py"
+        }
       }
     }
     lab = subsystem "Experiment and replay tools" {
       description "Active simulations and bounded hardware comparisons. Simulations do not establish acoustic results."
       room = stage "Simulated room" {
         description "Model source, speakers, echoes, head and delays. Rehearse cancellation without opening audio devices. room/ and simulate_*.py"
+        d_geometry = detail "Model geometry" {
+          description "Represent source, speakers, head and microphone positions. room/"
+        }
+        d_propagate = detail "Propagate sound" {
+          description "Apply delays, gain and reflections to simulated signals. room/"
+        }
+        d_rehearse = detail "Run controller" {
+          description "Run the control logic against simulated audio without opening devices. simulate.py and simulate_ears.py"
+        }
       }
       glide = stage "Drift and secondary tests" {
         description "Compare steady and drifting 120 Hz sources. Optional bounded 93 Hz secondary tests interference. scripts/simulate_glide_secondary.py and run_local_secondary_baseline.py"
+        d_source = detail "Build matched sources" {
+          description "Compare steady and drifting source signals with a bounded secondary tone. scripts/simulate_glide_secondary.py"
+        }
+        d_compare = detail "Compare scenarios" {
+          description "Run matched cases with and without the secondary signal. scripts/simulate_glide_secondary.py"
+        }
+        d_hardware = detail "Prepare bounded comparison" {
+          description "Use the local baseline script for a hardware comparison when the rig is ready. scripts/run_local_secondary_baseline.py"
+        }
       }
       replay = stage "Review evidence" {
-        description "Compare timed phone windows against bracketing off recordings. Inspect guards and saved traces. analyze_glide_windows.py and practice/review.py"
+        description "Compare timed phone windows against bracketing off recordings. Inspect guards and saved traces. noise_cancelling/analyze_glide_windows.py and practice/review.py"
+        d_windows = detail "Score windows" {
+          description "Compare timed on windows against bracketing off recordings. scripts/noise_cancelling/analyze_glide_windows.py"
+        }
+        d_reconstruct = detail "Reconstruct run" {
+          description "Rebuild the simulated desk and timing from saved measurements. practice/review.py"
+        }
+        d_diagnose = detail "Diagnose limits" {
+          description "Inspect guards, timing and changes before interpreting reduction. practice/review.py"
+        }
       }
       setup = stage "Prepare testbed" {
         description "Check devices, phone connectivity and volume before hardware runs. testbed/prepare.py and scripts/prepare_phone_testbed.py"
+        d_preflight = detail "Check prerequisites" {
+          description "Check device availability and connection state before starting. testbed/preflight.py"
+        }
+        d_prepare = detail "Prepare services" {
+          description "Set up phone connectivity, services and microphone capture. testbed/prepare.py"
+        }
+        d_verify = detail "Verify rig" {
+          description "Check audio levels and report readiness. testbed/prepare.py"
+        }
       }
     }
   }
@@ -168,6 +403,60 @@ model {
   anc.ears.guide -> artifacts "Session logs"
   anc.tonal.check -> artifacts "Reduction report"
   anc.local.guard -> artifacts "Guard events"
+
+  // Logical dependencies inside each stage.
+  anc.tonal.detect.d_window -> anc.tonal.detect.d_spectrum
+  anc.tonal.detect.d_spectrum -> anc.tonal.detect.d_peaks
+  anc.tonal.calibrate.d_probe -> anc.tonal.calibrate.d_read
+  anc.tonal.calibrate.d_read -> anc.tonal.calibrate.d_fit
+  anc.tonal.path.d_delay -> anc.tonal.path.d_unwrap
+  anc.tonal.path.d_unwrap -> anc.tonal.path.d_lookup
+  anc.tonal.meter.d_telemetry -> anc.tonal.meter.d_phasor
+  anc.tonal.meter.d_phasor -> anc.tonal.meter.d_demod
+  anc.tonal.control.d_baseline -> anc.tonal.control.d_solve
+  anc.tonal.control.d_solve -> anc.tonal.control.d_correct
+  anc.tonal.follow.d_schedule -> anc.tonal.follow.d_update
+  anc.tonal.follow.d_update -> anc.tonal.follow.d_watch
+  anc.tonal.synth.d_commands -> anc.tonal.synth.d_render
+  anc.tonal.synth.d_render -> anc.tonal.synth.d_align
+  anc.tonal.check.d_capture -> anc.tonal.check.d_levels
+  anc.tonal.check.d_levels -> anc.tonal.check.d_report
+  anc.local.extract.d_capture -> anc.local.extract.d_subtract
+  anc.local.extract.d_subtract -> anc.local.extract.d_discover
+  anc.local.probe.d_emit -> anc.local.probe.d_estimate
+  anc.local.probe.d_estimate -> anc.local.probe.d_judge
+  anc.local.estimate.d_read -> anc.local.estimate.d_follow
+  anc.local.estimate.d_follow -> anc.local.estimate.d_reject
+  anc.local.aim.d_context -> anc.local.aim.d_command
+  anc.local.aim.d_command -> anc.local.aim.d_limit
+  anc.local.guard.d_observe -> anc.local.guard.d_dip
+  anc.local.guard.d_dip -> anc.local.guard.d_stop
+  anc.local.saved.d_adjust -> anc.local.saved.d_store
+  anc.local.saved.d_store -> anc.local.saved.d_load
+  anc.ears.measure.d_reference -> anc.ears.measure.d_ear
+  anc.ears.measure.d_ear -> anc.ears.measure.d_fit
+  anc.ears.aim.d_reference -> anc.ears.aim.d_balance
+  anc.ears.aim.d_balance -> anc.ears.aim.d_guard
+  anc.ears.guide.d_steps -> anc.ears.guide.d_record
+  anc.ears.guide.d_record -> anc.ears.guide.d_writeSummary
+  anc.ears.camera.d_capture -> anc.ears.camera.d_locate
+  anc.ears.camera.d_locate -> anc.ears.camera.d_position
+  anc.ears.predict.d_calibrate -> anc.ears.predict.d_design
+  anc.ears.predict.d_design -> anc.ears.predict.d_stream
+  anc.comfort.hunt.d_measure -> anc.comfort.hunt.d_judge
+  anc.comfort.hunt.d_judge -> anc.comfort.hunt.d_serve
+  anc.comfort.shaping.d_shape -> anc.comfort.shaping.d_noise
+  anc.comfort.shaping.d_noise -> anc.comfort.shaping.d_variants
+  anc.comfort.play.d_select -> anc.comfort.play.d_fade
+  anc.comfort.play.d_fade -> anc.comfort.play.d_save
+  anc.lab.room.d_geometry -> anc.lab.room.d_propagate
+  anc.lab.room.d_propagate -> anc.lab.room.d_rehearse
+  anc.lab.glide.d_source -> anc.lab.glide.d_compare
+  anc.lab.glide.d_compare -> anc.lab.glide.d_hardware
+  anc.lab.replay.d_windows -> anc.lab.replay.d_reconstruct
+  anc.lab.replay.d_reconstruct -> anc.lab.replay.d_diagnose
+  anc.lab.setup.d_preflight -> anc.lab.setup.d_prepare
+  anc.lab.setup.d_prepare -> anc.lab.setup.d_verify
 }
 
 views {
@@ -222,5 +511,161 @@ views {
     description "Compare bounded runs and replay traces before drawing conclusions about drift."
     include anc.lab.*
     include phone, artifacts
+  }
+
+  view detailTonalDetect of anc.tonal.detect {
+    title "Find tones: details"
+    description "Responsibilities and data flow within this stage."
+    include anc.tonal.detect.*
+  }
+
+  view detailTonalCalibrate of anc.tonal.calibrate {
+    title "Measure speaker path: details"
+    description "Responsibilities and data flow within this stage."
+    include anc.tonal.calibrate.*
+  }
+
+  view detailTonalPath of anc.tonal.path {
+    title "Interpolate path: details"
+    description "Responsibilities and data flow within this stage."
+    include anc.tonal.path.*
+  }
+
+  view detailTonalMeter of anc.tonal.meter {
+    title "Read tone phasors: details"
+    description "Responsibilities and data flow within this stage."
+    include anc.tonal.meter.*
+  }
+
+  view detailTonalControl of anc.tonal.control {
+    title "Solve and track: details"
+    description "Responsibilities and data flow within this stage."
+    include anc.tonal.control.*
+  }
+
+  view detailTonalFollow of anc.tonal.follow {
+    title "Schedule updates: details"
+    description "Responsibilities and data flow within this stage."
+    include anc.tonal.follow.*
+  }
+
+  view detailTonalSynth of anc.tonal.synth {
+    title "Render anti-tones: details"
+    description "Responsibilities and data flow within this stage."
+    include anc.tonal.synth.*
+  }
+
+  view detailTonalCheck of anc.tonal.check {
+    title "Check reduction: details"
+    description "Responsibilities and data flow within this stage."
+    include anc.tonal.check.*
+  }
+
+  view detailLocalExtract of anc.local.extract {
+    title "Extract local hums: details"
+    description "Responsibilities and data flow within this stage."
+    include anc.local.extract.*
+  }
+
+  view detailLocalProbe of anc.local.probe {
+    title "Test speaker paths: details"
+    description "Responsibilities and data flow within this stage."
+    include anc.local.probe.*
+  }
+
+  view detailLocalEstimate of anc.local.estimate {
+    title "Follow source: details"
+    description "Responsibilities and data flow within this stage."
+    include anc.local.estimate.*
+  }
+
+  view detailLocalAim of anc.local.aim {
+    title "Set speaker commands: details"
+    description "Responsibilities and data flow within this stage."
+    include anc.local.aim.*
+  }
+
+  view detailLocalGuard of anc.local.guard {
+    title "Runaway guard: details"
+    description "Responsibilities and data flow within this stage."
+    include anc.local.guard.*
+  }
+
+  view detailLocalSaved of anc.local.saved {
+    title "Save listener settings: details"
+    description "Responsibilities and data flow within this stage."
+    include anc.local.saved.*
+  }
+
+  view detailEarsMeasure of anc.ears.measure {
+    title "Measure ear paths: details"
+    description "Responsibilities and data flow within this stage."
+    include anc.ears.measure.*
+  }
+
+  view detailEarsAim of anc.ears.aim {
+    title "Aim at ears: details"
+    description "Responsibilities and data flow within this stage."
+    include anc.ears.aim.*
+  }
+
+  view detailEarsGuide of anc.ears.guide {
+    title "Guide and record: details"
+    description "Responsibilities and data flow within this stage."
+    include anc.ears.guide.*
+  }
+
+  view detailEarsCamera of anc.ears.camera {
+    title "Track position: details"
+    description "Responsibilities and data flow within this stage."
+    include anc.ears.camera.*
+  }
+
+  view detailEarsPredict of anc.ears.predict {
+    title "Predict waveform: details"
+    description "Responsibilities and data flow within this stage."
+    include anc.ears.predict.*
+  }
+
+  view detailComfortHunt of anc.comfort.hunt {
+    title "Hum hunter: details"
+    description "Responsibilities and data flow within this stage."
+    include anc.comfort.hunt.*
+  }
+
+  view detailComfortShaping of anc.comfort.shaping {
+    title "Shape masking sounds: details"
+    description "Responsibilities and data flow within this stage."
+    include anc.comfort.shaping.*
+  }
+
+  view detailComfortPlay of anc.comfort.play {
+    title "Play masking audio: details"
+    description "Responsibilities and data flow within this stage."
+    include anc.comfort.play.*
+  }
+
+  view detailLabRoom of anc.lab.room {
+    title "Simulated room: details"
+    description "Responsibilities and data flow within this stage."
+    include anc.lab.room.*
+  }
+
+  view detailLabGlide of anc.lab.glide {
+    title "Drift and secondary tests: details"
+    description "Responsibilities and data flow within this stage."
+    include anc.lab.glide.*
+  }
+
+  view detailLabReplay of anc.lab.replay {
+    title "Review evidence: details"
+    description "Responsibilities and data flow within this stage."
+    include anc.lab.replay.*
+  }
+
+  view detailLabSetup of anc.lab.setup {
+    title "Prepare testbed: details"
+    description "Responsibilities and data flow within this stage."
+    include anc.lab.setup.*
   }
 }

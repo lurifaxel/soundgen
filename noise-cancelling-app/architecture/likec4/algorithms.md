@@ -2,6 +2,15 @@
 
 This guide explains the stages in [the LikeC4 model](anc.c4). Start with the phone-guided tonal pipeline.
 
+## Exploring the diagrams
+
+Open the application view, then a subsystem such as **Phone-guided tonal cancellation**.
+Each stage has a **details** view showing its internal responsibilities and their logical dependencies.
+Use the view selector to open a stage directly. Select a detail to read its source location.
+The arrows within a stage describe data dependencies; they do not imply that every step runs once in order.
+
+From this directory, run `npm ci` followed by `npm run dev` to open the local viewer.
+
 ## Sound and phase
 
 Two waves at the same frequency add at the microphone. A wave with opposite phase can reduce their sum.
