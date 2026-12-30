@@ -136,6 +136,25 @@ The milestones, with proposed pass marks, are in the [roadmap](docs/roadmap.md).
 - [Follow the ears by video](docs/paths/ear-tracking.md): how exact it must be, and how far it has
   come.
 
+## Explore the architecture
+
+The [LikeC4 model](architecture/likec4/anc.c4) maps active code and experiments. Archived implementations are excluded.
+The [algorithm guide](architecture/likec4/algorithms.md) explains the signal processing and its limits.
+
+Install Node.js 22.24 or newer, then run these commands from the repository root.
+
+```bash
+cd noise-cancelling-app/architecture/likec4
+npm ci
+npm run validate
+npm run dev
+```
+
+Open the local URL printed by LikeC4. Start at **System overview**.
+Select the app and then a subsystem to explore its stages. Use the view menu to open **One tonal feedback cycle**.
+Select elements and relationships to inspect descriptions and data flows.
+Press Ctrl+C in the terminal to stop the server.
+
 ## The code
 
 New here? Read [how a tone gets cancelled](docs/architecture.md), then

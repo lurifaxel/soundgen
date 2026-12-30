@@ -1,0 +1,226 @@
+specification {
+  element system
+  element subsystem
+  element stage
+  element device
+  element store
+}
+
+model {
+  anc = system "Noise Cancelling App" {
+    description "Python audio experiments and guided sessions. Expand to explore the control paths."
+    tonal = subsystem "Phone-guided tonal cancellation" {
+      description "The phone measures the residual. Each detected tone gets a phasor controller."
+      detect = stage "Find tones" {
+        description "Window raw phone audio, compute a zero-padded FFT, and select prominent separated peaks. listen/tones.py"
+      }
+      calibrate = stage "Measure speaker path" {
+        description "Reuse mode plays positive and inverted probes across a frequency grid. Their difference estimates the complex path. solve/calibrate.py"
+      }
+      path = stage "Interpolate path" {
+        description "Remove bulk delay and clock drift, unwrap phase, and interpolate log level and phase. Reject out-of-range frequencies or changed clocks. solve/path_model.py"
+      }
+      meter = stage "Read tone phasors" {
+        description "Convert phone level and phase to complex readings with sample-clock timestamps. listen/readings.py"
+      }
+      control = stage "Solve and track" {
+        description "Fit baseline phase drift. Probe if no path is known. Divide the negative source by the path, then correct from the residual. solve/controller.py"
+      }
+      follow = stage "Schedule updates" {
+        description "Wait for fresh windows after each command. Manage one controller per tone and watch for new tones. track/follow.py and track/watch.py"
+      }
+      synth = stage "Render anti-tones" {
+        description "Keep oscillator phase continuous across audio blocks. Apply frequency, phase and amplitude commands. play/players.py"
+      }
+      check = stage "Check reduction" {
+        description "Compare raw recordings with anti-tones on, off and on. Report level changes per tone. check/on_off.py and check/levels.py"
+      }
+    }
+    local = subsystem "Mac microphone always-on mode" {
+      description "Experimental local feedback using the Mac microphone and speakers on a shared audio clock."
+      extract = stage "Extract local hums" {
+        description "Low-pass and downsample microphone samples. Estimate tones after subtracting predicted speaker echo. always_on/live.py and decide.py"
+      }
+      probe = stage "Test speaker paths" {
+        description "Play bounded probes on each speaker. Estimate complex paths and reject uncertain or weak responses. always_on/speaker_test.py"
+      }
+      estimate = stage "Follow source" {
+        description "Track each hum's complex level and pitch with uncertainty. Reject surprising readings and fade out lost tones. always_on/follow.py"
+      }
+      aim = stage "Set speaker commands" {
+        description "Use a saved per-pitch setting or a model guess. Divide the estimated source by the path, invert and limit each speaker command. always_on/decide.py"
+      }
+      guard = stage "Runaway guard" {
+        description "Check estimated source growth over consecutive updates. Silence output to distinguish a louder room from feedback. always_on/growth.py"
+      }
+      saved = stage "Save listener settings" {
+        description "Fine-tune timing and strength by ear. Store settings by pitch, place and Mac model. always_on/tune.py and saved.py"
+      }
+    }
+    ears = subsystem "Ear targeting and guided runs" {
+      description "Calibrate at each ear using the phone, then aim Mac output using local microphone readings."
+      measure = stage "Measure ear paths" {
+        description "Compare silent and per-speaker windows at each ear with simultaneous Mac readings. Fit noise and speaker responses. solve/ear_aim.py"
+      }
+      aim = stage "Aim at ears" {
+        description "Use ear responses and the local reference to choose two speaker commands. Moving the head changes the paths. solve/ear_follow.py"
+      }
+      guide = stage "Guide and record" {
+        description "Prompt for phone placement and checks. Record settings, events and summaries even on early exit. first_run/run.py and first_run/recording.py"
+      }
+      camera = stage "Track position" {
+        description "Camera estimates head pose or locates a phone marker. Position estimates can guide re-aiming. see/ and first_run/camera.py"
+      }
+      predict = stage "Predict waveform" {
+        description "Separate experimental path for broadband noise. Learn filters from measured paths, predict samples and guard output. solve/predict.py and play/predict_stream.py"
+      }
+    }
+    comfort = subsystem "Listening and masking tools" {
+      description "Separate tools for finding hums or masking noise. Masking does not cancel the sound wave."
+      hunt = stage "Hum hunter" {
+        description "Show phone microphone hum levels and save locations. hunt/hums.py and hunt/serve.py"
+      }
+      shaping = stage "Shape masking sounds" {
+        description "Estimate median band power from room audio. Shape soft noise, rain and waves within level limits. masking/sounds.py"
+      }
+      play = stage "Play masking audio" {
+        description "Fade a selected sound in or out. Keys control level and selection after the initial measurement. masking/run.py"
+      }
+    }
+    lab = subsystem "Experiment and replay tools" {
+      description "Active simulations and bounded hardware comparisons. Simulations do not establish acoustic results."
+      room = stage "Simulated room" {
+        description "Model source, speakers, echoes, head and delays. Rehearse cancellation without opening audio devices. room/ and simulate_*.py"
+      }
+      glide = stage "Drift and secondary tests" {
+        description "Compare steady and drifting 120 Hz sources. Optional bounded 93 Hz secondary tests interference. scripts/simulate_glide_secondary.py and run_local_secondary_baseline.py"
+      }
+      replay = stage "Review evidence" {
+        description "Compare timed phone windows against bracketing off recordings. Inspect guards and saved traces. analyze_glide_windows.py and practice/review.py"
+      }
+      setup = stage "Prepare testbed" {
+        description "Check devices, phone connectivity and volume before hardware runs. testbed/prepare.py and scripts/prepare_phone_testbed.py"
+      }
+    }
+  }
+  phone = device "Phone microphone and app" {
+    description "React Native app or phone web interface. Sends tone telemetry and raw recordings over HTTP."
+  }
+  mac = device "Mac audio hardware" {
+    description "Microphone and speakers. Physical delay, gain, position and room echoes affect cancellation."
+  }
+  source = device "Noise source" {
+    description "Room noise or a separate device playing a test signal."
+  }
+  artifacts = store "Run artifacts" {
+    description "Local runs contain reports, settings, recordings and timing traces. Recordings remain private."
+  }
+
+  source -> phone "Acoustic noise"
+  source -> mac "Acoustic noise"
+  anc.tonal.synth -> mac "Anti-tone samples"
+  mac -> phone "Acoustic sum at phone"
+  phone -> anc.tonal.detect "Raw WAV and sample rate"
+  phone -> anc.tonal.meter "Tone bank and sample clock"
+  anc.tonal.calibrate -> phone "Probe measurement requests"
+  phone -> anc.tonal.calibrate "Probe phasors"
+  anc.tonal.calibrate -> anc.tonal.path "Frequency responses and times"
+  anc.tonal.path -> anc.tonal.control "Estimated complex path"
+  anc.tonal.detect -> anc.tonal.follow "Candidate frequencies"
+  anc.tonal.meter -> anc.tonal.follow "Timestamped readings"
+  anc.tonal.follow -> anc.tonal.control "Fresh measurement"
+  anc.tonal.control -> anc.tonal.follow "Next command and state"
+  anc.tonal.follow -> anc.tonal.synth "Oscillator commands"
+  anc.tonal.synth -> anc.tonal.check "On and off control"
+  phone -> anc.tonal.check "Raw comparison recordings"
+
+  mac -> anc.local.extract "Microphone samples"
+  anc.local.extract -> anc.local.estimate "Echo-subtracted audio"
+  anc.local.estimate -> anc.local.probe "New stable pitches"
+  anc.local.probe -> anc.local.aim "Speaker paths and confidence"
+  anc.local.estimate -> anc.local.aim "Source phasors"
+  anc.local.saved -> anc.local.aim "Per-pitch settings"
+  anc.local.aim -> mac "Limited speaker commands"
+  anc.local.aim -> anc.local.extract "Played commands for echo subtraction"
+  anc.local.estimate -> anc.local.guard "Estimated growth"
+  anc.local.guard -> anc.local.aim "Silence or allow output"
+
+  phone -> anc.ears.measure "Ear recordings"
+  mac -> anc.ears.measure "Simultaneous local reference"
+  anc.ears.measure -> anc.ears.aim "Ear and reference responses"
+  mac -> anc.ears.aim "Live reference samples"
+  anc.ears.aim -> mac "Two speaker commands"
+  anc.ears.camera -> anc.ears.aim "Position estimates"
+  anc.ears.guide -> anc.ears.measure "Placement and test sequence"
+  anc.ears.aim -> anc.ears.guide "Status and check results"
+  anc.ears.guide -> anc.local "Always-on session"
+  anc.ears.predict -> mac "Filtered waveform"
+  mac -> anc.ears.predict "Reference samples"
+
+  phone -> anc.comfort.hunt "Hum measurements"
+  mac -> anc.comfort.shaping "Room sample"
+  anc.comfort.shaping -> anc.comfort.play "Shaped audio loops"
+  anc.comfort.play -> mac "Masking samples"
+  anc.lab.setup -> phone "Preflight requests"
+  anc.lab.room -> anc.lab.glide "Simulated paths and source"
+  anc.lab.glide -> anc.lab.replay "Window scores and traces"
+  anc.lab.replay -> artifacts "Reports and evidence"
+  anc.ears.guide -> artifacts "Session logs"
+  anc.tonal.check -> artifacts "Reduction report"
+  anc.local.guard -> artifacts "Guard events"
+}
+
+views {
+  view index {
+    title "System overview"
+    description "Explore the app to see its control paths. Devices represent physical sound and data boundaries."
+    include *
+  }
+  view application of anc {
+    title "Application and hardware"
+    description "Four active paths share audio devices and local evidence. Open a subsystem for its stages."
+    include anc.*
+    include phone, mac, source, artifacts
+  }
+  view tonalPipeline of anc.tonal {
+    title "Phone-guided tonal pipeline"
+    description "The phone clock anchors phase. Probe or reuse the speaker path, then close the residual loop."
+    include anc.tonal.*
+    include phone, mac
+  }
+  view localFeedback of anc.local {
+    title "Local always-on feedback"
+    description "The Mac microphone hears both the room and the speakers. Subtract the predicted echo before tracking."
+    include anc.local.*
+    include mac
+  }
+  view earTargeting of anc.ears {
+    title "Ear targeting"
+    description "Phone measurements establish ear paths. Local samples drive the subsequent aiming loop."
+    include anc.ears.*
+    include phone, mac, artifacts
+  }
+  view listeningTools of anc.comfort {
+    title "Hum hunting and masking"
+    description "These tools inspect or cover sound without destructive interference."
+    include anc.comfort.*
+    include phone, mac
+  }
+  dynamic view tonalLoop {
+    title "One tonal feedback cycle"
+    description "A probe or reused path supplies the model before residual corrections drive the speaker."
+    phone -> anc.tonal.meter "Publish a timestamped tone reading"
+    anc.tonal.meter -> anc.tonal.follow "Convert to a phasor"
+    anc.tonal.follow -> anc.tonal.control "Pass a fresh window"
+    anc.tonal.control -> anc.tonal.follow "Return a bounded command"
+    anc.tonal.follow -> anc.tonal.synth "Update oscillator"
+    anc.tonal.synth -> mac "Play anti-tone"
+    mac -> phone "Hear the acoustic sum"
+  }
+  view experimentEvidence of anc.lab {
+    title "Experiment evidence"
+    description "Compare bounded runs and replay traces before drawing conclusions about drift."
+    include anc.lab.*
+    include phone, artifacts
+  }
+}
