@@ -8,6 +8,8 @@ Use `docs/runbook.md` as the source of truth for milestones, prerequisites, and 
 
 **Hardware in use by:** Luna: both Macs and iPhone, fresh Wi-Fi calibration plus bounded drifting-tone A/B, since 19:56 until 20:15 UTC
 
+**No hardware experiments** until axel says the setup is back (axel, 2026-12-30 12:12 UTC: the hardware is out and about).
+
 Agents at work (one line each: who, what):
 
 - none
