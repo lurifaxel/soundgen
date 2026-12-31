@@ -83,10 +83,10 @@ def clean_hum(noise: np.ndarray, first_sample: int, rate: int,
     level = np.abs(np.fft.rfft(noise * window, 4 * noise.size))
     bin_hz = rate / (4 * noise.size)
     low, high, top = (int(hz / bin_hz) for hz in (LOWEST_HZ, HIGHEST_HZ, CLEAN_UP_TO_HZ))
-    peak = low + int(np.argmax(level[low : int(MEASURED_HZ / bin_hz)]))
-    if saved(peak * bin_hz):
-        return _in_range(_held(noise, first_sample, rate, float(peak * bin_hz), _whole), MEASURED_HZ)
-    peak = low + int(np.argmax(level[low:high]))
+    for end in (int(MEASURED_HZ / bin_hz), high):  # a louder hum out of reach does not hide a saved one within it
+        peak = low + int(np.argmax(level[low:end]))
+        if saved(peak * bin_hz):
+            return _in_range(_held(noise, first_sample, rate, float(peak * bin_hz), _whole), MEASURED_HZ)
     others = level[int(CLEAN_FROM_HZ / bin_hz):top].copy()
     apart = int(APART_HZ / bin_hz)
     for times in range(1, int(CLEAN_UP_TO_HZ / (peak * bin_hz)) + 1):  # its own harmonics are part of the hum
