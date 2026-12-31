@@ -16,6 +16,7 @@ import numpy as np
 from scipy.io import wavfile
 
 from noise_cancelling.hunt.hums import VERDICT_SEC, heard_now, judge, look
+from noise_cancelling.hunt.preview import preview
 
 SPOT_SEC = 10.0
 LOOK_EVERY_SEC = 0.4
@@ -55,8 +56,16 @@ class Hunt:
             return self._shown()
 
     def saved(self) -> list[dict]:
-        found = [json.loads(path.read_text()) for path in sorted(self.folder.glob("*/spot.json"))]
-        return [{"name": s["name"], "level": s["verdict"]["level"]} for s in found]
+        paths = sorted(self.folder.glob("*/spot.json"))
+        found = [{**json.loads(path.read_text()), "id": path.parent.name} for path in paths]
+        return [{"id": s["id"], "name": s["name"], "level": s["verdict"]["level"]} for s in found]
+
+    def preview(self, spot: str) -> dict:
+        """The simulated before and after of a saved spot, named by its folder. Takes a few seconds."""
+        found = {path.parent.name: path.parent for path in self.folder.glob("*/spot.json")}
+        (wav,) = found[spot].glob("*.wav")
+        rate, samples = wavfile.read(wav)
+        return preview(samples, rate)
 
     def _record(self, block: np.ndarray) -> None:
         name, blocks = self.recording
