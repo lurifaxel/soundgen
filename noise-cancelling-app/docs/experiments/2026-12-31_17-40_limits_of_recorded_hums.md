@@ -59,3 +59,8 @@ had, about 40 recordings are still 1 dB or more short.
 
 ## Next Step
 Close the largest gaps: the runaway guard silencing everything, and hums of which only one tone is taken.
+
+## Added 17:50 UTC: the Quiet window, and a truer delay
+With 200 ms to the speakers on the desk and the follower told so (today's Mac), continuous following gives 47 of
+104 at 1 dB or more, 19 at 3 dB or more, one louder, 5 stopped. The window tests and 20 rehearsals pass; the two
+camera rehearsals fail here with and without the change (the camera does not start in the container).
