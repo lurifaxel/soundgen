@@ -370,7 +370,7 @@ class Live(Refines, SpotChecks):
 
     def _listen_alone(self, grown: list[float]) -> None:
         self.hush()
-        self.rig.sleep(2.5)
+        self.rig.sleep(2.5 + self.delay_sec)  # the silence has to reach the microphone before it is listened to
         heard, start = self.rig.mac.recent(2.0)
         still = {hz: self.guard.heard_alone(hz, abs(reading(heard, start, SAMPLE_RATE, hz)[0])) for hz in grown}
         self._restart(self.rig.mac.heard_samples)
