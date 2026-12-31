@@ -8,7 +8,7 @@ change needs one, and delete it when a note in `experiments/` has its result.
 1. Other Mac: double-click `Player.command`.
 2. This Mac: double-click `RealTests.command`. Scan the code it shows with the Pixel, tap Start microphone, prop
    the phone where one ear would be, press Enter and leave.
-3. About 15 minutes later it beeps: the part that needs you, about 5 minutes. It asks what it needs to know.
+3. About 20 minutes later it beeps: the part that needs you, about 5 minutes. It asks what it needs to know.
 
 Before the first sound, whoever runs it claims the hardware line in [AGENTS.md](../AGENTS.md). If `RealTests.command`
 is missing, the checkout is behind: `git pull` on `main` once. `--unattended` and `--ears` run one half only, and
@@ -25,6 +25,7 @@ is missing, the checkout is behind: `git pull` on `main` once. `--unattended` an
 | kept tone | A kept tone starts fast | `RESULT: PASS`, played from 12 s or sooner | [note](experiments/2026-12-31_16-50_always_on_starts_a_kept_tone_at_once.md) |
 | hum | Ear mode and the Quiet window: continuous following, the delay read from the sound system (PR 451), off-pitch tones played ahead (PR 457), each tone predicted ahead | `with` at least as good as `without`; delay taken 150 to 220 ms, not exactly 200; "the speakers are not heard as at the speaker test" rare | [delay](experiments/2026-12-31_17-00_follower_delay_and_settings.md), [timing](experiments/2026-12-31_18-00_off_pitch_tones_played_out_of_step.md) |
 | phone page | The hosted page with a real phone over Wi-Fi (PR 438) | it connects (the scan is the one hand needed) | [note](experiments/2026-12-31_16-20_hosted_phone_page_in_a_browser.md) |
+| mac app | The native Mac app on a real MacBook ([app](../mac/README.md)): builds, joins its own microphone and speakers, quiets a played hum. The sandbox already lowers the volume on GitHub's virtual Mac | `PASS: playing against 120 Hz` | Swift from the Command Line Tools on this Mac |
 | jbl | Only if the JBL is connected: could it join as a third speaker? | its lines say the tones hold | - |
 
 ## Needs your ears or hands
@@ -43,7 +44,6 @@ is missing, the checkout is behind: `git pull` on `main` once. `--unattended` an
 | --- | --- | --- |
 | Quiet window at a desk with continuous following (PR 455): quiet holds, and the fine-tune slider changes what you hear | the sitting runs the command line, not the window | `Quiet.command` with the phone, a steady hum playing: pass is quieter by ear, the slider is heard, nothing swells |
 | Hum Hunter's before/after button on a phone with headphones (PR 434) | needs no other Mac and no setup: `python scripts/hum_hunter.py`, scan, save a steady spot, listen | any time |
-| The Mac app on a real MacBook: asks for the microphone, joins its own microphone and speakers, and quiets a played hum ([app](../mac/README.md)). The sandbox already lowers the volume and opens the sound on GitHub's virtual Mac | not part of the Python sitting yet | `mac/build_app.sh`, then `mac/build/Quiet.app/Contents/MacOS/Quiet --unattended 90` with the other Mac playing a 120 Hz hum: it says `playing against: 120 Hz` |
 | Apple's face tracking against the ruler video | the Apple tracker is not built yet | after the ruler video |
 | Bathroom pump stand-in (PR 430), optional | judged not worth work of its own | [commands](experiments/2026-12-31_15-20_what_hum_would_be_clearly_quieter.md#ready-for-hardware) |
 | iPhone as the Mac's microphone (PRs 441, 442) | **needs a newer iPhone** (XR or later): axel's is old | when there is one: `iPhoneCheck.command`, pass is `overall PASS` |

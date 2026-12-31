@@ -14,6 +14,8 @@ SAID = {
     "scripts/always_on.py": RUN,
     "scripts/phone_beside.py": "RESULT: PASS: 8.0 dB quieter at the phone\n",
     "scripts/compare_following.py": "taking 186 ms from speakers to microphone\nwithout: 4.0 dB\nwith: 9.0 dB\n",
+    "mac/build_app.sh": "built Quiet.app\n",
+    "mac/build/Quiet.app/Contents/MacOS/Quiet": "playing against: 120 Hz\nDONE: Quieting 120 Hz. \n",
     "noise_cancelling.join_check": " 150 Hz: 30 times the room: holds\n",
 }
 
@@ -33,7 +35,7 @@ class FakePlayer:
 def fake(player: FakePlayer, failing: str = ""):
     def run(command: list, minutes: float, log: Path) -> tuple[bool, str]:
         name = next(name for name in SAID if name in command)
-        assert (player.playing is None) == (name in ("scripts/delay_probe.py", "noise_cancelling.join_check"))
+        assert (player.playing is None) == (name in ("scripts/delay_probe.py", "mac/build_app.sh", "noise_cancelling.join_check"))
         return (False, "RuntimeError: no microphone\n") if name == failing else (True, SAID[name])
 
     return run
@@ -54,8 +56,9 @@ def test_the_part_that_needs_nobody(tmp_path) -> None:
     assert summary["delay"] == ["shortest delay without dropouts: 121 ms, at blocks of 128"]
     assert summary["new tone"] == summary["kept tone"] == RUN.splitlines()
     assert summary["hum"][-1] == "delay taken: 186 ms"
+    assert summary["mac app"] == ["PASS: playing against 120 Hz", "DONE: Quieting 120 Hz. "]
     assert summary["jbl"] == ["150 Hz: 30 times the room: holds"]
-    assert not hands and player.playing is None and player.played == [150.0, 150.0, 150.0, "machine-hum-120Hz.wav"]
+    assert not hands and player.playing is None and player.played == [150.0, 150.0, 150.0, "machine-hum-120Hz.wav", 120.0]
     (saved,) = tmp_path.glob("*/summary.txt")
     assert "with: 9.0" in saved.read_text()
 
