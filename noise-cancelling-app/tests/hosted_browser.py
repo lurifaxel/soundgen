@@ -1,6 +1,7 @@
 """The hosted phone page in a real browser, end to end, with no phone and no Mac. Start at `main`.
 
     python tests/hosted_browser.py            # needs node with playwright, aiortc, and the hosted page's npm install
+    python tests/hosted_browser.py https://soundgen-phone.vercel.app       # the same against the deployed site
 
 Chromium, with a made-up microphone, opens the page from `hosted_site.mjs` and connects to the Mac's server. It
 checks that the sound, readings, heartbeat and a raw recording arrive, that the server's commands reach the page,
@@ -50,10 +51,13 @@ def timed(feed, found: dict[str, list[float]]) -> None:
 
 
 def main() -> None:
-    subprocess.run(["bash", str(BUILD)], check=True)
-    site = subprocess.Popen(["node", str(ROOT / "tests" / "hosted_site.mjs")], stdout=subprocess.PIPE, text=True)
+    deployed = sys.argv[1] if len(sys.argv) > 1 else None
+    site = None
+    if not deployed:
+        subprocess.run(["bash", str(BUILD)], check=True)
+        site = subprocess.Popen(["node", str(ROOT / "tests" / "hosted_site.mjs")], stdout=subprocess.PIPE, text=True)
     try:
-        address = site.stdout.readline().strip()
+        address = deployed or site.stdout.readline().strip()
         with tempfile.TemporaryDirectory() as folder:
             plain, page, local = serve(Path(folder), "127.0.0.1", port=0, page_port=0)
             peer, hosted = serve_hosted(plain, address, Path(folder) / "secret.txt")
@@ -71,7 +75,8 @@ def main() -> None:
             page.shutdown()
             plain.shutdown()
     finally:
-        site.kill()
+        if site:
+            site.kill()
     sys.exit(code)
 
 
