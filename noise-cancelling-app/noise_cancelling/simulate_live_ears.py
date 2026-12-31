@@ -78,6 +78,10 @@ class Rig:
         drifts = np.zeros(len(self.frequencies)) if drifts is None else np.array(drifts, dtype=float)
         self.commands.append((self.done + int(OUTPUT_SEC * RATE), np.array(commands, dtype=complex), drifts))
 
+    def loop_delay_sec(self) -> float:
+        """As the sound system would say it: from a command to the microphone hearing it."""
+        return OUTPUT_SEC
+
     def sleep(self, seconds: float) -> None:
         self.now += seconds
         end = min(int(round(self.now * RATE)), self.source.size)
