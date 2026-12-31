@@ -11,7 +11,7 @@ account yet (axel, the same day). Apple's rules below were read on 2026-12-31: r
 | Python inside, or native? | **All native Swift.** Python stays as the lab: simulations, rehearsals and the reference the Swift code is compared with. |
 | Who plays and records? | One small C library on Core Audio, used by the app and by the Python scripts. |
 | First version to build | Always-on and its sliders, as the first milestone. |
-| Phone and camera | **Open** (axel asked, 2026-12-31). Proposed: both in before the store release. See [below](#phone-and-camera-open). |
+| First store release | **Both the phone, as an optional step, and the camera** (axel, 2026-12-31). See [below](#phone-and-camera). |
 | Who is it for first? | axel's own MacBooks, sandboxed from the first build, so nothing has to be undone for the store. |
 
 ### Why native
@@ -59,7 +59,7 @@ headphones or another output are selected. No decibel figure: nothing measures t
 | --- | --- |
 | Sandbox (2.4.5(i)), one self-contained bundle, built with Xcode (ii) | An Xcode project. Entitlements: app sandbox, `com.apple.security.device.audio-input`. No `osascript`, no Homebrew tools. |
 | Microphone (2.5.14, 5.1.1) | `NSMicrophoneUsageDescription` that says what the sound is for, and the window shows when it is listening. |
-| Privacy (5.1.1(i)) | A privacy policy page, linked in the app and the store listing. Nothing leaves the Mac, so "data not collected". |
+| Privacy (5.1.1(i)) | A privacy policy page, linked in the app and the store listing. No sound or picture is sent to us, so aim for "data not collected". |
 | Accuracy and naming (5.2) | No claim of a measured reduction. Check the name is free. |
 | Review | The reviewer has no hum at hand: send notes, a short video, and a demo hum the app can play for itself. |
 | Account | A paid [Apple Developer Program](https://developer.apple.com/programs/) membership, needed only to submit. |
@@ -68,75 +68,63 @@ headphones or another output are selected. No decibel figure: nothing measures t
 sandboxed app cannot, the app must refuse to play on a loud Mac rather than go on, and the ceiling in the library
 stays whatever happens. This is the first thing to try.
 
-## Phone and camera (open)
+## Phone and camera
 
-The phone is what has measured results: the ears are measured with it, and cancelling from that is the strongest
-thing built so far. Always-on needs neither, which is why it comes first in the order of building, not because the
-others matter less. The camera by itself cancels nothing more: it follows the head from places the phone measured
-([one measured place is not enough](ear-tracking.md#with-only-a-phone-measurement-one-position-is-not-enough)), and
-it can go quiet when the chair is empty.
+Both are in the first store release (axel, 2026-12-31: "Yes both"). The phone has the strongest measured results:
+the ears are measured with it. It is an optional "make it better" step after always-on, which needs neither. The
+camera follows the head from places the phone measured
+([one measured place is not enough](ear-tracking.md#with-only-a-phone-measurement-one-position-is-not-enough)) and
+goes quiet when the chair is empty. It ships if Apple's face tracking is accurate enough; if it is not, that goes back
+to axel.
 
-**Proposed:** the first store release has the phone as an optional "make it better" step, and the camera if Vision is
-accurate enough. Not decided by axel.
+### The phone, with no certificate warning
 
-### The phone without a certificate warning
-
-The warning comes from the phone's browser: its microphone needs HTTPS, and the Mac signs its own certificate. A Mac
-app cannot switch the warning off. Ways round it, in the order to try:
-
-| Way | Gets | Needs, and unknowns |
+| Way | Gets | State |
 | --- | --- | --- |
-| 1. iPhone as the Mac's microphone ([Continuity Camera](https://support.apple.com/en-us/102546)) | No page, no server, no certificate | iPhone XR or newer on iOS 16, same Apple Account, Bluetooth and Wi-Fi or a cable. Three unknowns below. |
-| 2. Our own iPhone app | No warning, works with any Apple Account | A second app to build and review. |
-| 3. A real certificate per install, as Plex does ([ADR 0009](../adrs/0009-user-mode.md)) | The web page without a warning, Android too | A domain and a small service. Some routers block it. |
+| 1. iPhone as the Mac's microphone ([Continuity Camera](https://support.apple.com/en-us/102546)) | No page or server. iPhone XR or newer, same Apple Account | Built for the Python tools (`--phone-mic iPhone`), rehearsed on a made-up iPhone, not tried on a real one |
+| 2. The page hosted on Vercel, connected straight to the Mac over WebRTC ([ADR 0010](../adrs/0010-hosted-phone-page.md)) | Any phone, Android too | Live for the Python tools; to be tried on a real phone |
 
-Way 4 is built for the Python tools: the page hosted on Vercel, connected straight to the Mac over WebRTC
-([ADR 0010](../adrs/0010-hosted-phone-page.md)). Any phone, no warning; in the app it would need a WebRTC library.
+Way 1 is tried first, as it adds least to the app. `scripts/iphone_mic_check.py` (or `iPhoneCheck.command`) answers
+with pass or fail in about 4 minutes, see [the runbook](../runbook.md#the-iphone-as-the-macs-microphone):
 
-About way 1:
+- whether the iPhone filters low hums before sending (macOS's mic modes apply only to
+  [Apple's voice-processing unit](https://developer.apple.com/videos/play/wwdc2021/10047/), which we would not use);
+- whether it stays connected held at an ear (Apple describes it mounted and still);
+- whether its own clock can be made up for with the Mac's microphone as reference.
 
-- **A sandboxed app should be able to pick it.** It appears to apps as one more microphone
-  ([Apple's sample](https://developer.apple.com/documentation/avfoundation/supporting-continuity-camera-in-your-macos-app)),
-  under the same microphone permission. Not tried in a sandbox.
-- **macOS's voice filtering should not touch it.** Mic modes apply only to apps using Apple's voice-processing unit
-  ([WWDC21](https://developer.apple.com/videos/play/wwdc2021/10047/)), which we would not use.
-- **Unknown: does the iPhone filter low hums before sending?** Nothing from Apple found either way. Test: play a 90
-  to 160 Hz hum, record it with the iPhone and the Mac's microphone at once.
-- **Unknown: does it stay connected held at an ear?** Apple describes it mounted, locked and still.
-- **Unknown: timing.** The iPhone has its own clock. Recording the Mac's microphone at the same time as a reference
-  should take care of that; not tried.
+A sandboxed app should be able to pick it, under the same microphone permission
+([Apple's sample](https://developer.apple.com/documentation/avfoundation/supporting-continuity-camera-in-your-macos-app)).
+Not tried in a sandbox.
 
-The first two need the hardware back: a few minutes with the iPhone and one MacBook. For way 1 the Python app can
-now use the iPhone (`--phone-mic iPhone`), and `scripts/iphone_mic_check.py` answers the unknowns with pass or
-fail; see [the runbook](../runbook.md#the-iphone-as-the-macs-microphone).
+Way 2 is needed for Android, and for iPhones if way 1 fails. In the app it needs:
+
+- a WebRTC library in Swift, which is large; check its licence when choosing it;
+- the entitlements `com.apple.security.network.client` and `.server`, and `NSLocalNetworkUsageDescription`, as
+  [sending on the local network asks the user once](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy);
+- a privacy policy that says the site passes sealed pairing notes and never sound;
+- the site staying up, as part of the product.
+
+Not planned: the USB cable and `adb` cannot be used from the sandbox, an iPhone app of our own would be a second
+thing to build and review, and a certificate per install is not needed while the hosted page works.
 
 ### The camera in the sandbox
 
-It would use Apple's Vision framework, as mediapipe's and opencv's Python packages bring
-[FFmpeg under the LGPL](https://pypi.org/project/opencv-contrib-python). Vision finds other face points than
-mediapipe, so our pose fit has to be matched to them.
+It uses Apple's Vision framework, as mediapipe's and opencv's Python packages bring
+[FFmpeg under the LGPL](https://pypi.org/project/opencv-contrib-python). It needs `com.apple.security.device.camera`
+and `NSCameraUsageDescription`. Vision finds other face points than mediapipe, so our pose fit has to be matched to
+them. The camera finds the phone by the marker on its page; it cannot yet find an iPhone held at your ear in way 1.
 
-Can its accuracy be tested on what we have? Only in part:
+How accurate it is gets settled before camera work starts:
 
-- **Drawn video** (`see/render.py`): positions are exact, so it compares with mediapipe's
-  [2.4 cm median](../experiments/2026-12-23_05-30_ear_tracking_drawn_video.md). Vision runs only on a Mac, which a
-  GitHub runner can be. It says little about real faces.
-- **Real footage with known positions: none.** The
-  [first ruler run](../experiments/2026-12-23_07-35_ruler_check.md) kept face points but no video, and the
-  [one screen recording](../experiments/2026-12-24_10-41_camera_check_on_mac.md) on axel's Mac has no true positions.
-- **To settle it:** run the ruler check once with `--save-video` (about 5 minutes, no sound), then run both trackers
-  on that video.
-
-### Whatever the phone way
-
-The USB cable and `adb` route cannot be used from the sandbox. A web page served by the app needs
-`com.apple.security.network.server`; accepting incoming connections needs
-[no Local Network permission](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy).
+- **Drawn video** (`see/render.py`, on a Mac or a GitHub macOS runner): exact positions, to compare with mediapipe's
+  [2.4 cm median](../experiments/2026-12-23_05-30_ear_tracking_drawn_video.md). It says little about real faces.
+- **A real face:** no footage with known positions exists yet. Run the
+  [ruler check](../experiments/2026-12-23_07-35_ruler_check.md) once with `--save-video` (about 5 minutes, no sound),
+  then both trackers on that video. It can go in the same sitting as the phone checks.
 
 ## Licences
 
-- **Code:** the app would ship only our own code and Apple's frameworks. A phone page may need a certificate library;
-  check its licence then.
+- **Code:** our own code and Apple's frameworks, and a WebRTC library if the hosted page is used.
 - **Sounds:** the app needs no recording. For the demo hum, make a tone, or take one from `sounds/`, whose
   recordings are all CC0.
 - **The collection in the project files is not cleared for shipping.** Its index lists 4 freesound files with the
@@ -169,7 +157,8 @@ Only then: axel opens it, answers the permission question, and says whether it g
 3. Port the hum logic, compared with Python. This can run beside 2 and 4.
 4. Screens, menu bar icon, sliders.
 5. Silent checks, then the unattended run on the Macs.
-6. Phone and camera (open, above). Before submitting: privacy page, name, review notes.
+6. Phone and camera, both before the store release.
+7. Before submitting: privacy page, name, review notes.
 
 ## What it will not do yet
 
