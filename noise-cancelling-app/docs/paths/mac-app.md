@@ -90,6 +90,9 @@ app cannot switch the warning off. Ways round it, in the order to try:
 | 2. Our own iPhone app | No warning, works with any Apple Account | A second app to build and review. |
 | 3. A real certificate per install, as Plex does ([ADR 0009](../adrs/0009-user-mode.md)) | The web page without a warning, Android too | A domain and a small service. Some routers block it. |
 
+Way 4 is built for the Python tools: the page hosted on Vercel, connected straight to the Mac over WebRTC
+([ADR 0010](../adrs/0010-hosted-phone-page.md)). Any phone, no warning; in the app it would need a WebRTC library.
+
 About way 1:
 
 - **A sandboxed app should be able to pick it.** It appears to apps as one more microphone
