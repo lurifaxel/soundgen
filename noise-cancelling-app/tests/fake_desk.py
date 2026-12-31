@@ -13,6 +13,7 @@ import math
 import threading
 import time
 import urllib.request
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -63,7 +64,9 @@ class Desk:
         indata = self.at("mac", start, BLOCK)[:, None]
         outdata = np.zeros((BLOCK, 2), dtype=np.float32)
         self.phone[start : start + BLOCK] = self.at(self.phone_at, start, BLOCK)  # delays exceed a block
-        callback(indata, outdata, BLOCK, None, None)
+        at = 1.0 + start / RATE  # stamped as a sound system would, with the delay to the MacBook microphone
+        stamps = SimpleNamespace(inputBufferAdcTime=at, outputBufferDacTime=at + SPEAKERS["mac"][0][1] / RATE)
+        callback(indata, outdata, BLOCK, stamps, None)
         self.played[start : start + BLOCK] = outdata
         self.heard = start + BLOCK
 

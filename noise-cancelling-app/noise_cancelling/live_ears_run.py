@@ -245,6 +245,6 @@ def _follower(args) -> dict:
     """How the noise is followed at the ears, where not as `LiveEars` does by itself."""
     if args.phone_by_noise:
         return {"follower": PhoneFollower, "check_sides": ()}  # the phone is no longer at an ear to check with
-    if args.continuous:
+    if args.continuous and not (args.adaptive or args.beside or args.spots or args.extra_speaker):
         return {"follower": ContinuousFollower}
     return {"follower": LiveFollower} if args.adaptive else {}

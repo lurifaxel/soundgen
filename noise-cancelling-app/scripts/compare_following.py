@@ -21,7 +21,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-ORDER = ((), ("--continuous",))
+ORDER = (("--no-continuous",), ("--continuous",))
 SECONDS = "10"  # asked for by `--unattended`; with `--one-check` the check comes at once
 
 
@@ -82,7 +82,7 @@ def main(argv: list[str] | None = None, run: Callable[[tuple, list], dict] = one
     if "--twice" in more:
         more.remove("--twice")
         order = (*ORDER, *reversed(ORDER))
-    runs = [("with" if options else "without", run(options, more)) for options in order]
+    runs = [("with" if options == ORDER[1] else "without", run(options, more)) for options in order]
     print("\n".join(summary(runs)), flush=True)
 
 
