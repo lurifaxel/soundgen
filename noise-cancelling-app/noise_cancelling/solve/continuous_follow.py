@@ -19,9 +19,13 @@ from collections.abc import Callable
 import numpy as np
 
 from noise_cancelling.solve.ear_follow import FOLLOWING, SILENT
+from noise_cancelling.solve.foretell import Foretell
 from noise_cancelling.solve.steady_follow import SteadyFollower
 
 WINDOW_SEC, STEP_SEC = 0.4, 0.1
+# While following, readings are shorter than those the paths and the levels are measured with: `foretell` makes up
+# for their noise, and they are not as old.
+FOLLOW_SEC = 0.2
 CORRECTIONS_APART = 6  # steps between calls of `reaim`, so the runaway guard counts as fast as `follow`'s does
 GAIN = 0.3  # of each new reading of the noise taken up
 PITCH_GAIN = 0.05
@@ -86,6 +90,7 @@ class _Loop:
         for follower, level in zip(followers, loudest, strict=True):
             follower.level = max(follower.level, float(level))
         mid = self.measure_paths(mid)
+        self.foretell = Foretell()
         self.send(mid)
 
     def read_after(self, commands: np.ndarray, drifts: np.ndarray) -> tuple[np.ndarray, float]:
@@ -126,9 +131,9 @@ class _Loop:
         self.held = before
         return mid
 
-    def ours(self, mid: float) -> np.ndarray:
+    def ours(self, mid: float, window_sec: float = WINDOW_SEC) -> np.ndarray:
         """What our speakers put into the window around `mid`, as far as the paths know."""
-        times = np.linspace(mid - WINDOW_SEC / 2.0, mid + WINDOW_SEC / 2.0, 41)
+        times = np.linspace(mid - window_sec / 2.0, mid + window_sec / 2.0, 41)
         total = np.zeros(len(self.followers), dtype=complex)
         began = np.array([item[0] for item in self.sent])
         for time_sec, i in zip(times, np.searchsorted(began, times, side="right") - 1, strict=True):
@@ -138,30 +143,31 @@ class _Loop:
                 total += added * np.exp(1j * drifts * time_sec)
         return total / times.size
 
-    def send(self, mid: float) -> None:
+    def send(self, mid: float, window_sec: float = WINDOW_SEC) -> None:
         for follower, level in zip(self.followers, self.held, strict=True):
             follower._play(follower.aim * level)  # holds it within the speakers' limit, and a muted tone silent
         commands = np.array([f.commands(0.0) for f in self.followers])
         drifts = np.array([f.drift for f in self.followers])
         self.rig.play(commands, drifts)
-        self.sent.append((mid + WINDOW_SEC / 2.0 + self.delay, commands, drifts))
+        self.sent.append((mid + window_sec / 2.0 + self.delay, commands, drifts))
 
     def step(self) -> None:
         self.rig.sleep(STEP_SEC)
-        heard, mid = self.rig.mac_tones(WINDOW_SEC)
+        heard, mid = self.rig.mac_tones(FOLLOW_SEC)
         if getattr(self.rig, "slips", 0) or not np.all(np.isfinite(heard)):
             for follower in self.followers:
                 follower.stop(SLIPPED)
             self.rig.play(np.zeros((len(self.followers), 2), dtype=complex))
             return
         drift = np.array([f.drift for f in self.followers])
-        noise = (heard - self.ours(mid)) * np.exp(-1j * drift * mid)
+        noise = (heard - self.ours(mid, FOLLOW_SEC)) * np.exp(-1j * drift * mid)
         if self.before is not None:  # noise that keeps turning means the pitch is off
             base = np.array([f.reference.drift for f in self.followers])
             change = PITCH_GAIN * np.angle(noise * np.conj(self.before)) / STEP_SEC
             trimmed = np.clip(drift + change, base - PITCH_RANGE, base + PITCH_RANGE)
             turn = np.exp(-1j * (trimmed - drift) * mid)
             self.held, noise, drift = self.held * turn, noise * turn, trimmed
+            self.foretell.turn(turn)
         self.before = noise
         self.held = self.held + GAIN * (noise - self.held)
         for i, follower in enumerate(self.followers):
@@ -172,6 +178,10 @@ class _Loop:
             follower.heard_level = float(abs(noise[i]))
             follower.previous = (mid, complex(self.held[i]))
         sounding = np.array([f.state == FOLLOWING for f in self.followers])
-        kept, self.held = self.held, np.where(sounding, self.held, 0.0)
-        self.send(mid)
+        lead = FOLLOW_SEC / 2.0 + self.delay + STEP_SEC / 2.0
+        aimed = self.foretell.ahead(mid, noise, self.held, lead)
+        most = MOST * np.array([f.level for f in self.followers])
+        aimed = aimed * np.minimum(1.0, most / np.maximum(np.abs(aimed), 1e-12))
+        kept, self.held = self.held, np.where(sounding, aimed, 0.0)
+        self.send(mid, FOLLOW_SEC)
         self.held = kept
