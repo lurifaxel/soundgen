@@ -250,9 +250,7 @@ class AlwaysOn:
         waiting = self.tuning and not (yes or tried)  # its turn to be tried has not come
         wanted = (not self.silent_because and not hum.lost and knob is not None and sure and not tone.wait_sec
                   and not waiting and not _near(hum.hz, self.refused))
-        rise = 1.0 if tone.checked else RISE_PER_SEC * seconds
-        tone.share = float(np.clip(tone.share + (rise if wanted else -FALL_PER_SEC * seconds), 0.0, 1.0))
-        tone.checked = False
+        tone.share, tone.checked = _faded(tone, wanted, seconds), False
         tone.silent_sec = 0.0 if wanted or waiting or self.silent_because else tone.silent_sec + seconds
         tone.played_hz, tone.command, tone.pair = hum.hz, 0j, (0j, 0j)
         if tone.own is None and sure:
@@ -279,6 +277,12 @@ class AlwaysOn:
         else:  # a tone that is not yet heard starts at the listener's setting
             tone.times = _towards(tone.times, tone.own) if tone.before[1] else tone.own
         self._command(tone)
+
+
+def _faded(tone: Tone, wanted: bool, seconds: float) -> float:
+    """The tone's share after `seconds` more of fading in or out."""
+    rise = 1.0 if tone.checked else RISE_PER_SEC * seconds
+    return float(np.clip(tone.share + (rise if wanted else -FALL_PER_SEC * seconds), 0.0, 1.0))
 
 
 def _close(one: tuple[complex, complex], other: tuple[complex, complex]) -> bool:
