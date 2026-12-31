@@ -50,11 +50,13 @@ func cleanHum(_ noise: [Double], _ first: Int, _ rate: Int, _ saved: (Double) ->
     func inRange(_ hum: Hum?, _ highest: Double) -> Hum? {
         hum.flatMap { $0.hz >= reach.lowestHz && $0.hz <= highest ? $0 : nil }
     }
-    var peak = loudest(Int(measuredHz / binHz))
-    if saved(Double(peak) * binHz) {
-        return inRange(held(noise[...], first, rate, Double(peak) * binHz, whole), measuredHz)
+    var peak = low
+    for end in [Int(measuredHz / binHz), high] { // a louder hum out of reach does not hide a saved one within it
+        peak = loudest(end)
+        if saved(Double(peak) * binHz) {
+            return inRange(held(noise[...], first, rate, Double(peak) * binHz, whole), measuredHz)
+        }
     }
-    peak = loudest(high)
     let from = Int(cleanFromHz / binHz)
     var others = Array(level[from..<top])
     let apart = Int(apartHz / binHz)

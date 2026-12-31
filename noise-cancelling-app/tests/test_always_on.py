@@ -104,3 +104,10 @@ def test_a_hum_with_overtones_counts_as_the_only_thing_there() -> None:
     found = clean_hum(hum, 0, rate)
     assert found is not None and abs(found.hz - 100.0) < 0.1
     assert clean_hum(hum + 0.008 * np.cos(2 * np.pi * 247.0 * t), 0, rate) is None
+
+
+def test_a_louder_hum_out_of_reach_does_not_hide_a_saved_one() -> None:
+    t = np.arange(2 * 4000) / 4000
+    noise = 0.004 * np.cos(2 * np.pi * 110.0 * t) + 0.01 * np.cos(2 * np.pi * 210.0 * t)
+    hum = clean_hum(noise, 0, 4000, lambda hz: abs(hz - 110.0) <= 1.0 or None)
+    assert hum is not None and abs(hum.hz - 110.0) < 0.1
