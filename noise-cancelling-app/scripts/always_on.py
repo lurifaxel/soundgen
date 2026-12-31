@@ -82,6 +82,7 @@ class Keys:
             if self.tuning and self.tuning.line(key):
                 continue
             if key in ("q", "y", "n"):
+                print(f"{key} pressed", flush=True)  # what comes of it is said at the next step
                 self.quit, self.quieter, self.worse = key == "q", key == "y", key == "n"
                 return
             if key in ("o", TOGGLE):

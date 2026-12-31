@@ -15,6 +15,7 @@ private let lowPass: [Double] = {
 private let retrySec = 20.0, retryMostSec = 160.0, spareSec = 0.5, settleSpareSec = 0.1, tellSec = 5.0
 private let closestDb = -10.0
 private let ask = "Quieter? y plays it at full strength. If not, n tries one hum at a time"
+private let askAtFull = "Quieter? Nothing to press. If not, n tries one hum at a time"
 public let maxAntiAmplitude = 0.06 // per speaker and tone (`ear_session.py`)
 public let toneSlots = mostTones
 
@@ -341,12 +342,14 @@ public final class Live {
         let bad = whyNot(left, right, level, app.reach.knob(hz), maxAntiAmplitude)
         keep(Tested(hz: hz, path: path, bad: bad, spread: speakers.spread,
                              split: (left / path, right / path), level: level))
-        let news = bad.isEmpty ? "quieting it softly. \(ask)" : "left alone, \(bad). Moving the Mac may help."
+        let atOnce = speakers.spread <= holdDoubt  // measured well enough to play at once, too
+        let news = !bad.isEmpty ? "left alone, \(bad). Moving the Mac may help."
+            : atOnce ? "quieting it at full strength. \(askAtFull)" : "quieting it softly. \(ask)"
         say(String(format: "%.0f Hz: ", hz) + news)
         entry["bad"] = bad
         entry["path"] = path
         log("tested", entry)
-        if bad.isEmpty && speakers.spread <= holdDoubt { startNow(hz) }
+        if bad.isEmpty && atOnce { startNow(hz) }
     }
 
     private func failure(_ hz: Double) -> (times: Int, again: Double) {
