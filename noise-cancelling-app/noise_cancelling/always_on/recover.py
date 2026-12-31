@@ -4,6 +4,10 @@ The Mac may be moved, or a source may move to another pitch. A path that no long
 is lost over and over while it is still there, or that seems to grow (`growth.py`, which also silences it). The path
 is then forgotten and the speakers checked again (`live.py`) before anything plays on that hum. A hum that stops says
 nothing of the path, and is not played at while it is away.
+
+A hum the runaway stop has given up on twice sits out `RETRY_SEC`, three times as long the next time, and then its
+speakers are checked anew (`bench`, `back`). The stop itself is unchanged, and so is `growth.ALL_STRIKES`, which still
+ends the app.
 """
 
 from __future__ import annotations
@@ -19,6 +23,7 @@ HEARD_ALONE_SEC = 2.5  # after it got lost, silent meanwhile: then whether the h
 # Under this share of the level it was tested at, a hum has stopped. With a louder one this close in pitch, it is what
 # is left of the same source.
 GONE_SHARE, SAME_SOURCE_HZ = 0.6, 6.0
+RETRY_SEC, LONGER = 300.0, 3.0  # before a hum given up on is tried again, and how much longer each next time
 
 
 @dataclass
@@ -28,6 +33,7 @@ class Doubt:
     # For a check anew: what `saved.Store.speakers_at` would say, and the hum's level then.
     again: dict[float, tuple[tuple[complex, complex], float]] = field(default_factory=dict)
     waiting: dict[float, float] = field(default_factory=dict)
+    benched: list[tuple[float, float]] = field(default_factory=list)  # (pitch, when to try it again)
 
     def judge(self, now: float, lost: list[float], stopped: Callable[[float], bool]) -> list[float]:
         """The pitches to check anew, given those just `lost`. `stopped` is asked a moment after each loss."""
@@ -36,6 +42,18 @@ class Doubt:
         self.lost_at = [(hz, at) for hz, at in self.lost_at if now - at < AGAIN_SEC]
         self.lost_at += [(hz, at) for hz, at in due if not stopped(hz)]
         return [hz for hz, _ in due if sum(abs(hz - other) <= SAME_HZ for other, _ in self.lost_at) >= LOST_TIMES]
+
+    def bench(self, hz: float, now: float, times_before: int) -> float:
+        """Sit `hz` out, and say for how many seconds."""
+        wait = RETRY_SEC * LONGER**times_before
+        self.benched.append((hz, now + wait))
+        return wait
+
+    def back(self, now: float) -> list[float]:
+        """The pitches whose wait is over, once each."""
+        due = [hz for hz, at in self.benched if now >= at]
+        self.benched = [(hz, at) for hz, at in self.benched if now < at]
+        return due
 
     def forget(self, hz: float, split: tuple[complex, complex], size: float, level: float) -> None:
         """The path at `hz` is given up: keep what the check anew needs, and count its losses from nothing."""
