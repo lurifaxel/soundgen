@@ -48,13 +48,14 @@ def test_the_first_real_run_again() -> None:
     live.rig.moved = (1.3, 40)
     run(live, 12)
     assert max(run(live, 20, quieter=True)[10:]) < -3 and not live.stopped  # stable; already full, so no new look
+    checked = trials(live)  # a spot check may have found the path off before any stall
     for late in (240, 90):
         live.rig.moved, live.rig.trouble = (1.3, late), "the Mac's sound stalled"
         changes = run(live, 25)
         assert max(changes) < 5 and max(changes[12:]) < -8 and not live.stopped
         assert max(run(live, 4, off=True)[1:]) == 0.0
         run(live, 12)
-    assert trials(live) == 1  # no new test tones after a stall
+    assert trials(live) == checked  # no new test tones after a stall
     assert max(run(live, 4, worse=True)[1:]) == 0.0
 
 
@@ -415,5 +416,22 @@ def test_a_small_buffer_that_keeps_stalling_is_widened_and_the_speakers_checked_
     sound.watch(live)
     assert opened[-1] == (2048, 0.25) and live.delay_sec == 0.94
     run(live, 45)
+    assert any(e["kind"] == "check anew" for e in live.history) and not live.stopped
+    assert at_ears_db(live, 100.0) < -6
+
+
+@pytest.mark.parametrize("saved", [False, True])
+def test_at_the_short_delay_a_slightly_moved_mac_is_noticed_and_quiets_again(monkeypatch, saved) -> None:
+    ways = ((0.8, 8_640), (0.7, 8_700))
+    monkeypatch.setattr(made_up_mac, "WAYS", ways)
+    monkeypatch.setattr(rehearse_live, "WAYS", ways)
+    live = made_up({100.0: 0.004}, dead_hz=None)
+    live.app.strength = 1.0
+    run(live, 30)
+    assert all(e["off"] < 0.4 for e in live.history if e["kind"] == "spot check")
+    if saved:
+        live.known = lambda hz: ((one.split, abs(one.path)) if (one := live._tested(hz)) else None)
+    live.rig.moved = (1.3, 60)  # a nudge: not enough to make it swing
+    run(live, 90)
     assert any(e["kind"] == "check anew" for e in live.history) and not live.stopped
     assert at_ears_db(live, 100.0) < -6

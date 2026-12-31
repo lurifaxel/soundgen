@@ -69,6 +69,11 @@ class Guard:
         hum.strikes += 1
         return False
 
+    @property
+    def wary(self) -> bool:
+        """Some hum seems to be growing just now."""
+        return any(h.louder for h in self.hums)
+
     def strikes(self, hz: float) -> int:
         return self._hum(hz).strikes
 

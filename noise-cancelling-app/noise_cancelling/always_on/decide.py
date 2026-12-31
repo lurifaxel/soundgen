@@ -65,6 +65,8 @@ class Tone:
     pair: tuple[complex, complex] = (0j, 0j)  # the command for each speaker; `command` is what they add up to
     moves: list[tuple[float, complex]] = field(default_factory=list)  # (when heard, command until then), this second
     held_sec: float = 0.0
+    dip: float = 1.0  # turned down for a moment, to check the path (`spot_check.py`)
+    checking: bool = False  # not followed meanwhile; unlike `frozen`, the runaway guard goes on watching
 
 
 @dataclass
@@ -112,7 +114,7 @@ class AlwaysOn:
         self._lead()
         for tone in self.tones:
             tone.held_sec = max(0.0, tone.held_sec - seconds)
-            if not (tone.frozen or tone.held_sec):
+            if not (tone.frozen or tone.checking or tone.held_sec):
                 tone.hum.hear(noise, first, self.rate, PLAYING_GAIN if tone.command else 1.0)
             self._set(tone, seconds)
         self.tones = [t for t in self.tones if t.silent_sec < DROP_SEC]
@@ -187,7 +189,7 @@ class AlwaysOn:
         tone.hum.variance = abs(tone.hum.z) ** 2  # its timing may have moved: take the next reading as it is
         tone.hum.surprised = tone.hum.quiet = 0
         tone.moves, tone.pair, tone.held_sec = [], (0j, 0j), 0.0
-        tone.wait_sec = SETTLE_SEC
+        tone.wait_sec, tone.dip, tone.checking = SETTLE_SEC, 1.0, False
 
     def _own(self, times: np.ndarray) -> np.ndarray:
         """What the microphone hears of the Mac's own anti-tones."""
@@ -215,7 +217,7 @@ class AlwaysOn:
 
     def _command(self, tone: Tone) -> None:
         cancel = -tone.hum.z / self.path(tone.hum.hz)
-        pair = [complex(tone.share * times * cancel) for times in tone.times]
+        pair = [complex(tone.share * tone.dip * times * cancel) for times in tone.times]
         tone.pair = tuple(one / max(1.0, abs(one) / self.largest) for one in pair)
         tone.command = complex(sum(part * one for part, one in zip(self.split(tone.hum.hz), tone.pair, strict=True)))
 
