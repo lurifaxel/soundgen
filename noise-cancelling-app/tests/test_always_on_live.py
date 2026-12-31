@@ -253,7 +253,8 @@ def test_with_the_real_macs_delay_an_unsure_path_is_still_corrected_and_a_drifti
     ways = ((0.8, 45_120), (0.7, 45_180))  # 0.94 s: longer than a step leaves time for, after a new command
     monkeypatch.setattr(made_up_mac, "WAYS", ways)
     monkeypatch.setattr(rehearse_live, "WAYS", ways)
-    monkeypatch.setattr("noise_cancelling.always_on.live.HOLD_DOUBT", -1.0)  # every test counts as unsure
+    for module in ("live", "refine"):  # every test counts as unsure
+        monkeypatch.setattr(f"noise_cancelling.always_on.{module}.HOLD_DOUBT", -1.0)
     monkeypatch.setattr(Live, "_probed", lambda *args: False)
     live = made_up({100.0: 0.004}, dead_hz=None)
     run(live, 45)
@@ -349,7 +350,8 @@ def test_a_long_secondary_test_keeps_following_the_glide(monkeypatch) -> None:
     with monkeypatch.context() as control:
         baseline = _glide_with_secondary_test(control, False)
     corrected = _glide_with_secondary_test(monkeypatch, True)
-    assert corrected < -6 and corrected < baseline - 2
+    # Without following it is not as far behind as it was: listening through the test now helps that case too.
+    assert corrected < -6 and corrected < baseline - 1
 
 
 def test_after_the_mac_is_moved_the_speakers_are_checked_again_and_it_quiets_as_before(monkeypatch) -> None:

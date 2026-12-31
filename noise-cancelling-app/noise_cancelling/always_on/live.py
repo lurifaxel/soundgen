@@ -30,9 +30,9 @@ from noise_cancelling.always_on.growth import TONE_STRIKES, Guard
 from noise_cancelling.always_on.hearing import hearing, why_silent
 from noise_cancelling.always_on.profile import predicted_knob
 from noise_cancelling.always_on.recover import GONE_SHARE, Doubt, remnants
+from noise_cancelling.always_on.refine import GLIDE_SEC, HOLD_DOUBT, Refines, Refining
 from noise_cancelling.always_on.speaker_test import (
     CLEAR_DOUBT,
-    HARDLY,
     PROBE_DOUBT,
     PROBE_SIZE,
     SETTLE_SEC,
@@ -51,35 +51,16 @@ LOW_PASS = np.sinc(2 * 800 / SAMPLE_RATE * np.arange(-120, 121)) * np.hamming(24
 LOW_PASS /= LOW_PASS.sum()
 SLOTS = MOST_TONES  # tones the player needs
 RETRY_SEC, RETRY_MOST_SEC = 20.0, 160.0  # after an unsure speaker test, twice as long each time
-SIZE, TURNED = (0.6, 1.6), np.pi / 3  # how far a path read while playing may be from the tested one
-FOLLOWED_LEAST = 0.5  # of the way from the tested path to the one read while playing, after an unsure test
 SPARE_SEC = 0.5
-# A full test less sure than this is corrected while fading in, and then only: the correction holds the hum still for
-# `REFINE_SEC`, and on the real Mac a drifting hum moved 70 degrees meanwhile and spoilt both the path and the drop.
-HOLD_DOUBT = 0.15
-PATH_STEP = 0.15  # of the path's size: the most one reading while playing changes it
 SETTLE_SPARE_SEC = 0.1  # of a test turn, beyond the delay from speakers to microphone
 TELL_SEC = 5.0  # how often it says what it hears while nothing plays
-REFINE_SEC = 8.0  # of fading in or up, with the hum held, while the path is corrected
-TAIL = int(0.6 * SAMPLE_RATE)  # the end of each second, when the latest command is what is heard
-GLIDE_SEC = 0.1  # from one command to the next
 CLOSEST_DB = -10.0  # the guess is seldom better at the ears than this
 ASK = "Quieter? y plays it at full strength. If not, n tries one hum at a time"
 KEPT_SEC = 8.0  # of the microphone, the most taken in one step
 
 
 @dataclass
-class Refining:
-    heard: complex  # at the microphone when the hum was held
-    command: complex  # and what was playing then
-    hz: float
-    until: float  # seconds on the sound's clock
-    weight: float = 0.0  # of the readings of the path so far
-    mean: complex = 0j  # of those readings
-
-
-@dataclass
-class Live:
+class Live(Refines):
     rig: object  # `ear_rig.Rig`
     args: argparse.Namespace  # `ear_session.parse_args`
     model: str
@@ -193,6 +174,10 @@ class Live:
         self.at = start + heard.size
         return heard, start
 
+    def _overhear(self) -> None:  # during a speaker test: it is at tested pitches, and other hums are still listened to
+        heard, _ = self._new_sound()
+        self.app.overhear(self._slowed(heard))
+
     def _slowed(self, heard: np.ndarray) -> np.ndarray:
         """The sound at `RATE`, sample `k` being the microphone's sample `STEP * k`."""
         self._raw = np.concatenate([self._raw, heard])
@@ -241,6 +226,7 @@ class Live:
         if why := self.rig.spoiled():
             self._carry_on(why)
             return
+        self._overhear()
         self._restart(self.rig.mac.heard_samples, playing_on=True)
         for (hz, level), speakers in zip(hums, found, strict=True):
             self._take_test(hz, level, speakers)
@@ -262,6 +248,7 @@ class Live:
                     follow_playing(self.app, tones, window, SAMPLE_RATE, seconds, PLAYING_GAIN)
                 self._replace_playing(commands, tones)
             first = False
+            self._overhear()
             last = self.rig.mac.heard_samples
             self._play_each(commands)
 
@@ -288,6 +275,7 @@ class Live:
         if why := self.rig.spoiled():
             self._carry_on(why)
             return True
+        self._overhear()
         self._restart(self.rig.mac.heard_samples, playing_on=True)
         if doubt > PROBE_DOUBT or not PROBE_SIZE[0] < heard < PROBE_SIZE[1]:
             self._log("probe refused", hz=hz, path=read, doubt=doubt, heard=heard)
@@ -350,57 +338,6 @@ class Live:
 
     def _limits(self, hz: float) -> tuple[complex | None, float]:
         return predicted_knob(self.model, hz), self.args.max_anti_amplitude
-
-    def _begin_refining(self, shares: list[float], heard: np.ndarray, start: int, louder: bool) -> None:
-        """A tone about to fade in, or to grow after a yes: hold the hum and watch what the speakers add."""
-        for tone, was in zip(self.app.tones, shares, strict=False):
-            fading_in = was == 0.0 and tone.share > 0.0
-            if not (fading_in or (louder and tone.share > 0.0)):
-                continue
-            one = self._tested(tone.hum.hz)
-            if one is not None and one.anchor is not None and one.spread <= HOLD_DOUBT:
-                continue  # just measured: a hum that drifts during a hold would only spoil it
-            tone.frozen = True
-            hz, command = tone.hum.hz, tone.before[1]
-            now = tone.hum.z if fading_in else reading(heard[-TAIL:], start + heard.size - TAIL, SAMPLE_RATE, hz)[0]
-            self.refining[id(tone)] = Refining(now, command, hz, self.at / SAMPLE_RATE + REFINE_SEC)
-
-    def _refine(self, heard: np.ndarray, start: int) -> None:
-        """While the hum is held, the change in what is heard over the change in command is what the speakers add."""
-        for tone in self.app.tones:
-            held = self.refining.get(id(tone))
-            if held is None:
-                continue
-            one = self._tested(held.hz)
-            steady = start + heard.size - TAIL >= (self.changed_sec + GLIDE_SEC) * SAMPLE_RATE
-            step = tone.command - held.command
-            if one is not None and steady and heard.size >= TAIL and abs(step * one.path) > HARDLY * abs(held.heard):
-                added = (reading(heard[-TAIL:], start + heard.size - TAIL, SAMPLE_RATE, held.hz)[0] - held.heard) / step
-                self._correct(one, held, tone, added)
-            if not tone.share or self.at / SAMPLE_RATE >= held.until:
-                tone.frozen = False
-                if one is not None and held.weight and one.anchor is None:
-                    one.anchor = one.path  # after a stall: the new path to keep near
-                del self.refining[id(tone)]
-
-    def _correct(self, one: Tested, held: Refining, tone: Tone, added: complex) -> None:
-        # While playing, the speakers are heard somewhat differently than when tested. A reading far from that is a
-        # hum whose pitch moved while it was held. After a stall the path may have turned by any angle.
-        turned = added / (one.anchor or one.path)
-        if not SIZE[0] < abs(turned) < SIZE[1] or (one.anchor is not None and abs(np.angle(turned)) > TURNED):
-            return
-        weight = abs(tone.command - held.command) ** 2  # a bigger change shows the path better
-        held.weight += weight
-        held.mean += (added - held.mean) * weight / held.weight
-        # A wavering hum is in every reading of a hold: the less sure the test, the less a tested path follows them.
-        follow = max(FOLLOWED_LEAST, 1.0 - 4.0 * one.spread)
-        wanted = held.mean if one.anchor is None else one.anchor + follow * (held.mean - one.anchor)
-        most = PATH_STEP * abs(one.path)  # no big jump, but after a stall: any angle then
-        if one.anchor is not None and abs(wanted - one.path) > most:
-            wanted = one.path + (wanted - one.path) / abs(wanted - one.path) * most
-        one.path = wanted
-        tone.hum.z = held.heard - one.path * held.command  # the hum without what we played then
-        self._log("path", hz=held.hz, path=complex(one.path))
 
     def _doubt_path(self, lost: list[float]) -> None:
         for hz in self.doubt.judge(self.at / SAMPLE_RATE, lost, self._stopped):
