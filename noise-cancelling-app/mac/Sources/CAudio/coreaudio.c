@@ -21,6 +21,7 @@ struct aud_stream {
     AudioDeviceID device, mic, speakers;
     AudioDeviceIOProcID proc;
     double rate, in_latency, out_latency; /* seconds */
+    double mic_rate, speakers_rate;       /* as they were, to be put back; 0 where they were not changed */
     volatile bool overloaded;
     double in[MOST_FRAMES], out[2 * MOST_FRAMES];
 };
@@ -68,6 +69,20 @@ static AudioDeviceID built_in(AudioObjectPropertyScope scope) {
         return all[i];
     }
     return 0;
+}
+
+static double rate_of(AudioDeviceID device) {
+    Float64 rate = 0;
+    get(device, kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal, sizeof rate, &rate);
+    return rate;
+}
+
+/* Ask `device` to run at `wanted` and wait until it does, two seconds at most. Returns what it then runs at. */
+static double set_rate(AudioDeviceID device, Float64 wanted) {
+    AudioObjectPropertyAddress address = at(kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal);
+    if (rate_of(device) != wanted) AudioObjectSetPropertyData(device, &address, 0, NULL, sizeof wanted, &wanted);
+    for (int i = 0; i < 20 && rate_of(device) != wanted; i++) CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.1, false);
+    return rate_of(device);
 }
 
 static double latency_frames(AudioDeviceID device, AudioObjectPropertyScope scope) {
@@ -169,17 +184,21 @@ aud_stream *aud_mac_open(aud *core, int block, char *error, int error_size) {
     s->mic = built_in(kAudioObjectPropertyScopeInput);
     s->speakers = built_in(kAudioObjectPropertyScopeOutput);
     if (!s->mic || !s->speakers) return fail(s, error, error_size, "no built-in microphone and speakers");
+    /* The joined device takes its rate from its parts, so each is set first: a microphone left at 44.1 kHz by
+     * another program keeps the whole from running at 48 kHz. */
+    double mic_was = rate_of(s->mic), speakers_was = rate_of(s->speakers);
+    double mic_is = set_rate(s->mic, 48000), speakers_is = set_rate(s->speakers, 48000);
+    if (mic_was != mic_is) s->mic_rate = mic_was;
+    if (speakers_was != speakers_is) s->speakers_rate = speakers_was;
     s->device = join(s->mic, s->speakers);
     if (!s->device) return fail(s, error, error_size, "could not join the microphone and speakers");
-    Float64 rate = 48000;
-    AudioObjectPropertyAddress rate_at = at(kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal);
-    AudioObjectSetPropertyData(s->device, &rate_at, 0, NULL, sizeof rate, &rate);
-    for (int i = 0; i < 20; i++) {
-        get(s->device, kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal, sizeof rate, &rate);
-        if (rate == 48000) break;
-        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.1, false);
+    double rate = set_rate(s->device, 48000);
+    if (rate != 48000) {
+        char why[120];
+        snprintf(why, sizeof why, "the Mac's sound does not run at 48 kHz: microphone %.0f, speakers %.0f, both %.0f",
+                 mic_is, speakers_is, rate);
+        return fail(s, error, error_size, why);
     }
-    if (rate != 48000) return fail(s, error, error_size, "the Mac's sound does not run at 48 kHz");
     s->rate = rate;
     if (block > 0) {
         UInt32 frames = (UInt32)block;
@@ -213,6 +232,8 @@ void aud_mac_close(aud_stream *s) {
         AudioObjectRemovePropertyListener(s->device, &over, overload, s);
         AudioHardwareDestroyAggregateDevice(s->device);
     }
+    if (s->mic_rate) set_rate(s->mic, s->mic_rate);
+    if (s->speakers_rate) set_rate(s->speakers, s->speakers_rate);
     free(s);
 }
 
