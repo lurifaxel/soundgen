@@ -41,6 +41,11 @@ class MadeUpRig(Rig):
     def spoiled(self) -> str:
         return self.trouble or (STALLED if self.mac.slips > self._seen_slips else "")
 
+    def stall(self, sec: float) -> None:
+        """The sound system falls behind, as the real Mac's does: the speakers are later, and both stamps say it."""
+        self.stalled_sec += sec
+        self.moved = (self.moved[0], self.moved[1] + round(sec * SAMPLE_RATE))
+
     def stamps(self, start: int) -> SimpleNamespace:
         early = 2 * BLOCK if self.early and start // BLOCK % 12 == 0 else 0
         at = 100.0 + (start - early) / SAMPLE_RATE + self.stalled_sec

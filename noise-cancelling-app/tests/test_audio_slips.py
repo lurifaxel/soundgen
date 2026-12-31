@@ -33,6 +33,11 @@ def test_a_stall_is_counted(how: dict, slips: int) -> None:
     assert stream(**how).slips == slips
 
 
+def test_a_stall_says_how_much_later_the_speakers_are_where_it_can() -> None:
+    assert stream(late_sec=0.021).late_sec == pytest.approx(0.021) and stream(late_sec=0.021).unmeasured == 0
+    assert stream(status="overflow").unmeasured == 1
+
+
 def test_the_real_mac_stamping_a_large_block_early_is_no_stall() -> None:
     """The timings of the run of 28 Dec with blocks of 2048: one in every 12 or 13 stamped two blocks early."""
     early = {12, 25, 36, 49, 62, 73, 86, 99}

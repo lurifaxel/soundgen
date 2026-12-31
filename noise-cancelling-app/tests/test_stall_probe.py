@@ -3,6 +3,8 @@
 import runpy
 from pathlib import Path
 
+import numpy as np
+
 probe = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts" / "stall_probe.py"))
 
 
@@ -22,3 +24,11 @@ def test_an_input_stamp_that_jumps_with_no_sound_lost() -> None:
 
     assert found["input_jump_ms"] == found["input_moved_ms"] == 15.0
     assert found["delay_changed_ms"] == -15.0 and found["behind_the_clock_ms"] == 0.0
+
+
+def test_a_lost_stretch_moves_the_heard_phase_and_a_stamp_alone_does_not() -> None:
+    tone = np.sin(2 * np.pi * 173 * np.arange(3 * 48_000) / 48_000)
+    lost = np.concatenate([tone[:72_000], tone[72_000 + 960 :]])  # 20 ms gone
+
+    assert probe["phase_steps"](tone, 173.0, [72_000]) == [0.0]
+    assert abs(abs(probe["phase_steps"](lost, 173.0, [72_000])[0]) - 165.6) < 1.0  # 3.46 cycles
