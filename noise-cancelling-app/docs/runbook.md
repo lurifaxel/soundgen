@@ -156,6 +156,15 @@ keeps correcting as you move, and learns the tone again if you move too far for 
 python scripts/web_phone.py
 ```
 
+The phone warns once about the Mac's own certificate. Without the warning, use the hosted page
+([ADR 0010](adrs/0010-hosted-phone-page.md)): `pip install -r requirements-hosted.txt` once, then
+
+```bash
+python scripts/web_phone.py --hosted https://<the site>
+```
+
+Scan the code it shows. Phone and Mac must be on the same Wi-Fi, and the Mac needs the internet to pair.
+
 On the phone, open the address and start the microphone. Then, in another terminal:
 
 ```bash

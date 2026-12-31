@@ -1,7 +1,7 @@
 # A user mode beside the developer tools
 
 ## Status
-Accepted, 2026-12-26.
+Accepted, 2026-12-26. A hosted page was built too: [ADR 0010](0010-hosted-phone-page.md).
 
 ## Context
 axel wants a mode in the live app that does exactly what a user would get, with the least hassle. The terminal
