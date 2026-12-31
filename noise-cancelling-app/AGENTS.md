@@ -13,7 +13,6 @@ Use `docs/runbook.md` as the source of truth for milestones, prerequisites, and 
 Agents at work (one line each: who, what):
 
 - Claude (fridge and fan thread): tuning continuous following for wandering hums, simulation only, no hardware.
-- Quiet home hums thread: always-on start time, holding the drop, recovering by itself (simulation and replays)
 - Built-in hardware thread: which tones ear mode takes (listen time, faintness, count), simulation only
 
 Add your line when you start and remove it when you are done, so that more agents can work at once. Change
