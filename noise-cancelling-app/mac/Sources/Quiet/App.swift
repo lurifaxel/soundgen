@@ -2,6 +2,7 @@
 import AVFoundation
 import CoreImage.CIFilterBuiltins
 import QuietCore
+import ServiceManagement
 import SwiftUI
 
 @main
@@ -20,10 +21,21 @@ enum Main {
     }
 }
 
+private let microphoneSettings =
+    URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!
 private let phoneSite = URL(string: "https://soundgen-phone.vercel.app")!
 
 final class Model: ObservableObject {
     @Published var status = Status()
+    @Published var microphoneRefused = false
+    @Published var startsAtLogin = SMAppService.mainApp.status == .enabled {
+        didSet {
+            let now = SMAppService.mainApp.status == .enabled
+            if startsAtLogin == now { return }
+            try? startsAtLogin ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
+            startsAtLogin = SMAppService.mainApp.status == .enabled // shown as it is, not as asked
+        }
+    }
     @Published var watchesChair = UserDefaults.standard.bool(forKey: "watchesChair") {
         didSet {
             UserDefaults.standard.set(watchesChair, forKey: "watchesChair")
@@ -82,6 +94,7 @@ final class Model: ObservableObject {
                 if granted {
                     engine.start()
                 } else {
+                    self?.microphoneRefused = true
                     self?.status = Status(title: "Quiet is off", text: "I need the microphone to hear the hum. "
                         + "Allow it in System Settings, Privacy & Security, Microphone.", problem: true)
                 }
@@ -144,6 +157,10 @@ struct Panel: View {
                 Toggle("Go quiet when I leave (uses the camera)", isOn: $model.watchesChair)
                 PhoneStep(model: model)
             }
+            if model.microphoneRefused {
+                Button("Open the Microphone settings") { NSWorkspace.shared.open(microphoneSettings) }
+            }
+            Toggle("Start when I log in", isOn: $model.startsAtLogin)
             HStack {
                 if !model.status.problem {
                     Button(model.status.off ? "Turn on" : "Turn off") { model.toggle() }
