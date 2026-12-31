@@ -170,11 +170,15 @@ class AlwaysOn:
             if playing_on and tone.command:
                 tone.before, tone.moves = (tone.played_hz, tone.command), []
                 continue
-            tone.share, tone.strength, tone.command, tone.before, tone.frozen = 0.0, 0.0, 0j, (0.0, 0j), False
-            tone.hum.variance = abs(tone.hum.z) ** 2  # its timing may have moved: take the next reading as it is
-            tone.hum.surprised = tone.hum.quiet = 0
-            tone.moves, tone.pair, tone.held_sec = [], (0j, 0j), 0.0
-            tone.wait_sec = SETTLE_SEC
+            self.silence(tone)
+
+    def silence(self, tone: Tone) -> None:
+        """Nothing of ours on this hum from now: it is heard anew, and fades back in."""
+        tone.share, tone.strength, tone.command, tone.before, tone.frozen = 0.0, 0.0, 0j, (0.0, 0j), False
+        tone.hum.variance = abs(tone.hum.z) ** 2  # its timing may have moved: take the next reading as it is
+        tone.hum.surprised = tone.hum.quiet = 0
+        tone.moves, tone.pair, tone.held_sec = [], (0j, 0j), 0.0
+        tone.wait_sec = SETTLE_SEC
 
     def _own(self, times: np.ndarray) -> np.ndarray:
         """What the microphone hears of the Mac's own anti-tones."""

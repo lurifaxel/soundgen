@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from noise_cancelling.always_on.decide import CAUTIOUS
 from noise_cancelling.always_on.follow import reading
 from noise_cancelling.play.mac_audio import SAMPLE_RATE
 
@@ -23,6 +24,28 @@ ROUNDS_LEAST, ROUNDS_MOST = 2, 6  # a round is about 4 s
 FIRST_LOUDNESS = 0.015  # per speaker, of full scale
 SURE = 0.2  # the standard error of both speakers' path, as a share of it, that is enough
 ENOUGH = 0.4  # and what will still do after the last round: fading in corrects the path further
+
+
+SPEAKERS_APART_DB = 13.0  # one speaker this much weaker than the other at the microphone: a dip
+HARDLY = 0.15  # a sound adding less than this share of the hum is hardly heard
+# A probe of known speakers is soft: it adds at most `PROBE_SHARE` of the hum's level, a swell or dip of about 1 dB
+# instead of 3. How loud they are heard is taken from it only when its halves agree to `CLEAR_DOUBT`, else as saved,
+# since a hum that wavers upsets one short reading by a third. It is believed if its halves differ by less than
+# `PROBE_DOUBT` of what was heard (`SOFT_DOUBT` for the soft one), and it does not hear them wholly louder or weaker
+# than saved, as after a change of volume or a moved Mac.
+PROBE_DOUBT, PROBE_SIZE = 0.5, (0.5, 2.0)
+PROBE_SHARE, CLEAR_DOUBT, SOFT_DOUBT = 0.15, 0.05, 0.3
+
+
+@dataclass
+class Tested:
+    hz: float
+    path: complex  # both speakers to the microphone, at `hz`
+    bad: str = ""  # why this hum is not to be played against
+    anchor: complex | None = None  # the path as first measured: later readings must be near it
+    spread: float = 0.0  # how unsure the test was: a wavering hum, which also misleads the later readings
+    split: tuple[complex, complex] = (0.5, 0.5)  # each speaker's share of `path`
+    level: float = 0.0  # of the hum when tested
 
 
 @dataclass
@@ -102,6 +125,33 @@ def probe(play: Callable[[list[tuple[float, complex, complex]]], None], rig, hz:
     play(list(playing))
     added = (first + second) / 2 - before
     return added / loud, abs(second - first) / max(abs(added), 1e-12)
+
+
+def check(play: Callable, rig, hz: float, playing: list, largest: float, settle: float, level: float,
+          size: float) -> tuple[complex, float, float, float]:
+    """A probe of speakers known to be heard `size` loud, against a hum at `level`: soft, then plainly if need be.
+
+    What was read, its doubt, how loud against `size`, and how loudly it was played.
+    """
+    soft = min(FIRST_LOUDNESS, PROBE_SHARE * level / max(size, 1e-12))
+    for loud in (soft, FIRST_LOUDNESS):
+        read, doubt = probe(play, rig, hz, playing, largest, settle, loud)
+        heard = abs(read) / max(size, 1e-12)
+        if doubt <= (SOFT_DOUBT if loud == soft else PROBE_DOUBT) and PROBE_SIZE[0] < heard < PROBE_SIZE[1]:
+            break
+    return read, doubt, heard, loud
+
+
+def why_not(left: complex, right: complex, level: float, knob: complex | None, largest: float) -> str:
+    """Why a hum at `level` is left alone with speakers heard like this; "" where it is not."""
+    both, apart = abs(left + right), np.abs([left, right])
+    if both * largest < HARDLY * level:
+        return "the Mac hears its speakers badly there"
+    if 20.0 * abs(np.log10(max(apart[0], 1e-12) / max(apart[1], 1e-12))) > SPEAKERS_APART_DB:
+        return "one speaker is hardly heard"
+    if knob is not None and CAUTIOUS * abs(knob) * level / max(both, 1e-12) > largest:
+        return "the hum is louder than the speakers may answer"
+    return ""
 
 
 def _tones(tried: list[_Hum], speaker: int | None, largest: float) -> list[tuple[float, complex, complex]]:
