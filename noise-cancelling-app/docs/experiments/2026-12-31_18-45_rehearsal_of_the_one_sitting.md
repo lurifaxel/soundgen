@@ -30,3 +30,4 @@ When axel says the hardware is ready: run it.
 
 Later the same day: axel said the iPhone is old, so the iPhone microphone step was taken out of the sitting.
 The native Mac app (PR 466) was then added as an unattended step, tried only with a made-up command.
+axel asked for it to be quicker: the delay figure left the sitting, the Mac app is built during the set-up, and the runs were shortened.
