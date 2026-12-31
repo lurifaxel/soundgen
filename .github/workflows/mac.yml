@@ -24,6 +24,9 @@ jobs:
       - run: noise-cancelling-app/mac/build/Quiet.app/Contents/MacOS/Quiet --unattended 20 || true
         timeout-minutes: 2
       - run: osascript -e 'output volume of (get volume settings)'
+      # The app linked to a browser posing as the phone.
+      - run: noise-cancelling-app/mac/phone_check.sh
+        timeout-minutes: 5
       - run: ditto -c -k --keepParent noise-cancelling-app/mac/build/Quiet.app Quiet.zip
       - uses: actions/upload-artifact@v4
         with:
