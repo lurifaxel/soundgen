@@ -14,6 +14,9 @@ Play them with `python3 scripts/noise_player.py`. By default it plays random pie
 `buzz-150Hz.wav` is made, not recorded (`scripts/make_buzz_wav.py`): 150, 300 and 450 Hz over a faint hiss, for
 showing what ear mode can do. It always plays as a loop. The three recordings can lose only about 4 to 5 dB(A).
 
+`buzz-pump-100Hz.wav` is made, not recorded: 100 and 200 Hz over a rush, with the levels and third-octave shape of a
+small pump, and no recorded sample. Ear mode fades its 100 Hz tone by about 12 dB in simulation.
+
 `bathroom-vent.wav` ([180408_BathroomVent_ST](https://freesound.org/s/440122/), blaukreuz) and `bathroom-fan.wav`
 ([bathroom-fan1](https://freesound.org/s/124284/), alienistcog), both CC0, are a fan's rush with no tone to
 cancel: for trying the masking (`Mask.command`) against.
