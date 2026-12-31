@@ -22,6 +22,8 @@
   #recording { position: sticky; top: 0; background: #b00; color: #fff; padding: 12px; border-radius: 12px; }
   #recording:empty, #said:empty, #problem:empty { display: none; }
   #problem { color: #b00; font-weight: bold; }
+  #choose { display: flex; gap: 8px; } #choose button { background: #999; } #choose button.on { background: #1f5fbf; }
+  li button { width: auto; padding: 8px 12px; margin-left: 8px; font-size: 15px; }
   li { margin: 4px 0; } .note { color: #666; font-size: 15px; }
 </style>
 <h1>Hum hunter</h1>
@@ -37,6 +39,13 @@
   <button id="save">Save spot (records 10 s)</button>
   <p id="said"></p>
   <ul id="spots"></ul>
+  <div id="preview" hidden>
+    <p id="words"></p>
+    <div id="choose"><button id="before">Before</button> <button id="after">After</button></div>
+    <p><button id="stop">Stop</button></p>
+    <p class="note">A simulation of the app on a made-up desk, not a recording of it working. Both are turned up by
+      the same amount. Use headphones: a phone's own speaker barely plays a low hum.</p>
+  </div>
 </div>
 <p class="note" id="processing"></p>
 <script type="module" src="hunt.js"></script>

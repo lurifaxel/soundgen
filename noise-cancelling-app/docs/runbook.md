@@ -322,6 +322,9 @@ On the phone (same Wi-Fi as the Mac), scan the code, accept the warning about th
 listening**. Walk around: each steady tone has a bar that grows as you get closer to it. For the verdict, stand
 where the hum bothers you, not right beside the machine, and hold still for 8 s:
 
+**Hear before/after** beside a saved spot plays a simulation of ear mode on that recording, with a button for each
+side. It takes a few seconds. Use headphones.
+
 | Verdict | Means |
 | --- | --- |
 | Worth trying, clearly quieter or a bit quieter | the whole sound loses 3 or 1 dB(A) with each tone from 90 to 450 Hz taken down 10 dB |

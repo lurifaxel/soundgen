@@ -62,13 +62,80 @@ function show(state) {
   $("save").disabled = !!recording;
   $("said").textContent = state.said;
   const words = { clearly: "worth trying, clearly quieter", partly: "worth trying", try: "worth trying, fainter hum", maybe: "maybe", no: "nothing to gain", talk: "spoiled by talk or noise, save it again", waiting: "?" };
-  $("spots").replaceChildren(...state.spots.map((s) => element("li", `${s.name}: ${words[s.level]}`)));
+  // Only when something changed: a button replaced under a finger loses the tap.
+  const listed = JSON.stringify([state.spots, making, !!recording]);
+  if (listed === shownSpots) return;
+  shownSpots = listed;
+  $("spots").replaceChildren(...state.spots.map((s) => spot(s, `${s.name}: ${words[s.level]}`, recording)));
+}
+
+let shownSpots = "";
+
+function spot(saved, words, recording) {
+  const row = element("li", words);
+  const hear = element("button", saved.id === making ? "Simulating…" : "Hear before/after");
+  hear.disabled = !!making || !!recording;
+  hear.addEventListener("click", () => preview(saved));
+  row.append(hear);
+  return row;
+}
+
+// Both clips play in step, over and over, and the buttons choose which one is heard.
+let player; // the phone's sound output, the same context that listens
+let playing = []; // one { source, gain } for before and one for after
+let making = ""; // the spot being simulated
+
+async function preview(saved) {
+  stop();
+  making = saved.id;
+  $("preview").hidden = false;
+  $("words").textContent = `Simulating “${saved.name}”… this takes a few seconds.`;
+  try {
+    const response = await fetch("/preview", { method: "POST", body: JSON.stringify({ spot: saved.id }) });
+    if (!response.ok) throw new Error(response.statusText);
+    const made = await response.json();
+    playing = [made.before, made.after].map((clip) => loop(clip, made.rate));
+    const at = player.currentTime + 0.05;
+    playing.forEach(({ source }) => source.start(at));
+    choose(0);
+    $("words").textContent = `${saved.name}. ${made.words}`;
+  } catch (error) {
+    $("words").textContent = `No preview. ${error.message}`;
+  }
+  making = "";
+}
+
+function loop(packed, rate) {
+  const bytes = Uint8Array.from(atob(packed), (c) => c.charCodeAt(0));
+  const samples = Float32Array.from(new Int16Array(bytes.buffer), (v) => v / 32767);
+  const fade = Math.round(rate / 50); // no click where the clip starts over
+  for (let i = 0; i < fade; i++) {
+    samples[i] *= i / fade;
+    samples[samples.length - 1 - i] *= i / fade;
+  }
+  const buffer = player.createBuffer(1, samples.length, rate);
+  buffer.copyToChannel(samples, 0);
+  const source = new AudioBufferSourceNode(player, { buffer, loop: true });
+  const gain = new GainNode(player, { gain: 0 });
+  source.connect(gain).connect(player.destination);
+  return { source, gain };
+}
+
+function choose(which) {
+  playing.forEach(({ gain }, i) => gain.gain.setTargetAtTime(i === which ? 1 : 0, player.currentTime, 0.02));
+  ["before", "after"].forEach((id, i) => $(id).classList.toggle("on", playing.length > 0 && i === which));
+}
+
+function stop() {
+  playing.forEach(({ source }) => source.stop());
+  playing = [];
+  choose(-1);
 }
 
 async function open() {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: RAW });
   const settings = stream.getAudioTracks()[0].getSettings();
-  const context = new AudioContext();
+  const context = (player = new AudioContext());
   await context.audioWorklet.addModule("mic-worklet.js");
   const tap = new AudioWorkletNode(context, "tap");
   // A new clock id tells the Mac that the sound before and after do not join.
@@ -110,7 +177,13 @@ $("start").addEventListener("click", async () => {
     $("start").disabled = false;
   }
 });
-$("save").addEventListener("click", () => ask("/save", JSON.stringify({ name: $("name").value })));
+$("save").addEventListener("click", () => {
+  stop(); // the recording must not hear the preview
+  void ask("/save", JSON.stringify({ name: $("name").value }));
+});
+$("before").addEventListener("click", () => choose(0));
+$("after").addEventListener("click", () => choose(1));
+$("stop").addEventListener("click", stop);
 $("reset").addEventListener("click", (event) => {
   event.preventDefault();
   best = [];
