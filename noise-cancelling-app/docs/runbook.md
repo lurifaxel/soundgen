@@ -230,13 +230,8 @@ sweeps, put it away, then space for off and on, `c` to check at an ear with the 
 
 ### All the real tests in one sitting
 
-```bash
-python scripts/real_tests.py
-```
-
-It says what to set up and waits for Enter, then runs the delay probe, the comparison above and, if the JBL is
-connected, its join check (you are asked to stop the hum for that one). About 5 minutes. A step that
-fails does not stop the next; the summary is in `runs/real-tests/<time>/summary.txt`.
+Double-click `Player.command` on the other Mac, then `RealTests.command` on this one. What it runs, what each step
+settles and what needs you: [real-tests.md](real-tests.md).
 
 To check the gain on and off with the phone propped where an ear would be, and nobody there:
 
