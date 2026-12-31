@@ -37,5 +37,10 @@ The share that gets through is a level measure, not hearing; its numbers do not 
 ## Decision
 `keep` band by band as the candidate. Ears must choose between fast and slow.
 
+## Listening verdict
+axel, 2026-12-31 15:09 UTC, on the stand-in previews: "Tack clips seem worse with noise. Drone is perhaps a slight
+touch better when handled" ("tack" read as talk). So the covering noise made talk worse to the ear although the
+scores here said it helped: **these scores do not predict preference.** Covering talk is `discard`.
+
 ## Next Step
-axel listens to the previews (project files, `masking-follow/bands-*`). Then add the preferred rule to the masking app.
+None for covering noise on talk.

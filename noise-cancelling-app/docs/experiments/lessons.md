@@ -267,3 +267,5 @@ These are rough, device-specific `tone_mag_delta_db` ballparks for the LG_H870 s
 
 - A short recording looped in the ear desk breaks its tones at the seam and can show no gain on a tone that
   unbroken fades by 14 dB. The desk now runs steady tones on (`loop_sound`). (Simulated, 2026-12-31.)
+- A covering noise that scored well on talk sounded worse to axel (2026-12-31). Level-based masking scores do not
+  predict preference: let ears hear a preview before building.
