@@ -167,6 +167,7 @@ struct Panel: View {
                 }
                 Button("Quit") { NSApplication.shared.terminate(nil) }
             }
+            Link("Privacy", destination: phoneSite.appendingPathComponent("privacy.html"))
             Text("Take headphones off. I can't help with rushing air, voices or music.")
                 .font(.caption).foregroundStyle(.secondary)
         }
