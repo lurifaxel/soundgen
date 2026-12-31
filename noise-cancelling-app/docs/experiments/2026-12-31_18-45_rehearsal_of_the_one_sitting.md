@@ -29,3 +29,4 @@ The sitting as a whole has not run on a Mac: the order, the two `.command` files
 When axel says the hardware is ready: run it.
 
 Later the same day: axel said the iPhone is old, so the iPhone microphone step was taken out of the sitting.
+The native Mac app (PR 466) was then added as an unattended step, tried only with a made-up command.

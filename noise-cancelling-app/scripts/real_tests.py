@@ -5,9 +5,10 @@
     python scripts/real_tests.py --ears   # only the part that needs you
 
 First the person sets up: the other Mac runs Player.command (`noise_player.py --remote`), and the phone scans a
-code and is propped where one ear would be. Then, with nobody there (about 15 minutes), this Mac tells the other
+code and is propped where one ear would be. Then, with nobody there (about 20 minutes), this Mac tells the other
 what to play and runs: delay probe, always-on (new tone), phone beside, always-on (kept tone), continuous
-following against without, and the JBL join check if a JBL is connected. A step that fails does not stop the next.
+following against without, the native Mac app, and the JBL join check if a JBL is connected. A step that fails
+does not stop the next.
 Then it beeps and waits for the part that needs ears and hands (about 5 minutes; answers are saved).
 The phone is the Pixel.
 
@@ -39,7 +40,8 @@ SETUP = """Set up:
   This Mac: where it normally stands, on power.
   Phone (the Pixel): on the same Wi-Fi. Scan the code shown next (if one is), tap Start microphone,
          then prop it where one of your ears would be, screen on."""
-MINUTES = {"setup": 3, "delay": 3, "new tone": 5, "phone beside": 6, "kept tone": 3, "hum": 12, "jbl": 4}
+MINUTES = {"setup": 3, "delay": 3, "new tone": 5, "phone beside": 6, "kept tone": 3, "hum": 12,
+           "mac app build": 10, "mac app": 4, "jbl": 4}
 EARS = """
 --- The part that needs you (about 5 minutes) ---
 The other Mac plays a tone and this Mac starts quieting it.
@@ -189,6 +191,13 @@ def jbl_lines(said: str) -> list[str]:
     return [line.strip() for line in said.splitlines() if line.lstrip().startswith(("150 Hz", "300 Hz", "450 Hz"))]
 
 
+def mac_app_lines(said: str) -> list[str]:
+    """Whether the native app played against the hum, and how it ended."""
+    ended = [line for line in said.splitlines() if line.startswith(("DONE:", "FAIL:"))]
+    passed = "playing against: 120 Hz" in said
+    return [f"{'PASS' if passed else 'FAIL'}: {'' if passed else 'never '}playing against 120 Hz", *ended]
+
+
 def tried(name: str, command: list[str], lines: Callable[[str], list[str]], folder: Path, run: Callable) -> list[str]:
     """The step's lines for the summary, or that it failed and where to read why."""
     print(f"\n=== {name} ===", flush=True)
@@ -227,6 +236,13 @@ def unattended(player: Player, folder: Path, run: Callable, ready: Callable[[], 
         for name in ("phone beside", "kept tone", "hum"):
             summary[name] = ["SKIPPED: the phone server does not answer"]
     player.stop()
+    built = tried("mac app build", ["bash", "mac/build_app.sh"], lambda said: [], folder, run)  # no noise: heavy work
+    if built:
+        summary["mac app"] = built
+    else:
+        app = "mac/build/Quiet.app/Contents/MacOS/Quiet"
+        with_noise("mac app", 120.0, [app, "--unattended", "90"], mac_app_lines)
+        player.stop()
     if jbl():
         command = [*python, "-m", "noise_cancelling.join_check", "--speaker", JBL]
         summary["jbl"] = tried("jbl", command, jbl_lines, folder, run)
