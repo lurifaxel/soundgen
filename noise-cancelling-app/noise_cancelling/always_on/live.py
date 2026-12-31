@@ -147,8 +147,7 @@ class Live:
         if (commanded := [t.command for t in self.app.tones]) != self.commanded:
             self.changed_sec, self.commanded = self.app.switch_sec, commanded
 
-    def _tell(self) -> None:
-        """While nothing plays, say and log what is heard and what it is waiting for."""
+    def _tell(self) -> None:  # while nothing plays, say and log what is heard and what it is waiting for
         now = self.at / SAMPLE_RATE
         if now < self.told + TELL_SEC or self.app.listened.size < RATE:
             return
@@ -306,10 +305,13 @@ class Live:
                   heard=heard,
                   loudness=min(loud, self.args.max_anti_amplitude), probed=True)
         if not (bad or anew):  # after a change it fades in: the path just read is less to be trusted
-            self.app.start_now(hz, 1.0 + self.delay_sec)
-            self._play()
-            self._timed()
+            self._start_now(hz)
         return True
+
+    def _start_now(self, hz: float) -> None:  # not followed while the microphone still hears the test
+        self.app.start_now(hz, 1.0 + self.delay_sec)
+        self._play()
+        self._timed()
 
     def _take_test(self, hz: float, level: float, speakers: Speakers) -> None:
         left, right = speakers.left, speakers.right
@@ -331,9 +333,10 @@ class Live:
         news = f"left alone, {bad}. Moving the Mac may help." if bad else f"quieting it softly. {ASK}"
         self.say(f"{hz:.0f} Hz: {news}")
         self._log("tested", bad=bad, path=path, **said)
+        if not bad and speakers.spread <= HOLD_DOUBT:  # measured well enough to play at once, too
+            self._start_now(hz)
 
-    def _failed(self, hz: float) -> tuple[int, float]:
-        """How often the test of this hum has been unsure, and when it may be tried again."""
+    def _failed(self, hz: float) -> tuple[int, float]:  # times unsure, and when the test may be tried again
         return next(((times, again) for known, times, again in self.failed if abs(known - hz) <= SAME_HZ), (0, 0.0))
 
     def _play_each(self, tones: list[tuple[float, complex, complex]]) -> None:
