@@ -10,6 +10,7 @@ the seconds until it is within 3 dB of where it ends.
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -22,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from noise_cancelling.always_on import decide, made_up_mac, profile, rehearse_live  # noqa: E402
 
 FS, SECONDS, LEVEL = 48000, 90, 0.006
-REAL_WAYS = ((0.8, 45120), (0.7, 45180))  # the real Mac's delay, with its big buffer
+REAL_WAYS = ((0.8, int(os.environ.get("DELAY", "45120"))), (0.7, int(os.environ.get("DELAY", "45120")) + 60))
 SOUNDS = Path(__file__).resolve().parents[1] / "sounds"
 BAND = butter(6, (88, 162), "bandpass", fs=FS, output="sos")
 

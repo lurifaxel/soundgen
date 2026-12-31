@@ -13,17 +13,17 @@ sliders that fine-tune while it goes on cancelling.
 from __future__ import annotations
 
 import argparse
+import functools
 import queue
 import sys
 import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
-import numpy as np
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from noise_cancelling import ear_session  # noqa: E402
+from noise_cancelling.always_on.buffers import Buffers  # noqa: E402
 from noise_cancelling.always_on.chair import Chair  # noqa: E402
 from noise_cancelling.always_on.decide import Context  # noqa: E402
 from noise_cancelling.always_on.live import SLOTS, Live  # noqa: E402
@@ -47,9 +47,6 @@ from noise_cancelling.testbed.mac_audio import (  # noqa: E402
 )
 from noise_cancelling.user_mode import leaving  # noqa: E402
 
-# A stall costs seconds of silence and delay costs next to nothing here, so much more sound is kept in hand than
-# the sound system asks for by itself: that stopped the overloads on the Mac.
-BIG_BLOCK, BIG_LATENCY_SEC = 2048, 0.25
 CAMERA_EVERY_SEC = 0.2  # whether anyone is there needs no more
 HISTORY_MOST = 40_000  # entries of the report kept, some hours
 HELP = "y: that got quieter   n: it did not: try one hum at a time, or the next setting   o: off / on   q: stop"
@@ -95,7 +92,7 @@ class Keys:
 
 
 def run(live: Live, read, seconds: float, chair: Chair | None = None, tuning: Tuning | None = None,
-        report: Report | None = None) -> None:
+        report: Report | None = None, sound: Buffers | None = None) -> None:
     chair, keys = chair or Chair(), Keys(read, tuning, report)
     if tuning:
         live.between = keys.take
@@ -104,6 +101,8 @@ def run(live: Live, read, seconds: float, chair: Chair | None = None, tuning: Tu
         if keys.quit:
             return
         live.step(Context(face=chair.face(), off=keys.off, quieter=keys.quieter, worse=keys.worse))
+        if sound:
+            sound.watch(live)
         if len(live.history) > HISTORY_MOST:  # the window runs for days
             del live.history[: HISTORY_MOST // 2]
         keys.quieter = keys.worse = False
@@ -133,8 +132,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--no-camera", action="store_true", help="do not go quiet when the chair is empty")
     parser.add_argument("--place", default="desk", help="where the Mac stands: saved settings are kept apart")
     parser.add_argument("--ui", action="store_true", help="print lines for a window: see always_on/ui.py")
-    parser.add_argument("--big-buffer", action=argparse.BooleanOptionalAction, default=True,
-                        help="keep much sound in hand, against stalls (the default)")
+    parser.add_argument("--big-buffer", action=argparse.BooleanOptionalAction, default=None,
+                        help="keep much sound in hand against stalls, or never; left out: only if it stalls")
     args = parser.parse_args(argv)
     if not route_macos_output(args.speakers)["ok"]:
         print(f"warning: check that the Mac's sound output is {args.speakers}", flush=True)
@@ -150,14 +149,15 @@ def main(argv: list[str] | None = None) -> None:
         watched = leaving.watch(mac.hush)
         report = Report(None, None, args.place)
         report.send(state="starting")
-    stream = mac.open(resolve_input_device(args.microphone), resolve_output_device(args.speakers, role="anti")[0],
-                      *((BIG_BLOCK, BIG_LATENCY_SEC) if args.big_buffer else ()))
+    open_stream = functools.partial(mac.open, resolve_input_device(args.microphone),
+                                    resolve_output_device(args.speakers, role="anti")[0])
+    sound = Buffers(mac, open_stream, args.big_buffer)
     live, chair = None, Chair()
     try:
         chair = chair if args.no_camera else open_camera(log.folder / "camera")  # before the sound starts
-        stream.start()
+        sound.start()
         live = Live(Rig(mac, None), ear_session.parse_args([]), mac_model(), say=lambda words: print(words, flush=True))
-        live.delay_sec = float(np.sum(getattr(stream, "latency", 0.0)))
+        live.delay_sec = sound.delay_sec
         print(f"sound delay {live.delay_sec:.2f} s", flush=True)
         print(f"profile: {profile()} ({mac_model() or 'unknown Mac'}). Listening; a new hum takes about 20 s.\n{HELP}",
               flush=True)
@@ -168,7 +168,7 @@ def main(argv: list[str] | None = None) -> None:
             live.known, tuning = store.speakers_at, Tuning(live.app, store)
             if report:
                 report.live, report.tuning = live, tuning
-            run(live, read, args.seconds or args.minutes * 60.0, chair, tuning, report)
+            run(live, read, args.seconds or args.minutes * 60.0, chair, tuning, report, sound)
     except KeyboardInterrupt:
         pass
     finally:
@@ -179,7 +179,7 @@ def main(argv: list[str] | None = None) -> None:
                                          "history": history}))
         print("saved", log.folder / "report.json", flush=True)
         print(line, flush=True)
-        close_or_exit(stream.stop, stream.close, chair.close, log.close)
+        close_or_exit(sound.close, chair.close, log.close)
         watched()
         if args.ui:
             leaving.end()

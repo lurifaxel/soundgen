@@ -392,6 +392,15 @@ class Live(Refines):
         self.rig.watch()
         self._restart(self.rig.mac.heard_samples)
 
+    def rebuffered(self, delay_sec: float) -> None:
+        """The sound now takes another time from speakers to microphone: every path is off in timing."""
+        self.delay_sec = delay_sec
+        self.rig.watch()
+        self._restart(self.rig.mac.heard_samples)
+        self._log("rebuffered", delay_sec=delay_sec)
+        for one in list(self.tested):
+            self._check_anew(one.hz)
+
     def _say_stronger(self) -> None:
         if any(t.command for t in self.app.tones) and all(t.own for t in self.app.tones if t.command):
             self.say("y: already at full strength, as set before")

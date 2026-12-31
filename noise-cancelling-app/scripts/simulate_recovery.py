@@ -10,6 +10,7 @@ estimate.
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -23,7 +24,7 @@ from noise_cancelling.always_on.live import Live  # noqa: E402
 from noise_cancelling.always_on.profile import predicted_knob  # noqa: E402
 
 FS, LEVEL = 48000, 0.004
-REAL_WAYS = ((0.8, 45120), (0.7, 45180))  # the real Mac's delay
+REAL_WAYS = ((0.8, int(os.environ.get("DELAY", "45120"))), (0.7, int(os.environ.get("DELAY", "45120")) + 60))
 CHANGE_AT = 30 * FS
 MOVED = {"moved small": (1.3, 60), "moved big": (1.8, 92), "turned": (1.0, 200)}
 JUMPS = {"pitch+2": 2.0, "pitch+3": 3.0}
