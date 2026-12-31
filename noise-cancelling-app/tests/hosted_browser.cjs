@@ -44,7 +44,9 @@ async function sendBlocks(page, way, count) {
     args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--no-proxy-server",
       `--use-file-for-fake-audio-capture=${room}`],
   });
-  const context = await browser.newContext({ permissions: ["microphone"], ignoreHTTPSErrors: true });
+  const context = await browser.newContext({ permissions: ["microphone"] });
+  // Only the Mac's own page has a certificate of its own making.
+  const own = await browser.newContext({ permissions: ["microphone"], ignoreHTTPSErrors: true });
   const page = await open(context, hosted);
 
   await until("the heartbeat", async () => (await meter())?.is_streaming);
@@ -71,7 +73,7 @@ async function sendBlocks(page, way, count) {
 
   for (const [way, address] of [["webrtc", hosted], ["https", local]]) {
     // No microphone here: the page's own sound would mix with the timed blocks.
-    const timed = await context.newPage();
+    const timed = await (way === "https" ? own : context).newPage();
     await timed.goto(address);
     await timed.evaluate(async () => {
       const { follow } = await import("./link.js");
