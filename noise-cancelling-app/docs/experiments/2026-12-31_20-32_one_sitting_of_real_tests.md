@@ -1,7 +1,7 @@
 # Experiment: the one sitting of real tests
 
 ## Status
-- `done` for the part that needs nobody; the part that needs ears: waiting
+- `done`; the part that needs ears ran later and was stopped before its questions were answered
 - Start time: 2026-12-31:20-32 UTC
 
 ## Purpose
@@ -60,6 +60,31 @@ So always-on got through with the large buffer, and the ear mode, still on the s
 **The app.** The built-in microphone read 44.1 kHz before the run. Unproven guess: setting 48 kHz on the joined
 device alone does not move its parts (`mac/Sources/CAudio/coreaudio.c`).
 
+## The part that needs ears (21:51 to 21:54 UTC)
+`always_on.py` with the camera and the phone-beside setting, run `runs/always-on/20261231-215053-483201`. In the
+person's words: "Didn't hear any clicks, and it got quieter sometimes", and the program "didn't react when I pressed
+y key or anything". So: onset, no click heard; quieter, sometimes. No answers were saved in `summary.txt`, and the
+other two questions are open (the log records no move of the Mac and no once-a-minute check).
+
+It played about 61 of 201 s (`share_played` 0.33, "it seemed to grow and was silenced"). No stall.
+
+| Seconds | What happened |
+| --- | --- |
+| 0 to 8 | silent, checking the speakers on the kept setting |
+| 8 to 19 | playing |
+| 19 to 40 | silent: lost the hum's timing, checked the speakers anew (one probe refused, then the full test) |
+| 41 to 81 | playing |
+| 82 to 93 | silent: it seemed to grow, checked anew |
+| 94 to 102 | playing |
+| 103 to 201 | silent for good: it grew again and was left alone |
+
+**Why `y` did nothing to hear.** Every time it played, it was already at full strength, and in the last 98 s nothing
+played, so `y` could change nothing. It only prints a line. The text "Quieter? y plays it at full strength" also
+follows a full speaker test that then starts at full strength at once (`always_on/live.py`, `_take_test`). Whether
+and when `y` was pressed is not logged.
+
+Why it seemed to grow is not known: moving the Mac would do it, and the log cannot tell.
+
 ## Artifacts
 - `runs/real-tests/20261231-222714-rerun2/`, `-223422-rerun5/`
 - `runs/real-tests/20261231-213229/`, `runs/real-tests/20261231-214439-rerun/`
@@ -70,3 +95,5 @@ device alone does not move its parts (`mac/Sources/CAudio/coreaudio.c`).
    is still not settled.
 2. Find what differs between the idle probe with a tone (no stalls) and the recorded runs.
 3. Start the app and check the 48 kHz fix with the microphone set to 44.1 kHz first.
+4. Do not ask "Quieter?" when the tone already plays at full strength, and log each key.
+5. Find what made the tone seem to grow at 82 and 103 s.
