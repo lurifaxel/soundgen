@@ -13,7 +13,6 @@ Use `docs/runbook.md` as the source of truth for milestones, prerequisites, and 
 Agents at work (one line each: who, what):
 
 - Claude (fridge and fan thread): tuning continuous following for wandering hums, simulation only, no hardware.
-- Built-in hardware thread: ear mode on all recorded hums toward noise_cancelling/limit.py; the Quiet window; simulation only
 
 Add your line when you start and remove it when you are done, so that more agents can work at once. Change
 only your own line, and get each change onto main right away. On a merge conflict, keep the other lines.
@@ -105,6 +104,8 @@ Follow `.codex/skills/experiment-runner/SKILL.md` for what goes in the note, whe
 
 Read the related earlier notes first. The rest of the documentation: what is being worked toward is in
 `docs/roadmap.md`, durable findings in `docs/experiments/lessons.md`, design decisions in `docs/adrs/`.
+
+A change that needs a check on the real hardware adds it to `docs/real-tests.md`.
 
 Every run of `first_run.py`, finished or not, leaves `summary.txt` in its session folder: read that first.
 

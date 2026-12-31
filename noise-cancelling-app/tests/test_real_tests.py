@@ -1,44 +1,90 @@
-"""All the real tests in one command: each step is summed up, and one that fails does not stop the next."""
+"""The one sitting: each step is summed up, one that fails does not stop the next, and the noise is stopped."""
 
 import runpy
 from pathlib import Path
 
-real = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts" / "real_tests.py"))
+import pytest
 
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "real_tests.py"
+real = runpy.run_path(str(SCRIPT))
+
+RUN = "sound delay 0.19 s\nRESULT: PASS: 150.0 Hz played from 12 s\n"
 SAID = {
-    "scripts/delay_probe.py": "block   round trip\n   32        nan      nan      nan      none\n"
-                              "  128      121.0    120.0    122.0      none\n  256      150.0    150.0    150.0      none\n",
-    "scripts/compare_following.py": "without: 4.0 dB (middle of 3 checks)\nwith: 9.0 dB (middle of 3 checks)\n",
+    "scripts/delay_probe.py": "  128      121.0    120.0    122.0      none\n  256  150.0    150.0    150.0      none\n",
+    "scripts/always_on.py": RUN,
+    "scripts/phone_beside.py": "RESULT: PASS: 8.0 dB quieter at the phone\n",
+    "scripts/compare_following.py": "taking 186 ms from speakers to microphone\nwithout: 4.0 dB\nwith: 9.0 dB\n",
     "noise_cancelling.join_check": " 150 Hz: 30 times the room: holds\n",
 }
 
 
-def fake(failing: str = ""):
+class FakePlayer:
+    def __init__(self) -> None:
+        self.playing, self.played = None, []
+
+    def play(self, noise) -> None:
+        self.playing = noise
+        self.played.append(noise)
+
+    def stop(self) -> None:
+        self.playing = None
+
+
+def fake(player: FakePlayer, failing: str = ""):
     def run(command: list, minutes: float, log: Path) -> tuple[bool, str]:
         name = next(name for name in SAID if name in command)
-        return (False, "Traceback\nRuntimeError: no microphone\n") if name == failing else (True, SAID[name])
+        assert (player.playing is None) == (name in ("scripts/delay_probe.py", "noise_cancelling.join_check"))
+        return (False, "RuntimeError: no microphone\n") if name == failing else (True, SAID[name])
 
     return run
 
 
-def test_every_step_is_summed_up(tmp_path) -> None:
-    asked = []
-    summary = real["main"]([], fake(), lambda: True, lambda: True, asked.append, tmp_path)
+def sitting(tmp_path, argv, player, failing="", ready=True, jbl=False, answers=None):
+    hands = []
+    said = iter(answers or [])
+    summary = real["main"](argv, fake(player, failing), lambda: ready, lambda: jbl, lambda words: next(said, ""),
+                           tmp_path, player, hands.append, lambda folder: ("PASS: the hosted page connected", None))
+    return summary, hands
+
+
+def test_the_part_that_needs_nobody(tmp_path) -> None:
+    player = FakePlayer()
+    summary, hands = sitting(tmp_path, ["--unattended"], player, jbl=True)
 
     assert summary["delay"] == ["shortest delay without dropouts: 121 ms, at blocks of 128"]
-    assert summary["hum"][1].startswith("with: 9.0")
+    assert summary["new tone"] == summary["kept tone"] == RUN.splitlines()
+    assert summary["hum"][-1] == "delay taken: 186 ms"
     assert summary["jbl"] == ["150 Hz: 30 times the room: holds"]
-    assert len(asked) == 2 and "stop the hum" in asked[1].lower()
+    assert not hands and player.playing is None and player.played == [150.0, 150.0, 150.0, "machine-hum-120Hz.wav"]
     (saved,) = tmp_path.glob("*/summary.txt")
     assert "with: 9.0" in saved.read_text()
 
 
-def test_a_failed_step_does_not_stop_the_next(tmp_path) -> None:
-    summary = real["main"](["--now"], fake("scripts/delay_probe.py"), lambda: True, lambda: False, None, tmp_path)
+def test_a_failed_step_and_no_phone_do_not_stop_the_rest(tmp_path) -> None:
+    summary, _ = sitting(tmp_path, ["--unattended"], FakePlayer(), "scripts/always_on.py", ready=False)
 
-    assert summary["delay"][0].startswith("FAILED: RuntimeError: no microphone")
-    assert summary["hum"][0].startswith("without:")
-    assert summary["jbl"] == ["skipped: the JBL is not connected"]
+    assert summary["new tone"][0].startswith("FAILED: RuntimeError: no microphone")
+    assert summary["hum"][0].startswith("SKIPPED")
+    assert summary["delay"][0].startswith("shortest")
+
+
+def test_the_part_that_needs_you_keeps_the_answers(tmp_path) -> None:
+    player = FakePlayer()
+    summary, hands = sitting(tmp_path, ["--ears"], player, answers=["", "no", "yes", "yes", "n", "y"])
+
+    assert summary["ears"] == ["onset: no", "quieter: yes", "moved: yes"]
+    assert [command[1:] for command in hands] == [["scripts/always_on.py"],
+                                                  ["-m", "noise_cancelling.see.ruler_check", "--save-video"]]
+    assert player.playing is None
+
+
+def test_it_says_so_when_the_other_mac_does_not_answer(tmp_path) -> None:
+    class Gone(FakePlayer):
+        def stop(self) -> None:
+            raise OSError("no route")
+
+    with pytest.raises(SystemExit, match="Player.command"):
+        sitting(tmp_path, [], Gone())
 
 
 def test_the_real_step_runs_a_command_and_keeps_what_it_says(tmp_path) -> None:

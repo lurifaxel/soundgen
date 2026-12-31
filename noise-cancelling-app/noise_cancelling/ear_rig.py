@@ -11,7 +11,7 @@ from noise_cancelling.first_run.loudness import louder
 from noise_cancelling.listen.readings import bank_measurements
 from noise_cancelling.listen.tones import find_tones, heard_tones
 from noise_cancelling.phone.client import Phone
-from noise_cancelling.play.mac_audio import SAMPLE_RATE, START_SEC, MacAudio
+from noise_cancelling.play.mac_audio import DELAY_SEC, SAMPLE_RATE, START_SEC, MacAudio
 from noise_cancelling.solve.calibrate import wait_for_reading
 from noise_cancelling.solve.night import band_level
 from noise_cancelling.testbed.mac_audio import (
@@ -108,9 +108,14 @@ class Rig:
         self.frequencies = [tone + drift / (2.0 * math.pi) for tone, drift in pairs]
 
     def play(self, commands: np.ndarray, drifts: np.ndarray | None = None) -> None:
-        """Play `commands` (a row per tone: left, right), each turning at its drift in rad/s."""
+        """Play `commands` (a row per tone: left, right), each turning at its drift in rad/s.
+
+        A command says how the tone is to be heard by the speakers' paths, measured at its own pitch. A tone off
+        that pitch is heard the delay later, so by then it has turned on: it is played that much ahead.
+        """
         player = self.mac.player
-        drifts = np.zeros(len(self.frequencies)) if drifts is None else drifts
+        drifts = np.zeros(len(self.frequencies)) if drifts is None else np.asarray(drifts, dtype=float)
+        commands = np.asarray(commands) * np.exp(1j * drifts * (self.mac.loop_delay_sec() or DELAY_SEC))[:, None]
         with player.together():
             for i, (tone, command, drift) in enumerate(zip(self.frequencies, commands, drifts, strict=True)):
                 frequency = tone + drift / (2.0 * math.pi)

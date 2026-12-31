@@ -64,3 +64,21 @@ Close the largest gaps: the runaway guard silencing everything, and hums of whic
 With 200 ms to the speakers on the desk and the follower told so (today's Mac), continuous following gives 47 of
 104 at 1 dB or more, 19 at 3 dB or more, one louder, 5 stopped. The window tests and 20 rehearsals pass; the two
 camera rehearsals fail here with and without the change (the camera does not start in the container).
+
+## Added 18:40 UTC: how close ear mode now is, and what did not help
+Continuous following, 200 ms to the speakers, 104 recordings: on average 0.8 dB short of the 200 ms limit (limit
+2.5 dB(A), app 1.8). 29 are 1 dB or more short, 5 are 3 dB or more. Of the largest, 268220 is the recording's
+noisy first seconds (from 20 s in it gets 7.4 dB), and 535946 and 637546 grow louder than the runaway stop
+allows, which is left as it is.
+
+| Tried (all 104; tuned-on / held out) | 1 dB or more | 3 dB or more | Mean dB(A) |
+| --- | --- | --- | --- |
+| as merged | 47 (29 / 18) | 19 | 1.77 |
+| five tones picked by how loud they sound | 49 (31 / 18) | 18 | 1.78 |
+| eight tones picked so | 51 (33 / 18) | 18 | 1.88 |
+| speakers held back a sixth as much (`caution` .005) | 44 | 17 | 1.65 |
+| ears' paths measured 15% off instead of 5% | 43 | 14 | 1.53 |
+| the same, and held back less | 43 | 14 | 1.50 |
+
+None is merged: the gains are under what can be heard or gone on the held-out third. How well the ears are
+measured matters more (about 0.25 dB and 4 recordings), which only the real Mac can tell.

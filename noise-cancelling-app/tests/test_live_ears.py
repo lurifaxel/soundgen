@@ -88,7 +88,10 @@ def test_the_followers_take_the_delay_the_sound_system_stamps() -> None:
     stamps = SimpleNamespace(inputBufferAdcTime=5.0, outputBufferDacTime=5.18)
     mac(np.zeros((480, 1)), np.zeros((480, 2), dtype="float32"), 480, stamps, None)
     assert delay_of(mac, 0.2) == pytest.approx(0.18)
-    assert delay_of(SimpleNamespace(loop_delay_sec=lambda: -1.0), 0.2) == 0.2  # not to be believed
+    mac(np.zeros((480, 1)), np.zeros((480, 2), dtype="float32"), 480,
+        SimpleNamespace(inputBufferAdcTime=5.01, outputBufferDacTime=4.0), None)
+    mac._shift = [0.0, -1.0]
+    assert delay_of(mac, 0.2) == 0.2  # not to be believed
 
 
 def test_it_goes_from_the_phone_to_the_ears_and_back_and_aims_at_one_ear() -> None:

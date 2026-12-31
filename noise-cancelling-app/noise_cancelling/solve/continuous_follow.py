@@ -31,7 +31,6 @@ LISTEN_SEC = 3.0  # of silence at the start: the loudest it is heard then is the
 # From a command to the microphone hearing it, where the rig cannot say: axel's Mac took 0.17 to 0.19 s. Too short
 # costs far more than too long (simulated, a true 0.26 s taken as 0.1 made things louder).
 DELAY_SEC = 0.2
-DELAYS_BELIEVED = (0.03, 0.6)  # what the sound system's stamps may say and be believed
 LOUDEST = 6.0  # times the noise that an anti-tone may be at the microphone for this to be used; 8 was harmful
 TRIES = 5  # of the anti-tones on and off, to hear how the speakers sound at the level they are about to play
 SETTLE_SEC = 0.3  # after a change, before such a reading
@@ -67,7 +66,7 @@ class ContinuousFollower(SteadyFollower):
 def delay_of(rig, assumed: float) -> float:
     """The delay the sound system reports, or `assumed` where the rig has none that can be right."""
     said = getattr(rig, "loop_delay_sec", lambda: None)()
-    return said if said is not None and DELAYS_BELIEVED[0] <= said <= DELAYS_BELIEVED[1] else assumed
+    return assumed if said is None else said
 
 
 class _Loop:
