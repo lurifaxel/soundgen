@@ -16,6 +16,8 @@ final class Tested {
     let spread: Double
     let split: Pair
     let level: Double
+    var late = 0.0 // the sound system's `lateSec` and `unmeasured` stalls that `path` allows for
+    var unmeasured = 0
     init(hz: Double, path: Cx, bad: String, spread: Double = 0, split: Pair, level: Double) {
         (self.hz, self.path, self.bad, self.anchor) = (hz, path, bad, path)
         (self.spread, self.split, self.level) = (spread, split, level)

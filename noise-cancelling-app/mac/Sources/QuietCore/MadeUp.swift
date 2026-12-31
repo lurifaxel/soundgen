@@ -14,6 +14,7 @@ public final class MadeUpRig: Rig {
     private let deadHz: Double?
     private var played: [Double] // left and right, interleaved
     private var seen = 0
+    private var stalledSec = 0.0
     private var noise: Noise
 
     public init(hums: [(hz: Double, level: Double)], deadHz: Double? = nil, seed: UInt64 = 1, seconds: Int = 900) {
@@ -25,6 +26,12 @@ public final class MadeUpRig: Rig {
     func played(_ speaker: Int, at sample: Int) -> Double { sample < 0 ? 0 : played[2 * sample + speaker] }
 
     public var delaySec: Double { Double(madeUpWays[0].late) / Double(sampleRate) }
+
+    /// The sound system falls behind, as the real Mac's does: the speakers are later, and both stamps say it.
+    public func stall(_ seconds: Double) {
+        stalledSec += seconds
+        moved.late += Int((seconds * Double(sampleRate)).rounded(.toNearestOrEven))
+    }
 
     public override func watch() { (trouble, seen) = ("", audio.slips) }
     public override func spoiled() -> String { !trouble.isEmpty ? trouble : audio.slips > seen ? stalledWhy : "" }
@@ -53,7 +60,7 @@ public final class MadeUpRig: Rig {
                 sound[i] += gain * played[2 * (start + i - late) + way.speaker]
             }
         }
-        let at = 100 + Double(start) / Double(sampleRate)
+        let at = 100 + Double(start) / Double(sampleRate) + stalledSec
         sound.withUnsafeBufferPointer { heard in
             played.withUnsafeMutableBufferPointer { out in
                 aud_process(audio.core, heard.baseAddress, out.baseAddress! + 2 * start, Int32(block), at, at + 0.2,

@@ -26,5 +26,9 @@
              {"seconds": 30, "restart": true}]},
   {"name": "one speaker at a time, above 175 Hz, which the guess does not reach",
    "hums": [{"hz": 150, "level": 0.008}],
-   "parts": [{"seconds": 40}, {"seconds": 20, "presses": ["1", "f", "y", "y", "1"]}]}
+   "parts": [{"seconds": 40}, {"seconds": 20, "presses": ["1", "f", "y", "y", "1"]}]},
+  {"name": "the sound system falls behind, three times",
+   "hums": [{"hz": 100, "level": 0.01}, {"hz": 150, "level": 0.008}],
+   "parts": [{"seconds": 45}, {"seconds": 20, "stall": 0.017}, {"seconds": 20, "stall": 0.021},
+             {"seconds": 30, "stall": 0.017}]}
 ]

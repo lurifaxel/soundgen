@@ -306,7 +306,7 @@ public final class Live {
         let path = found.doubt <= clearDoubt ? found.read : size * found.read / found.read.abs
         let (left, right) = (split.0 * path, split.1 * path)
         let bad = whyNot(left, right, level, app.reach.knob(hz), maxAntiAmplitude)
-        tested.append(Tested(hz: hz, path: path, bad: bad, split: split, level: level))
+        keep(Tested(hz: hz, path: path, bad: bad, split: split, level: level))
         say(String(format: "%.0f Hz: ", hz) + (bad.isEmpty ? "playing what was set before, at full strength."
                                                 : "left alone, \(bad). Moving the Mac may help."))
         log("tested", ["bad": bad, "hz": hz, "level": level, "path": path, "left": left, "right": right,
@@ -339,7 +339,7 @@ public final class Live {
         }
         let path = left + right
         let bad = whyNot(left, right, level, app.reach.knob(hz), maxAntiAmplitude)
-        tested.append(Tested(hz: hz, path: path, bad: bad, spread: speakers.spread,
+        keep(Tested(hz: hz, path: path, bad: bad, spread: speakers.spread,
                              split: (left / path, right / path), level: level))
         let news = bad.isEmpty ? "quieting it softly. \(ask)" : "left alone, \(bad). Moving the Mac may help."
         say(String(format: "%.0f Hz: ", hz) + news)
@@ -408,9 +408,30 @@ public final class Live {
         log("spoiled", ["why": why, "stream_stalls": rig.audio.slips])
         guardian.forget()
         spotDue = seconds + spotMostSec / 2 // let it settle first
-        for one in tested { one.anchor = nil }
+        if spot != nil { // its readings from before the stall say nothing of after it
+            endSpot(seconds)
+            spotFailed = 0
+        }
+        let turned = tested.map(turn)
+        if turned.contains(true) { spotDue = seconds + spotFirstSec / 3 } // soon: see that the turned path holds
         rig.watch()
         restart(rig.audio.heardSamples)
+    }
+
+    /// A path just measured, or kept from before: it holds for the sound's timing as it is now.
+    private func keep(_ one: Tested) {
+        (one.late, one.unmeasured) = (rig.audio.lateSec, rig.audio.unmeasured)
+        tested.append(one)
+    }
+
+    /// After a stall: turn the path by as much as the speakers fell behind, where the sound system told.
+    private func turn(_ one: Tested) -> Bool {
+        one.anchor = nil
+        let late = rig.audio.lateSec - one.late
+        let told = rig.audio.unmeasured == one.unmeasured && late != 0
+        if told { one.path = one.path * Cx.polar(1, -2 * Double.pi * one.hz * late) }
+        (one.late, one.unmeasured) = (rig.audio.lateSec, rig.audio.unmeasured)
+        return told
     }
 
     /// The sound now takes another time from speakers to microphone: every path is off in timing.

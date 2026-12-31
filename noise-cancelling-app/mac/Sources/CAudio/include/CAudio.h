@@ -37,6 +37,8 @@ int64_t aud_heard(aud *a); /* microphone samples so far */
 /* The latest `count` samples (at most what is kept and was heard); returns the number of the first one. */
 int64_t aud_recent(aud *a, double *into, int64_t count, int64_t *copied);
 int aud_slips(aud *a);               /* stalls since the start: each leaves the delay different */
+double aud_late_sec(aud *a);          /* how much later the speakers are now heard, summed over the stalls that told */
+int aud_unmeasured(aud *a);           /* stalls that did not tell */
 double aud_loop_delay(aud *a);       /* speakers to microphone by the sound system's stamps, or -1 */
 void aud_new_stream(aud *a);         /* before another device stream calls in */
 
