@@ -15,9 +15,7 @@ public struct ProfileReach: Reach {
     private let points: [[Double]] // Hz, dB, degrees
 
     public init(model: String) {
-        let url = Bundle.module.url(forResource: "mac_profiles", withExtension: "json")
-        let all = url.flatMap { try? Data(contentsOf: $0) }
-            .flatMap { try? JSONDecoder().decode([String: [[Double]]].self, from: $0) } ?? [:]
+        let all = (try? JSONDecoder().decode([String: [[Double]]].self, from: Data(macProfilesJSON.utf8))) ?? [:]
         points = (all[model] ?? all["general"] ?? []).sorted { $0[0] < $1[0] }
     }
 

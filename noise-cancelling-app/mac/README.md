@@ -8,6 +8,14 @@ The Python tools stay the lab: a change is tried there first and then ported.
 | `Sources/CAudio` | the sound core in C (ring, tones, stall detection) and the Core Audio device |
 | `Sources/QuietCore` | the always-on logic, ported file by file from `noise_cancelling/always_on/` |
 | `Sources/quiet-replay` | runs scenarios on a made-up Mac and prints what the app did |
+| `Sources/Quiet`, `app/` | the sandboxed app: window, menu bar icon, engine |
+
+## Try it on a Mac
+
+    mac/build_app.sh && open mac/build/Quiet.app
+
+It turns the Mac down to 70 % and never up. `.../Quiet.app/Contents/MacOS/Quiet --unattended 60` runs it for a
+minute with no window and prints what it says; `--self-test` checks it without a sound.
 
 ## Is it the same as the Python one?
 
@@ -17,5 +25,5 @@ The Python tools stay the lab: a change is tried there first and then ported.
 Run it after a change to either side. It takes about 3 minutes, nearly all of it the Python.
 On Linux, run the two Swift commands in the `swift:6.0-noble` Docker image.
 
-Not ported yet: the sliders, the saved settings and the screens. Core Audio is only compiled, never run:
-it needs a Mac ([real tests](../docs/real-tests.md)).
+Not ported yet: the sliders, the saved settings, the phone and the camera. Core Audio is only compiled, never
+run: it needs a Mac ([real tests](../docs/real-tests.md)).
