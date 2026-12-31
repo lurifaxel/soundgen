@@ -373,3 +373,15 @@ def test_a_hum_that_stops_and_returns_is_not_checked_again() -> None:
     live.rig.hums = {100.0: 0.004}
     run(live, 20)
     assert trials(live) == 1 and at_ears_db(live, 100.0) < -6
+
+
+def test_a_hum_set_before_is_played_as_soon_as_its_probe_passes() -> None:
+    live = made_up({100.0: 0.01}, dead_hz=None)
+    left, right = (live.rig.path(100.0) * part / 1.5 for part in (0.8, 0.7))
+    live.known = lambda hz: ((left / (left + right), right / (left + right)), abs(left + right))
+    live.app.recall = lambda hz: (1.0 + 0j, 1.0 + 0j)
+    while not any(e["kind"] == "tested" for e in live.history):
+        live.step()
+    assert live.app.tones[0].share == 1.0 and live.app.tones[0].command
+    live.step()
+    assert not live.app.tones[0].hum.lost

@@ -1,0 +1,38 @@
+# Experiment: a kept tone starts as soon as its probe passes (simulated)
+
+## Status
+- `done` (simulation only; no real hardware, which is away since 2026-12-30)
+- Start time: 2026-12-31 about 16:20 UTC
+- End time:   2026-12-31 about 16:50 UTC
+
+## Purpose
+axel asked to optimize what we have. Real starts with a kept setting took 10 to 11 s to 6 dB.
+
+## Hypothesis
+Waiting 1 s after a passed probe and then fading in over 2.5 s is most of the avoidable delay. Playing in full as soon
+as the probe passes saves about 3 s.
+
+## Setup
+`scripts/simulate_recovery.py start`: made-up Mac, 0.94 s delay, one hum, three noise seeds.
+
+## Result
+| Start | 6 dB | 9 dB |
+|---|---|---|
+| Kept tone, before | 9 s | 9 s |
+| Kept tone, after | 6 s | 6 s |
+| New tone (unchanged) | 16 s | 17 s |
+
+- A first try lost the hum for a second right after starting: the microphone still heard the probe, and the app took
+  that as the hum. The hum is now not followed until the probe has died out.
+- Trying to find the hum from 1 s of sound instead of 2 gained 1 s but sometimes left only 5 to 9 dB, so it was not
+  kept.
+- After a check anew the tone still fades in: playing at once made the moved-Mac case end silent.
+- The recovery cases are unchanged.
+
+## Limits
+The tone now comes in within 0.1 s instead of over 2.5 s. Loudness limit and runaway stop are unchanged. Whether the
+quick onset is audible as a click or thump only a real run can say.
+
+## Next
+One short real test when the hardware is back: start with a kept tone, note when it gets quiet and whether the start
+is pleasant, then move the Mac a hand's width and listen for 40 s.

@@ -27,7 +27,7 @@ from noise_cancelling.always_on.decide import (
 )
 from noise_cancelling.always_on.follow import follow_playing, reading
 from noise_cancelling.always_on.growth import TONE_STRIKES, Guard
-from noise_cancelling.always_on.hearing import hearing
+from noise_cancelling.always_on.hearing import hearing, why_silent
 from noise_cancelling.always_on.profile import predicted_knob
 from noise_cancelling.always_on.recover import GONE_SHARE, Doubt, remnants
 from noise_cancelling.always_on.speaker_test import (
@@ -138,11 +138,14 @@ class Live:
             self._listen_alone(grown)
             return
         self._play()
+        self._timed()
+        self._tell()
+        self._test_new()
+
+    def _timed(self) -> None:  # note when what was just commanded reaches the microphone
         self.app.switch_sec = self.rig.mac.heard_samples / SAMPLE_RATE + self.delay_sec
         if (commanded := [t.command for t in self.app.tones]) != self.commanded:
             self.changed_sec, self.commanded = self.app.switch_sec, commanded
-        self._tell()
-        self._test_new()
 
     def _tell(self) -> None:
         """While nothing plays, say and log what is heard and what it is waiting for."""
@@ -156,19 +159,8 @@ class Live:
             self.say(line)
 
     def _why_silent(self, tone: Tone) -> str:
-        if tone.command:
-            return "cancelling it"
-        if self.app.tuning and tone.hum.hz != self.app.trying:
-            return "waiting its turn"
-        tested = self._tested(tone.hum.hz)
-        if tone.hum.lost:
-            return "taken, but its timing is lost: listening"
-        if any(abs(tone.hum.hz - hz) <= SAME_HZ for hz in self.app.refused):
-            return "left alone, as it got worse"
-        if tested is not None:
-            return f"left alone, {tested.bad}" if tested.bad else "about to fade in"
         wait = self._failed(tone.hum.hz)[1] - self.at / SAMPLE_RATE
-        return f"speakers unsure, trying again in {wait:.0f} s" if wait > 0 else "about to try the speakers"
+        return why_silent(self.app, tone, self._tested(tone.hum.hz), wait)
 
     def hush(self) -> None:
         self._play_each([])
@@ -305,7 +297,7 @@ class Live:
         path = read if doubt <= CLEAR_DOUBT or anew else complex(size * read / abs(read))
         left, right = split[0] * path, split[1] * path
         # A probe that passed is never corrected: see `CLEAR_DOUBT`.
-        self.tested.append(Tested(hz, path, self._bad(hz, level, left, right), anchor=path, split=split,
+        self.tested.append(Tested(hz, path, why_not(left, right, level, *self._limits(hz)), anchor=path, split=split,
                                   level=level))
         bad = self.tested[-1].bad
         self.say(f"{hz:.0f} Hz: " + (f"left alone, {bad}. Moving the Mac may help." if bad else
@@ -313,6 +305,10 @@ class Live:
         self._log("tested", bad=bad, hz=hz, level=level, path=path, left=left, right=right, spread=doubt, rounds=0,
                   heard=heard,
                   loudness=min(loud, self.args.max_anti_amplitude), probed=True)
+        if not (bad or anew):  # after a change it fades in: the path just read is less to be trusted
+            self.app.start_now(hz, 1.0 + self.delay_sec)
+            self._play()
+            self._timed()
         return True
 
     def _take_test(self, hz: float, level: float, speakers: Speakers) -> None:
@@ -328,7 +324,8 @@ class Live:
             self._log("test unsure", **said)
             return
         path = left + right
-        self.tested.append(Tested(hz, path, self._bad(hz, level, left, right), anchor=path, spread=speakers.spread,
+        self.tested.append(Tested(hz, path, why_not(left, right, level, *self._limits(hz)), anchor=path,
+                                  spread=speakers.spread,
                                   split=(left / path, right / path), level=level))
         bad = self.tested[-1].bad
         news = f"left alone, {bad}. Moving the Mac may help." if bad else f"quieting it softly. {ASK}"
@@ -348,8 +345,8 @@ class Live:
             self.rig.frequencies = [hz for hz, _, _ in tones] + [100.0] * pad
             self.rig.play(np.array([[left, right] for _, left, right in tones] + [[0j, 0j]] * pad, dtype=complex))
 
-    def _bad(self, hz: float, level: float, left: complex, right: complex) -> str:
-        return why_not(left, right, level, predicted_knob(self.model, hz), self.args.max_anti_amplitude)
+    def _limits(self, hz: float) -> tuple[complex | None, float]:
+        return predicted_knob(self.model, hz), self.args.max_anti_amplitude
 
     def _begin_refining(self, shares: list[float], heard: np.ndarray, start: int, louder: bool) -> None:
         """A tone about to fade in, or to grow after a yes: hold the hum and watch what the speakers add."""
