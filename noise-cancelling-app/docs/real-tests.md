@@ -49,3 +49,5 @@ is missing, the checkout is behind: `git pull` on `main` once. `--unattended` an
 | iPhone as the Mac's microphone (PRs 441, 442) | **needs a newer iPhone** (XR or later): axel's is old | when there is one: `iPhoneCheck.command`, pass is `overall PASS` |
 | Optional: the old iPhone on the hosted page, and are its one-second glitches gone (PR 422)? | the Pixel does the sitting | `python scripts/web_phone.py --hosted`, scan with the iPhone, leave it 2 minutes by a steady tone: 0 damaged stretches ([note](experiments/2026-12-29_19-05_iphone_page_glitches.md)) |
 | This Mac's shortest sound delay | only a figure, no pass or fail | `python scripts/delay_probe.py` |
+| The Mac app's phone step with a real phone: code scanned, Measure pressed beside your head ([app](../mac/README.md)) | needs you and the phone at the app's window | after the app has passed the sitting's check |
+| The Mac app's camera switch: quiet about 10 s after you leave, back when you return | needs a person to leave the desk | same visit as the phone step |

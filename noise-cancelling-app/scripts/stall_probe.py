@@ -2,7 +2,7 @@
 """Why does the sound stall? Opens the app's stream, plays silence, and watches its timestamps. Silent unless --tone.
 
     python scripts/stall_probe.py                # about 3 minutes on this Mac
-    python scripts/stall_probe.py --tone 150       # 2 minutes with a soft tone, idle and then busy as a follower is
+    python scripts/stall_probe.py --tone 173       # 2 minutes with a soft tone, idle and then busy as a follower is
 
 Four ways, 45 s each: the small (default) and the large sound buffer, each with the devices left as they are and
 with them set to 48 kHz (which stays set). For each: the stalls the app would count, how far the input and output
@@ -19,10 +19,12 @@ import time
 from pathlib import Path
 
 import numpy as np
+from scipy.io import wavfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from noise_cancelling.always_on.buffers import LARGE_BLOCK, LARGE_LATENCY_SEC  # noqa: E402
+from noise_cancelling.listen.readings import demodulate  # noqa: E402
 from noise_cancelling.paths import APP_ROOT  # noqa: E402
 from noise_cancelling.play.mac_audio import DROPPED, SAMPLE_RATE, STAMPS, MacAudio  # noqa: E402
 from noise_cancelling.play.players import ToneSet  # noqa: E402
@@ -42,11 +44,30 @@ class Watch(MacAudio):
     def __init__(self) -> None:
         super().__init__(ToneSet(SAMPLE_RATE, 1))  # nothing set: silence
         self.rows: list[tuple] = []
+        self.sound: list[np.ndarray] = []
+        self.stalled_at: list[int] = []  # the sample each counted stall was noticed at
 
     def __call__(self, indata, outdata, frames, _time, status) -> None:
         lost = any(getattr(status, name, False) for name in DROPPED)
         self.rows.append((time.monotonic(), frames, *(getattr(_time, name, 0.0) for name in STAMPS), lost))
+        self.sound.append(indata[:, 0].copy())
+        at, slips = self.heard_samples, self.slips
         super().__call__(indata, outdata, frames, _time, status)
+        if self.slips > slips:
+            self.stalled_at.append(at)
+
+
+def phase_steps(sound: np.ndarray, hz: float, stalled_at: list[int]) -> list[float]:
+    """For each stall, how many degrees the heard tone's phase moved across it. A real one moves it."""
+    wide, clear = SAMPLE_RATE // 2, SAMPLE_RATE // 5  # half a second each side, well clear of the stall
+    steps = []
+    for at in stalled_at:
+        if at - clear - wide < 0 or at + clear + wide > sound.size:
+            continue
+        before, after = (demodulate(sound[start : start + wide], SAMPLE_RATE, hz, start)
+                         for start in (at - clear - wide, at + clear))
+        steps.append(round(float(np.degrees(np.angle(after / before))), 1))
+    return steps
 
 
 def findings(rows: list[tuple], slips: int) -> dict:
@@ -117,6 +138,13 @@ def main() -> None:
             else:
                 time.sleep(seconds)
         found[name] = findings(watch.rows, watch.slips) | {"rates": rates()}
+        if args.tone:
+            sound = np.concatenate(watch.sound)
+            found[name]["phase_step_deg"] = phase_steps(sound, args.tone, watch.stalled_at)
+            kept = APP_ROOT / "runs" / "stall-probe" / f"{time.strftime('%Y%m%d-%H%M%S')}"
+            kept.parent.mkdir(parents=True, exist_ok=True)
+            wavfile.write(f"{kept}.wav", SAMPLE_RATE, sound.astype(np.float32))
+            np.save(f"{kept}-blocks.npy", np.array(watch.rows))
         print(f"{name}: {found[name]}", flush=True)
     out = APP_ROOT / "runs" / "stall-probe" / f"{time.strftime('%Y%m%d-%H%M%S')}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
