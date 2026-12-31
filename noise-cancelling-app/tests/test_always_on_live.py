@@ -380,6 +380,18 @@ def test_it_cancels_on_through_a_stall_that_says_how_long_it_was(sec: float) -> 
     assert trials(live) == 1
 
 
+def test_a_swell_of_the_hum_itself_is_heard_as_the_rooms_own_at_a_long_delay(monkeypatch) -> None:
+    """With the large buffer our tone was still in what was "listened to alone", so a swell counted against it."""
+    monkeypatch.setattr(made_up_mac, "WAYS", ((0.8, 45120), (0.7, 45180)))
+    monkeypatch.setattr(rehearse_live, "WAYS", made_up_mac.WAYS)
+    live = made_up({150.0: 0.004}, dead_hz=None)
+    run(live, 40)
+    live.rig.hums = {150.0: 0.0068}
+    run(live, 30)
+    alone = [e for e in live.history if e["kind"] == "listened alone"]
+    assert all(e["still_loud"] for e in alone) and trials(live) == 1
+
+
 def test_a_hum_that_stops_and_returns_is_not_checked_again() -> None:
     live = made_up({100.0: 0.004}, dead_hz=None)
     run(live, 30)
