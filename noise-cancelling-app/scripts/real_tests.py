@@ -43,10 +43,12 @@ EARS = """
 --- The part that needs you (about 5 minutes) ---
 The other Mac plays a tone and this Mac starts quieting it.
   1. As the quiet comes in: any click or thump? Is it quieter?
+     Once a minute the hum may come back a little for two seconds: the app is checking.
   2. Move this Mac a hand's width sideways and listen for a minute. It should check the speakers again
      and get quiet by itself. Then press q."""
 QUESTIONS = (("onset", "Was there a click or thump as it came in? "), ("quieter", "Was it quieter? "),
-             ("moved", "After moving the Mac, did it get quiet again by itself? "))
+             ("moved", "After moving the Mac, did it get quiet again by itself? "),
+             ("dip", "Did you notice the hum coming back for a moment now and then, and did it bother you? "))
 RULER = "Ruler check of the camera (5 min, no sound, needs a ruler, saves video of you)? [y/N] "
 IPHONE = "iPhone as the Mac's microphone (4 min; iPhone XR or newer, same Apple Account, locked nearby)? [y/N] "
 
@@ -165,6 +167,8 @@ def run_lines(said: str) -> list[str]:
     found = [line for line in said.splitlines() if line.startswith(("RESULT", "sound delay"))]
     if not any(line.startswith("RESULT") for line in found):
         raise ValueError("it ended without a result")
+    if anew := said.count("no longer sounds as it did"):
+        found.append(f"checked the speakers anew {anew} time(s) although nothing was moved")
     if "keeping more of it in hand" in said:
         found.append("the small sound buffer dropped out, so it went over to the large one")
     return found

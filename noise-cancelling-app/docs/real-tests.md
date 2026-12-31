@@ -20,7 +20,7 @@ is missing, the checkout is behind: `git pull` on `main` once. `--unattended` an
 | Check | Settles | Pass | Change |
 | --- | --- | --- | --- |
 | delay | How short this Mac's sound delay can be | a figure is printed (no pass or fail) | - |
-| new tone | Always-on on the small sound buffer | `RESULT: PASS`, sound delay about 0.2 s, not widened | [note](experiments/2026-12-31_18-15_always_on_on_the_short_buffer.md) |
+| new tone | Always-on on the small sound buffer | `RESULT: PASS`, sound delay about 0.2 s, not widened, speakers not checked anew while nothing moved | [note](experiments/2026-12-31_18-15_always_on_on_the_short_buffer.md) |
 | phone beside | Gives the kept setting the next step starts from | `RESULT: PASS` (3 dB or more at the phone) | - |
 | kept tone | A kept tone starts fast | `RESULT: PASS`, played from 12 s or sooner | [note](experiments/2026-12-31_16-50_always_on_starts_a_kept_tone_at_once.md) |
 | hum | Ear mode and the Quiet window: continuous following, the delay read from the sound system (PR 451), off-pitch tones played ahead (PR 457) | `with` at least as good as `without`; delay taken 150 to 220 ms, not exactly 200; "the speakers are not heard as at the speaker test" rare | [delay](experiments/2026-12-31_17-00_follower_delay_and_settings.md), [timing](experiments/2026-12-31_18-00_off_pitch_tones_played_out_of_step.md) |
@@ -34,6 +34,7 @@ is missing, the checkout is behind: `git pull` on `main` once. `--unattended` an
 | --- | --- | --- | --- |
 | onset | A tone that now starts within 0.1 s does not click | no click or thump | in the sitting |
 | quieter | A person hears less, not only the microphone | yes | in the sitting |
+| dip | The two second check of the speakers, once a minute at most (PR 461) | not noticed, or does not bother | in the sitting; [note](experiments/2026-12-31_18-45_always_on_checks_its_speakers_now_and_then.md) |
 | moved | Always-on recovers when the Mac is moved a hand's width | quiet again within a minute, by itself | in the sitting; [note](experiments/2026-12-31_16-20_always_on_recovers_by_itself.md) |
 | iphone | iPhone as the Mac's microphone (PRs 441, 442) | `overall PASS` in `runs/iphone_mic/*/summary.txt` | **iPhone XR or newer**, same Apple Account. The sitting asks |
 | ruler | Video with known distances, to judge face tracking for the Mac app | each step done; the tracker comparison comes later | a ruler; [how](experiments/2026-12-23_07-35_ruler_check.md). The sitting asks |
