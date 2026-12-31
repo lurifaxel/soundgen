@@ -266,4 +266,4 @@ These are rough, device-specific `tone_mag_delta_db` ballparks for the LG_H870 s
 - Do not add one-off observations here unless they changed how we run experiments.
 
 - A short recording looped in the ear desk breaks its tones at the seam and can show no gain on a tone that
-  unbroken would fade by 20 dB. Check the seam before judging a 10 s spot. (Simulated, 2026-12-31.)
+  unbroken fades by 14 dB. The desk now runs steady tones on (`loop_sound`). (Simulated, 2026-12-31.)
