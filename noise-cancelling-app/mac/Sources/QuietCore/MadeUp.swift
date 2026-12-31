@@ -22,6 +22,8 @@ public final class MadeUpRig: Rig {
         super.init(Audio(slots: toneSlots))
     }
 
+    func played(_ speaker: Int, at sample: Int) -> Double { sample < 0 ? 0 : played[2 * sample + speaker] }
+
     public var delaySec: Double { Double(madeUpWays[0].late) / Double(sampleRate) }
 
     public override func watch() { (trouble, seen) = ("", audio.slips) }
@@ -58,6 +60,34 @@ public final class MadeUpRig: Rig {
                             false)
             }
         }
+    }
+}
+
+/// A phone beside the head of a made-up Mac: its own ways from the speakers, its own noise and its own clock.
+public final class MadeUpPhone: PhoneEar {
+    private let rig: MadeUpRig
+    private let ways: [(gain: Double, late: Int)] = [(0.5, 7380), (0.9, 7530)]
+    private let rate = 8000, clockOff = 1.00004, began = 12_345 // samples already counted when the Mac started
+    public let hums: [(hz: Double, level: Double, turned: Double)]
+
+    public init(_ rig: MadeUpRig, hums: [(hz: Double, level: Double, turned: Double)]) {
+        (self.rig, self.hums) = (rig, hums)
+    }
+
+    public func window(ago: Double, seconds: Double) -> (sound: [Double], first: Int, rate: Int)? {
+        let now = Double(rig.audio.heardSamples) / Double(sampleRate)
+        let perSec = Double(rate) * clockOff
+        let first = Int((now - ago - seconds) * perSec) + began, count = Int(seconds * Double(rate))
+        let sound = (first..<first + count).map { n -> Double in
+            let at = Double(n - began) / perSec
+            let sample = Int(at * Double(sampleRate))
+            var heard = hums.reduce(0) { $0 + $1.level * cos(2 * Double.pi * $1.hz * at + $1.turned) }
+            for (speaker, way) in ways.enumerated() {
+                heard += way.gain * rig.played(speaker, at: sample - way.late)
+            }
+            return heard
+        }
+        return (sound, first, rate)
     }
 }
 

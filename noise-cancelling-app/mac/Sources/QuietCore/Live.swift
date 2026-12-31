@@ -115,6 +115,29 @@ public final class Live {
 
     public func hush() { playEach([]) }
 
+    /// The pitches a measurement beside the head would be of: those taken on.
+    public var humsToMeasure: [Double] { app.tones.filter { !$0.hum.lost }.map(\.hum.hz) }
+
+    /// Stop, measure every hum where the phone lies, and carry on with what was found. Nil if the phone went silent.
+    public func measureBeside(_ phone: PhoneEar, _ store: Store) -> [Beside]? {
+        let hz = humsToMeasure
+        if hz.isEmpty { return [] }
+        hush()
+        rig.sleep(1)
+        rig.watch()
+        let found = QuietCore.measureBeside(playEach, rig, phone, hz, store)
+        restart(rig.audio.heardSamples)
+        for tone in app.tones { tone.own = nil } // recalled anew
+        for one in found ?? [] where one.kept {
+            tested.removeAll { abs($0.hz - one.hz) <= sameHz } // checked against what is now kept
+            app.confirmed.append(one.hz)
+        }
+        log("beside", ["found": (found ?? []).map {
+            ["hz": $0.hz, "quieter_db": $0.quieterDb, "kept": $0.kept] as [String: Any]
+        }])
+        return rig.spoiled().isEmpty ? found : nil
+    }
+
     func expectedDb(_ tone: Tone) -> Double {
         if tone.command.isZero { return 0 }
         return 20 * log10(max(abs(1 - tone.share * tone.strength), pow(10, closestDb / 20)))

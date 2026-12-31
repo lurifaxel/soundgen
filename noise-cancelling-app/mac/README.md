@@ -25,5 +25,8 @@ minute with no window and prints what it says; `--self-test` checks it without a
 Run it after a change to either side. It takes about 3 minutes, nearly all of it the Python.
 On Linux, run the two Swift commands in the `swift:6.0-noble` Docker image.
 
-Not ported yet: the phone and the camera. Core Audio is only compiled, never
+`quiet-replay --beside` measures beside a made-up head with a made-up phone and fails if that does not leave the
+phone's spot quieter. `mac/phone_check.sh` links the built app to a browser posing as the phone.
+
+Not ported yet: the camera. Core Audio is only compiled, never
 run: it needs a Mac ([real tests](../docs/real-tests.md)).

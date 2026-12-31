@@ -62,6 +62,42 @@ func run(_ scenario: Scenario) -> [String: Any] {
     return ["name": scenario.name, "said": said, "history": plain(history), "stopped": live.stopped]
 }
 
+/// Measure beside a made-up head, then let always-on play what was kept, and see how quiet the phone's spot got.
+func besideCheck() -> Int32 {
+    let hums = [(hz: 110.0, level: 0.01), (hz: 140.0, level: 0.008)]
+    let rig = MadeUpRig(hums: hums, seconds: 600)
+    let phone = MadeUpPhone(rig, hums: [(110, 0.007, 2.1), (140, 0.012, -0.7)])
+    let saved = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
+    defer { try? FileManager.default.removeItem(at: saved) }
+    let store = Store(url: saved, place: "desk", model: "MacBookPro18,3")
+    let live = Live(rig: rig, reach: ProfileReach(model: "MacBookPro18,3")) { print("    \($0)") }
+    live.delaySec = rig.delaySec
+    _ = Tuning(live, store: store)
+    func level(_ hz: Double) -> Double {
+        let heard = phone.window(ago: 0, seconds: 1)!
+        var real = 0.0, imaginary = 0.0
+        for (i, value) in heard.sound.enumerated() {
+            let angle = 2 * Double.pi * hz * Double(heard.first + i) / (Double(heard.rate) * 1.00004)
+            (real, imaginary) = (real + value * cos(angle), imaginary - value * sin(angle))
+        }
+        return 2 * (real * real + imaginary * imaginary).squareRoot() / Double(heard.sound.count)
+    }
+    for _ in 0..<30 { live.step() }
+    let found = live.measureBeside(phone, store) ?? []
+    for one in found { print(String(format: "%.0f Hz: %.1f dB at the phone, kept %@", one.hz, one.quieterDb,
+                                    one.kept ? "yes" : "no")) }
+    for _ in 0..<40 { live.step() }
+    var passed = found.count == hums.count && found.allSatisfy(\.kept)
+    for (hz, off) in [(110.0, 0.007), (140.0, 0.012)] {
+        let gain = 20 * log10(off / level(hz))
+        print(String(format: "%.0f Hz: always-on then holds it %.1f dB quieter at the phone", hz, gain))
+        passed = passed && gain > 6
+    }
+    print(passed ? "PASS" : "FAIL")
+    return passed ? 0 : 1
+}
+
+if CommandLine.arguments[1] == "--beside" { exit(besideCheck()) }
 let file = URL(fileURLWithPath: CommandLine.arguments[1])
 let scenarios = try JSONDecoder().decode([Scenario].self, from: Data(contentsOf: file))
 let results = scenarios.map(run)
