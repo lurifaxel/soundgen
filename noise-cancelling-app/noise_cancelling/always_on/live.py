@@ -17,7 +17,6 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from noise_cancelling.always_on.decide import (
-    CAUTIOUS,
     MOST_TONES,
     PLAYING_GAIN,
     SAME_HZ,
@@ -30,12 +29,18 @@ from noise_cancelling.always_on.follow import follow_playing, reading
 from noise_cancelling.always_on.growth import TONE_STRIKES, Guard
 from noise_cancelling.always_on.hearing import hearing
 from noise_cancelling.always_on.profile import predicted_knob
+from noise_cancelling.always_on.recover import GONE_SHARE, Doubt, remnants
 from noise_cancelling.always_on.speaker_test import (
-    FIRST_LOUDNESS,
+    CLEAR_DOUBT,
+    HARDLY,
+    PROBE_DOUBT,
+    PROBE_SIZE,
     SETTLE_SEC,
     Speakers,
+    Tested,
+    check,
     measure,
-    probe,
+    why_not,
 )
 from noise_cancelling.always_on.speaker_test import WINDOW_SEC as TEST_WINDOW_SEC
 from noise_cancelling.play.mac_audio import SAMPLE_RATE
@@ -45,19 +50,10 @@ STEP = SAMPLE_RATE // RATE
 LOW_PASS = np.sinc(2 * 800 / SAMPLE_RATE * np.arange(-120, 121)) * np.hamming(241)
 LOW_PASS /= LOW_PASS.sum()
 SLOTS = MOST_TONES  # tones the player needs
-SPEAKERS_APART_DB = 13.0  # one speaker this much weaker than the other at the microphone: a dip
 RETRY_SEC, RETRY_MOST_SEC = 20.0, 160.0  # after an unsure speaker test, twice as long each time
-HARDLY = 0.15  # a sound adding less than this share of the hum is hardly heard
 SIZE, TURNED = (0.6, 1.6), np.pi / 3  # how far a path read while playing may be from the tested one
 FOLLOWED_LEAST = 0.5  # of the way from the tested path to the one read while playing, after an unsure test
 SPARE_SEC = 0.5
-# A probe of known speakers is soft: it adds at most `PROBE_SHARE` of the hum's level, a swell or dip of about 1 dB
-# instead of 3. How loud they are heard is taken from it only when its halves agree to `CLEAR_DOUBT`, else as saved,
-# since a hum that wavers upsets one short reading by a third. It is believed if its halves differ by less than
-# `PROBE_DOUBT` of what was heard (`SOFT_DOUBT` for the soft one), and it does not hear them wholly louder or weaker
-# than saved, as after a change of volume or a moved Mac.
-PROBE_DOUBT, PROBE_SIZE = 0.5, (0.5, 2.0)
-PROBE_SHARE, CLEAR_DOUBT, SOFT_DOUBT = 0.15, 0.05, 0.3
 # A full test less sure than this is corrected while fading in, and then only: the correction holds the hum still for
 # `REFINE_SEC`, and on the real Mac a drifting hum moved 70 degrees meanwhile and spoilt both the path and the drop.
 HOLD_DOUBT = 0.15
@@ -70,16 +66,6 @@ GLIDE_SEC = 0.1  # from one command to the next
 CLOSEST_DB = -10.0  # the guess is seldom better at the ears than this
 ASK = "Quieter? y plays it at full strength. If not, n tries one hum at a time"
 KEPT_SEC = 8.0  # of the microphone, the most taken in one step
-
-
-@dataclass
-class Tested:
-    hz: float
-    path: complex  # both speakers to the microphone, at `hz`
-    bad: str = ""  # why this hum is not to be played against
-    anchor: complex | None = None  # the path as first measured: later readings must be near it
-    spread: float = 0.0  # how unsure the test was: a wavering hum, which also misleads the later readings
-    split: tuple[complex, complex] = (0.5, 0.5)  # each speaker's share of `path`
 
 
 @dataclass
@@ -117,6 +103,7 @@ class Live:
         self.guard = Guard()
         self.said = ""
         self.changed_sec, self.commanded = 0.0, []  # when the latest new command reaches the microphone
+        self.doubt = Doubt()
         self._restart(self.rig.mac.heard_samples)
 
     def step(self, context: Context | None = None) -> None:
@@ -135,7 +122,12 @@ class Live:
         self._refine(heard, start)
         shares = [t.share for t in self.app.tones]
         tuned = self.app.tuning
+        playing = [t for t in self.app.tones if t.command and not t.hum.lost]
         self.app.step(self._slowed(heard), context)
+        self._doubt_path([t.hum.hz for t in playing if t.hum.lost])
+        for old in remnants(self.app.tones, lambda hz: one.level if (one := self._tested(hz)) else 0.0):
+            self.app.tones.remove(old)
+            self._log("let go", hz=old.hum.hz)
         self._begin_refining(shares, heard, start, context.quieter or context.worse)
         if context.quieter and not tuned:
             self._say_stronger()
@@ -245,6 +237,7 @@ class Live:
         now = self.at / SAMPLE_RATE
         new = [t for t in self.app.tones if self._tested(t.hum.hz) is None and not t.hum.lost and not t.wait_sec
                and now >= self._failed(t.hum.hz)[1]]
+        new = [t for t in new if not self.doubt.away(t.hum.hz, abs(t.hum.z))]
         new = [t for t in new if not self._probed(t.hum.hz, abs(t.hum.z))]
         if not new:
             return
@@ -291,19 +284,16 @@ class Live:
 
     def _probed(self, hz: float, level: float) -> bool:
         """A saved pitch takes one turn: only the timing has changed since. False where the full test is needed."""
-        known = self.known(hz)
+        anew = self.doubt.take(hz)
+        known = anew or self.known(hz)
         if known is None:
             return False
         split, size = known
         self.say(f"a hum at {hz:.0f} Hz, set before: checking the speakers on it, a few seconds.")
         playing = [(t.played_hz, *t.pair) for t in self.app.tones if t.command]
         settle = max(SETTLE_SEC, self.delay_sec + SETTLE_SPARE_SEC)
-        soft = min(FIRST_LOUDNESS, PROBE_SHARE * level / max(size, 1e-12))
-        for loud in (soft, FIRST_LOUDNESS):  # again, plainly, where the soft one could not be told
-            read, doubt = probe(self._play_each, self.rig, hz, playing, self.args.max_anti_amplitude, settle, loud)
-            heard = abs(read) / max(size, 1e-12)
-            if doubt <= (SOFT_DOUBT if loud == soft else PROBE_DOUBT) and PROBE_SIZE[0] < heard < PROBE_SIZE[1]:
-                break
+        read, doubt, heard, loud = check(self._play_each, self.rig, hz, playing, self.args.max_anti_amplitude, settle,
+                                         level, size)
         if why := self.rig.spoiled():
             self._carry_on(why)
             return True
@@ -311,10 +301,12 @@ class Live:
         if doubt > PROBE_DOUBT or not PROBE_SIZE[0] < heard < PROBE_SIZE[1]:
             self._log("probe refused", hz=hz, path=read, doubt=doubt, heard=heard)
             return False
-        path = read if doubt <= CLEAR_DOUBT else complex(size * read / abs(read))
+        # After a change the Mac may hear them more or less loudly than before: then the reading says how much.
+        path = read if doubt <= CLEAR_DOUBT or anew else complex(size * read / abs(read))
         left, right = split[0] * path, split[1] * path
-        self.tested.append(Tested(hz, path, self._why_not(hz, level, left, right), anchor=path, spread=0.0,
-                                  split=split))  # a probe that passed is never corrected: see `CLEAR_DOUBT`
+        # A probe that passed is never corrected: see `CLEAR_DOUBT`.
+        self.tested.append(Tested(hz, path, self._bad(hz, level, left, right), anchor=path, split=split,
+                                  level=level))
         bad = self.tested[-1].bad
         self.say(f"{hz:.0f} Hz: " + (f"left alone, {bad}. Moving the Mac may help." if bad else
                                      "playing what was set before, at full strength."))
@@ -336,8 +328,8 @@ class Live:
             self._log("test unsure", **said)
             return
         path = left + right
-        self.tested.append(Tested(hz, path, self._why_not(hz, level, left, right), anchor=path, spread=speakers.spread,
-                                  split=(left / path, right / path)))
+        self.tested.append(Tested(hz, path, self._bad(hz, level, left, right), anchor=path, spread=speakers.spread,
+                                  split=(left / path, right / path), level=level))
         bad = self.tested[-1].bad
         news = f"left alone, {bad}. Moving the Mac may help." if bad else f"quieting it softly. {ASK}"
         self.say(f"{hz:.0f} Hz: {news}")
@@ -356,16 +348,8 @@ class Live:
             self.rig.frequencies = [hz for hz, _, _ in tones] + [100.0] * pad
             self.rig.play(np.array([[left, right] for _, left, right in tones] + [[0j, 0j]] * pad, dtype=complex))
 
-    def _why_not(self, hz: float, level: float, left: complex, right: complex) -> str:
-        both, apart = abs(left + right), np.abs([left, right])
-        if both * self.args.max_anti_amplitude < HARDLY * level:
-            return "the Mac hears its speakers badly there"
-        if 20.0 * abs(np.log10(max(apart[0], 1e-12) / max(apart[1], 1e-12))) > SPEAKERS_APART_DB:
-            return "one speaker is hardly heard"
-        knob = predicted_knob(self.model, hz)
-        if knob is not None and CAUTIOUS * abs(knob) * level / max(both, 1e-12) > self.args.max_anti_amplitude:
-            return "the hum is louder than the speakers may answer"
-        return ""
+    def _bad(self, hz: float, level: float, left: complex, right: complex) -> str:
+        return why_not(left, right, level, predicted_knob(self.model, hz), self.args.max_anti_amplitude)
 
     def _begin_refining(self, shares: list[float], heard: np.ndarray, start: int, louder: bool) -> None:
         """A tone about to fade in, or to grow after a yes: hold the hum and watch what the speakers add."""
@@ -418,6 +402,29 @@ class Live:
         tone.hum.z = held.heard - one.path * held.command  # the hum without what we played then
         self._log("path", hz=held.hz, path=complex(one.path))
 
+    def _doubt_path(self, lost: list[float]) -> None:
+        for hz in self.doubt.judge(self.at / SAMPLE_RATE, lost, self._stopped):
+            self._check_anew(hz)
+
+    def _stopped(self, hz: float) -> bool:
+        """By the microphone alone, ours being silent: the tracker's own estimate may still be the wrong one."""
+        one = self._tested(hz)
+        heard, start = self.rig.mac.recent(TEST_WINDOW_SEC)
+        return one is not None and abs(reading(heard, start, SAMPLE_RATE, hz)[0]) < GONE_SHARE * one.level
+
+    def _check_anew(self, hz: float) -> None:
+        """Forget the path at `hz` and fall silent there: `_test_new` checks the speakers again before it plays."""
+        one = self._tested(hz)
+        if one is None or one.bad:
+            return
+        self.tested.remove(one)
+        self.doubt.forget(one.hz, one.split, abs(one.path), one.level)
+        for tone in self.app.tones:
+            if abs(tone.hum.hz - hz) <= SAME_HZ:
+                self.app.silence(tone)
+        self.say(f"{hz:.0f} Hz no longer sounds as it did: checking the speakers again.")
+        self._log("check anew", hz=hz)
+
     def _listen_alone(self, grown: list[float]) -> None:
         self.hush()
         self.rig.sleep(2.5)
@@ -427,6 +434,7 @@ class Live:
         self._log("listened alone", grown=grown, still_loud=[hz for hz in grown if still[hz]])
         for hz in (hz for hz in grown if not still[hz]):
             if self.guard.strikes(hz) < TONE_STRIKES:
+                self._check_anew(hz)
                 self.say(f"{hz:.0f} Hz seemed to grow: silent for a moment. It fades back in by itself.")
             else:
                 self.app.refused.append(hz)
