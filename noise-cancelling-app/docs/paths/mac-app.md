@@ -61,7 +61,7 @@ headphones or another output are selected. No decibel figure: nothing measures t
 | Microphone (2.5.14, 5.1.1) | `NSMicrophoneUsageDescription` that says what the sound is for, and the window shows when it is listening. |
 | Privacy (5.1.1(i)) | A privacy policy page, linked in the app and the store listing. No sound or picture is sent to us, so aim for "data not collected". |
 | Accuracy and naming (5.2) | No claim of a measured reduction. Check the name is free. |
-| Review | The reviewer has no hum at hand: send notes, a short video, and a demo hum the app can play for itself. |
+| Review | The reviewer has no hum at hand: send notes and a short video ([drafts](../appstore/submission.md)). A hum the app plays itself would not work: it would only turn down its own sound. |
 | Account | A paid [Apple Developer Program](https://developer.apple.com/programs/) membership, needed only to submit. |
 
 **Volume safety in the sandbox works on a virtual Mac.** On GitHub's Mac (2026-12-31,

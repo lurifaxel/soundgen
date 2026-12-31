@@ -63,6 +63,8 @@ def change(rig: MadeUpRig, part: dict) -> None:
         rig.moved = (part["moved"][0], int(part["moved"][1]))
     if "trouble" in part:
         rig.trouble = part["trouble"]
+    if "stall" in part:
+        rig.stall(part["stall"])
 
 
 def start(scenario: dict, said: list[str], saved: Path) -> tuple[MadeUpRig, Live, Tuning]:

@@ -9,6 +9,7 @@ struct Part: Decodable {
     var quieter, worse, off: Bool?
     var hums, others: [Tone]?
     var moved: [Double]?
+    var stall: Double?
     var trouble: String?
     var presses: [String]? // one each second
     var restart: Bool?
@@ -30,6 +31,7 @@ func change(_ rig: MadeUpRig, _ part: Part) {
     if let others = part.others { rig.others = others.map { ($0.hz, $0.level) } }
     if let moved = part.moved { rig.moved = (moved[0], Int(moved[1])) }
     if let trouble = part.trouble { rig.trouble = trouble }
+    if let stall = part.stall { rig.stall(stall) }
 }
 
 func run(_ scenario: Scenario) -> [String: Any] {

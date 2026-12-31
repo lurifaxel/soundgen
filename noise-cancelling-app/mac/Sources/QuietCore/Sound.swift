@@ -19,6 +19,8 @@ public final class Audio {
 
     public var heardSamples: Int { Int(aud_heard(core)) }
     public var slips: Int { Int(aud_slips(core)) }
+    public var lateSec: Double { aud_late_sec(core) }
+    public var unmeasured: Int { Int(aud_unmeasured(core)) }
     public var loopDelaySec: Double? { aud_loop_delay(core) < 0 ? nil : aud_loop_delay(core) }
     public func hush() { aud_hush(core) }
 

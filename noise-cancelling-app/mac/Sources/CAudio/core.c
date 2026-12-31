@@ -9,6 +9,7 @@
 #define KEPT_SEC 10
 #define SLIP_SEC 0.01
 #define START_SEC 1.0
+#define SAME_SHIFT_SEC 0.001
 #define SHIFTED_BLOCKS 4 /* see play/mac_audio.py: one early stamp now and then is not a stall */
 
 typedef struct {
@@ -31,6 +32,8 @@ struct aud {
     double *ring;
     int64_t ring_size, heard;
     int slips;
+    double late_sec; /* how much later the speakers are now heard, summed over the stalls that told */
+    int unmeasured;  /* stalls that did not */
     double shift[2];
     bool shifted[2];
     int away[2];
@@ -99,7 +102,8 @@ static void render(aud *a, double *out, int frames) {
 
 /* A stall shows as audio the system says it dropped, or as timestamps that moved and stayed moved. */
 static bool slipped(aud *a, double adc, double dac, bool dropped) {
-    bool jumped = false;
+    double jumps[2];
+    int jumped = 0;
     double stamps[2] = {adc, dac};
     for (int i = 0; i < 2; i++) {
         if (stamps[i] == 0.0) {
@@ -113,12 +117,18 @@ static bool slipped(aud *a, double adc, double dac, bool dropped) {
             a->shifted[i] = true;
             a->away[i] = 0;
         } else if (++a->away[i] >= SHIFTED_BLOCKS) {
-            jumped = true;
+            jumps[jumped++] = late - a->shift[i];
             a->shift[i] = late;
             a->away[i] = 0;
         }
     }
-    return (double)a->heard >= START_SEC * a->sample_rate && (jumped || dropped);
+    if ((double)a->heard < START_SEC * a->sample_rate || !(jumped || dropped)) return false;
+    /* Both stamps moving by the same says by how much the speakers have fallen behind the microphone. */
+    if (jumped == 2 && fabs(jumps[0] - jumps[1]) <= SAME_SHIFT_SEC && !dropped)
+        a->late_sec += (jumps[0] + jumps[1]) / 2;
+    else
+        a->unmeasured++;
+    return true;
 }
 
 void aud_process(aud *a, const double *in, double *out, int frames, double adc, double dac, bool dropped) {
@@ -206,6 +216,20 @@ int aud_slips(aud *a) {
     int slips = a->slips;
     aud_end(a);
     return slips;
+}
+
+int aud_unmeasured(aud *a) {
+    aud_begin(a);
+    int unmeasured = a->unmeasured;
+    aud_end(a);
+    return unmeasured;
+}
+
+double aud_late_sec(aud *a) {
+    aud_begin(a);
+    double late = a->late_sec;
+    aud_end(a);
+    return late;
 }
 
 double aud_loop_delay(aud *a) {

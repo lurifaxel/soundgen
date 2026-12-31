@@ -6,7 +6,9 @@ import QuietCore
 
 let volumeLimit = 70 // of the Mac's volume; it is turned down to this and never up
 private let ceiling = 0.2 // of full scale, the most either speaker is ever given
-private let largeBlock: Int32 = 2048, stallsBeforeLarge = 2
+// Much sound is kept in hand from the start: with the small buffer a busy Mac dropped sound, and here the large one
+// costs only tens of milliseconds, which tone following hardly notices.
+private let block: Int32 = 2048
 
 /// What the screen shows.
 struct Status: Equatable {
@@ -123,7 +125,7 @@ final class Engine {
         let audio = Audio(slots: toneSlots)
         aud_set_ceiling(audio.core, ceiling)
         var error = [CChar](repeating: 0, count: 200)
-        guard var stream = aud_mac_open(audio.core, 0, &error, Int32(error.count)) else {
+        guard let stream = aud_mac_open(audio.core, block, &error, Int32(error.count)) else {
             return fail("I cannot open the sound: \(String(cString: error))")
         }
         defer {
@@ -148,7 +150,7 @@ final class Engine {
             if !aud_mac_output_is_speakers() { audio.hush() } // at once: the listener may now wear headphones
             take(live, tuning, locked { switchedOff })
         }
-        var large = false, logged = 0
+        var logged = 0
         while !quit && live.stopped.isEmpty {
             if !aud_mac_output_is_speakers() {
                 audio.hush() // for good: the listener may now wear headphones
@@ -166,18 +168,6 @@ final class Engine {
             live.step(Context(face: face, worse: answer == .worse, quieter: answer == .quieter, off: off))
             logged = log.write(live.history, from: logged)
             show(status(live, tuning, off))
-            if !large && audio.slips >= stallsBeforeLarge { // keep more sound in hand, as `buffers.py` does
-                large = true
-                live.hush()
-                aud_mac_close(stream)
-                aud_new_stream(audio.core)
-                guard let wider = aud_mac_open(audio.core, largeBlock, &error, Int32(error.count)) else {
-                    return fail("I cannot open the sound again: \(String(cString: error))")
-                }
-                stream = wider
-                Thread.sleep(forTimeInterval: 1.5)
-                live.rebuffered(audio.loopDelaySec ?? aud_mac_delay(stream))
-            }
         }
         if !live.stopped.isEmpty { fail("I stopped: \(live.stopped). Open me again.") }
     }

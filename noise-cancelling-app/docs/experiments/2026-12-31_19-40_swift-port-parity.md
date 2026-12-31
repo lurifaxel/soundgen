@@ -31,3 +31,10 @@ that point (see below).
 Two more scenarios: the sliders and then a new start with what was kept, and a try at one speaker at a time. The
 first run differed (89 places): the Swift first strength slide went the whole way, where `tune.py` gives 4 times to
 either side. Fixed; all six scenarios are then the same (149 and 75 entries for the new two).
+
+## Later: stalls that say how long they were
+
+The Python change that turns each path by how much later the speakers are after a stall (main at da1d9c8) was
+ported, with a seventh scenario of three such stalls. Both behave the same (193 entries, 48 path updates). The app
+now also keeps the large sound buffer from the start.
+

@@ -150,7 +150,7 @@ extension Live {
         }
     }
 
-    private func endSpot(_ now: Double) {
+    func endSpot(_ now: Double) {
         if let tone = spot?.tone { (tone.dip, tone.checking) = (1, false) }
         (spot, spotDue) = (nil, now + spotEvery)
     }
