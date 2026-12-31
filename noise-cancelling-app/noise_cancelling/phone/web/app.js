@@ -2,6 +2,7 @@
 // mobile/phone-noise-source and reports the same way: tone readings, raw recordings, a heartbeat.
 
 import { lostSound, playedAtAnotherSpeed, toneBank } from "./bank.js";
+import { follow, post, sendSound } from "./link.js";
 
 const DECIMATION = 6;
 const WINDOW_SEC = 0.4;
@@ -24,19 +25,6 @@ let settings = {};
 let commandId = "";
 let revision = -1;
 
-async function post(path, body) {
-  try {
-    const response = await fetch(path, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    return response.ok ? await response.json() : null;
-  } catch {
-    return null; // the next one comes in a moment
-  }
-}
-
 // Every sample, averaged down, goes to the Mac as it comes.
 const flow = { rest: [], pending: [], next: 0, sending: false, clock: "" };
 
@@ -55,9 +43,7 @@ function streamOn(frames) {
   flow.next += block.length;
   flow.pending = [];
   flow.sending = true;
-  fetch(address, { method: "POST", body: block })
-    .catch(() => null) // a lost block shows as a jump in the numbers
-    .finally(() => (flow.sending = false));
+  sendSound(address, block).finally(() => (flow.sending = false));
 }
 
 function spoil(why) {
@@ -146,17 +132,6 @@ function obey(command) {
       data: new Float32Array(count),
     };
   }
-}
-
-function follow() {
-  const stream = new EventSource("/api/state-stream");
-  stream.addEventListener("snapshot", (event) => {
-    const state = JSON.parse(event.data);
-    revision = state.revision;
-    show("link", "connected");
-    obey(state.current_command);
-  });
-  stream.onerror = () => show("link", "lost, trying again");
 }
 
 function heartbeat() {
@@ -257,7 +232,16 @@ document.getElementById("start").addEventListener("click", async (event) => {
   document.addEventListener("click", lockUpright);
   try {
     await open();
-    follow();
+    follow(
+      (state) => {
+        revision = state.revision;
+        obey(state.current_command);
+      },
+      (status, problem) => {
+        show("link", status);
+        show("problem", problem ?? "");
+      },
+    );
     setInterval(heartbeat, 1000);
     event.target.textContent = "Microphone on";
     show("step", "All set. Keep this page open and look at your Mac.");
