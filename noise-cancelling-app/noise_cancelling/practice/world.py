@@ -197,7 +197,7 @@ class World:
             self.stamps_off += 0.07
         stamp = start / RATE + 1.0 + self.stamps_off
         if self.callback:
-            stamps = SimpleNamespace(inputBufferAdcTime=stamp, outputBufferDacTime=stamp + 0.02)
+            stamps = SimpleNamespace(inputBufferAdcTime=stamp, outputBufferDacTime=stamp + measured.LOOP_DELAY_SEC)
             self.callback(indata, outdata, BLOCK, stamps, status)
         self.played[n % RING] = outdata
         self.samples = start + BLOCK

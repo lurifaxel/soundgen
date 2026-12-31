@@ -28,7 +28,10 @@ PITCH_GAIN = 0.05
 PITCH_RANGE = 3.0  # rad/s from the calibrated pitch
 MOST = 2.5  # times each tone's level at the start
 LISTEN_SEC = 3.0  # of silence at the start: the loudest it is heard then is the level, so a swell is not a runaway
-DELAY_SEC = 0.1  # from a command to the microphone hearing it. Simulated: 50 ms off costs little.
+# From a command to the microphone hearing it, where the rig cannot say: axel's Mac took 0.17 to 0.19 s. Too short
+# costs far more than too long (simulated, a true 0.26 s taken as 0.1 made things louder).
+DELAY_SEC = 0.2
+DELAYS_BELIEVED = (0.03, 0.6)  # what the sound system's stamps may say and be believed
 LOUDEST = 6.0  # times the noise that an anti-tone may be at the microphone for this to be used; 8 was harmful
 TRIES = 5  # of the anti-tones on and off, to hear how the speakers sound at the level they are about to play
 SETTLE_SEC = 0.3  # after a change, before such a reading
@@ -44,13 +47,14 @@ class ContinuousFollower(SteadyFollower):
     def loop(cls, rig, followers: list, seconds: float, reaim: Callable[[list], object]) -> bool:
         """Follow for `seconds`, the speakers being silent at the start. False if the desk does not suit it."""
         loudness = max((abs(f.aim @ f.paths.now) for f in followers if not f.muted), default=0.0)
-        how = "following continuously" if loudness <= LOUDEST else "following as without --continuous"
+        how = "following continuously" if loudness <= LOUDEST else "following every 0.6 s instead"
         if how != getattr(followers[0], "how", ""):
             followers[0].how = how
             print(f"{how}: the microphone hears an anti-tone {loudness:.1f} times as loud as the noise", flush=True)
         if loudness > LOUDEST:
             return False
-        loop = _Loop(rig, followers, cls.delay_sec)
+        loop = _Loop(rig, followers, delay_of(rig, cls.delay_sec))
+        print(f"taking {1000 * loop.delay:.0f} ms from speakers to microphone", flush=True)
         for step in range(int(seconds / STEP_SEC)):
             if any(f.lost for f in followers):
                 break
@@ -58,6 +62,12 @@ class ContinuousFollower(SteadyFollower):
             if step % CORRECTIONS_APART == CORRECTIONS_APART - 1:
                 reaim(followers)
         return True
+
+
+def delay_of(rig, assumed: float) -> float:
+    """The delay the sound system reports, or `assumed` where the rig has none that can be right."""
+    said = getattr(rig, "loop_delay_sec", lambda: None)()
+    return said if said is not None and DELAYS_BELIEVED[0] <= said <= DELAYS_BELIEVED[1] else assumed
 
 
 class _Loop:
