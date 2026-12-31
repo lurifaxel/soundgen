@@ -2,7 +2,7 @@
 
     python scripts/web_phone.py          # leave it running, scan the code, tap Start
     python scripts/first_run.py --no-camera --max-tones 1       # in another terminal
-    python scripts/web_phone.py --hosted https://...            # the page on the web: no certificate warning
+    python scripts/web_phone.py --hosted                        # the page on the web: no certificate warning
 
 It takes the place of the phone server that `prepare_phone_testbed.py` starts, so it stops that one. One it has
 already started is left running, and one from another copy of the code is left alone while a run uses it.
@@ -27,6 +27,9 @@ from noise_cancelling.phone.web.serve import serve  # noqa: E402
 from noise_cancelling.testbed.services import stop_processes_on_port  # noqa: E402
 
 
+HOSTED_SITE = "https://soundgen-phone.vercel.app"  # deploys from main: phone/hosted/
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--ip", default=None, help="this Mac's address on the local network, if guessed wrong")
@@ -34,7 +37,8 @@ def main() -> None:
     parser.add_argument("--restart", action="store_true", help="stop a phone server that is already running")
     parser.add_argument("--port", type=int, default=8765, help="for the Mac's own programs")
     parser.add_argument("--page-port", type=int, default=8443, help="for the phone")
-    parser.add_argument("--hosted", metavar="URL", default=None, help="the hosted phone page's address")
+    parser.add_argument("--hosted", metavar="URL", nargs="?", const=HOSTED_SITE, default=None,
+                        help=f"use the hosted phone page, {HOSTED_SITE} unless another is given")
     args = parser.parse_args()
     if said := take_over(args.run_dir, port=args.port, page_port=args.page_port, restart=args.restart):
         print(said)
