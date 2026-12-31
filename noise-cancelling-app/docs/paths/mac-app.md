@@ -66,8 +66,8 @@ headphones or another output are selected. No decibel figure: nothing measures t
 
 **Volume safety in the sandbox works on a virtual Mac.** On GitHub's Mac (2026-12-31,
 [run](https://github.com/lurifaxel/soundgen/actions/runs/53028829072)) the sandboxed app lowered the output volume
-from 100 to 70 with Core Audio, joined microphone and speakers into one device and ran. A real MacBook is still to
-be tried ([real tests](../real-tests.md)). The app refuses to play where it cannot lower the volume, or where the
+from 100 to 70 with Core Audio, joined microphone and speakers into one device and ran. On a real MacBook Pro the app passed its unattended check the same
+day ([note](../experiments/2026-12-31_20-32_one_sitting_of_real_tests.md)). The app refuses to play where it cannot lower the volume, or where the
 output is not the built-in speakers, and the ceiling in the library stays whatever happens.
 
 The app is built with [a script](../../mac/build_app.sh), which needs no Xcode. An Xcode project is added when
