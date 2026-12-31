@@ -57,6 +57,7 @@ SETTLE_SPARE_SEC = 0.1  # of a test turn, beyond the delay from speakers to micr
 TELL_SEC = 5.0  # how often it says what it hears while nothing plays
 CLOSEST_DB = -10.0  # the guess is seldom better at the ears than this
 ASK = "Quieter? y plays it at full strength. If not, n tries one hum at a time"
+ASK_AT_FULL = "Quieter? Nothing to press. If not, n tries one hum at a time"
 KEPT_SEC = 8.0  # of the microphone, the most taken in one step
 
 
@@ -321,10 +322,12 @@ class Live(Refines, SpotChecks):
                                   spread=speakers.spread,
                                   split=(left / path, right / path), level=level))
         bad = self.tested[-1].bad
-        news = f"left alone, {bad}. Moving the Mac may help." if bad else f"quieting it softly. {ASK}"
+        at_once = speakers.spread <= HOLD_DOUBT  # measured well enough to play at once, too
+        news = (f"left alone, {bad}. Moving the Mac may help." if bad else
+                f"quieting it at full strength. {ASK_AT_FULL}" if at_once else f"quieting it softly. {ASK}")
         self.say(f"{hz:.0f} Hz: {news}")
         self._log("tested", bad=bad, path=path, **said)
-        if not bad and speakers.spread <= HOLD_DOUBT:  # measured well enough to play at once, too
+        if not bad and at_once:
             self._start_now(hz)
 
     def _failed(self, hz: float) -> tuple[int, float]:  # times unsure, and when the test may be tried again

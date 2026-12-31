@@ -242,6 +242,7 @@ def with_ears(player: Player, ask: Callable[[str], str], hands: Callable) -> dic
     try:
         player.play(TONE_HZ)
         hands([python, "scripts/always_on.py"])
+        print("\nThe tone is done. Now four questions: type each answer, then press Enter.", flush=True)
         summary = {"ears": [f"{name}: {ask(question).strip() or '-'}" for name, question in QUESTIONS]}
     finally:
         player.stop()
