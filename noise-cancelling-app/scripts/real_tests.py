@@ -265,6 +265,13 @@ def with_ears(player: Player, ask: Callable[[str], str], hands: Callable) -> dic
     return summary
 
 
+def set_aside(kept: Path) -> None:
+    """Settings kept where the Mac stood before would pass for new ones: move them out of the way."""
+    if kept.is_file():
+        kept.rename(kept.with_name(f"{kept.stem}-before-{time.strftime('%Y%m%d-%H%M%S')}.json"))
+        print(f"set aside the settings kept from earlier: {kept.parent.name}/{kept.name}", flush=True)
+
+
 def save(summary: dict[str, list[str]], folder: Path) -> None:
     words = "\n".join(f"{name}:\n" + "\n".join(f"  {line}" for line in lines) for name, lines in summary.items())
     (folder / "summary.txt").write_text(words + "\n")
@@ -274,7 +281,8 @@ def save(summary: dict[str, list[str]], folder: Path) -> None:
 def main(argv: list[str] | None = None, run: Callable = step, ready: Callable[[], bool] = phone_answers,
          jbl: Callable[[], bool] = jbl_connected, ask: Callable[[str], str] = input,
          root: Path = ROOT / "runs" / "real-tests", player: Player | None = None, hands: Callable = by_hand,
-         connect: Callable = phone_page) -> dict[str, list[str]]:
+         connect: Callable = phone_page,
+         kept: Path = ROOT / "runs" / "always-on" / "settings.json") -> dict[str, list[str]]:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--player", default=PLAYER, help="the address noise_player.py --remote printed")
     parser.add_argument("--ears", action="store_true", help="only the part that needs you")
@@ -293,6 +301,7 @@ def main(argv: list[str] | None = None, run: Callable = step, ready: Callable[[]
     server = None
     try:
         if not args.ears:
+            set_aside(kept)
             print(SETUP, flush=True)
             said, server = connect(folder)
             summary["phone page"] = [said]

@@ -45,13 +45,15 @@ def sitting(tmp_path, argv, player, failing="", ready=True, jbl=False, answers=N
     hands = []
     said = iter(answers or [])
     summary = real["main"](argv, fake(player, failing), lambda: ready, lambda: jbl, lambda words: next(said, ""),
-                           tmp_path, player, hands.append, lambda folder: ("PASS: the hosted page connected", None))
+                           tmp_path, player, hands.append, lambda folder: ("PASS: the hosted page connected", None), tmp_path / "settings.json")
     return summary, hands
 
 
 def test_the_part_that_needs_nobody(tmp_path) -> None:
     player = FakePlayer()
+    (tmp_path / "settings.json").write_text("[]")
     summary, hands = sitting(tmp_path, ["--unattended"], player, jbl=True)
+    assert not (tmp_path / "settings.json").exists() and list(tmp_path.glob("settings-before-*.json"))
 
     assert summary["delay"] == ["shortest delay without dropouts: 121 ms, at blocks of 128"]
     assert summary["new tone"] == summary["kept tone"] == RUN.splitlines()
