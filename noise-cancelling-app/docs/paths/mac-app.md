@@ -11,7 +11,7 @@ account yet (axel, the same day). Apple's rules below were read on 2026-12-31: r
 | Python inside, or native? | **All native Swift.** Python stays as the lab: simulations, rehearsals and the reference the Swift code is compared with. |
 | Who plays and records? | One small C library on Core Audio, used by the app and by the Python scripts. |
 | First version to build | Always-on and its sliders, as the first milestone. |
-| First store release | **Both the phone, as an optional step, and the camera** (axel, 2026-12-31). See [below](#phone-and-camera). |
+| First store release | **The phone, as an optional step, and the camera to go quiet when you leave.** No head following (axel, 2026-12-31). See [below](#phone-and-camera). |
 | Who is it for first? | axel's own MacBooks, sandboxed from the first build, so nothing has to be undone for the store. |
 
 ### Why native
@@ -77,10 +77,10 @@ there is a paid account to submit with.
 
 Both are in the first store release (axel, 2026-12-31: "Yes both"). The phone has the strongest measured results:
 the ears are measured with it. It is an optional "make it better" step after always-on, which needs neither. The
-camera follows the head from places the phone measured
-([one measured place is not enough](ear-tracking.md#with-only-a-phone-measurement-one-position-is-not-enough)) and
-goes quiet when the chair is empty. It ships if Apple's face tracking is accurate enough; if it is not, that goes back
-to axel.
+camera only goes quiet when the chair is empty. Following the head with it is left out of the first release (axel,
+2026-12-31): at these low pitches a fixed aim already
+[keeps 6 dB to about 25 cm](../experiments/2026-12-26_21-20_how_far_the_head_can_move.md), and following would add
+about 2 dB after a move. What is below about face tracking is for if it is taken up later.
 
 ### The phone, with no certificate warning
 
@@ -123,7 +123,7 @@ It uses Apple's Vision framework, as mediapipe's and opencv's Python packages br
 and `NSCameraUsageDescription`. Vision finds other face points than mediapipe, so our pose fit has to be matched to
 them. The camera finds the phone by the marker on its page; it cannot yet find an iPhone held at your ear in way 2.
 
-How accurate it is gets settled before camera work starts:
+How accurate it is gets settled before head following starts:
 
 - **Drawn video** (`see/render.py`, on a Mac or a GitHub macOS runner): exact positions, to compare with mediapipe's
   [2.4 cm median](../experiments/2026-12-23_05-30_ear_tracking_drawn_video.md). It says little about real faces.
@@ -166,7 +166,7 @@ Only then: axel opens it, answers the permission question, and says whether it g
 3. Port the hum logic, compared with Python. This can run beside 2 and 4.
 4. Screens, menu bar icon, sliders.
 5. Silent checks, then the unattended run on the Macs.
-6. Phone and camera, both before the store release.
+6. Phone, and the camera that sees you leave, both before the store release.
 7. Before submitting: privacy page, name, review notes.
 
 ## What it will not do yet
