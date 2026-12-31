@@ -61,8 +61,23 @@ def test_live_stops_if_its_own_sound_makes_the_noise_grow() -> None:
     run(live, 45)
     assert at_ears_db(live, 100.0) < -3
     live.rig.moved = (1.8, 250)
-    run(live, 30)
-    assert live.stopped or at_ears_db(live, 100.0) == 0.0
+    changes = run(live, 30)
+    # Silenced by the runaway stop, and nothing plays on the path that made it grow: the speakers are checked first.
+    assert any(e["kind"] == "listened alone" for e in live.history) and 0.0 in changes
+    assert live.stopped or at_ears_db(live, 100.0) <= 0.0
+
+
+def test_a_hum_that_grows_again_after_the_check_anew_is_left_alone() -> None:
+    live = made_up({100.0: 0.01}, dead_hz=None)
+    run(live, 45)
+    checked = 0
+    for _ in range(120):  # moved again each time the speakers have just been checked
+        tested = trials(live)
+        if tested != checked:
+            checked = tested
+            live.rig.moved = (1.8, 250 * tested)
+        live.step()
+    assert live.stopped or (live.app.refused and at_ears_db(live, 100.0) == 0.0)
 
 
 def test_a_hum_that_swells_by_itself_is_silenced_and_fades_back_in() -> None:
@@ -335,3 +350,26 @@ def test_a_long_secondary_test_keeps_following_the_glide(monkeypatch) -> None:
         baseline = _glide_with_secondary_test(control, False)
     corrected = _glide_with_secondary_test(monkeypatch, True)
     assert corrected < -6 and corrected < baseline - 2
+
+
+def test_after_the_mac_is_moved_the_speakers_are_checked_again_and_it_quiets_as_before(monkeypatch) -> None:
+    ways = ((0.8, 45_120), (0.7, 45_180))  # the real Mac's delay
+    monkeypatch.setattr(made_up_mac, "WAYS", ways)
+    monkeypatch.setattr(rehearse_live, "WAYS", ways)
+    live = made_up({100.0: 0.004}, dead_hz=None)
+    run(live, 30)
+    live.rig.moved = (1.0, 200)  # its speakers are now heard 150 degrees later
+    run(live, 45)
+    assert any(e["kind"] == "check anew" for e in live.history) and not live.stopped
+    assert at_ears_db(live, 100.0) < -6
+
+
+def test_a_hum_that_stops_and_returns_is_not_checked_again() -> None:
+    live = made_up({100.0: 0.004}, dead_hz=None)
+    run(live, 30)
+    live.rig.hums = {100.0: 0.0}
+    for _ in range(20):
+        live.step()
+    live.rig.hums = {100.0: 0.004}
+    run(live, 20)
+    assert trials(live) == 1 and at_ears_db(live, 100.0) < -6
