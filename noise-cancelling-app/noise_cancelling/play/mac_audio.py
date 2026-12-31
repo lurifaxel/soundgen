@@ -114,6 +114,11 @@ class MacAudio:
              latency: float | None = None) -> sd.Stream:
         return open_duplex(input_device, output_device, SAMPLE_RATE, self, blocksize, latency)
 
+    def loop_delay_sec(self) -> float | None:
+        """From a sample handed to the speakers to the microphone hearing it, as the sound system stamps them."""
+        heard, played = self._shift
+        return None if heard is None or played is None else played - heard
+
     def recent(self, seconds: float) -> tuple[np.ndarray, int]:
         """The latest samples, and the number of the first one on the stream's clock."""
         wanted = int(seconds * SAMPLE_RATE)
