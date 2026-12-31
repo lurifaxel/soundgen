@@ -52,7 +52,6 @@ The other Mac plays a tone and this Mac starts quieting it.
 QUESTIONS = (("onset", "Was there a click or thump as it came in? "), ("quieter", "Was it quieter? "),
              ("moved", "After moving the Mac, did it get quiet again by itself? "),
              ("dip", "Did you notice the hum coming back for a moment now and then, and did it bother you? "))
-RULER = "Ruler check of the camera (5 min, no sound, needs a ruler, saves video of you)? [y/N] "
 
 
 def step(command: list[str], minutes: float, log: Path) -> tuple[bool, str]:
@@ -246,9 +245,6 @@ def with_ears(player: Player, ask: Callable[[str], str], hands: Callable) -> dic
         summary = {"ears": [f"{name}: {ask(question).strip() or '-'}" for name, question in QUESTIONS]}
     finally:
         player.stop()
-    if ask(RULER).strip().lower() == "y":
-        hands([python, "-m", "noise_cancelling.see.ruler_check", "--save-video"])
-        summary["ruler"] = ["run: see the newest folder in runs/ruler/"]
     return summary
 
 
