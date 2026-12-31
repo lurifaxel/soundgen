@@ -42,3 +42,21 @@ Predicting wins more than any setting did, and cuts the cases where following ma
 ## Next Step
 `compare_following.py` on hardware, as for the delay fix. Then more than five tones, and what the remaining gap to
 the limit is made of.
+
+## Added about 20:30 UTC: more tones, a shorter loop, and how far from the limit
+
+Same desk, follower with prediction, mean dB(A) (recordings 1 dB or more; worst):
+
+| Change | 32 fridges | 40 held out | 32 fridges, head moved 8 cm |
+| --- | --- | --- | --- |
+| as merged (5 tones, 190 ms) | 1.63 (17) | 2.06 (18) | 1.34 (15; 0.0) |
+| 8 tones | 1.72 (19) | 2.10 (19) | 1.40 (17; 0.0) |
+| 10 tones, 30 dB floor | 1.81 (19) | 2.12 (19) | 1.27 (17; -0.7) |
+| 52 ms loop (native audio) | 1.72 (19) | 2.18 (18) | |
+
+Neither is taken up: under 0.1 dB where it is safe, and no native audio path is worth building for following.
+
+Against the limit at 200 ms (measured a little differently: the limit note's method), the 40 held-out recordings are
+0.3 dB short on average, and 0.1 without 125064. That one has handling noise 21 dB louder in its first 2 s, which the
+limit skips and this desk does not; after it the follower gets about 9 of its 10 dB until the loop repeats the noise.
+The 32 fridges are 0.6 dB short.
