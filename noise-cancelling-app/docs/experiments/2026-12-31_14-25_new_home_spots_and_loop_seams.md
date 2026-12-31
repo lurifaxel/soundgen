@@ -53,6 +53,9 @@ looped. In dB(A) these still give only 0.3, as 100 Hz counts for little there. T
 beyond the 10 s heard. On the five other new takes with a 95 or 100 Hz tone, cutting it gives at most 0.4 dB
 unweighted, so the new-spot conclusion stands.
 
+Corrected later: with the fix in the desk the drones fade 14 to 16 dB, not the 17 to 23 dB of this hand-made
+check ([looping without broken tones](2026-12-31_14-35_looping_without_broken_tones.md)).
+
 ## Limits
 10 s each; made-up desk; the desk scales each recording so that the speakers have room, and real 100 Hz output
 and the Mac microphone's hearing of a faint tone are not tested. The rush figures also loop the recordings.

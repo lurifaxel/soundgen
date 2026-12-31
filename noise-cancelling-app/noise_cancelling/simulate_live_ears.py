@@ -7,6 +7,8 @@ the recording reaches the MacBook microphone and both ears, the two speakers add
 speakers never reach their limit. The ears are measured exactly unless `--path-error` says otherwise, so the
 figures are what following the noise can give, not what a real desk gives.
 
+A recording shorter than the run is repeated, its steady tones unbroken (`loop_sound`).
+
 "at most" is the same recording with its steady tones cut out: what cancelling every one of them perfectly leaves.
 """
 
@@ -25,6 +27,7 @@ from noise_cancelling.first_run.checks import Runaway, RunawayGuard
 from noise_cancelling.listen.hum_check import a_weight
 from noise_cancelling.listen.readings import demodulate
 from noise_cancelling.listen.tones import find_tones
+from noise_cancelling.loop_sound import continued
 from noise_cancelling.solve.ear_aim import EarResponse
 from noise_cancelling.solve.steady_follow import SteadyFollower
 
@@ -142,7 +145,7 @@ def run(noise: np.ndarray, settings: Settings = Settings()) -> dict:
     args = ear_session.parse_args([])
     args.max_tones = settings.max_tones
     seconds = settings.seconds + 30.0  # room for the speaker test and the last readings
-    rig = Rig(_scaled(_looped(noise, int(seconds * RATE)), settings, args.max_anti_amplitude))
+    rig = Rig(_scaled(continued(noise, int(seconds * RATE), RATE), settings, args.max_anti_amplitude))
     if not rig.find_tones(LISTEN_SEC, settings.max_tones, settings.floor_db):
         return {"tones_hz": [], "stopped": "no steady tone", "ears": {}}
     references = ear_session.tune_in(rig, ear_session.learn_speakers(args, rig, len(rig.frequencies)))
@@ -193,10 +196,6 @@ def load(path: Path) -> np.ndarray:
                           "-f", "f32le", "-"], capture_output=True, check=True).stdout
     samples = np.frombuffer(raw, dtype=np.float32).astype(float)
     return samples - samples.mean()
-
-
-def _looped(noise: np.ndarray, size: int) -> np.ndarray:
-    return np.resize(noise, size)
 
 
 def _scaled(noise: np.ndarray, settings: Settings, limit: float) -> np.ndarray:

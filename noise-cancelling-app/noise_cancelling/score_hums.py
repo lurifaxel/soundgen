@@ -26,6 +26,7 @@ import numpy as np
 
 from noise_cancelling import simulate_live_ears as desk
 from noise_cancelling.hunt.hums import CLEARLY_DB, PARTLY_DB, judge
+from noise_cancelling.loop_sound import continued
 
 RATE = desk.RATE
 SECONDS, SETTLE = 40.0, 12.0  # of ear mode, and how much of it does not count
@@ -82,7 +83,7 @@ def score(path: Path) -> dict:
     """One recording: the verdict, the ceilings, what ear mode gets today and the cause."""
     noise = desk.load(path)
     if noise.size < SHORTEST_SEC * RATE:
-        noise = np.resize(noise, SHORTEST_SEC * RATE)
+        noise = continued(noise, SHORTEST_SEC * RATE, RATE)
     body = slice(RATE, noise.size - RATE)
     found: dict = {"recording": path.stem}
     window = 8 * RATE

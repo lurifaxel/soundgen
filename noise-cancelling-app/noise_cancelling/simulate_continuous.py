@@ -21,6 +21,7 @@ import numpy as np
 from noise_cancelling import ear_session
 from noise_cancelling import simulate_live_ears as desk
 from noise_cancelling.first_run.checks import Runaway, RunawayGuard
+from noise_cancelling.loop_sound import continued
 from noise_cancelling.solve.continuous_follow import ContinuousFollower
 from noise_cancelling.solve.ear_positions import turn_down_high_tones
 
@@ -40,7 +41,7 @@ def follow_continuously(noise: np.ndarray, name: str) -> float:
     mac_hears, off, delay_sec, moved_m = DESKS[name]
     args = ear_session.parse_args([])
     settings = desk.Settings(seconds=SECONDS)
-    looped = np.resize(noise, int((SECONDS + 30.0) * RATE))
+    looped = continued(noise, int((SECONDS + 30.0) * RATE), RATE)
     rig = desk.Rig(desk._scaled(looped, settings, args.max_anti_amplitude))
     rig.mac_hears, rig.at_test_level = mac_hears, off
     if not rig.find_tones(desk.LISTEN_SEC, settings.max_tones, settings.floor_db):
@@ -65,7 +66,7 @@ def follow_continuously(noise: np.ndarray, name: str) -> float:
 def compare(path: Path, desks: list[str]) -> list:
     """Ear mode on the usual desk, then continuous following on each desk."""
     noise = desk.load(path)
-    today = desk.run(np.resize(noise, max(noise.size, 30 * RATE)), desk.Settings(seconds=40.0))["ears"]
+    today = desk.run(continued(noise, max(noise.size, 30 * RATE), RATE), desk.Settings(seconds=40.0))["ears"]
     now = float(np.mean([ear["whole_a"] for ear in today.values()])) if today else 0.0
     return [path.stem, round(now, 1), *[round(follow_continuously(noise, name), 1) for name in desks]]
 
