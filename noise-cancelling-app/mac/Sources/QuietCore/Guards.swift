@@ -4,6 +4,7 @@ import Foundation
 private let runawayRatio = 1.5, runawayUpdates = 3 // first_run/checks.py
 private let toneStrikes = 2, allStrikes = 4
 let strikesForGood = toneStrikes
+private let benchSec = 300.0, benchLonger = 3.0 // before a hum given up on is tried again
 
 struct Guard {
     private struct One {
@@ -75,6 +76,22 @@ let goneShare = 0.6
 private let sameSourceHz = 6.0
 
 struct Doubt {
+    var benched: [(hz: Double, at: Double)] = [] // hums given up on, and when to try each again
+
+    /// Sit `hz` out, and say for how many seconds.
+    mutating func bench(_ hz: Double, _ now: Double, _ timesBefore: Int) -> Double {
+        let wait = benchSec * pow(benchLonger, Double(timesBefore))
+        benched.append((hz, now + wait))
+        return wait
+    }
+
+    /// The pitches whose wait is over, once each.
+    mutating func back(_ now: Double) -> [Double] {
+        let due = benched.filter { now >= $0.at }.map(\.hz)
+        benched.removeAll { now >= $0.at }
+        return due
+    }
+
     private var unjudged: [(hz: Double, at: Double)] = []
     private var lostAt: [(hz: Double, at: Double)] = []
     private var again: [(hz: Double, split: Pair, size: Double)] = []

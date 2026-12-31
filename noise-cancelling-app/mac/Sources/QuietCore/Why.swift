@@ -28,6 +28,9 @@ extension Live {
         let hum = String(format: "the hum at %.0f Hz", tone.hum.hz)
         let again = failure(tone.hum.hz).again - seconds
         if tone.hum.lost { return "I lost track of \(hum), so I'm silent while I listen again." }
+        if doubt.benched.contains(where: { abs($0.hz - tone.hum.hz) <= sameHz }) {
+            return "The hum at \(String(format: "%.0f", tone.hum.hz)) Hz kept growing while I played against it, so I leave it alone for some minutes."
+        }
         if near(tone.hum.hz, app.refused) { return "You said \(hum) got no quieter, so I leave it alone." }
         if let bad = tested(at: tone.hum.hz)?.bad {
             return bad.isEmpty ? "I'm about to play against \(hum)."
