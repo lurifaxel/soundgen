@@ -12,6 +12,7 @@ Use `docs/runbook.md` as the source of truth for milestones, prerequisites, and 
 
 Agents at work (one line each: who, what):
 
+- Native Mac app thread: plan in docs/paths/mac-app.md, agreeing one audio engine (no building yet)
 - Quiet home hums thread: always-on start time, holding the drop, recovering by itself (simulation and replays)
 
 Add your line when you start and remove it when you are done, so that more agents can work at once. Change
