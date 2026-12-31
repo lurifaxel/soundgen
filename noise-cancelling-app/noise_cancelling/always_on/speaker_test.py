@@ -46,6 +46,8 @@ class Tested:
     spread: float = 0.0  # how unsure the test was: a wavering hum, which also misleads the later readings
     split: tuple[complex, complex] = (0.5, 0.5)  # each speaker's share of `path`
     level: float = 0.0  # of the hum when tested
+    late: float = 0.0  # the sound system's `late_sec` and `unmeasured` stalls that `path` allows for
+    unmeasured: int = 0
 
 
 @dataclass

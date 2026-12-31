@@ -20,6 +20,7 @@ is missing, the checkout is behind: `git pull` on `main` once. `--unattended` an
 | Check | Settles | Pass | Change |
 | --- | --- | --- | --- |
 | new tone | Always-on on the small sound buffer | `RESULT: PASS`, sound delay about 0.2 s, not widened, speakers not checked anew while nothing moved | [note](experiments/2026-12-31_18-15_always_on_on_the_short_buffer.md) |
+| stall | Always-on turns its paths after a sound stall and carries on | after each "stalled" line the tone is quiet again within 10 s, and no "checking the speakers again". Says something only if the Mac stalls | [note](experiments/2026-12-31_21-30_always_on_through_a_sound_stall.md) |
 | phone beside | Gives the kept setting the next step starts from | `RESULT: PASS` (3 dB or more at the phone) | - |
 | kept tone | A kept tone starts fast | `RESULT: PASS`, played from 12 s or sooner | [note](experiments/2026-12-31_16-50_always_on_starts_a_kept_tone_at_once.md) |
 | hum | Ear mode and the Quiet window: continuous following, the delay read from the sound system (PR 451), off-pitch tones played ahead (PR 457), each tone predicted ahead | `with` at least as good as `without`; delay taken 150 to 220 ms, not exactly 200; "the speakers are not heard as at the speaker test" rare | [delay](experiments/2026-12-31_17-00_follower_delay_and_settings.md), [timing](experiments/2026-12-31_18-00_off_pitch_tones_played_out_of_step.md) |

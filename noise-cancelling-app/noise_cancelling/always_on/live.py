@@ -43,7 +43,7 @@ from noise_cancelling.always_on.speaker_test import (
     why_not,
 )
 from noise_cancelling.always_on.speaker_test import WINDOW_SEC as TEST_WINDOW_SEC
-from noise_cancelling.always_on.spot_check import MOST_SEC, SpotChecks
+from noise_cancelling.always_on.spot_check import FIRST_SEC, MOST_SEC, SpotChecks
 from noise_cancelling.play.mac_audio import SAMPLE_RATE
 
 RATE = 4000  # the app listens at this rate: a twelfth of the work, so the sound does not stall
@@ -287,7 +287,7 @@ class Live(Refines, SpotChecks):
         path = read if doubt <= CLEAR_DOUBT else complex(size * read / abs(read))
         left, right = split[0] * path, split[1] * path
         # A probe that passed is never corrected: see `CLEAR_DOUBT`.
-        self.tested.append(Tested(hz, path, why_not(left, right, level, *self._limits(hz)), anchor=path, split=split,
+        self._keep(Tested(hz, path, why_not(left, right, level, *self._limits(hz)), anchor=path, split=split,
                                   level=level))
         bad = self.tested[-1].bad
         self.say(f"{hz:.0f} Hz: " + (f"left alone, {bad}. Moving the Mac may help." if bad else
@@ -317,7 +317,7 @@ class Live(Refines, SpotChecks):
             self._log("test unsure", **said)
             return
         path = left + right
-        self.tested.append(Tested(hz, path, why_not(left, right, level, *self._limits(hz)), anchor=path,
+        self._keep(Tested(hz, path, why_not(left, right, level, *self._limits(hz)), anchor=path,
                                   spread=speakers.spread,
                                   split=(left / path, right / path), level=level))
         bad = self.tested[-1].bad
@@ -391,10 +391,29 @@ class Live(Refines, SpotChecks):
         self._log("spoiled", why=why, stream_stalls=self.rig.mac.slips, slip=dict(self.rig.mac.last_slip))
         self.guard.forget()
         self.spot_due = self.at / SAMPLE_RATE + MOST_SEC / 2  # let it settle first
-        for one in self.tested:
-            one.anchor = None
+        if self.spot:  # its readings from before the stall say nothing of after it
+            self._spot_end(self.at / SAMPLE_RATE)
+            self.spot_failed = 0
+        turned = [self._turn(one) for one in self.tested]
+        if any(turned):
+            self.spot_due = self.at / SAMPLE_RATE + FIRST_SEC / 3  # soon: see that the turned path holds
         self.rig.watch()
         self._restart(self.rig.mac.heard_samples)
+
+    def _keep(self, one: Tested) -> None:
+        """A path just measured, or kept from before: it holds for the sound's timing as it is now."""
+        one.late, one.unmeasured = self.rig.mac.late_sec, self.rig.mac.unmeasured
+        self.tested.append(one)
+
+    def _turn(self, one: Tested) -> bool:
+        """After a stall: turn the path by as much as the speakers fell behind, where the sound system told."""
+        mac, one.anchor = self.rig.mac, None
+        late = mac.late_sec - one.late
+        told = mac.unmeasured == one.unmeasured and late != 0.0
+        if told:
+            one.path = complex(one.path * np.exp(-2j * np.pi * one.hz * late))
+        one.late, one.unmeasured = mac.late_sec, mac.unmeasured
+        return told
 
     def rebuffered(self, delay_sec: float) -> None:
         """The sound now takes another time from speakers to microphone: every path is off in timing."""
