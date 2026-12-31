@@ -32,7 +32,6 @@ is missing, the checkout is behind: `git pull` on `main` once. `--unattended` an
 | quieter | A person hears less, not only the microphone | yes | in the sitting |
 | dip | The two second check of the speakers, once a minute at most (PR 461) | not noticed, or does not bother | in the sitting; [note](experiments/2026-12-31_18-45_always_on_checks_its_speakers_now_and_then.md) |
 | moved | Always-on recovers when the Mac is moved a hand's width | quiet again within a minute, by itself | in the sitting; [note](experiments/2026-12-31_16-20_always_on_recovers_by_itself.md) |
-| ruler | Video with known distances, to judge face tracking for the Mac app | each step done; the tracker comparison comes later | a ruler; [how](experiments/2026-12-23_07-35_ruler_check.md). The sitting asks |
 
 ## Not in the sitting
 
@@ -40,7 +39,7 @@ is missing, the checkout is behind: `git pull` on `main` once. `--unattended` an
 | --- | --- | --- |
 | Hum Hunter's before/after button on a phone with headphones (PR 434) | needs no other Mac and no setup: `python scripts/hum_hunter.py`, scan, save a steady spot, listen | any time |
 | Mac app starting with the microphone at 44.1 kHz (PR 478): it passed only with 48 kHz already set | needs the app and the other Mac playing 120 Hz | next sitting: set 44.1 kHz in Audio MIDI Setup first, pass is `PASS: playing against 120 Hz` ([note](experiments/2026-12-31_20-32_one_sitting_of_real_tests.md)) |
-| Apple's face tracking against the ruler video | the Apple tracker is not built yet | after the ruler video |
+| Ruler video, to judge face tracking | head following is left out of the Mac app's first release (axel, 2026-12-31) | if it is taken up later; [how](experiments/2026-12-23_07-35_ruler_check.md) |
 | Bathroom pump stand-in (PR 430), optional | judged not worth work of its own | [commands](experiments/2026-12-31_15-20_what_hum_would_be_clearly_quieter.md#ready-for-hardware) |
 | iPhone as the Mac's microphone (PRs 441, 442) | **needs a newer iPhone** (XR or later): axel's is old | when there is one: `iPhoneCheck.command`, pass is `overall PASS` |
 | Optional: the old iPhone on the hosted page, and are its one-second glitches gone (PR 422)? | the Pixel does the sitting | `python scripts/web_phone.py --hosted`, scan with the iPhone, leave it 2 minutes by a steady tone: 0 damaged stretches ([note](experiments/2026-12-29_19-05_iphone_page_glitches.md)) |

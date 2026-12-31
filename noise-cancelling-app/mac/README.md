@@ -30,7 +30,7 @@ phone's spot quieter. `mac/phone_check.sh` links the built app to a browser posi
 
 With the switch on, the camera (Apple's Vision) makes it go quiet when nobody is at the desk; off until chosen.
 
-Not ported yet: following your head with the camera, which waits for the ruler video to show whether Apple's face
-tracking is accurate enough. On a real MacBook Pro the app has passed its unattended
+Not ported: following your head with the camera, left out of the first release
+([plan](../docs/paths/mac-app.md#phone-and-camera)). On a real MacBook Pro the app has passed its unattended
 check once ([note](../docs/experiments/2026-12-31_20-32_one_sitting_of_real_tests.md)); the screens have not been
 seen by anyone ([real tests](../docs/real-tests.md)).
