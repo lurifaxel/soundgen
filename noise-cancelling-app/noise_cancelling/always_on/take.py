@@ -13,7 +13,7 @@ from collections.abc import Callable
 import numpy as np
 
 from noise_cancelling.always_on.follow import WINDOW_SEC, Hum, reading, readings
-from noise_cancelling.always_on.profile import HIGHEST_HZ, LOWEST_HZ
+from noise_cancelling.always_on.profile import HIGHEST_HZ, LOWEST_HZ, MEASURED_HZ
 from noise_cancelling.listen.hum_check import stands_out_db
 from noise_cancelling.listen.tones import find_tones
 
@@ -38,21 +38,23 @@ MOST_PEAKS = 5
 FORETOLD = 0.7  # see `_foretold`: under this a "tone" is mostly noise, and playing on it adds sound
 
 
-def new_hums(noise: np.ndarray, first_sample: int, rate: int, known: list[float] = ()) -> list[Hum]:
-    """The hums in `noise`, `TAKE_SEC` of the room with the Mac's own sound taken off, but for those `known`."""
+def new_hums(noise: np.ndarray, first_sample: int, rate: int, known: list[float] = (),
+             band: tuple[float, float] = (LOWEST_HZ, HIGHEST_HZ)) -> list[Hum]:
+    """The hums in `noise`, `TAKE_SEC` of the room with the Mac's own sound taken off, but for those `known`, at the pitches of `band`."""
+    low, high = band
     hums: list[Hum] = []
 
     def new(hz: float) -> bool:
         return all(abs(hz - other) > SAME_HZ for other in [*known, *(hum.hz for hum in hums)])
 
-    for found in find_tones(noise, rate, low_hz=LOWEST_HZ, high_hz=HIGHEST_HZ):
+    for found in find_tones(noise, rate, low_hz=low, high_hz=high):
         hz = found["frequency_hz"]
         if new(hz) and (hum := _held(noise, first_sample, rate, hz, _whole)):
             if stands_out_db(noise, hz, rate) >= STANDS_OUT_DB:
                 hums.append(hum)
-    for hz in peaks_between(noise, rate):
+    for hz in peaks_between(noise, rate, band):
         if new(hz) and (hum := _held(noise, first_sample, rate, hz, _where_quiet)):
-            if LOWEST_HZ <= hum.hz <= HIGHEST_HZ and new(hum.hz):
+            if low <= hum.hz <= high and new(hum.hz):
                 hums.append(hum)
     return [hum for hum in hums if _foretold(noise, first_sample, rate, hum.hz) >= FORETOLD]
 
@@ -72,6 +74,8 @@ def clean_hum(noise: np.ndarray, first_sample: int, rate: int,
     """The one tone in `noise`, `QUICK_SEC` of a quiet room, if it and its harmonics are clearly all there is,
     and it is dead steady.
 
+    Above `HIGHEST_HZ` only a `saved` pitch counts.
+
     At a pitch with a `saved` setting it need only hold, as after long listening: other sounds do not matter, since
     the listener has had this one quietened before.
     """
@@ -79,9 +83,10 @@ def clean_hum(noise: np.ndarray, first_sample: int, rate: int,
     level = np.abs(np.fft.rfft(noise * window, 4 * noise.size))
     bin_hz = rate / (4 * noise.size)
     low, high, top = (int(hz / bin_hz) for hz in (LOWEST_HZ, HIGHEST_HZ, CLEAN_UP_TO_HZ))
-    peak = low + int(np.argmax(level[low:high]))
+    peak = low + int(np.argmax(level[low : int(MEASURED_HZ / bin_hz)]))
     if saved(peak * bin_hz):
-        return _in_range(_held(noise, first_sample, rate, float(peak * bin_hz), _whole))
+        return _in_range(_held(noise, first_sample, rate, float(peak * bin_hz), _whole), MEASURED_HZ)
+    peak = low + int(np.argmax(level[low:high]))
     others = level[int(CLEAN_FROM_HZ / bin_hz):top].copy()
     apart = int(APART_HZ / bin_hz)
     for times in range(1, int(CLEAN_UP_TO_HZ / (peak * bin_hz)) + 1):  # its own harmonics are part of the hum
@@ -92,11 +97,12 @@ def clean_hum(noise: np.ndarray, first_sample: int, rate: int,
     return _in_range(_held(noise, first_sample, rate, float(peak * bin_hz), _whole, QUICK_AGREE))
 
 
-def _in_range(hum: Hum | None) -> Hum | None:
-    return hum if hum and LOWEST_HZ <= hum.hz <= HIGHEST_HZ else None
+def _in_range(hum: Hum | None, highest: float = HIGHEST_HZ) -> Hum | None:
+    return hum if hum and LOWEST_HZ <= hum.hz <= highest else None
 
 
-def peaks_between(noise: np.ndarray, rate: int) -> list[float]:
+def peaks_between(noise: np.ndarray, rate: int,
+                  band_hz: tuple[float, float] = (LOWEST_HZ, HIGHEST_HZ)) -> list[float]:
     """The pitches that stand out even in the quieter moments, strongest first."""
     size = int(SPECTRUM_SEC * rate)
     window = np.hanning(size)
@@ -104,8 +110,8 @@ def peaks_between(noise: np.ndarray, rate: int) -> list[float]:
                for start in range(0, noise.size - size + 1, rate)]
     level = 10.0 * np.log10(np.percentile(spectra, BETWEEN_PCT, axis=0) + 1e-30)
     bin_hz = rate / (4 * size)
-    lowest, around = int(LOWEST_HZ / bin_hz), int(AROUND_HZ / bin_hz)
-    band = level[lowest : int(HIGHEST_HZ / bin_hz) + 1]
+    lowest, around = int(band_hz[0] / bin_hz), int(AROUND_HZ / bin_hz)
+    band = level[lowest : int(band_hz[1] / bin_hz) + 1]
     strongest = float(band.max())
     peaks: list[float] = []
     for k in lowest + np.argsort(band)[::-1]:

@@ -446,3 +446,18 @@ def test_at_the_short_delay_a_slightly_moved_mac_is_noticed_and_quiets_again(mon
     run(live, 90)
     assert any(e["kind"] == "check anew" for e in live.history) and not live.stopped
     assert at_ears_db(live, 100.0) < -6
+
+
+def test_above_160_hz_only_a_setting_measured_beside_the_head_is_played(tmp_path) -> None:
+    for kept in (False, True):
+        live = made_up({200.0: 0.01}, dead_hz=None)
+        store = Store(tmp_path / f"{kept}.json", "desk", live.model)
+        if kept:
+            store.put(200.0, (1.0, 1.0))  # as if the phone had found the Mac's own spot
+        live.known = store.speakers_at
+        Tuning(live.app, store)
+        run(live, 40)
+        heard = live.rig.mac.recent(1)[0]
+        left = 2 * abs(np.mean(heard * np.exp(-2j * np.pi * 200.0 * np.arange(heard.size) / 48000)))
+        assert bool(live.tested) == kept
+        assert (left < 0.003) == kept, left

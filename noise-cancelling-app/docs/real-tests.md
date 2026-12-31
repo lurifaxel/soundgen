@@ -32,6 +32,7 @@ is missing, the checkout is behind: `git pull` on `main` once. `--unattended` an
 | quieter | A person hears less, not only the microphone | yes | in the sitting |
 | dip | The two second check of the speakers, once a minute at most (PR 461) | not noticed, or does not bother | in the sitting; [note](experiments/2026-12-31_18-45_always_on_checks_its_speakers_now_and_then.md) |
 | moved | Always-on recovers when the Mac is moved a hand's width | quiet again within a minute, by itself | in the sitting; [note](experiments/2026-12-31_16-20_always_on_recovers_by_itself.md) |
+| above 160 | The Mac app's phone step on a 200 to 300 Hz hum: kept, and quieter to the ears, not only at the phone | quieter where the head is, not louder nearby | in the sitting, with the app's phone step; [note](experiments/2026-12-31_22-10_measured_hums_above_160_hz.md) |
 
 ## Not in the sitting
 

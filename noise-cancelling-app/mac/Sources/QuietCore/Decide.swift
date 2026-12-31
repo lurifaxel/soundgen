@@ -53,6 +53,8 @@ public final class AlwaysOn {
     public var silentBecause = ""
     var noise: [Double] = []
     public private(set) var listened: [Double] = []
+    /// Hums above the reach heard at the latest look: what a measurement beside the head could add.
+    private(set) var higher: [Double] = []
     var samples = 0
     private var sinceLook = 0.0, awayFor = 0.0
     var switchSec = 0.0 // when the latest commands reach the microphone, set by who plays them
@@ -233,7 +235,11 @@ public final class AlwaysOn {
             return
         }
         let known = tones.map(\.hum.hz)
-        for hum in newHums(listened, samples - listened.count, rate, known, reach) {
+        let first = samples - listened.count
+        let found = newHums(listened, first, rate, known, (reach.lowestHz, reach.highestHz))
+        let above = newHums(listened, first, rate, known, (reach.highestHz, measuredHz))
+        higher = above.map(\.hz)
+        for hum in found + above.filter({ recall($0.hz) != nil }) {
             if tones.count < mostTones && tones.allSatisfy({ abs(hum.hz - $0.hum.hz) > sameHz }) {
                 tones.append(Tone(hum))
             }
@@ -259,7 +265,7 @@ public final class AlwaysOn {
     private func set(_ tone: Tone, _ seconds: Double) {
         let hz = tone.hum.hz
         (tone.before, tone.moves) = ((tone.playedHz, tone.command), [])
-        let knob = reach.knob(hz)
+        let knob = guess(hz)
         let sure = !path(hz).isZero && !inADip(path, hz)
         tone.waitSec = max(0, tone.waitSec - seconds)
         let yes = near(hz, confirmed), tried = trying.map { abs(hz - $0) <= sameHz } ?? false
@@ -275,6 +281,13 @@ public final class AlwaysOn {
         if tone.share > 0, let knob, !path(hz).isZero {
             aim(tone, knob, yes || tried || tone.main ? trusted : strength, seconds)
         }
+    }
+
+    /// What to play before the listener's own setting: above the profile, only where one was measured.
+    private func guess(_ hz: Double) -> Cx? {
+        if let knob = reach.knob(hz) { return knob }
+        guard hz <= measuredHz, let own = recall(hz) else { return nil }
+        return (own.0 + own.1) / 2
     }
 
     /// Play the tone at `hz` at once: a probe has just shown the speakers to be right.

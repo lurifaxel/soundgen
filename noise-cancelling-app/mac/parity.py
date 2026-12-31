@@ -73,6 +73,8 @@ def start(scenario: dict, said: list[str], saved: Path) -> tuple[MadeUpRig, Live
     rig.rng = Noise()
     live = Live(rig, ear_session.parse_args([]), MODEL, say=said.append)
     live.delay_sec = WAYS[0][1] / SAMPLE_RATE
+    if "kept" in scenario and not saved.exists():
+        saved.write_text(scenario["kept"])
     store = Store(saved, "desk", MODEL)
     live.known = store.speakers_at
     return rig, live, Tuning(live.app, store)
