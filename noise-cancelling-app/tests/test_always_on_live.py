@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from noise_cancelling.always_on import made_up_mac, rehearse_live, tune
+from noise_cancelling.always_on import made_up_mac, recover, rehearse_live, tune
 from noise_cancelling.always_on.buffers import Buffers
 from noise_cancelling.always_on.decide import Context
 from noise_cancelling.always_on.live import Live
@@ -378,6 +378,17 @@ def test_it_cancels_on_through_a_stall_that_says_how_long_it_was(sec: float) -> 
     changes = run(live, 20)
     assert max(changes) < 3 and max(changes[13:]) < -7 and not live.stopped  # a brief check of the speakers in between
     assert trials(live) == 1
+
+
+def test_a_hum_the_stop_gave_up_on_is_tried_again_after_a_wait(monkeypatch) -> None:
+    monkeypatch.setattr(recover, "RETRY_SEC", 20.0)
+    live = made_up({100.0: 0.004}, dead_hz=None)
+    run(live, 30)
+    live.app.refused.append(100.0)
+    live.doubt.bench(100.0, live.at / made_up_mac.SAMPLE_RATE, 0)
+    assert max(run(live, 15)[8:], default=0.0) > -1  # silent meanwhile
+    run(live, 30)
+    assert not live.app.refused and trials(live) == 2 and at_ears_db(live, 100.0) < -6
 
 
 def test_a_swell_of_the_hum_itself_is_heard_as_the_rooms_own_at_a_long_delay(monkeypatch) -> None:

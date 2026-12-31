@@ -348,6 +348,9 @@ class Live(Refines, SpotChecks):
     def _doubt_path(self, lost: list[float]) -> None:
         for hz in self.doubt.judge(self.at / SAMPLE_RATE, lost, self._stopped):
             self._check_anew(hz)
+        for hz in self.doubt.back(self.at / SAMPLE_RATE):
+            self.app.refused.remove(hz)
+            self._check_anew(hz)
 
     def _stopped(self, hz: float) -> bool:
         """By the microphone alone, ours being silent: the tracker's own estimate may still be the wrong one."""
@@ -381,7 +384,8 @@ class Live(Refines, SpotChecks):
                 self.say(f"{hz:.0f} Hz seemed to grow: silent for a moment. It fades back in by itself.")
             else:
                 self.app.refused.append(hz)
-                self.say(f"{hz:.0f} Hz: left alone from now on, it kept growing while being cancelled.")
+                wait = self.doubt.bench(hz, self.at / SAMPLE_RATE, self.guard.strikes(hz) - TONE_STRIKES)
+                self.say(f"{hz:.0f} Hz: left alone for {wait / 60:.0f} minutes, it kept growing while being cancelled.")
         if self.guard.give_up:
             self.stopped = ("the noise kept seeming to grow while cancelling and stopped when silenced, so "
                             "something changed since the speaker test: volume, lid or something on the desk")
