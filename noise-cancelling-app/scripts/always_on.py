@@ -101,12 +101,13 @@ def run(live: Live, read, seconds: float, chair: Chair | None = None, tuning: Tu
         keys.take()
         if keys.quit:
             return
-        live.step(Context(face=chair.face(), off=keys.off, quieter=keys.quieter, worse=keys.worse))
+        context = Context(face=chair.face(), off=keys.off, quieter=keys.quieter, worse=keys.worse)
+        keys.quieter = keys.worse = False  # before the step: a key pressed during it is for the next
+        live.step(context)
         if sound:
             sound.watch(live)
         if len(live.history) > HISTORY_MOST:  # the window runs for days
             del live.history[: HISTORY_MOST // 2]
-        keys.quieter = keys.worse = False
 
 
 def window_lines(stream) -> queue.Queue:
