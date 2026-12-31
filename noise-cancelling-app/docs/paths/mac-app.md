@@ -81,11 +81,15 @@ to axel.
 
 | Way | Gets | State |
 | --- | --- | --- |
-| 1. iPhone as the Mac's microphone ([Continuity Camera](https://support.apple.com/en-us/102546)) | No page or server. iPhone XR or newer, same Apple Account | Built for the Python tools (`--phone-mic iPhone`), rehearsed on a made-up iPhone, not tried on a real one |
-| 2. The page hosted on Vercel, connected straight to the Mac over WebRTC ([ADR 0010](../adrs/0010-hosted-phone-page.md)) | Any phone, Android too | Live for the Python tools; to be tried on a real phone |
+| 1. The page hosted on Vercel, connected straight to the Mac over WebRTC ([ADR 0010](../adrs/0010-hosted-phone-page.md)) | Any phone, Android too | Live for the Python tools; to be tried on a real phone |
+| 2. iPhone as the Mac's microphone ([Continuity Camera](https://support.apple.com/en-us/102546)), later | No page or server. iPhone XR or newer, same Apple Account | Built for the Python tools (`--phone-mic iPhone`), rehearsed on a made-up iPhone, not tried on a real one |
 
-Way 1 is tried first, as it adds least to the app. `scripts/iphone_mic_check.py` (or `iPhoneCheck.command`) answers
-with pass or fail in about 4 minutes, see [the runbook](../runbook.md#the-iphone-as-the-macs-microphone):
+The hosted page is built first: it also covers Android, and axel's iPhone is old, so way 2 cannot be tried on real
+hardware for now (axel, 2026-12-31: "Old iphone."). The app takes the phone's measurements through one interface,
+so that way 2 is easy to add.
+
+Before way 2 is added, `scripts/iphone_mic_check.py` (or `iPhoneCheck.command`) answers with pass or fail in about
+4 minutes on an iPhone XR or newer, see [the runbook](../runbook.md#the-iphone-as-the-macs-microphone):
 
 - whether the iPhone filters low hums before sending (macOS's mic modes apply only to
   [Apple's voice-processing unit](https://developer.apple.com/videos/play/wwdc2021/10047/), which we would not use);
@@ -96,7 +100,7 @@ A sandboxed app should be able to pick it, under the same microphone permission
 ([Apple's sample](https://developer.apple.com/documentation/avfoundation/supporting-continuity-camera-in-your-macos-app)).
 Not tried in a sandbox.
 
-Way 2 is needed for Android, and for iPhones if way 1 fails. In the app it needs:
+In the app, way 1 needs:
 
 - a WebRTC library in Swift, which is large; check its licence when choosing it;
 - the entitlements `com.apple.security.network.client` and `.server`, and `NSLocalNetworkUsageDescription`, as
@@ -112,7 +116,7 @@ thing to build and review, and a certificate per install is not needed while the
 It uses Apple's Vision framework, as mediapipe's and opencv's Python packages bring
 [FFmpeg under the LGPL](https://pypi.org/project/opencv-contrib-python). It needs `com.apple.security.device.camera`
 and `NSCameraUsageDescription`. Vision finds other face points than mediapipe, so our pose fit has to be matched to
-them. The camera finds the phone by the marker on its page; it cannot yet find an iPhone held at your ear in way 1.
+them. The camera finds the phone by the marker on its page; it cannot yet find an iPhone held at your ear in way 2.
 
 How accurate it is gets settled before camera work starts:
 

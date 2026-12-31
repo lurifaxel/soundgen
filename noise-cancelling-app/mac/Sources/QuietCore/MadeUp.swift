@@ -1,0 +1,78 @@
+// A made-up Mac for `Live`, in made-up time, so the app is checked without a sound. See `always_on/made_up_mac.py`.
+// The core runs as on a Mac; only waiting is replaced by rendering the sound.
+import CAudio
+import Foundation
+
+private let block = 1200
+let madeUpWays: [(gain: Double, late: Int)] = [(0.8, 7200), (0.7, 7260)] // each speaker to the microphone
+
+public final class MadeUpRig: Rig {
+    public var hums: [(hz: Double, level: Double)]
+    public var others: [(hz: Double, level: Double)] = [] // other sound in the room
+    public var moved = (gain: 1.0, late: 0) // louder and later than tested: the Mac has been moved
+    public var trouble = ""
+    private let deadHz: Double?
+    private var played: [Double] // left and right, interleaved
+    private var seen = 0
+    private var noise: Noise
+
+    public init(hums: [(hz: Double, level: Double)], deadHz: Double? = nil, seed: UInt64 = 1, seconds: Int = 900) {
+        (self.hums, self.deadHz, noise) = (hums, deadHz, Noise(seed))
+        played = [Double](repeating: 0, count: 2 * seconds * sampleRate)
+        super.init(Audio(slots: toneSlots))
+    }
+
+    public var delaySec: Double { Double(madeUpWays[0].late) / Double(sampleRate) }
+
+    public override func watch() { (trouble, seen) = ("", audio.slips) }
+    public override func spoiled() -> String { !trouble.isEmpty ? trouble : audio.slips > seen ? stalledWhy : "" }
+
+    public override func sleep(_ seconds: Double) {
+        for _ in 0..<Int((seconds * Double(sampleRate) / Double(block)).rounded(.toNearestOrEven)) { step() }
+    }
+
+    private func step() {
+        let start = audio.heardSamples
+        var sound = [Double](repeating: 0, count: block)
+        for i in 0..<block { sound[i] = 1e-5 * noise.next() }
+        for tone in others + hums {
+            for i in 0..<block {
+                sound[i] += tone.level * cos(2 * Double.pi * tone.hz * Double(start + i) / Double(sampleRate))
+            }
+        }
+        var ways = madeUpWays.enumerated().map { (speaker: $0.offset, gain: $0.element.gain, late: $0.element.late) }
+        if let deadHz { // a second way to the microphone that cancels the first at one pitch
+            let half = Int((Double(sampleRate) / (2 * deadHz)).rounded(.toNearestOrEven))
+            ways += ways.map { ($0.speaker, 0.97 * $0.gain, $0.late + half) }
+        }
+        for way in ways {
+            let gain = moved.gain * way.gain, late = way.late + moved.late
+            for i in 0..<block where start + i - late >= 0 {
+                sound[i] += gain * played[2 * (start + i - late) + way.speaker]
+            }
+        }
+        let at = 100 + Double(start) / Double(sampleRate)
+        sound.withUnsafeBufferPointer { heard in
+            played.withUnsafeMutableBufferPointer { out in
+                aud_process(audio.core, heard.baseAddress, out.baseAddress! + 2 * start, Int32(block), at, at + 0.2,
+                            false)
+            }
+        }
+    }
+}
+
+/// Gaussian noise that `parity.py` can repeat exactly.
+private struct Noise {
+    private var state: UInt64
+    init(_ seed: UInt64) { state = seed }
+
+    private mutating func uniform() -> Double {
+        state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+        return (Double(state >> 11) + 0.5) / 9_007_199_254_740_992
+    }
+
+    mutating func next() -> Double {
+        let size = (-2 * log(uniform())).squareRoot()
+        return size * cos(2 * Double.pi * uniform())
+    }
+}

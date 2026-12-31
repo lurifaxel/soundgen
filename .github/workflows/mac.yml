@@ -1,0 +1,18 @@
+# Builds the Mac app and its checks on GitHub's Mac, without a sound.
+name: mac
+on:
+  push:
+    paths: ["noise-cancelling-app/mac/**", ".github/workflows/mac.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift build -c release --package-path noise-cancelling-app/mac
+      - run: noise-cancelling-app/mac/.build/release/quiet-replay noise-cancelling-app/mac/parity_scenarios.json > replay.json
