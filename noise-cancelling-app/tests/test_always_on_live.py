@@ -369,6 +369,17 @@ def test_after_the_mac_is_moved_the_speakers_are_checked_again_and_it_quiets_as_
     assert at_ears_db(live, 100.0) < -6
 
 
+@pytest.mark.parametrize("sec", [0.017, 0.021])
+def test_it_cancels_on_through_a_stall_that_says_how_long_it_was(sec: float) -> None:
+    """The real Mac's stalls: both stamps move and the speakers are that much later, 150 to 200 degrees of 100 Hz."""
+    live = made_up({100.0: 0.0042}, dead_hz=None)
+    run(live, 45)
+    live.rig.stall(sec)
+    changes = run(live, 20)
+    assert max(changes) < 3 and max(changes[13:]) < -7 and not live.stopped  # a brief check of the speakers in between
+    assert trials(live) == 1
+
+
 def test_a_hum_that_stops_and_returns_is_not_checked_again() -> None:
     live = made_up({100.0: 0.004}, dead_hz=None)
     run(live, 30)

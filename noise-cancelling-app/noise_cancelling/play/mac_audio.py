@@ -31,6 +31,9 @@ STAMPS = ("inputBufferAdcTime", "outputBufferDacTime")
 # A stall shifts the timestamps for good. With a large block size the real Mac stamps a single block two blocks
 # early now and then, so only a shift that several blocks in a row agree on is one.
 SHIFTED_BLOCKS = 4
+# Both stamps moving by the same says by how much the speakers have fallen behind the microphone, though their
+# difference stays: seen in the real Mac's path readings on 28 December, to within 1 ms.
+SAME_SHIFT_SEC = 0.001
 SHOWN_BLOCKS = 8  # before a stall, logged with it
 TIMED_BLOCKS = 100  # the first blocks' timing is kept, to see how a Mac really delivers them
 
@@ -59,6 +62,8 @@ class MacAudio:
         self.level_dbfs = (-120.0, -120.0, -120.0)  # microphone, left and right speaker, latest block
         self.slips = 0  # stalls since the stream started
         self.hushed = False
+        self.late_sec = 0.0  # how much later the speakers are now heard, summed over the stalls that told
+        self.unmeasured = 0  # stalls that did not
         self.last_slip: dict = {}  # what the latest stall looked like, to tell its causes apart
         self._called = 0.0
         self._shift: list[float | None] = [None for _ in STAMPS]  # each stamp less its samples' time, when steady
@@ -96,7 +101,7 @@ class MacAudio:
         self._stamped.clear()
 
     def _slipped(self, stamps: Any, status: Any) -> bool:
-        jumped = False
+        jumps = []
         late = []
         for i, name in enumerate(STAMPS):
             at = getattr(stamps, name, 0.0)
@@ -109,10 +114,17 @@ class MacAudio:
                 continue
             self._away[i] += 1
             if self._away[i] >= SHIFTED_BLOCKS:
-                jumped, self._shift[i], self._away[i] = True, late[-1], 0
+                jumps.append(late[-1] - self._shift[i])
+                self._shift[i], self._away[i] = late[-1], 0
         self._stamped.append(late)
         dropped = any(getattr(status, name, False) for name in DROPPED)
-        return self.heard_samples >= START_SEC * SAMPLE_RATE and (jumped or dropped)
+        if self.heard_samples < START_SEC * SAMPLE_RATE or not (jumps or dropped):
+            return False
+        if len(jumps) == len(STAMPS) and abs(jumps[0] - jumps[1]) <= SAME_SHIFT_SEC and not dropped:
+            self.late_sec += sum(jumps) / len(jumps)
+        else:
+            self.unmeasured += 1
+        return True
 
     def hush(self) -> None:
         """Silence from the next block on, for good: the run is ending."""
