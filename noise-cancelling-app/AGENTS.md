@@ -13,6 +13,7 @@ Use `docs/runbook.md` as the source of truth for milestones, prerequisites, and 
 Agents at work (one line each: who, what):
 
 - Claude (fridge and fan thread): tuning continuous following for wandering hums, simulation only, no hardware.
+- Claude (real-tests thread): one list of what needs physical checks and the launcher for that sitting, software only.
 - Built-in hardware thread: ear mode on all recorded hums toward noise_cancelling/limit.py; the Quiet window; simulation only
 
 Add your line when you start and remove it when you are done, so that more agents can work at once. Change
