@@ -29,7 +29,7 @@ from noise_cancelling.first_run.session_log import SessionLog
 from noise_cancelling.listen.hum_check import check
 from noise_cancelling.live_ears_raw import recorder
 from noise_cancelling.paths import APP_ROOT
-from noise_cancelling.phone.client import STEADY_MIC, Phone
+from noise_cancelling.phone.mac_mic import open_phone
 from noise_cancelling.play.closing import close_or_exit
 from noise_cancelling.play.devices import resolve_input_device, resolve_output_device
 from noise_cancelling.play.keys import single_keys
@@ -72,6 +72,8 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
                         help="the Mac's volume")
     parser.add_argument("--speakers", default="MacBook Pro Speakers")
     parser.add_argument("--microphone", default="MacBook Pro Microphone")
+    parser.add_argument("--phone-mic", default="", metavar="NAME",
+                        help="use this microphone of the Mac as the phone, such as iPhone: no page or server")
     parser.add_argument("--server-url", default="http://127.0.0.1:8765")
     parser.add_argument("--server-root", type=Path, default=APP_ROOT)
     parser.add_argument("--first-time", action="store_true", help="forget what was measured before")
@@ -261,18 +263,20 @@ def _session(args, mac: MacAudio, camera: Camera | None, store: Path, read, bega
              side: str) -> QuietSession:
     settings = ear_session.parse_args([])
     settings.speakers, settings.microphone = args.speakers, args.microphone
-    phone = Phone(args.server_url, args.server_root, STEADY_MIC)
-    wait_for_server(args.server_url)
+    phone = open_phone(args.phone_mic, args.server_url, args.server_root)
+    if not args.phone_mic:
+        wait_for_server(args.server_url)
     phone.prepare()
     rig = Rig(mac, phone)
     rig.volume_check_sec = live_ears_run.VOLUME_EVERY_SEC
     rig.tone_floor_db = live_ears_run.FAINTEST_TONE_DB
     rig.listen_ahead = True  # the sound has been on since before the camera started
+    ready = (lambda: phone.streaming) if args.phone_mic else (lambda: phone_ready(args.server_url))
     kind = partial(BedSession, side=side, try_again=args.try_again) if side else QuietSession
     kind = BesideSession if args.beside else kind
     return kind(rig, phone, mac.player, args=settings, positions=1, camera=camera, max_tones=MAX_TONES,
                         take_raw=recorder(rig, phone, settings), store=store, read=read, began=began, show=show,
-                        phone_ready=lambda: phone_ready(args.server_url), address=address)
+                        phone_ready=ready, address=address)
 
 
 def _by_ear_history(session: QuietSession | None) -> dict:

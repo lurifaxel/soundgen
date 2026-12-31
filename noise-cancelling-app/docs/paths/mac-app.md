@@ -103,7 +103,9 @@ About way 1:
 - **Unknown: timing.** The iPhone has its own clock. Recording the Mac's microphone at the same time as a reference
   should take care of that; not tried.
 
-The first two need the hardware back: a few minutes with the iPhone and one MacBook.
+The first two need the hardware back: a few minutes with the iPhone and one MacBook. For way 1 the Python app can
+now use the iPhone (`--phone-mic iPhone`), and `scripts/iphone_mic_check.py` answers the unknowns with pass or
+fail; see [the runbook](../runbook.md#the-iphone-as-the-macs-microphone).
 
 ### The camera in the sandbox
 

@@ -271,6 +271,22 @@ works, a little slower.
 To see how long the quiet holds with nobody there, leave the phone where it is:
 `python scripts/live_cancel.py --ears --unattended 180`. It measures at that spot after 10 s and 180 s, aims again and measures once more.
 
+## The iPhone as the Mac's microphone
+
+macOS can use an iPhone as a microphone, so no page, server or certificate is needed. It is not yet tried on
+hardware. First run the check, about 4 minutes (`--rehearse` runs it on a made-up iPhone, with no sound):
+
+```bash
+./.venv/bin/python scripts/iphone_mic_check.py
+```
+
+The iPhone: same Apple Account as the Mac, Wi-Fi and Bluetooth on, Continuity Camera on (Settings, General,
+AirPlay & Continuity; on by default), locked and lying near the Mac. The first time, macOS asks whether the
+Terminal may use the microphone. Leave both alone until it asks for the iPhone at your ear, then press Enter.
+
+If it passes, `--phone-mic iPhone` uses it in place of the phone page, with `scripts/live_cancel.py` and the user
+app. The camera cannot find an iPhone by the marker on the phone page then, so press Enter at each ear.
+
 ## Play the noise from another computer
 
 On the other computer, with its speaker picked as the sound output:

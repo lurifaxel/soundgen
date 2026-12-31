@@ -4,6 +4,8 @@
     python scripts/web_phone.py          # in one terminal: the phone over Wi-Fi
     python scripts/live_cancel.py        # in another, then keep the phone by your ear
 
+With `--phone-mic iPhone` the iPhone is used as a microphone of the Mac, and `web_phone.py` is not needed.
+
 To play a recording as the noise on a second speaker, add `--source-wav hum.wav`.
 
 With `--ears` the quiet spot can be moved from the phone to your ears and back, the camera moving the aim
@@ -25,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from noise_cancelling import live_ears_run  # noqa: E402
 from noise_cancelling.live import Live, live  # noqa: E402
 from noise_cancelling.paths import APP_ROOT  # noqa: E402
-from noise_cancelling.phone.client import STEADY_MIC, Phone  # noqa: E402
+from noise_cancelling.phone.mac_mic import open_phone  # noqa: E402
 from noise_cancelling.play.closing import close_or_exit  # noqa: E402
 from noise_cancelling.play.devices import open_output, resolve_output_device  # noqa: E402
 from noise_cancelling.play.keys import TOGGLE, single_keys  # noqa: E402
@@ -92,6 +94,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--one-check", action="store_true", help="with --unattended: one check, then stop")
     parser.add_argument("--lid-deg", type=float, default=110.0, help="how far the lid is open; 90 is upright")
     parser.add_argument("--microphone", default="MacBook Pro Microphone")
+    parser.add_argument("--phone-mic", default="", metavar="NAME",
+                        help="use this microphone of the Mac as the phone, such as iPhone: no page or server")
     args = parser.parse_args(argv)
     if args.phone_by_noise and args.unattended:
         parser.error("--phone-by-noise needs someone to move the phone, so it cannot run --unattended")
@@ -111,7 +115,7 @@ def main(argv: list[str] | None = None) -> None:
     anti_device = resolve_output_device(args.speakers, role="anti")[0]
     stream = open_output(anti_device, SAMPLE_RATE, anti)
     noise = TestNoise(args, anti_device) if args.source_wav else None
-    phone = Phone(args.server_url, args.server_root, STEADY_MIC)
+    phone = open_phone(args.phone_mic, args.server_url, args.server_root)
     session = Live(phone, anti, max_tones=args.max_tones)
     view = DebugView(sound=lambda: {**sound_levels(phone=phone), **session.levels})
     started = datetime.now(UTC)

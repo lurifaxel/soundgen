@@ -93,7 +93,7 @@ def run(args: Namespace) -> None:
 
     The caller has set the volume and the sound output.
     """
-    from noise_cancelling.phone.client import STEADY_MIC, Phone
+    from noise_cancelling.phone.mac_mic import open_phone
     from noise_cancelling.play.devices import resolve_output_device
     from noise_cancelling.play.test_noise import TestNoise
 
@@ -108,7 +108,7 @@ def run(args: Namespace) -> None:
     try:
         stream = mac.open(resolve_input_device(args.microphone), anti_device)
         noise = TestNoise(args, anti_device) if args.source_wav else None
-        phone = Phone(args.server_url, args.server_root, STEADY_MIC)
+        phone = open_phone(args.phone_mic, args.server_url, args.server_root)
         if not (args.no_camera or args.unattended or args.beside):
             head = _camera(log, args.lid_deg)
         settings = ear_session.parse_args([])
@@ -152,6 +152,8 @@ def run(args: Namespace) -> None:
 
 def _connect_beside(args: Namespace) -> None:
     """Start the phone's page for `--beside` and wait for it, saying its address if no phone is there."""
+    if args.phone_mic:
+        return
     connect_phone(args.server_url, APP_ROOT / "runs" / "web_phone" / "server.log",
                   _give_up_after(PHONE_WAIT_SEC) if args.unattended else lambda: None)
 
