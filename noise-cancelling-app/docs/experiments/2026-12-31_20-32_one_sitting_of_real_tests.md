@@ -40,16 +40,33 @@ delay longer for good, so the check should not be relaxed before the delay is me
   kHz fix (PR 478) was not exercised.
 - The part that needs ears had not been started at 21:18 UTC.
 
+## Unattended rerun with the large buffer (21:27 to 21:35 UTC, on battery)
+
+| Check | Commit, command | Result |
+| --- | --- | --- |
+| new tone | `35b0974`, `always_on.py --no-camera --expect 150 --seconds 90 --big-buffer`, kept settings set aside | `RESULT: PASS: 150.0 Hz played from 13 s`, sound delay 0.94 s, no stall |
+| hum, without | `35b0974`, `compare_following.py` (no large-buffer option) | 5.4 dB (5.8 steady), 1 check, after 1 stall; 120 Hz 9.7, 102 Hz 3.3, 153 Hz -0.8 |
+| hum, with | the same | no check: gave up after 5 stalls in a short while; delay taken 38 ms |
+| kept tone | `97f187a`, `--expect 150 --seconds 45 --big-buffer`, the phone-beside setting | `RESULT: PASS: 150.0 Hz played from 6 s`, sound delay 0.94 s, no stall |
+
+How much quieter the tones got was not measured in new tone and kept tone. New tone saved no setting. Two earlier
+tries of kept tone ended at once and count for nothing: the script that started them closed standard input, which
+stops `always_on.py`. Phone page: connected afterwards; 1718 damaged stretches after the hum comparison.
+
+So always-on got through with the large buffer, and the ear mode, still on the small one, stalled as before.
+
 **Following against without** is not settled: the only `with` figure comes from a run with stalls.
 
 **The app.** The built-in microphone read 44.1 kHz before the run. Unproven guess: setting 48 kHz on the joined
 device alone does not move its parts (`mac/Sources/CAudio/coreaudio.c`).
 
 ## Artifacts
+- `runs/real-tests/20261231-222714-rerun2/`, `-223422-rerun5/`
 - `runs/real-tests/20261231-213229/`, `runs/real-tests/20261231-214439-rerun/`
 - `runs/always-on/`, `runs/live-ears/` from 20261231-2033 to -2050 (local time)
 
 ## Next Step
-1. Find what differs between the idle probe with a tone (no stalls) and the recorded runs (stalls without lost
-   sound): computing load of the run itself, the phone server, sound from the other Mac.
-2. Start the app and check the 48 kHz fix with the microphone set to 44.1 kHz first.
+1. Give the ear mode (`live_cancel.py`) the large buffer and rerun the hum comparison: following against without
+   is still not settled.
+2. Find what differs between the idle probe with a tone (no stalls) and the recorded runs.
+3. Start the app and check the 48 kHz fix with the microphone set to 44.1 kHz first.
