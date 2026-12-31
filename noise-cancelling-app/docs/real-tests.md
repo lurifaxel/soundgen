@@ -45,6 +45,7 @@ Mac's microphone, so check the model first.
 
 | Check | Why not | When |
 | --- | --- | --- |
+| Quiet window at a desk with continuous following (PR 455): quiet holds, and the fine-tune slider changes what you hear | the sitting runs the command line, not the window | `Quiet.command` with the phone, a steady hum playing: pass is quieter by ear, the slider is heard, nothing swells |
 | Hum Hunter's before/after button on a phone with headphones (PR 434) | needs no other Mac and no setup: `python scripts/hum_hunter.py`, scan, save a steady spot, listen | any time |
 | Can a sandboxed app read and lower the volume? | the app is not built yet ([plan](paths/mac-app.md)) | first step of the Mac app, no sound |
 | Apple's face tracking against the ruler video | the Apple tracker is not built yet | after the ruler video |
