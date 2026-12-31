@@ -43,6 +43,7 @@ from noise_cancelling.always_on.speaker_test import (
     why_not,
 )
 from noise_cancelling.always_on.speaker_test import WINDOW_SEC as TEST_WINDOW_SEC
+from noise_cancelling.always_on.spot_check import MOST_SEC, SpotChecks
 from noise_cancelling.play.mac_audio import SAMPLE_RATE
 
 RATE = 4000  # the app listens at this rate: a twelfth of the work, so the sound does not stall
@@ -60,7 +61,7 @@ KEPT_SEC = 8.0  # of the microphone, the most taken in one step
 
 
 @dataclass
-class Live(Refines):
+class Live(Refines, SpotChecks):
     rig: object  # `ear_rig.Rig`
     args: argparse.Namespace  # `ear_session.parse_args`
     model: str
@@ -109,6 +110,7 @@ class Live(Refines):
         for old in remnants(self.app.tones, lambda hz: one.level if (one := self._tested(hz)) else 0.0):
             self.app.tones.remove(old)
             self._log("let go", hz=old.hum.hz)
+        self._spot_check(heard, start)
         self._begin_refining(shares, heard, start, context.quieter or context.worse)
         if context.quieter and not tuned:
             self._say_stronger()
@@ -277,11 +279,12 @@ class Live(Refines):
             return True
         self._overhear()
         self._restart(self.rig.mac.heard_samples, playing_on=True)
-        if doubt > PROBE_DOUBT or not PROBE_SIZE[0] < heard < PROBE_SIZE[1]:
+        # After a change, a reading less than clear is not enough: the whole test then.
+        if doubt > (CLEAR_DOUBT if anew else PROBE_DOUBT) or not PROBE_SIZE[0] < heard < PROBE_SIZE[1]:
             self._log("probe refused", hz=hz, path=read, doubt=doubt, heard=heard)
             return False
         # After a change the Mac may hear them more or less loudly than before: then the reading says how much.
-        path = read if doubt <= CLEAR_DOUBT or anew else complex(size * read / abs(read))
+        path = read if doubt <= CLEAR_DOUBT else complex(size * read / abs(read))
         left, right = split[0] * path, split[1] * path
         # A probe that passed is never corrected: see `CLEAR_DOUBT`.
         self.tested.append(Tested(hz, path, why_not(left, right, level, *self._limits(hz)), anchor=path, split=split,
@@ -387,6 +390,7 @@ class Live(Refines):
         self.say(f"silent for a moment: {why}. It fades back in by itself.")
         self._log("spoiled", why=why, stream_stalls=self.rig.mac.slips, slip=dict(self.rig.mac.last_slip))
         self.guard.forget()
+        self.spot_due = self.at / SAMPLE_RATE + MOST_SEC / 2  # let it settle first
         for one in self.tested:
             one.anchor = None
         self.rig.watch()

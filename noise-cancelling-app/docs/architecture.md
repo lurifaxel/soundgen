@@ -49,7 +49,7 @@ Start at [`session.py`](../noise_cancelling/session.py): `cancel_noise` is the w
 | `room/` | The made-up room for both: a head, echoes and how loud the MacBook can play. |
 | `solve/ear_aim.py`, `solve/ear_follow.py` | Aim at the ears after a calibration. |
 | `solve/speaker_paths.py` | Notice when the MacBook microphone comes to hear the speakers differently. |
-| `always_on/`, `simulate_always_on.py` | Quiet low hums with no calibration, all the time: what to play once a second, when to check the speakers anew (`recover.py`), and how often the guess helps or harms, and keeping at it through music and talk (`simulate_always_on_through`). Live: `scripts/always_on.py` (`always_on/live.py`), rehearsed on a made-up Mac. |
+| `always_on/`, `simulate_always_on.py` | Quiet low hums with no calibration, all the time: what to play once a second, when to check the speakers anew (`recover.py`, `spot_check.py`), and how often the guess helps or harms, and keeping at it through music and talk (`simulate_always_on_through`). Live: `scripts/always_on.py` (`always_on/live.py`), rehearsed on a made-up Mac. |
 | `live_ears.py`, `live_ears_measure.py`, `live_ears_run.py` | Live mode that moves the quiet spot between the phone and the ears, one ear or both, and its setup on the Mac; `scripts/live_cancel.py --ears`. |
 | `live_ears_beside.py` | The phone lies beside the head: one measurement there, then cancel there (`scripts/phone_beside.py`). |
 | `live_ears_sweep.py`, `solve/sweep_fit.py` | Measure the ears by one slow sweep of the phone beside each, placed by the camera (`--sweep`). |
