@@ -42,6 +42,7 @@ final class Engine {
     private let log: Log
     let phone = PhoneSound()
     private var measured = ""
+    private var chair: Chair?
 
     init(log: Log, show: @escaping (Status) -> Void) { (self.log, self.show) = (log, show) }
 
@@ -57,6 +58,17 @@ final class Engine {
     func answer(_ answer: Answer) { locked { answered = answer } }
     func turn(off: Bool) { locked { switchedOff = off } }
     func measure() { locked { measureAsked = true } }
+
+    /// The camera watches the chair only while the listener asks it to.
+    func watchChair(_ on: Bool) {
+        let new = on ? Chair() : nil
+        if new?.start() == false { log.say("no camera: it will not go quiet when you leave") }
+        let old = locked { () -> Chair? in
+            defer { chair = new }
+            return chair
+        }
+        old?.stop()
+    }
 
     /// A slider sends many positions: only the latest of a row of them matters.
     func press(_ press: Press) {
@@ -150,7 +162,8 @@ final class Engine {
                 defer { measureAsked = false }
                 return measureAsked && !off
             }) { measure(live, store) }
-            live.step(Context(worse: answer == .worse, quieter: answer == .quieter, off: off))
+            let face = locked { chair }?.face ?? true
+            live.step(Context(face: face, worse: answer == .worse, quieter: answer == .quieter, off: off))
             logged = log.write(live.history, from: logged)
             show(status(live, tuning, off))
             if !large && audio.slips >= stallsBeforeLarge { // keep more sound in hand, as `buffers.py` does
@@ -196,6 +209,9 @@ final class Engine {
     private func summary(_ live: Live, _ off: Bool) -> Status {
         let playing = live.app.tones.filter { !$0.command.isZero }
         if off { return Status(title: "Quiet is off", off: true) }
+        if !live.app.silentBecause.isEmpty {
+            return Status(title: "Paused", text: "Nobody is at the desk. I start again when you are back.")
+        }
         if playing.isEmpty {
             return Status(title: "Listening", text: "I quiet low, steady hums. A new one takes about 20 seconds.")
         }
