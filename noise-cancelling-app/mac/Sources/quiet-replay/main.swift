@@ -18,16 +18,6 @@ struct Scenario: Decodable {
     let parts: [Part]
 }
 
-func plain(_ value: Any) -> Any {
-    switch value {
-    case let z as Cx: return [z.re, z.im]
-    case let list as [Any]: return list.map(plain)
-    case let map as [String: Any]: return map.mapValues(plain)
-    case let number as Double: return number.isFinite ? number : NSNull() as Any
-    default: return value
-    }
-}
-
 func run(_ scenario: Scenario) -> [String: Any] {
     var said: [String] = []
     let rig = MadeUpRig(hums: scenario.hums.map { ($0.hz, $0.level) }, deadHz: scenario.deadHz)

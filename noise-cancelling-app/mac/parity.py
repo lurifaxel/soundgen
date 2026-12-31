@@ -127,6 +127,16 @@ def in_lists(a: list, b: list, where: str):
         yield from differences(one, other, f"{where}[{i}]", scale)
 
 
+def not_copied() -> int:
+    """Whether the Swift copy of the per-model guess differs from Python's."""
+    python = json.loads((HERE.parent / "noise_cancelling" / "solve" / "mac_profiles.json").read_text())
+    swift = (HERE / "Sources" / "QuietCore" / "Profiles.swift").read_text().split('"""')[1]
+    if json.loads(swift) != python:
+        print("Profiles.swift differs from solve/mac_profiles.json")
+        return 1
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("swift", nargs="+", help="the command that runs quiet-replay")
@@ -135,7 +145,7 @@ def main() -> int:
     scenarios = json.loads(Path(args.scenarios).read_text())
     command = [*args.swift, "parity_scenarios.json"]
     done = subprocess.run(command, cwd=HERE, capture_output=True, check=True, text=True)
-    failed = 0
+    failed = not_copied()
     for scenario, swift in zip(scenarios, json.loads(done.stdout), strict=True):
         python = run(scenario)
         for entry in python["history"]:

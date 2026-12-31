@@ -1,8 +1,8 @@
 // swift-tools-version:5.9
-// The Mac app's parts that need no Mac: the sound core (C) and the hum logic (Swift). See README.md.
+// The sound core (C) and the hum logic (Swift), which need no Mac, and on a Mac the app around them. See README.md.
 import PackageDescription
 
-let package = Package(
+var package = Package(
     name: "Quiet",
     platforms: [.macOS(.v13)],
     products: [.library(name: "QuietCore", targets: ["QuietCore"])],
@@ -13,7 +13,11 @@ let package = Package(
             .linkedLibrary("m", .when(platforms: [.linux])),
             .linkedLibrary("pthread", .when(platforms: [.linux])),
         ]),
-        .target(name: "QuietCore", dependencies: ["CAudio"], resources: [.copy("mac_profiles.json")]),
+        .target(name: "QuietCore", dependencies: ["CAudio"]),
         .executableTarget(name: "quiet-replay", dependencies: ["QuietCore", "CAudio"]),
     ]
 )
+
+#if os(macOS)
+package.targets.append(.executableTarget(name: "Quiet", dependencies: ["QuietCore", "CAudio"]))
+#endif

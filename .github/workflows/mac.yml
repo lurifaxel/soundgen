@@ -16,3 +16,16 @@ jobs:
       - uses: actions/checkout@v4
       - run: swift build -c release --package-path noise-cancelling-app/mac
       - run: noise-cancelling-app/mac/.build/release/quiet-replay noise-cancelling-app/mac/parity_scenarios.json > replay.json
+      - run: noise-cancelling-app/mac/build_app.sh
+      - run: codesign -d --entitlements - noise-cancelling-app/mac/build/Quiet.app
+      - run: noise-cancelling-app/mac/build/Quiet.app/Contents/MacOS/Quiet --self-test
+      # A virtual Mac hears nothing of itself; this shows whether the sandbox lets the app lower the volume and
+      # open the sound.
+      - run: noise-cancelling-app/mac/build/Quiet.app/Contents/MacOS/Quiet --unattended 20 || true
+        timeout-minutes: 2
+      - run: osascript -e 'output volume of (get volume settings)'
+      - run: ditto -c -k --keepParent noise-cancelling-app/mac/build/Quiet.app Quiet.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Quiet-app
+          path: Quiet.zip

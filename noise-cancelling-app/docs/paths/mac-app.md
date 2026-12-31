@@ -64,9 +64,14 @@ headphones or another output are selected. No decibel figure: nothing measures t
 | Review | The reviewer has no hum at hand: send notes, a short video, and a demo hum the app can play for itself. |
 | Account | A paid [Apple Developer Program](https://developer.apple.com/programs/) membership, needed only to submit. |
 
-**Volume safety in the sandbox is unchecked.** The plan is to read and lower the output volume with Core Audio. If a
-sandboxed app cannot, the app must refuse to play on a loud Mac rather than go on, and the ceiling in the library
-stays whatever happens. This is the first thing to try.
+**Volume safety in the sandbox works on a virtual Mac.** On GitHub's Mac (2026-12-31,
+[run](https://github.com/lurifaxel/soundgen/actions/runs/53028829072)) the sandboxed app lowered the output volume
+from 100 to 70 with Core Audio, joined microphone and speakers into one device and ran. A real MacBook is still to
+be tried ([real tests](../real-tests.md)). The app refuses to play where it cannot lower the volume, or where the
+output is not the built-in speakers, and the ceiling in the library stays whatever happens.
+
+The app is built with [a script](../../mac/build_app.sh), which needs no Xcode. An Xcode project is added when
+there is a paid account to submit with.
 
 ## Phone and camera
 
