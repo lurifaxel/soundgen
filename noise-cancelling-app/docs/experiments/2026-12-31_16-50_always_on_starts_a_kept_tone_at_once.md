@@ -36,6 +36,12 @@ The second step applies the same to a new tone whose full speaker test spread at
 The tone now comes in within 0.1 s instead of over 2.5 s. Loudness limit and runaway stop are unchanged. Whether the
 quick onset is audible as a click or thump only a real run can say.
 
-## Next
-One short real test when the hardware is back: start with a kept tone, note when it gets quiet and whether the start
-is pleasant, then move the Mac a hand's width and listen for 40 s.
+## Next: the one short real test (about 3 minutes, when the hardware is back)
+Noise on as usual, Mac where it stood last, then `./.venv/bin/python scripts/always_on.py`.
+
+1. When it says it is playing, is it quieter, and was the onset pleasant (no click or thump)?
+2. Move the Mac a hand's width sideways. Listen for 1 minute: it should say it is checking the speakers again, and
+   get quiet again by itself.
+3. Stop it, start it again. This start uses the kept tone and should be quiet within about 10 s.
+
+The log in `runs/always-on/` gives the start and recovery times, so only the three answers are needed from the listener.
