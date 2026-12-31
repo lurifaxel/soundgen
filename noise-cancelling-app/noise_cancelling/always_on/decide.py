@@ -58,6 +58,7 @@ class Tone:
     before: tuple[float, complex] = (0.0, 0j)  # what played until the latest change takes effect
     frozen: bool = False  # play on at the hum as last heard, without following it
     wait_sec: float = 0.0
+    checked: bool = False  # its speakers were probed a moment ago: in at full at once, not faded
     main: bool = False  # the loudest: played in full
     own: tuple[complex, complex] | None = None  # the listener's setting, per speaker, times what cancels at the Mac
     times: tuple[complex, complex] = (0j, 0j)  # as now played, the same way
@@ -249,13 +250,25 @@ class AlwaysOn:
         waiting = self.tuning and not (yes or tried)  # its turn to be tried has not come
         wanted = (not self.silent_because and not hum.lost and knob is not None and sure and not tone.wait_sec
                   and not waiting and not _near(hum.hz, self.refused))
-        tone.share = float(np.clip(tone.share + (RISE_PER_SEC if wanted else -FALL_PER_SEC) * seconds, 0.0, 1.0))
+        rise = 1.0 if tone.checked else RISE_PER_SEC * seconds
+        tone.share = float(np.clip(tone.share + (rise if wanted else -FALL_PER_SEC * seconds), 0.0, 1.0))
+        tone.checked = False
         tone.silent_sec = 0.0 if wanted or waiting or self.silent_because else tone.silent_sec + seconds
         tone.played_hz, tone.command, tone.pair = hum.hz, 0j, (0j, 0j)
         if tone.own is None and sure:
             tone.own = self.recall(hum.hz)
         if tone.share > 0.0 and knob is not None and self.path(hum.hz) != 0:
             self._aim(tone, knob, TRUSTED if yes or tried or tone.main else self.strength, seconds)
+
+    def start_now(self, hz: float, unheard_sec: float) -> None:
+        """Play the tone at `hz` at once, on the hum as last heard: a probe has just shown the speakers to be right.
+
+        The hum is not followed for `unheard_sec`, while the microphone still hears the probe."""
+        for tone in self.tones:
+            if abs(tone.hum.hz - hz) <= SAME_HZ:
+                tone.checked, tone.wait_sec = True, 0.0
+                self._set(tone, 0.0)
+                tone.held_sec = unheard_sec
 
     def _aim(self, tone: Tone, knob: complex, aim: float, seconds: float) -> None:
         """Command a tone that plays: the guess, or the listener's own setting."""

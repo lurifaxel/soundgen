@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from noise_cancelling.always_on.decide import SAME_HZ, AlwaysOn
+from noise_cancelling.always_on.decide import SAME_HZ, AlwaysOn, Tone
 from noise_cancelling.always_on.profile import HIGHEST_HZ, LOWEST_HZ
 from noise_cancelling.always_on.take import TAKE_SEC
 
@@ -75,3 +75,19 @@ def _loudest(sound: np.ndarray, rate: int) -> list[tuple[float, float]]:
             if len(found) == SHOWN:
                 break
     return found
+
+
+def why_silent(app: AlwaysOn, tone: Tone, tested, wait: float) -> str:
+    """What a hum it has taken on is waiting for. `tested` is what is known of its speakers, `wait` seconds until
+    another test."""
+    if tone.command:
+        return "cancelling it"
+    if app.tuning and tone.hum.hz != app.trying:
+        return "waiting its turn"
+    if tone.hum.lost:
+        return "taken, but its timing is lost: listening"
+    if any(abs(tone.hum.hz - hz) <= SAME_HZ for hz in app.refused):
+        return "left alone, as it got worse"
+    if tested is not None:
+        return f"left alone, {tested.bad}" if tested.bad else "about to fade in"
+    return f"speakers unsure, trying again in {wait:.0f} s" if wait > 0 else "about to try the speakers"
