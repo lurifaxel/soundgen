@@ -12,7 +12,7 @@ The Python tools stay the lab: a change is tried there first and then ported.
 
 ## Try it on a Mac
 
-    mac/build_app.sh && open mac/build/Quiet.app
+    mac/build_app.sh && open mac/build/Quiet.app      # or double-click MacApp.command
 
 It turns the Mac down to 70 % and never up. `.../Quiet.app/Contents/MacOS/Quiet --unattended 60` runs it for a
 minute with no window and prints what it says; `--self-test` checks it without a sound.
@@ -31,5 +31,6 @@ phone's spot quieter. `mac/phone_check.sh` links the built app to a browser posi
 With the switch on, the camera (Apple's Vision) makes it go quiet when nobody is at the desk; off until chosen.
 
 Not ported yet: following your head with the camera, which waits for the ruler video to show whether Apple's face
-tracking is accurate enough. Core Audio is only compiled, never
-run: it needs a Mac ([real tests](../docs/real-tests.md)).
+tracking is accurate enough. On a real MacBook Pro the app has passed its unattended
+check once ([note](../docs/experiments/2026-12-31_20-32_one_sitting_of_real_tests.md)); the screens have not been
+seen by anyone ([real tests](../docs/real-tests.md)).
