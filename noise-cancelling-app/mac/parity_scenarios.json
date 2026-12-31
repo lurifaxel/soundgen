@@ -1,0 +1,21 @@
+[
+  {"name": "two hums, a dead spot, keys, other sound, the Mac moved", "deadHz": 150,
+   "hums": [{"hz": 100, "level": 0.01}, {"hz": 150, "level": 0.008}],
+   "parts": [{"seconds": 45}, {"seconds": 12, "quieter": true},
+             {"seconds": 25, "others": [{"hz": 123, "level": 0.03}, {"hz": 310, "level": 0.02}]},
+             {"seconds": 5, "off": true, "others": []}, {"seconds": 12},
+             {"seconds": 45, "moved": [1.8, 92]}]},
+  {"name": "one hum that drifts and stops",
+   "hums": [{"hz": 120, "level": 0.012}],
+   "parts": [{"seconds": 30}, {"seconds": 20, "hums": [{"hz": 120.05, "level": 0.012}]},
+             {"seconds": 30, "hums": []}, {"seconds": 25, "hums": [{"hz": 120, "level": 0.012}]}]},
+  {"name": "worse, again and again",
+   "hums": [{"hz": 100, "level": 0.01}, {"hz": 130, "level": 0.007}],
+   "parts": [{"seconds": 40}, {"seconds": 14, "worse": true}, {"seconds": 14, "worse": true},
+             {"seconds": 14, "worse": true}, {"seconds": 14, "worse": true}, {"seconds": 14, "quieter": true},
+             {"seconds": 14, "worse": true}]},
+  {"name": "a stall, then a louder hum",
+   "hums": [{"hz": 140, "level": 0.01}],
+   "parts": [{"seconds": 30}, {"seconds": 20, "trouble": "the sound stalled"},
+             {"seconds": 40, "hums": [{"hz": 140, "level": 0.025}]}]}
+]
