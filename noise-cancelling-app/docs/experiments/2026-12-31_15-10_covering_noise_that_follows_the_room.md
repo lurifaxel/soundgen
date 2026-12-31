@@ -36,6 +36,10 @@ whether words can still be made out. Real spots, rooms and speakers were not use
 ## Decision
 `keep` as a candidate. Only ears can judge the pumping.
 
+## Listening verdict
+axel, 2026-12-31 15:09 UTC, on the stand-in previews: "Tack clips seem worse with noise. Drone is perhaps a slight
+touch better when handled" ("tack" read as talk). So the covering noise made talk worse to the ear although the
+scores here said it helped: **these scores do not predict preference.** Covering talk is `discard`.
+
 ## Next Step
-axel listens to the preview files (project files, `masking-follow/`: as it is, steady, following). If following
-is preferred, add it to the masking app (`Mask.command`) and run it on the laundry and living room spots.
+None for covering noise on talk.
