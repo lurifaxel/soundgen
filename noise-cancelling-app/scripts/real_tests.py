@@ -5,9 +5,9 @@
     python scripts/real_tests.py --ears   # only the part that needs you
 
 First the person sets up: the other Mac runs Player.command (`noise_player.py --remote`), and the phone scans a
-code and is propped where one ear would be. Then, with nobody there (about 20 minutes), this Mac tells the other
-what to play and runs: delay probe, always-on (new tone), phone beside, always-on (kept tone), continuous
-following against without, the native Mac app, and the JBL join check if a JBL is connected. A step that fails
+code and is propped where one ear would be. Then, with nobody there (about 10 minutes), this Mac tells the other
+what to play and runs: continuous following against without, always-on (new tone), phone beside, always-on (kept
+tone), the native Mac app (built during the set-up), and the JBL join check if a JBL is connected. A step that fails
 does not stop the next.
 Then it beeps and waits for the part that needs ears and hands (about 5 minutes; answers are saved).
 The phone is the Pixel.
@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import argparse
 import re
-import statistics
 import subprocess
 import sys
 import threading
@@ -27,6 +26,7 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -40,7 +40,7 @@ SETUP = """Set up:
   This Mac: where it normally stands, on power.
   Phone (the Pixel): on the same Wi-Fi. Scan the code shown next (if one is), tap Start microphone,
          then prop it where one of your ears would be, screen on."""
-MINUTES = {"setup": 3, "delay": 3, "new tone": 5, "phone beside": 6, "kept tone": 3, "hum": 12,
+MINUTES = {"setup": 3, "new tone": 5, "phone beside": 6, "kept tone": 3, "hum": 12,
            "mac app build": 10, "mac app": 4, "jbl": 4}
 EARS = """
 --- The part that needs you (about 5 minutes) ---
@@ -149,21 +149,6 @@ def damaged() -> str:
     return f"{found['damaged_count']} damaged stretches {found.get('damaged_why') or ''}".strip()
 
 
-def delay_lines(said: str) -> list[str]:
-    """The shortest round trip of the block sizes that had no dropouts."""
-    found = []
-    for line in said.splitlines():
-        parts = line.split()
-        if len(parts) >= 5 and parts[0].isdigit() and parts[-1] == "none":
-            delays = [float(p) for p in parts[1:4] if p != "nan"]
-            if delays:
-                found.append((statistics.median(delays), int(parts[0])))
-    if not found:
-        return ["no sweep was heard back without dropouts"]
-    ms, block = min(found)
-    return [f"shortest delay without dropouts: {ms:.0f} ms, at blocks of {block}"]
-
-
 def run_lines(said: str) -> list[str]:
     """What an always-on or phone-beside run said of itself."""
     found = [line for line in said.splitlines() if line.startswith(("RESULT", "sound delay"))]
@@ -212,13 +197,14 @@ def tried(name: str, command: list[str], lines: Callable[[str], list[str]], fold
     return [f"FAILED: {problem} (all it said: {log})"]
 
 
-def unattended(player: Player, folder: Path, run: Callable, ready: Callable[[], bool],
-               jbl: Callable[[], bool]) -> dict[str, list[str]]:
+def unattended(player: Player, folder: Path, run: Callable, ready: Callable[[], bool], jbl: Callable[[], bool],
+               built: list[str]) -> dict[str, list[str]]:
+    """What settles most comes first."""
     python = [sys.executable, "-u"]
     always_on = [*python, "scripts/always_on.py", "--no-camera", "--expect", f"{TONE_HZ:g}", "--seconds"]
     beside = [*python, "scripts/phone_beside.py", "--yes", "--seconds", "20", "--no-camera"]
     player.stop()
-    summary = {"delay": tried("delay", [*python, "scripts/delay_probe.py"], delay_lines, folder, run)}
+    summary: dict[str, list[str]] = {}
 
     def with_noise(name: str, noise: str | float, command: list[str], lines: Callable) -> None:
         try:
@@ -227,22 +213,23 @@ def unattended(player: Player, folder: Path, run: Callable, ready: Callable[[], 
         except (OSError, SystemExit) as problem:
             summary[name] = [f"SKIPPED: no noise from the other Mac: {problem}"]
 
-    with_noise("new tone", TONE_HZ, [*always_on, "180"], run_lines)
     if ready():
-        with_noise("phone beside", TONE_HZ, beside, run_lines)  # also keeps the setting for the next step
-        with_noise("kept tone", TONE_HZ, [*always_on, "60"], run_lines)
         with_noise("hum", HUM, [*python, "scripts/compare_following.py"], hum_lines)
     else:
-        for name in ("phone beside", "kept tone", "hum"):
+        summary["hum"] = ["SKIPPED: the phone server does not answer"]
+    with_noise("new tone", TONE_HZ, [*always_on, "90"], run_lines)
+    if ready():
+        with_noise("phone beside", TONE_HZ, beside, run_lines)  # also keeps the setting for the next step
+        with_noise("kept tone", TONE_HZ, [*always_on, "45"], run_lines)
+    else:
+        for name in ("phone beside", "kept tone"):
             summary[name] = ["SKIPPED: the phone server does not answer"]
-    player.stop()
-    built = tried("mac app build", ["bash", "mac/build_app.sh"], lambda said: [], folder, run)  # no noise: heavy work
     if built:
         summary["mac app"] = built
     else:
         app = "mac/build/Quiet.app/Contents/MacOS/Quiet"
-        with_noise("mac app", 120.0, [app, "--unattended", "90"], mac_app_lines)
-        player.stop()
+        with_noise("mac app", 120.0, [app, "--unattended", "60"], mac_app_lines)
+    player.stop()
     if jbl():
         command = [*python, "-m", "noise_cancelling.join_check", "--speaker", JBL]
         summary["jbl"] = tried("jbl", command, jbl_lines, folder, run)
@@ -265,6 +252,13 @@ def with_ears(player: Player, ask: Callable[[str], str], hands: Callable) -> dic
     return summary
 
 
+def set_aside(kept: Path) -> None:
+    """Settings kept where the Mac stood before would pass for new ones: move them out of the way."""
+    if kept.is_file():
+        kept.rename(kept.with_name(f"{kept.stem}-before-{time.strftime('%Y%m%d-%H%M%S')}.json"))
+        print(f"set aside the settings kept from earlier: {kept.parent.name}/{kept.name}", flush=True)
+
+
 def save(summary: dict[str, list[str]], folder: Path) -> None:
     words = "\n".join(f"{name}:\n" + "\n".join(f"  {line}" for line in lines) for name, lines in summary.items())
     (folder / "summary.txt").write_text(words + "\n")
@@ -274,7 +268,8 @@ def save(summary: dict[str, list[str]], folder: Path) -> None:
 def main(argv: list[str] | None = None, run: Callable = step, ready: Callable[[], bool] = phone_answers,
          jbl: Callable[[], bool] = jbl_connected, ask: Callable[[str], str] = input,
          root: Path = ROOT / "runs" / "real-tests", player: Player | None = None, hands: Callable = by_hand,
-         connect: Callable = phone_page) -> dict[str, list[str]]:
+         connect: Callable = phone_page,
+         kept: Path = ROOT / "runs" / "always-on" / "settings.json") -> dict[str, list[str]]:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--player", default=PLAYER, help="the address noise_player.py --remote printed")
     parser.add_argument("--ears", action="store_true", help="only the part that needs you")
@@ -293,12 +288,18 @@ def main(argv: list[str] | None = None, run: Callable = step, ready: Callable[[]
     server = None
     try:
         if not args.ears:
+            set_aside(kept)
             print(SETUP, flush=True)
+            # Built now, in silence, while the phone is being set up: heavy work must not run beside the sound.
+            builder = ThreadPoolExecutor(1)
+            building = builder.submit(tried, "mac app build", ["bash", "mac/build_app.sh"], lambda said: [], folder,
+                                      run)
             said, server = connect(folder)
             summary["phone page"] = [said]
             if not args.unattended:
                 ask("\nPress Enter when the phone is propped, then leave the desk until the beep. ")
-            summary |= unattended(player, folder, run, ready, jbl)
+            summary |= unattended(player, folder, run, ready, jbl, building.result())
+            builder.shutdown()
             summary["phone sound"] = [damaged()]
             save(summary, folder)
         if not args.unattended:

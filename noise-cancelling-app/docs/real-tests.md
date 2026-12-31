@@ -8,7 +8,7 @@ change needs one, and delete it when a note in `experiments/` has its result.
 1. Other Mac: double-click `Player.command`.
 2. This Mac: double-click `RealTests.command`. Scan the code it shows with the Pixel, tap Start microphone, prop
    the phone where one ear would be, press Enter and leave.
-3. About 20 minutes later it beeps: the part that needs you, about 5 minutes. It asks what it needs to know.
+3. About 10 minutes later it beeps: the part that needs you, about 5 minutes. It asks what it needs to know.
 
 Before the first sound, whoever runs it claims the hardware line in [AGENTS.md](../AGENTS.md). If `RealTests.command`
 is missing, the checkout is behind: `git pull` on `main` once. `--unattended` and `--ears` run one half only, and
@@ -19,7 +19,6 @@ is missing, the checkout is behind: `git pull` on `main` once. `--unattended` an
 
 | Check | Settles | Pass | Change |
 | --- | --- | --- | --- |
-| delay | How short this Mac's sound delay can be | a figure is printed (no pass or fail) | - |
 | new tone | Always-on on the small sound buffer | `RESULT: PASS`, sound delay about 0.2 s, not widened, speakers not checked anew while nothing moved | [note](experiments/2026-12-31_18-15_always_on_on_the_short_buffer.md) |
 | phone beside | Gives the kept setting the next step starts from | `RESULT: PASS` (3 dB or more at the phone) | - |
 | kept tone | A kept tone starts fast | `RESULT: PASS`, played from 12 s or sooner | [note](experiments/2026-12-31_16-50_always_on_starts_a_kept_tone_at_once.md) |
@@ -48,3 +47,4 @@ is missing, the checkout is behind: `git pull` on `main` once. `--unattended` an
 | Bathroom pump stand-in (PR 430), optional | judged not worth work of its own | [commands](experiments/2026-12-31_15-20_what_hum_would_be_clearly_quieter.md#ready-for-hardware) |
 | iPhone as the Mac's microphone (PRs 441, 442) | **needs a newer iPhone** (XR or later): axel's is old | when there is one: `iPhoneCheck.command`, pass is `overall PASS` |
 | Optional: the old iPhone on the hosted page, and are its one-second glitches gone (PR 422)? | the Pixel does the sitting | `python scripts/web_phone.py --hosted`, scan with the iPhone, leave it 2 minutes by a steady tone: 0 damaged stretches ([note](experiments/2026-12-29_19-05_iphone_page_glitches.md)) |
+| This Mac's shortest sound delay | only a figure, no pass or fail | `python scripts/delay_probe.py` |
