@@ -199,8 +199,9 @@ head was then. `--pause 4` records longer at each ear.
 little up and down) until it says that is enough, keeping your head still. `--holds` measures by long holds, at
 five head positions with the camera (`--positions`).
 
-`--continuous` follows a drifting hum every 0.1 s instead of every 0.6 s. It is tried in simulation only; where the Mac
-hears the speakers more than 6 times as loud as the noise, it does as without it.
+A drifting hum is followed every 0.1 s (`--no-continuous`: every 0.6 s). Its gain is from simulation; where the Mac
+hears the speakers more than 6 times as loud as the noise, or with `--adaptive`, `--spots`, `--beside` or an extra
+speaker, it follows every 0.6 s.
 
 To compare with and without it: `python scripts/compare_following.py`, with `sounds/machine-hum-120Hz.wav` playing
 on the other Mac and the phone server running. About 4 minutes; `--twice` runs both again the other way round. It reports the gain over
@@ -358,8 +359,8 @@ side. It takes a few seconds. Use headphones.
 | Nothing to gain | no steady hum that stands out, or one the app cannot reach |
 | Someone's talking | the sound from 300 to 3400 Hz comes and goes by more than 9 dB; no verdict, try again when quiet |
 
-The verdicts are hopeful: the better following they partly rest on (`live_cancel.py --ears --continuous`) is off by
-default. **Save spot** records the next 10 s. It plays nothing and leaves the Mac's microphone and volume alone.
+The verdicts are hopeful: the better following they partly rest on (`live_cancel.py --ears`) is not yet
+shown on real ears. **Save spot** records the next 10 s. It plays nothing and leaves the Mac's microphone and volume alone.
 Saved spots stay on the Mac in `home-recordings/` (not in git, not backed up). To try them without any hardware:
 
 ```bash
