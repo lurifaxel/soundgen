@@ -122,6 +122,9 @@ class Rig:
         """The speakers' clock, which each tone's turning is counted on."""
         return self.mac.player.clock_sec()
 
+    def loop_delay_sec(self) -> float | None:
+        return self.mac.loop_delay_sec()
+
     def mac_tones(self, seconds: float) -> tuple[np.ndarray, float]:
         """Each tone's phasor at the MacBook over the latest `seconds`, and the middle of that window."""
         readings = [self.mac.tone(frequency, seconds) for frequency in self.frequencies]

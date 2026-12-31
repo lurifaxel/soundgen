@@ -26,7 +26,9 @@ from noise_cancelling.phone.server.app import PhoneNoiseLabServer
 from noise_cancelling.phone.server.handler import PhoneNoiseLabHandler
 from noise_cancelling.phone.server.state import PhoneNoiseLabState
 from noise_cancelling.play import devices, mac_audio
-from noise_cancelling.solve.continuous_follow import ContinuousFollower
+from noise_cancelling.play.mac_audio import MacAudio
+from noise_cancelling.play.players import ToneSet
+from noise_cancelling.solve.continuous_follow import ContinuousFollower, delay_of
 from noise_cancelling.solve.ear_aim import EarResponse, Reference, aim
 from noise_cancelling.solve.ear_positions import HeadAim, MeasuredPosition
 from noise_cancelling.solve.steady_follow import LiveFollower, SteadyFollower
@@ -78,6 +80,15 @@ def test_continuous_following_quiets_the_ears_too() -> None:
     room.session.run()
 
     assert min(db for _, _, db in room.checks()) > 10.0, room.checks()
+
+
+def test_the_followers_take_the_delay_the_sound_system_stamps() -> None:
+    mac = MacAudio(ToneSet(48_000, 1))
+    assert delay_of(SimpleNamespace(), 0.2) == delay_of(mac, 0.2) == 0.2  # nothing stamped yet
+    stamps = SimpleNamespace(inputBufferAdcTime=5.0, outputBufferDacTime=5.18)
+    mac(np.zeros((480, 1)), np.zeros((480, 2), dtype="float32"), 480, stamps, None)
+    assert delay_of(mac, 0.2) == pytest.approx(0.18)
+    assert delay_of(SimpleNamespace(loop_delay_sec=lambda: -1.0), 0.2) == 0.2  # not to be believed
 
 
 def test_it_goes_from_the_phone_to_the_ears_and_back_and_aims_at_one_ear() -> None:

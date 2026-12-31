@@ -42,6 +42,7 @@ from noise_cancelling.solve.continuous_follow import (
     WINDOW_SEC,
     ContinuousFollower,
     _Loop,
+    delay_of,
 )
 from noise_cancelling.solve.ear_follow import FOLLOWING, SILENT
 
@@ -134,7 +135,7 @@ class _PhoneLoop(_Loop):
     """`_Loop`, with the drowned tones read at the phone and its readings put on the Mac's clock."""
 
     def __init__(self, rig, followers: list, kind: type[PhoneFollower]) -> None:  # not `_Loop`'s: a longer start
-        self.rig, self.followers, self.delay, self.kind = rig, followers, kind.delay_sec, kind
+        self.rig, self.followers, self.delay, self.kind = rig, followers, delay_of(rig, kind.delay_sec), kind
         self.sent: deque = deque(maxlen=60)  # longer than the Mac's: a phone's reading is older
         self.before: np.ndarray | None = None
         self.last: tuple[np.ndarray, np.ndarray] | None = None  # commands and drifts as last played
