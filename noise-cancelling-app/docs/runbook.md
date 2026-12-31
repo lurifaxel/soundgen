@@ -160,7 +160,7 @@ The phone warns once about the Mac's own certificate. Without the warning, use t
 ([ADR 0010](adrs/0010-hosted-phone-page.md)): `pip install -r requirements-hosted.txt` once, then
 
 ```bash
-python scripts/web_phone.py --hosted https://<the site>
+python scripts/web_phone.py --hosted          # https://soundgen-phone.vercel.app
 ```
 
 Scan the code it shows. Phone and Mac must be on the same Wi-Fi, and the Mac needs the internet to pair.
