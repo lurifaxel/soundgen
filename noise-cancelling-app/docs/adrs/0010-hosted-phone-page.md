@@ -27,5 +27,7 @@ The page is also published on Vercel, which has a trusted certificate on a free 
 - With the site or the internet down, a phone cannot connect through it. The Mac's own page still works.
 - A network that keeps its devices apart, or a VPN on the phone, blocks it, as it blocks the local page.
 - Chrome has said it wants WebRTC under its local network permission. That would be one "allow" question.
-- The Mac app will need a WebRTC library in Swift, which is large. Weigh that against the iPhone microphone route.
+- The Mac app uses WebKit's own WebRTC, in a web view that is never shown (`mac/Sources/Quiet/PhoneLink.swift`), so
+  it carries no WebRTC library. Tried on GitHub's virtual Mac, sandboxed, with a browser as the phone
+  ([run](https://github.com/lurifaxel/soundgen/actions/runs/53032934606)); not yet with a real phone.
 - `Quiet.command` still uses the local page.

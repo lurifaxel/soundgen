@@ -107,7 +107,7 @@ Not tried in a sandbox.
 
 In the app, way 1 needs:
 
-- a WebRTC library in Swift, which is large; check its licence when choosing it;
+- no WebRTC library: WebKit's own is used, in a web view that is never shown ([tried](../adrs/0010-hosted-phone-page.md));
 - the entitlements `com.apple.security.network.client` and `.server`, and `NSLocalNetworkUsageDescription`, as
   [sending on the local network asks the user once](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy);
 - a privacy policy that says the site passes sealed pairing notes and never sound;
@@ -133,7 +133,7 @@ How accurate it is gets settled before camera work starts:
 
 ## Licences
 
-- **Code:** our own code and Apple's frameworks, and a WebRTC library if the hosted page is used.
+- **Code:** our own code and Apple's frameworks.
 - **Sounds:** the app needs no recording. For the demo hum, make a tone, or take one from `sounds/`, whose
   recordings are all CC0.
 - **The collection in the project files is not cleared for shipping.** Its index lists 4 freesound files with the
