@@ -389,7 +389,7 @@ public final class Live {
 
     private func listenAlone(_ grown: [Double]) {
         hush()
-        rig.sleep(2.5)
+        rig.sleep(2.5 + delaySec) // the silence has to reach the microphone before it is listened to
         let (heard, start) = rig.audio.recent(2)
         var still: [Double] = []
         for hz in grown where guardian.heardAlone(hz, reading(heard, start, sampleRate, hz).0.abs) { still.append(hz) }
