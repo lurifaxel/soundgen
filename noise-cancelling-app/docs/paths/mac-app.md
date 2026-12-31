@@ -1,0 +1,125 @@
+# The native Mac app, for the Mac App Store
+
+axel asked for a native Mac app for users (2026-12-31), to be released on the Mac App Store eventually. **Nothing is
+built yet:** building starts when the optimizing axel asked for first has landed. There is no paid Apple Developer
+account yet (axel, the same day). Apple's rules below were read on 2026-12-31: read them again before submitting.
+
+## Decisions
+
+| Question | Plan |
+| --- | --- |
+| Python inside, or native? | **All native Swift.** Python stays as the lab: simulations, rehearsals and the reference the Swift code is compared with. |
+| Who plays and records? | One small C library on Core Audio, used by the app and by the Python scripts. |
+| First version | Always-on and its sliders. No phone, no camera. |
+| Who is it for first? | axel's own MacBooks, sandboxed from the first build, so nothing has to be undone for the store. |
+
+### Why native
+
+Python in a Mac App Store app is possible but costly. Every binary inside must be signed to inherit the sandbox
+([Apple](https://developer.apple.com/forums/thread/706390)), App Review has
+[rejected apps over one string in Python's standard library](https://github.com/python/cpython/issues/120522), no
+code may be downloaded to add features (guideline 2.5.2), and the bundle would carry an interpreter, numpy and scipy
+for about 2,200 lines of always-on code. Porting those lines is small work, and it starts after the optimizing, when
+they have settled.
+
+The price is two copies of the hum logic. To keep them alike, the Swift code is run on the same recorded and made-up
+microphone input as Python and must give the same commands. Changes are made in Python first until the app is the
+main way in.
+
+## What the user sees
+
+1. Opens **Quiet** (a working name). One line says what it does: low, steady hums, on the Mac's own speakers.
+2. macOS asks for the microphone: "Sound is used on this Mac only. Nothing is recorded or uploaded." If refused, a
+   button opens the Microphone page in System Settings.
+3. **Listening.** "A new hum takes about 20 seconds."
+4. It finds one: "You will hear the hum swell and dip" while each speaker is tried.
+5. It plays softly and asks **Is it quieter?** Yes plays it at full strength. No tries something else.
+6. Done. A menu bar icon shows the state, with On/Off, Sliders and Quit. The setting is kept, so the next start is
+   faster. Starting at login is offered, and off until chosen (2.4.5(iii)). Quit stops everything.
+
+Said plainly when true: there is no hum it can help with ("I can't help with rushing air, voices or music"), or
+headphones or another output are selected. No decibel figure: nothing measures the ears.
+
+## The pieces
+
+- **Audio library** (C): one duplex stream, a tone bank that changes pitch without phase jumps, a microphone ring
+  buffer, every reading and command stamped in one sample clock, dropped or late audio reported, and the volume
+  ceiling and a hard stop inside the callback. No filter in the callback yet: the fridge and fan noise work has not
+  started a low-delay path, and in simulation [less delay barely helps tone
+  following](../experiments/2026-12-27_17-54_would_a_faster_sound_path_help_wandering_hums.md).
+- **Hum logic** (Swift, with Accelerate for the maths): a port of `always_on/` and what it uses from `listen/` and
+  `solve/start_guess.py`. No numpy, scipy or PortAudio in the app.
+- **App** (SwiftUI): window, menu bar icon, permission, sliders, saved settings in the app's container.
+- Built-in speakers and microphone are found by type, not by the name "MacBook Pro", so a MacBook Air works.
+
+## What the Mac App Store asks
+
+| Rule | For us |
+| --- | --- |
+| Sandbox (2.4.5(i)), one self-contained bundle, built with Xcode (ii) | An Xcode project. Entitlements: app sandbox, `com.apple.security.device.audio-input`. No `osascript`, no Homebrew tools. |
+| Microphone (2.5.14, 5.1.1) | `NSMicrophoneUsageDescription` that says what the sound is for, and the window shows when it is listening. |
+| Privacy (5.1.1(i)) | A privacy policy page, linked in the app and the store listing. Nothing leaves the Mac, so "data not collected". |
+| Accuracy and naming (5.2) | No claim of a measured reduction. Check the name is free. |
+| Review | The reviewer has no hum at hand: send notes, a short video, and a demo hum the app can play for itself. |
+| Account | A paid [Apple Developer Program](https://developer.apple.com/programs/) membership, needed only to submit. |
+
+**Volume safety in the sandbox is unchecked.** The plan is to read and lower the output volume with Core Audio. If a
+sandboxed app cannot, the app must refuse to play on a loud Mac rather than go on, and the ceiling in the library
+stays whatever happens. This is the first thing to try.
+
+## The phone, later
+
+Not needed for the first version. If it comes back:
+
+- Only the web page on the phone over Wi-Fi fits. The USB cable and `adb` route cannot be used from the sandbox.
+- The app serves the page itself, with `com.apple.security.network.server`. Accepting incoming connections needs
+  [no Local Network permission](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy).
+- The page needs HTTPS for the phone's microphone, so the app makes its own certificate and the phone still warns
+  once. The ways out are in [ADR 0009](../adrs/0009-user-mode.md).
+- The camera would use Apple's Vision framework instead of mediapipe and opencv, whose Python packages
+  [ship FFmpeg under the LGPL](https://pypi.org/project/opencv-contrib-python). Whether Vision is accurate enough
+  is untested.
+
+## Licences
+
+- **Code:** the app would ship only our own code and Apple's frameworks. A phone page may need a certificate library;
+  check its licence then.
+- **Sounds:** the app needs no recording. For the demo hum, make a tone, or take one from `sounds/`, whose
+  recordings are all CC0.
+- **The collection in the project files is not cleared for shipping.** Its index lists 4 freesound files with the
+  licence still to check, and among the home hums 43 are CC BY (credit needed) and 14 "CC0 or CC BY (check the
+  page)".
+
+## Signing
+
+- Now: build on the Mac itself, signed with the same certificate every time, such as a free "Apple Development" one.
+  With ad-hoc signing [macOS asks for permissions again after each build](https://developer.apple.com/forums/thread/819406).
+- Later, with the paid account: the same Xcode project, signed for the store and uploaded. Developer ID and
+  notarization are only needed for giving it out outside the store.
+
+## Testing without axel
+
+| Level | What it shows | Needs |
+| --- | --- | --- |
+| Swift against Python on the same input, many rooms from the simulator | The port does what the tested code does | A Swift compiler |
+| Audio library with a made-up device | Gliding, time stamps, ceiling | A Mac or CI |
+| A GitHub macOS runner builds the sandboxed app and runs the silent checks | It compiles from a clean checkout | A workflow |
+| Silent run of the signed app on the Mac: permission, volume read, entitlements | The sandbox allows what we need | axel's Mac, no sound |
+| App started unattended with the other Mac playing a hum, pass or fail from its report | It works on the real Macs | Both Macs, when the hardware is back |
+
+Only then: axel opens it, answers the permission question, and says whether it got quieter.
+
+## Order of building
+
+1. Empty sandboxed app: asks for the microphone, reads and lowers the volume. Settles the unchecked point.
+2. Audio library.
+3. Port the hum logic, compared with Python. This can run beside 2 and 4.
+4. Screens, menu bar icon, sliders.
+5. Silent checks, then the unattended run on the Macs.
+6. Later: phone and camera. Before submitting: privacy page, name, review notes.
+
+## What it will not do yet
+
+Always-on only plays against hums from 90 to 160 Hz, and it is
+[not yet shown that a person at the computer hears less noise](../../README.md#status). That matters more for a store
+app than any rule above: the app makes the current result easy to use, it does not make it stronger.

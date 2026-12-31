@@ -135,6 +135,7 @@ The milestones, with proposed pass marks, are in the [roadmap](docs/roadmap.md).
   how to aim at the ears. In simulation, holding the phone at each ear once is what works.
 - [Follow the ears by video](docs/paths/ear-tracking.md): how exact it must be, and how far it has
   come.
+- [The native Mac app](docs/paths/mac-app.md): the plan, not built yet.
 
 ## Explore the architecture
 
