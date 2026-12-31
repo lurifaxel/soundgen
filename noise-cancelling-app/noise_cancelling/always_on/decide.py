@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from noise_cancelling.always_on.follow import Hum
-from noise_cancelling.always_on.profile import predicted_knob
+from noise_cancelling.always_on.profile import HIGHEST_HZ, MEASURED_HZ, predicted_knob
 from noise_cancelling.always_on.take import QUICK_SEC, SAVED_SEC, TAKE_SEC, clean_hum, new_hums
 from noise_cancelling.listen.hum_check import a_weight
 
@@ -227,7 +227,10 @@ class AlwaysOn:
             self._look_quickly()
             return
         known = [t.hum.hz for t in self.tones]
-        for hum in new_hums(self._noise, self._samples - self._noise.size, self.rate, known):
+        first = self._samples - self._noise.size
+        found = new_hums(self._noise, first, self.rate, known)
+        higher = new_hums(self._noise, first, self.rate, known, (HIGHEST_HZ, MEASURED_HZ))
+        for hum in [*found, *(hum for hum in higher if self.recall(hum.hz))]:
             if len(self.tones) < MOST_TONES and all(abs(hum.hz - t.hum.hz) > SAME_HZ for t in self.tones):
                 self.tones.append(Tone(hum))
 
@@ -253,7 +256,7 @@ class AlwaysOn:
         """Fade the tone towards where it should be and command it as the hum now is."""
         hum = tone.hum
         tone.before, tone.moves = (tone.played_hz, tone.command), []
-        knob = predicted_knob(self.model, hum.hz)
+        knob = self._guess(hum.hz)
         sure = self.path(hum.hz) != 0 and not in_a_dip(self.path, hum.hz)
         tone.wait_sec = max(0.0, tone.wait_sec - seconds)
         yes, tried = _near(hum.hz, self.confirmed), self.trying is not None and abs(hum.hz - self.trying) <= SAME_HZ
@@ -267,6 +270,13 @@ class AlwaysOn:
             tone.own = self.recall(hum.hz)
         if tone.share > 0.0 and knob is not None and self.path(hum.hz) != 0:
             self._aim(tone, knob, TRUSTED if yes or tried or tone.main else self.strength, seconds)
+
+    def _guess(self, hz: float) -> complex | None:
+        """What to play before the listener's own setting: above the profile, only where one was measured."""
+        knob = predicted_knob(self.model, hz)
+        if knob is None and hz <= MEASURED_HZ and (own := self.recall(hz)):
+            knob = complex(own[0] + own[1]) / 2
+        return knob
 
     def start_now(self, hz: float, unheard_sec: float) -> None:
         """Play the tone at `hz` at once, on the hum as last heard: a probe has just shown the speakers to be right.

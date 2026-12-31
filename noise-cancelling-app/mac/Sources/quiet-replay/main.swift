@@ -18,6 +18,7 @@ struct Scenario: Decodable {
     let name: String
     let hums: [Tone]
     var deadHz: Double?
+    var kept: String? // settings kept before the start, as the store writes them
     let parts: [Part]
 }
 
@@ -39,6 +40,7 @@ func run(_ scenario: Scenario) -> [String: Any] {
     var history: [[String: Any]] = []
     let saved = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
     defer { try? FileManager.default.removeItem(at: saved) }
+    if let kept = scenario.kept { try? Data(kept.utf8).write(to: saved) }
     func start(_ hums: [Tone]) -> (MadeUpRig, Live, Tuning) {
         let rig = MadeUpRig(hums: hums.map { ($0.hz, $0.level) }, deadHz: scenario.deadHz)
         let live = Live(rig: rig, reach: ProfileReach(model: "MacBookPro18,3")) { said.append($0) }
@@ -66,9 +68,9 @@ func run(_ scenario: Scenario) -> [String: Any] {
 
 /// Measure beside a made-up head, then let always-on play what was kept, and see how quiet the phone's spot got.
 func besideCheck() -> Int32 {
-    let hums = [(hz: 110.0, level: 0.01), (hz: 140.0, level: 0.008)]
+    let hums = [(hz: 110.0, level: 0.01), (hz: 210.0, level: 0.008)] // the second only the phone can add
     let rig = MadeUpRig(hums: hums, seconds: 600)
-    let phone = MadeUpPhone(rig, hums: [(110, 0.007, 2.1), (140, 0.012, -0.7)])
+    let phone = MadeUpPhone(rig, hums: [(110, 0.007, 2.1), (210, 0.012, -0.7)])
     let saved = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
     defer { try? FileManager.default.removeItem(at: saved) }
     let store = Store(url: saved, place: "desk", model: "MacBookPro18,3")
@@ -90,7 +92,7 @@ func besideCheck() -> Int32 {
                                     one.kept ? "yes" : "no")) }
     for _ in 0..<40 { live.step() }
     var passed = found.count == hums.count && found.allSatisfy(\.kept)
-    for (hz, off) in [(110.0, 0.007), (140.0, 0.012)] {
+    for (hz, off) in [(110.0, 0.007), (210.0, 0.012)] {
         let gain = 20 * log10(off / level(hz))
         print(String(format: "%.0f Hz: always-on then holds it %.1f dB quieter at the phone", hz, gain))
         passed = passed && gain > 6
@@ -99,6 +101,25 @@ func besideCheck() -> Int32 {
     return passed ? 0 : 1
 }
 
+/// What the window says while nothing plays: in a quiet room, while listening, and with a hum out of reach.
+func explainCheck() -> Int32 {
+    var passed = true
+    for (hum, after, expected) in [(0.0, 5, "while I listen"), (0.0, 40, "don't hear a steady low hum"),
+                                   (210.0, 40, "with your phone"), (350.0, 40, "outside what I can quiet")] {
+        let rig = MadeUpRig(hums: hum > 0 ? [(hum, 0.01)] : [], seconds: 120)
+        let live = Live(rig: rig, reach: ProfileReach(model: "MacBookPro18,3")) { _ in }
+        live.delaySec = rig.delaySec
+        rig.others = [(1000, 0.001)] // a room that is not dead silent
+        for _ in 0..<after { live.step() }
+        let (title, text) = live.explain()
+        print("\(hum) Hz after \(after) s: \(title). \(text)")
+        passed = passed && text.contains(expected)
+    }
+    print(passed ? "PASS" : "FAIL")
+    return passed ? 0 : 1
+}
+
+if CommandLine.arguments[1] == "--explain" { exit(explainCheck()) }
 if CommandLine.arguments[1] == "--beside" { exit(besideCheck()) }
 let file = URL(fileURLWithPath: CommandLine.arguments[1])
 let scenarios = try JSONDecoder().decode([Scenario].self, from: Data(contentsOf: file))

@@ -9,18 +9,20 @@ private let cleanFromHz = 40.0, cleanUpToHz = 1000.0, faintestDb = 30.0, mostPea
 
 typealias ReadPart = (ArraySlice<Double>, Int, Int, Double) -> Cx
 
-/// The hums in `noise`, `takeSec` of the room with the Mac's own sound taken off, but for those `known`.
-func newHums(_ noise: [Double], _ first: Int, _ rate: Int, _ known: [Double], _ reach: Reach) -> [Hum] {
+/// The hums in `noise`, `takeSec` of the room with the Mac's own sound taken off, but for those `known`, at the
+/// pitches of `band`.
+func newHums(_ noise: [Double], _ first: Int, _ rate: Int, _ known: [Double], _ band: (low: Double, high: Double))
+    -> [Hum] {
     var hums: [Hum] = []
     func new(_ hz: Double) -> Bool { (known + hums.map(\.hz)).allSatisfy { abs(hz - $0) > takeSameHz } }
-    for hz in findTones(noise, rate, lowHz: reach.lowestHz, highHz: reach.highestHz) where new(hz) {
+    for hz in findTones(noise, rate, lowHz: band.low, highHz: band.high) where new(hz) {
         if let hum = held(noise[...], first, rate, hz, whole), standsOutDb(noise, hz, rate) >= standsOutLeast {
             hums.append(hum)
         }
     }
-    for hz in peaksBetween(noise, rate, reach) where new(hz) {
+    for hz in peaksBetween(noise, rate, band) where new(hz) {
         if let hum = held(noise[...], first, rate, hz, whereQuiet),
-           hum.hz >= reach.lowestHz, hum.hz <= reach.highestHz, new(hum.hz) {
+           hum.hz >= band.low, hum.hz <= band.high, new(hum.hz) {
             hums.append(hum)
         }
     }
@@ -37,16 +39,22 @@ private func foretold(_ noise: [Double], _ first: Int, _ rate: Int, _ hz: Double
     return same / max(median(heard.map { $0.abs * $0.abs }), 1e-24)
 }
 
-/// The one tone in `noise` if it and its harmonics are clearly all there is, and it is dead steady.
+/// The one tone in `noise` if it and its harmonics are clearly all there is, and it is dead steady. Above the
+/// reach only a `saved` pitch counts.
 func cleanHum(_ noise: [Double], _ first: Int, _ rate: Int, _ saved: (Double) -> Bool, _ reach: Reach) -> Hum? {
     let window = hanning(noise.count)
     let level = rfft(zip(noise, window).map(*), 4 * noise.count).map(\.abs)
     let binHz = Double(rate) / (4 * Double(noise.count))
     let low = Int(reach.lowestHz / binHz), high = Int(reach.highestHz / binHz), top = Int(cleanUpToHz / binHz)
-    var peak = low
-    for k in low..<high where level[k] > level[peak] { peak = k }
-    func inRange(_ hum: Hum?) -> Hum? { hum.flatMap { $0.hz >= reach.lowestHz && $0.hz <= reach.highestHz ? $0 : nil } }
-    if saved(Double(peak) * binHz) { return inRange(held(noise[...], first, rate, Double(peak) * binHz, whole)) }
+    func loudest(_ end: Int) -> Int { (low..<end).reduce(low) { level[$1] > level[$0] ? $1 : $0 } }
+    func inRange(_ hum: Hum?, _ highest: Double) -> Hum? {
+        hum.flatMap { $0.hz >= reach.lowestHz && $0.hz <= highest ? $0 : nil }
+    }
+    var peak = loudest(Int(measuredHz / binHz))
+    if saved(Double(peak) * binHz) {
+        return inRange(held(noise[...], first, rate, Double(peak) * binHz, whole), measuredHz)
+    }
+    peak = loudest(high)
     let from = Int(cleanFromHz / binHz)
     var others = Array(level[from..<top])
     let apart = Int(apartHz / binHz)
@@ -57,11 +65,11 @@ func cleanHum(_ noise: [Double], _ first: Int, _ rate: Int, _ saved: (Double) ->
         for i in begin..<end { others[i] = 0 }
     }
     if level[peak] < (others.max() ?? 0) * pow(10, quickAboveDb / 20) { return nil }
-    return inRange(held(noise[...], first, rate, Double(peak) * binHz, whole, quickAgree))
+    return inRange(held(noise[...], first, rate, Double(peak) * binHz, whole, quickAgree), reach.highestHz)
 }
 
 /// The pitches that stand out even in the quieter moments, strongest first.
-private func peaksBetween(_ noise: [Double], _ rate: Int, _ reach: Reach) -> [Double] {
+private func peaksBetween(_ noise: [Double], _ rate: Int, _ band: (low: Double, high: Double)) -> [Double] {
     let size = spectrumSec * rate
     guard noise.count >= size else { return [] }
     let window = hanning(size)
@@ -69,8 +77,8 @@ private func peaksBetween(_ noise: [Double], _ rate: Int, _ reach: Reach) -> [Do
         rfft(zip(noise[start..<start + size], window).map(*), 4 * size).map { $0.abs * $0.abs }
     }
     let binHz = Double(rate) / (4 * Double(size))
-    let lowest = Int(reach.lowestHz / binHz), around = Int(aroundHz / binHz)
-    let highest = Int(reach.highestHz / binHz)
+    let lowest = Int(band.low / binHz), around = Int(aroundHz / binHz)
+    let highest = Int(band.high / binHz)
     let top = highest + around + 2
     let level = (0..<top).map { k in 10 * log10(percentile(spectra.map { $0[k] }, betweenPct) + 1e-30) }
     let strongest = level[lowest...highest].max() ?? 0

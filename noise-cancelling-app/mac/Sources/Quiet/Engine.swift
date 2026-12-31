@@ -140,6 +140,11 @@ final class Engine {
         aud_mac_model(&model, Int32(model.count))
         let rig = Rig(audio, volume: volume)
         let live = Live(rig: rig, reach: ProfileReach(model: String(cString: model))) { [log] in log.say($0) }
+        live.testing = { [unowned self] hz in
+            let names = hz.map { String(format: "%.0f Hz", $0) }.joined(separator: " and ")
+            show(Status(title: "Testing the speakers", text: "I found a hum at \(names). You will hear it swell and "
+                + "dip for up to half a minute. Keep quiet if you can.", off: false))
+        }
         live.delaySec = audio.loopDelaySec ?? aud_mac_delay(stream)
         log.say(String(format: "%@, sound delay %.3f s", String(cString: model), live.delaySec))
 
@@ -199,11 +204,9 @@ final class Engine {
     private func summary(_ live: Live, _ off: Bool) -> Status {
         let playing = live.app.tones.filter { !$0.command.isZero }
         if off { return Status(title: "Quiet is off", off: true) }
-        if !live.app.silentBecause.isEmpty {
-            return Status(title: "Paused", text: "Nobody is at the desk. I start again when you are back.")
-        }
         if playing.isEmpty {
-            return Status(title: "Listening", text: "I quiet low, steady hums. A new one takes about 20 seconds.")
+            let (title, text) = live.explain()
+            return Status(title: title, text: text)
         }
         let hums = playing.map { String(format: "%.0f Hz", $0.playedHz) }.joined(separator: " and ")
         return Status(title: "Cancelling", text: "Playing against a hum at \(hums). Is it quieter?", playing: true)

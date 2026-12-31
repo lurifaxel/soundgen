@@ -38,7 +38,7 @@ private func why(_ app: AlwaysOn, _ hz: Double, _ listenedSec: Double, _ whyFoll
     return "not one level and pitch for long enough, or too faint"
 }
 
-private func loudestPeaks(_ all: [Double], _ rate: Int) -> [(Double, Double)] {
+func loudestPeaks(_ all: [Double], _ rate: Int) -> [(Double, Double)] {
     let sound = Array(all.suffix(4 * rate))
     if sound.count < rate { return [] }
     let window = hanning(sound.count)

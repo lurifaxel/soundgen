@@ -29,6 +29,7 @@ public final class Live {
     public private(set) var stopped = ""
     private var told = 0.0
     public var between: () -> Void = {}
+    public var testing: ([Double]) -> Void = { _ in } // a speaker test is about to hold up `step` for a while
     private var trial: (hz: Int, setting: Int)?
     public var known: (Double) -> (split: Pair, size: Double)? = { _ in nil }
     public var delaySec = 0.0 // speakers to microphone, as the sound system says
@@ -102,7 +103,7 @@ public final class Live {
         if now != commanded { (changedSec, commanded) = (app.switchSec, now) }
     }
 
-    private var seconds: Double { Double(at) / Double(sampleRate) }
+    var seconds: Double { Double(at) / Double(sampleRate) }
 
     private func tell() {
         if seconds < told + tellSec || app.listened.count < listenRate { return }
@@ -116,8 +117,12 @@ public final class Live {
 
     public func hush() { playEach([]) }
 
-    /// The pitches a measurement beside the head would be of: those taken on.
-    public var humsToMeasure: [Double] { app.tones.filter { !$0.hum.lost }.map(\.hum.hz) }
+    /// The pitches a measurement beside the head would be of: those taken on, then higher ones it could add.
+    public var humsToMeasure: [Double] {
+        let taken = app.tones.filter { !$0.hum.lost }.map(\.hum.hz)
+        let higher = app.higher.filter { hz in taken.allSatisfy { abs($0 - hz) > sameHz } }
+        return Array((taken + higher).prefix(mostTones))
+    }
 
     /// Stop, measure every hum where the phone lies, and carry on with what was found. Nil if the phone went silent.
     public func measureBeside(_ phone: PhoneEar, _ store: Store) -> [Beside]? {
@@ -226,6 +231,7 @@ public final class Live {
         if new.isEmpty { return }
         let hums = new.map { (hz: $0.hum.hz, level: $0.hum.z.abs) }
         let names = hums.map { String(format: "%.0f Hz", $0.hz) }.joined(separator: ", ")
+        testing(hums.map(\.hz))
         say("a hum at \(names): trying each speaker on it, softly, 10 to 25 seconds. "
             + "You will hear the hum swell and dip.")
         let found = measureFollowing(hums.map(\.hz), playingNow())
@@ -289,6 +295,7 @@ public final class Live {
     private func probed(_ hz: Double, _ level: Double) -> Bool {
         let anew = doubt.take(hz)
         guard let (split, size) = anew ?? known(hz) else { return false }
+        testing([hz])
         say(String(format: "a hum at %.0f Hz, set before: checking the speakers on it, a few seconds.", hz))
         let found = check(playEach, rig, hz, playingNow(), maxAntiAmplitude, settle, level, size)
         let why = rig.spoiled()
@@ -352,7 +359,7 @@ public final class Live {
         if bad.isEmpty && atOnce { startNow(hz) }
     }
 
-    private func failure(_ hz: Double) -> (times: Int, again: Double) {
+    func failure(_ hz: Double) -> (times: Int, again: Double) {
         failed.first { abs($0.hz - hz) <= sameHz }.map { ($0.times, $0.again) } ?? (0, 0)
     }
 
@@ -382,7 +389,7 @@ public final class Live {
 
     private func listenAlone(_ grown: [Double]) {
         hush()
-        rig.sleep(2.5)
+        rig.sleep(2.5 + delaySec) // the silence has to reach the microphone before it is listened to
         let (heard, start) = rig.audio.recent(2)
         var still: [Double] = []
         for hz in grown where guardian.heardAlone(hz, reading(heard, start, sampleRate, hz).0.abs) { still.append(hz) }

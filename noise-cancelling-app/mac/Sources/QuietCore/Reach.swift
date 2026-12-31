@@ -9,6 +9,10 @@ public protocol Reach {
     func knob(_ hz: Double) -> Cx?
 }
 
+/// Up to here a hum is played only where a setting measured beside the head was kept for it; above it one
+/// measurement holds for under 13 cm of head movement (docs/experiments/lessons.md).
+public let measuredHz = 300.0
+
 /// The per-model guess (`solve/start_guess.py`), for 90 to 160 Hz.
 public struct ProfileReach: Reach {
     public let lowestHz = 90.0, highestHz = 160.0
