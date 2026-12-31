@@ -29,3 +29,10 @@ A hum's own overtones no longer count as other sounds, so one with overtones is 
 
 ## Next
 Time to start on several hums at once, then the depth on the transformer and machine hums.
+
+## Second step: several hums, and noise that looks like a tone
+- The app now keeps listening through the speaker test, so hums it has not taken yet need not wait 16 s again after it.
+- A pitch is taken only if at least 0.7 of what is heard there was already there 2 s before. A peak in the bathroom
+  vent's rush scored 0.45 and was played on; the real hums scored 0.85 or more.
+- The recorded-hum table is the same or within 0.1 dB, except that the transformer now settles at 32 s instead of
+  22 s: a third, weak pitch is taken later and disturbs the other two while it is tested. That is the next thing to fix.
