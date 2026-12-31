@@ -1,9 +1,11 @@
 import json
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 from noise_cancelling.always_on import made_up_mac, rehearse_live, tune
+from noise_cancelling.always_on.buffers import Buffers
 from noise_cancelling.always_on.decide import Context
 from noise_cancelling.always_on.live import Live
 from noise_cancelling.always_on.profile import predicted_knob
@@ -387,3 +389,31 @@ def test_a_hum_set_before_is_played_as_soon_as_its_probe_passes() -> None:
     assert live.app.tones[0].share == 1.0 and live.app.tones[0].command
     live.step()
     assert not live.app.tones[0].hum.lost
+
+
+def test_a_small_buffer_that_keeps_stalling_is_widened_and_the_speakers_checked_again(monkeypatch) -> None:
+    ways = ((0.8, 8_640), (0.7, 8_700))  # the small buffer: 0.18 s
+    monkeypatch.setattr(made_up_mac, "WAYS", ways)
+    monkeypatch.setattr(rehearse_live, "WAYS", ways)
+    live = made_up({100.0: 0.004}, dead_hz=None)
+    opened = []
+
+    def open_stream(*large):
+        opened.append(large)
+        live.rig.moved = (1.0, 36_480 if large else 0)  # the large one is heard at 0.94 s
+        return SimpleNamespace(start=lambda: None, stop=lambda: None, close=lambda: None,
+                               latency=(0.47, 0.47) if large else (0.09, 0.09))
+
+    sound = Buffers(live.rig.mac, open_stream, None)
+    run(live, 30)
+    live.rig.mac.slips = 1
+    live.step()
+    sound.watch(live)
+    assert opened == [()]  # one may be chance
+    live.rig.mac.slips = 2
+    live.step()
+    sound.watch(live)
+    assert opened[-1] == (2048, 0.25) and live.delay_sec == 0.94
+    run(live, 45)
+    assert any(e["kind"] == "check anew" for e in live.history) and not live.stopped
+    assert at_ears_db(live, 100.0) < -6
