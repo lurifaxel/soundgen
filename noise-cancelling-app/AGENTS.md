@@ -6,7 +6,7 @@ Use `docs/runbook.md` as the source of truth for milestones, prerequisites, and 
 
 ## Currently working on
 
-**Hardware in use by:** nobody
+**Hardware in use by:** Claude (real-tests thread): both Macs and the Pixel, unattended rerun of new tone and the hum comparison, since 2026-12-31 21:21 until about 22:30 UTC
 
 Agents at work (one line each: who, what):
 
