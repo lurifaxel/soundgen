@@ -73,11 +73,10 @@ def test_a_failed_step_and_no_phone_do_not_stop_the_rest(tmp_path) -> None:
 
 def test_the_part_that_needs_you_keeps_the_answers(tmp_path) -> None:
     player = FakePlayer()
-    summary, hands = sitting(tmp_path, ["--ears"], player, answers=["", "no", "yes", "yes", "no", "y"])
+    summary, hands = sitting(tmp_path, ["--ears"], player, answers=["", "no", "yes", "yes", "no"])
 
     assert summary["ears"] == ["onset: no", "quieter: yes", "moved: yes", "dip: no"]
-    assert [command[1:] for command in hands] == [["scripts/always_on.py"],
-                                                  ["-m", "noise_cancelling.see.ruler_check", "--save-video"]]
+    assert [command[1:] for command in hands] == [["scripts/always_on.py"]]
     assert player.playing is None
 
 
