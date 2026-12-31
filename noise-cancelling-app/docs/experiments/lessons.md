@@ -5,6 +5,7 @@ Some items below are from older LG_H870 phone-tone or phone-reference experiment
 
 ## Current Learnings
 
+- 2026-12-31, simulated on 190 recordings: `noise_cancelling/limit.py` is the yardstick. At best 74 to 83 get 1 dB(A) quieter with the built-in speakers (200 to 52 ms delay), 171 with no delay at all. Listening longer, fainter or more tones gain almost nothing; continuous following took ear mode from 21 to 52 of 104.
 - 2026-12-28, Core Audio `--list` on the main Mac (44.1 kHz): most built-in delay is `kAudioStreamPropertyLatency`
   (speakers 639 smp / 14.5 ms of 17.6 ms; mic 1328 smp / 30.1 ms of 31.8 ms). `External Headphones` drops stream
   latency to 24 smp (0.5 ms; 3.6 ms total). Do not tune buffers or hog mode to beat built-in speaker DSP; use analog
