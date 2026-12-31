@@ -11,6 +11,7 @@ import json
 import math
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -22,6 +23,8 @@ from noise_cancelling import ear_session  # noqa: E402
 from noise_cancelling.always_on.decide import Context  # noqa: E402
 from noise_cancelling.always_on.live import SLOTS, Live  # noqa: E402
 from noise_cancelling.always_on.made_up_mac import WAYS, MadeUpRig  # noqa: E402
+from noise_cancelling.always_on.saved import Store  # noqa: E402
+from noise_cancelling.always_on.tune import Tuning  # noqa: E402
 from noise_cancelling.play.mac_audio import SAMPLE_RATE  # noqa: E402
 
 MODEL = "MacBookPro18,3"
@@ -62,22 +65,43 @@ def change(rig: MadeUpRig, part: dict) -> None:
         rig.trouble = part["trouble"]
 
 
-def run(scenario: dict) -> dict:
-    said: list[str] = []
+def start(scenario: dict, said: list[str], saved: Path) -> tuple[MadeUpRig, Live, Tuning]:
     hums = {t["hz"]: t["level"] for t in scenario["hums"]}
     rig = MadeUpRig(hums, slots=SLOTS, dead_hz=scenario.get("deadHz"))
     rig.rng = Noise()
     live = Live(rig, ear_session.parse_args([]), MODEL, say=said.append)
     live.delay_sec = WAYS[0][1] / SAMPLE_RATE
-    for part in scenario["parts"]:
-        change(rig, part)
-        for second in range(part["seconds"]):
-            first = second == 0
-            live.step(Context(worse=first and part.get("worse", False), quieter=first and part.get("quieter", False),
-                              off=part.get("off", False)))
-            if live.stopped:
-                break
-    return {"name": scenario["name"], "said": said, "history": plain(live.history), "stopped": live.stopped}
+    store = Store(saved, "desk", MODEL)
+    live.known = store.speakers_at
+    return rig, live, Tuning(live.app, store)
+
+
+def run(scenario: dict) -> dict:
+    said: list[str] = []
+    history: list[dict] = []
+    with tempfile.TemporaryDirectory() as folder:
+        saved = Path(folder) / "settings.json"
+        rig, live, tuning = start(scenario, said, saved)
+        for part in scenario["parts"]:
+            if part.get("restart"):
+                history += live.history
+                rig, live, tuning = start(scenario, said, saved)
+            change(rig, part)
+            go(live, tuning, part)
+    history += live.history
+    return {"name": scenario["name"], "said": said, "history": plain(history), "stopped": live.stopped}
+
+
+def go(live: Live, tuning: Tuning, part: dict) -> None:
+    presses = part.get("presses", [])
+    for second in range(part["seconds"]):
+        if second < len(presses):
+            tuning.line(presses[second])
+        first = second == 0
+        live.step(Context(worse=first and part.get("worse", False), quieter=first and part.get("quieter", False),
+                          off=part.get("off", False)))
+        if live.stopped:
+            break
 
 
 def plain(value):

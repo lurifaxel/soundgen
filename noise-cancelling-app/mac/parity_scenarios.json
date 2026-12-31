@@ -17,5 +17,14 @@
   {"name": "a stall, then a louder hum",
    "hums": [{"hz": 140, "level": 0.01}],
    "parts": [{"seconds": 30}, {"seconds": 20, "trouble": "the sound stalled"},
-             {"seconds": 40, "hums": [{"hz": 140, "level": 0.025}]}]}
+             {"seconds": 40, "hums": [{"hz": 140, "level": 0.025}]}]},
+  {"name": "the sliders, then a new start with what was kept",
+   "hums": [{"hz": 120, "level": 0.008}],
+   "parts": [{"seconds": 45},
+             {"seconds": 20, "presses": ["f", "v 0.7", "v 0.62", "y", "w", "v 0.6", "y", "b", "b", "v 0.2"]},
+             {"seconds": 25, "presses": ["f", "v 0.98", "y", "v 0.55", "y", "v 0.99", "y", "y"]},
+             {"seconds": 30, "restart": true}]},
+  {"name": "one speaker at a time, above 175 Hz, which the guess does not reach",
+   "hums": [{"hz": 150, "level": 0.008}],
+   "parts": [{"seconds": 40}, {"seconds": 20, "presses": ["1", "f", "y", "y", "1"]}]}
 ]

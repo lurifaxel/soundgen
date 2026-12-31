@@ -27,7 +27,7 @@ public final class Live {
     private var failed: [(hz: Double, times: Int, again: Double)] = []
     public private(set) var stopped = ""
     private var told = 0.0
-    var between: () -> Void = {}
+    public var between: () -> Void = {}
     private var trial: (hz: Int, setting: Int)?
     public var known: (Double) -> (split: Pair, size: Double)? = { _ in nil }
     public var delaySec = 0.0 // speakers to microphone, as the sound system says

@@ -23,5 +23,11 @@ comparison leaves that field out.
 ## What it means
 
 The port behaves as the Python in these cases. It says nothing about sound on a real Mac: Core Audio, the volume
-limit in the sandbox and the delay the device reports are all untested. The sliders and saved settings are not
-ported, so no scenario covers them.
+limit in the sandbox and the delay the device reports are all untested. The sliders were not ported at
+that point (see below).
+
+## Later the same day: the sliders and saved settings
+
+Two more scenarios: the sliders and then a new start with what was kept, and a try at one speaker at a time. The
+first run differed (89 places): the Swift first strength slide went the whole way, where `tune.py` gives 4 times to
+either side. Fixed; all six scenarios are then the same (149 and 75 entries for the new two).
