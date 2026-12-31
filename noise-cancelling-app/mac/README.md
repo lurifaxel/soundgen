@@ -28,5 +28,8 @@ On Linux, run the two Swift commands in the `swift:6.0-noble` Docker image.
 `quiet-replay --beside` measures beside a made-up head with a made-up phone and fails if that does not leave the
 phone's spot quieter. `mac/phone_check.sh` links the built app to a browser posing as the phone.
 
-Not ported yet: the camera. Core Audio is only compiled, never
+With the switch on, the camera (Apple's Vision) makes it go quiet when nobody is at the desk; off until chosen.
+
+Not ported yet: following your head with the camera, which waits for the ruler video to show whether Apple's face
+tracking is accurate enough. Core Audio is only compiled, never
 run: it needs a Mac ([real tests](../docs/real-tests.md)).

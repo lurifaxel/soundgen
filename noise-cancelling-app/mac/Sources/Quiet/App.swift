@@ -24,6 +24,12 @@ private let phoneSite = URL(string: "https://soundgen-phone.vercel.app")!
 
 final class Model: ObservableObject {
     @Published var status = Status()
+    @Published var watchesChair = UserDefaults.standard.bool(forKey: "watchesChair") {
+        didSet {
+            UserDefaults.standard.set(watchesChair, forKey: "watchesChair")
+            watchChair(watchesChair)
+        }
+    }
     private var engine: Engine?
     private var link: PhoneLink?
     private var watch: Timer?
@@ -46,12 +52,31 @@ final class Model: ObservableObject {
 
     func measure() { engine?.measure() }
 
+    /// Ask for the camera the first time it is wanted.
+    func watchChair(_ on: Bool) {
+        guard let engine else { return }
+        if !on {
+            engine.watchChair(false)
+            return
+        }
+        AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
+            DispatchQueue.main.async {
+                if granted && self?.watchesChair == true {
+                    engine.watchChair(true)
+                } else if !granted {
+                    self?.watchesChair = false
+                }
+            }
+        }
+    }
+
     func start() {
         if engine != nil { return }
         let engine = Engine(log: Log()) { [weak self] status in
             DispatchQueue.main.async { self?.status = status }
         }
         self.engine = engine
+        if watchesChair { watchChair(true) }
         AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
             DispatchQueue.main.async {
                 if granted {
@@ -115,7 +140,10 @@ struct Panel: View {
                 }
                 if model.status.canGoBack { Button("Back to before") { model.press(.back) } }
             }
-            if !model.status.problem { PhoneStep(model: model) }
+            if !model.status.problem {
+                Toggle("Go quiet when I leave (uses the camera)", isOn: $model.watchesChair)
+                PhoneStep(model: model)
+            }
             HStack {
                 if !model.status.problem {
                     Button(model.status.off ? "Turn on" : "Turn off") { model.toggle() }
