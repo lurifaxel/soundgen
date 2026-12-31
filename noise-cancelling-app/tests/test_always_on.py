@@ -5,6 +5,7 @@ from noise_cancelling.always_on.decide import CAUTIOUS, TRUSTED, AlwaysOn, Conte
 from noise_cancelling.always_on.follow import Hum
 from noise_cancelling.always_on.profile import predicted_knob
 from noise_cancelling.always_on.rehearse import HUM, rehearse
+from noise_cancelling.always_on.take import clean_hum
 from noise_cancelling.simulate_always_on import left, recording_changes
 
 
@@ -94,3 +95,12 @@ def test_rejected_phase_updates_preserve_confidence_until_normal_reading() -> No
     samples = np.arange(4000)
     hum.hear(level * np.cos(2 * np.pi * 120 * samples / 4000), 0, 4000, 0.5)
     assert not hum.lost and abs(hum.z) == pytest.approx(level)
+
+
+def test_a_hum_with_overtones_counts_as_the_only_thing_there() -> None:
+    rate = 4000
+    t = np.arange(4 * rate) / rate
+    hum = sum(level * np.cos(2 * np.pi * times * 100.0 * t) for times, level in ((1, 0.01), (2, 0.006), (3, 0.004)))
+    found = clean_hum(hum, 0, rate)
+    assert found is not None and abs(found.hz - 100.0) < 0.1
+    assert clean_hum(hum + 0.008 * np.cos(2 * np.pi * 247.0 * t), 0, rate) is None
