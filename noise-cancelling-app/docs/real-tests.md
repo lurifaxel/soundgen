@@ -29,6 +29,7 @@ is missing, the checkout is behind: `git pull` on `main` once. `--unattended` an
 | Check | Settles | Pass | Depends on |
 | --- | --- | --- | --- |
 | quieter | A person hears less, and it stays that way | yes, the whole time. On 2026-12-31 only at times: the tone "seemed to grow" and was left alone | in the sitting; [note](experiments/2026-12-31_20-32_one_sitting_of_real_tests.md) |
+| steady | Stays quiet for a whole listening run, after the changes of 31 December (kept settings over 2.5 times unused) | quiet all but the first 15 s of 3 minutes, no "seemed to grow" | in the sitting; [note](experiments/2026-12-31_22-40_the_kept_setting_that_tripped_the_stop.md) |
 | dip | The two second check of the speakers, once a minute at most (PR 461) | not noticed, or does not bother | in the sitting; [note](experiments/2026-12-31_18-45_always_on_checks_its_speakers_now_and_then.md) |
 | moved | Always-on recovers when the Mac is moved a hand's width | quiet again within a minute, by itself | in the sitting; [note](experiments/2026-12-31_16-20_always_on_recovers_by_itself.md) |
 

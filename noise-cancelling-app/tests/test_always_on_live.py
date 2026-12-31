@@ -380,6 +380,15 @@ def test_it_cancels_on_through_a_stall_that_says_how_long_it_was(sec: float) -> 
     assert trials(live) == 1
 
 
+def test_a_kept_setting_far_harder_than_what_cancels_at_the_mac_is_not_used(tmp_path) -> None:
+    store = Store(tmp_path / "s.json", "desk", "model")
+    split = (0.77 + 0.12j, 0.23 - 0.12j)
+    store.put(150.0, (4.43 + 0.78j, 5.22 + 1.04j), split, 0.34)  # the real Mac's, of 31 December
+    assert store.get(150.0) is None and store.speakers_at(150.0) == (split, 0.34)
+    store.put(150.0, (1.3 + 1.2j, 1.3 + 1.2j), split, 0.34)
+    assert store.get(150.0) == (1.3 + 1.2j, 1.3 + 1.2j)
+
+
 def test_a_hum_the_stop_gave_up_on_is_tried_again_after_a_wait(monkeypatch) -> None:
     monkeypatch.setattr(recover, "RETRY_SEC", 20.0)
     live = made_up({100.0: 0.004}, dead_hz=None)

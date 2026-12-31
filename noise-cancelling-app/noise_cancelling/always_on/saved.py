@@ -7,6 +7,11 @@ used further than `SAVED_HZ` from its pitch: 2 Hz off made things louder far mor
 With it go each speaker's share of what the Mac hears of the two, and how much that is. Both hold through a new start
 too (within 10% on the real Mac), so the next start need only find the timing: one test turn instead of
 several, and no long listening first.
+
+A kept setting that plays more than `MOST_TIMES` what would cancel at the Mac is not used again by itself. On the real
+Mac one of 4.6 times, found with the phone beside, made the hum 13 dB louder at the Mac once the phone was gone, and
+so fine a balance that the runaway stop fired
+(docs/experiments/2026-12-31_22-40_the_kept_setting_that_tripped_the_stop.md).
 """
 
 from __future__ import annotations
@@ -15,6 +20,7 @@ import json
 from pathlib import Path
 
 SAVED_HZ = 1.0
+MOST_TIMES = 2.5  # the guess is up to 1.8
 
 
 class Store:
@@ -34,7 +40,11 @@ class Store:
 
     def get(self, hz: float) -> tuple[complex, complex] | None:
         found = self._found(hz)
-        return _pair(found["speakers"]) if found else None
+        if not found:
+            return None
+        pair = _pair(found["speakers"])
+        shares = _pair(found["split"]) if "split" in found else (0.5, 0.5)
+        return pair if abs(shares[0] * pair[0] + shares[1] * pair[1]) <= MOST_TIMES else None
 
     def speakers_at(self, hz: float) -> tuple[tuple[complex, complex], float] | None:
         """Each speaker's share of what the microphone hears of both, and how much that is per unit of command."""
