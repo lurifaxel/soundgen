@@ -21,6 +21,9 @@ KEPT_SEC = 10
 # A stall leaves the delay from speakers to microphone permanently different. It shows as audio the
 # sound system says it dropped, or as a gap in its timestamps.
 SLIP_SEC = 0.01
+# From speakers to microphone, where the sound system's stamps cannot say: axel's Mac took 0.17 to 0.19 s.
+DELAY_SEC = 0.19
+DELAYS_BELIEVED = (0.005, 0.6)  # what the stamps may say and be believed
 START_SEC = 1.0  # a stream may stumble while it starts, before anything is measured
 SWITCH_SEC = 0.0005  # how long another thread may keep the sound's callback waiting for Python: 5 ms otherwise
 DROPPED = ("input_underflow", "input_overflow", "output_underflow", "output_overflow")
@@ -117,7 +120,9 @@ class MacAudio:
     def loop_delay_sec(self) -> float | None:
         """From a sample handed to the speakers to the microphone hearing it, as the sound system stamps them."""
         heard, played = self._shift
-        return None if heard is None or played is None else played - heard
+        if heard is None or played is None or not DELAYS_BELIEVED[0] <= played - heard <= DELAYS_BELIEVED[1]:
+            return None
+        return played - heard
 
     def recent(self, seconds: float) -> tuple[np.ndarray, int]:
         """The latest samples, and the number of the first one on the stream's clock."""
