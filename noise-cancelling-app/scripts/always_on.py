@@ -132,8 +132,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--no-camera", action="store_true", help="do not go quiet when the chair is empty")
     parser.add_argument("--place", default="desk", help="where the Mac stands: saved settings are kept apart")
     parser.add_argument("--ui", action="store_true", help="print lines for a window: see always_on/ui.py")
-    parser.add_argument("--big-buffer", action=argparse.BooleanOptionalAction, default=None,
-                        help="keep much sound in hand against stalls, or never; left out: only if it stalls")
+    parser.add_argument("--big-buffer", action=argparse.BooleanOptionalAction, default=True,
+                        help="keep much sound in hand against stalls (the default), or try the Mac's own little")
     args = parser.parse_args(argv)
     if not route_macos_output(args.speakers)["ok"]:
         print(f"warning: check that the Mac's sound output is {args.speakers}", flush=True)

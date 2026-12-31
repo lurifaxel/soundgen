@@ -1,8 +1,10 @@
-"""How much sound should the Mac keep in hand? As little as it can without dropping out. Start at `Buffers`.
+"""How much sound should the Mac keep in hand? Start at `Buffers`.
 
-A small buffer is heard about 0.2 s after it is made, which starts a new hum sooner and lets it follow closer. But a
-busy Mac has dropped sound with it. The large one did not, and is heard 0.94 s late. So always-on starts small and, if
-the sound drops out `STALLS_BEFORE_LARGE` times, reopens the stream with the large one and checks the speakers again.
+A small buffer is heard about 0.2 s after it is made and a large one 0.94 s. The real Mac dropped sound with the small
+one when it was busy, never with the large one, and on recorded hums the short delay is worth next to nothing
+(docs/experiments/2026-12-31_21-45_which_sound_buffer.md). So `scripts/always_on.py` takes the large one. Asked for
+neither (`large` None), this starts small and reopens with the large one if the sound drops out
+`STALLS_BEFORE_LARGE` times.
 """
 
 from __future__ import annotations
