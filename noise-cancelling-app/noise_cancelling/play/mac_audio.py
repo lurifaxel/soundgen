@@ -90,6 +90,11 @@ class MacAudio:
             while self.blocks[0][0] < self.heard_samples - KEPT_SEC * SAMPLE_RATE:
                 self.blocks.popleft()
 
+    def new_stream(self) -> None:
+        """Before another stream calls in: its clocks and pace have nothing to do with the last one's."""
+        self._called, self._shift, self._away = 0.0, [None for _ in STAMPS], [0 for _ in STAMPS]
+        self._stamped.clear()
+
     def _slipped(self, stamps: Any, status: Any) -> bool:
         jumped = False
         late = []

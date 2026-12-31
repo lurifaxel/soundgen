@@ -35,6 +35,7 @@ APART_HZ = 4.0
 CLEAN_FROM_HZ, CLEAN_UP_TO_HZ = 40.0, 1000.0  # where nothing else may be for the quick way
 FAINTEST_DB = 30.0  # below the strongest: a leak of it, or not worth playing against
 MOST_PEAKS = 5
+FORETOLD = 0.7  # see `_foretold`: under this a "tone" is mostly noise, and playing on it adds sound
 
 
 def new_hums(noise: np.ndarray, first_sample: int, rate: int, known: list[float] = ()) -> list[Hum]:
@@ -53,7 +54,17 @@ def new_hums(noise: np.ndarray, first_sample: int, rate: int, known: list[float]
         if new(hz) and (hum := _held(noise, first_sample, rate, hz, _where_quiet)):
             if LOWEST_HZ <= hum.hz <= HIGHEST_HZ and new(hum.hz):
                 hums.append(hum)
-    return hums
+    return [hum for hum in hums if _foretold(noise, first_sample, rate, hum.hz) >= FORETOLD]
+
+
+def _foretold(noise: np.ndarray, first_sample: int, rate: int, hz: float) -> float:
+    """How much of what is heard at `hz` in one second was already there two seconds before: what an anti-tone, which
+    is made from the past, has to go on. A hum gives near 1, a peak in rushing noise much less. Medians, so that words
+    and notes in some of the seconds do not count."""
+    size = rate
+    heard = np.array([reading(noise[at : at + size], first_sample + at, rate, hz)[0]
+                      for at in range(0, noise.size - size + 1, size)])
+    return float(np.median(np.real(heard[2:] * np.conj(heard[:-2]))) / max(np.median(np.abs(heard) ** 2), 1e-24))
 
 
 def clean_hum(noise: np.ndarray, first_sample: int, rate: int,

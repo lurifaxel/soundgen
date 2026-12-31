@@ -166,12 +166,20 @@ class AlwaysOn:
 
     def skip_to(self, sample: int, playing_on: bool = False) -> None:
         """Carry on after a gap: the hums are kept and fade in anew, but for those `playing_on` through it."""
-        self._samples, self._noise, self._since_look = sample, np.zeros(0), 0.0
+        gap = sample - self._samples
+        keep = playing_on and 0 <= gap <= self.rate // 2  # after a test that was listened through: a few ms short
+        self._noise = np.concatenate([self._noise, np.zeros(gap)])[-TAKE_SEC * self.rate :] if keep else np.zeros(0)
+        self._samples, self._since_look = sample, 0.0
         for tone in self.tones:
             if playing_on and tone.command:
                 tone.before, tone.moves = (tone.played_hz, tone.command), []
                 continue
             self.silence(tone)
+
+    def overhear(self, noise: np.ndarray) -> None:
+        """Take in sound only to find new hums later: what plays meanwhile is at pitches already known."""
+        self._samples += noise.size
+        self._noise = np.concatenate([self._noise, noise])[-TAKE_SEC * self.rate :]
 
     def silence(self, tone: Tone) -> None:
         """Nothing of ours on this hum from now: it is heard anew, and fades back in."""
