@@ -283,7 +283,7 @@ To see how long the quiet holds with nobody there, leave the phone where it is:
 ## The iPhone as the Mac's microphone
 
 macOS can use an iPhone as a microphone, so no page, server or certificate is needed. It is not yet tried on
-hardware. First run the check, about 4 minutes (`--rehearse` runs it on a made-up iPhone, with no sound):
+hardware. First run the check, about 4 minutes: double-click `iPhoneCheck.command`, or run this (`--rehearse` runs it on a made-up iPhone, with no sound):
 
 ```bash
 ./.venv/bin/python scripts/iphone_mic_check.py
