@@ -38,7 +38,7 @@ public final class Live {
     private var said = ""
     var changedSec = 0.0
     private var commanded: [Cx] = []
-    private var doubt = Doubt()
+    var doubt = Doubt()
     var spot: Spot?
     var spotDue = spotFirstSec, spotEvery = spotFirstSec
     var spotFailed = 0
@@ -368,6 +368,10 @@ public final class Live {
 
     private func doubtPath(_ lost: [Double]) {
         for hz in doubt.judge(seconds, lost, { hasStopped($0) }) { checkAnew(hz) }
+        for hz in doubt.back(seconds) {
+            if let i = app.refused.firstIndex(of: hz) { app.refused.remove(at: i) }
+            checkAnew(hz)
+        }
     }
 
     private func hasStopped(_ hz: Double) -> Bool {
@@ -401,7 +405,9 @@ public final class Live {
                 say(String(format: "%.0f Hz seemed to grow: silent for a moment. It fades back in by itself.", hz))
             } else {
                 app.refused.append(hz)
-                say(String(format: "%.0f Hz: left alone from now on, it kept growing while being cancelled.", hz))
+                let wait = doubt.bench(hz, seconds, guardian.strikes(hz) - strikesForGood)
+                say(String(format: "%.0f Hz: left alone for %.0f minutes, it kept growing while being cancelled.",
+                           hz, wait / 60))
             }
         }
         if guardian.giveUp {

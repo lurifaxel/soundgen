@@ -181,7 +181,7 @@ final class Engine {
         show(Status(title: "Measuring", text: "Keep still and quiet for about half a minute."))
         if let found = live.measureBeside(phone, store) {
             measured = found.map { one in
-                String(format: "%.0f Hz: ", one.hz) + (one.kept ? "quieter beside your head, and kept."
+                String(format: "%.0f Hz: ", one.hz) + (one.kept && store.get(one.hz) != nil ? "quieter beside your head, and kept."
                                                        : "not quieter there, so left as it was.")
             }.joined(separator: " ")
         } else {

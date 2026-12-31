@@ -2,6 +2,9 @@
 import Foundation
 
 private let savedHz = 1.0
+/// A kept setting that plays more than this times what would cancel at the Mac is not used again by itself: the
+/// balance is so fine that on the real Mac one of 4.6 times made the hum louder. See `always_on/saved.py`.
+private let mostTimes = 2.5
 
 public final class Store {
     private struct One: Codable {
@@ -25,7 +28,11 @@ public final class Store {
         one.place == place && one.model == model && abs(one.hz - hz) <= savedHz
     }
 
-    public func get(_ hz: Double) -> Pair? { all().first { mine($0, hz) }.map { pair($0.speakers) } }
+    public func get(_ hz: Double) -> Pair? {
+        guard let found = all().first(where: { mine($0, hz) }) else { return nil }
+        let speakers = pair(found.speakers), shares = found.split.map { pair($0) } ?? (Cx(0.5), Cx(0.5))
+        return (shares.0 * speakers.0 + shares.1 * speakers.1).abs <= mostTimes ? speakers : nil
+    }
 
     /// Each speaker's share of what the microphone hears of both, and how much that is per unit of command.
     public func speakers(at hz: Double) -> (split: Pair, size: Double)? {
