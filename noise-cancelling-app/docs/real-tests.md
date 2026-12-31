@@ -21,7 +21,7 @@ is missing, the checkout is behind: `git pull` on `main` once. `--unattended` an
 | --- | --- | --- | --- |
 | stall | Always-on turns its paths after a sound stall and carries on | after each "stalled" line the tone is quiet again within 10 s, and no "checking the speakers again". Says something only if the Mac stalls, which `scripts/always_on.py --no-big-buffer` with the Mac busy brings on | [note](experiments/2026-12-31_21-30_always_on_through_a_sound_stall.md) |
 | phone beside | Gives the kept setting the next step starts from | `RESULT: PASS` (3 dB or more at the phone) | - |
-| hum | Ear mode and the Quiet window: continuous following, the delay read from the sound system (PR 451), off-pitch tones played ahead (PR 457), each tone predicted ahead | `with` at least as good as `without`; delay taken 150 to 220 ms, not exactly 200; "the speakers are not heard as at the speaker test" rare | [delay](experiments/2026-12-31_17-00_follower_delay_and_settings.md), [timing](experiments/2026-12-31_18-00_off_pitch_tones_played_out_of_step.md) |
+| hum | Ear mode with `--continuous` (off by default since 2026-12-31), the delay read from the sound system (PR 451), off-pitch tones played ahead (PR 457), each tone predicted ahead | `with` at least as good as `without`; delay taken 150 to 220 ms, not exactly 200; "the speakers are not heard as at the speaker test" rare | [delay](experiments/2026-12-31_17-00_follower_delay_and_settings.md), [timing](experiments/2026-12-31_18-00_off_pitch_tones_played_out_of_step.md) |
 | jbl | Only if the JBL is connected: could it join as a third speaker? | its lines say the tones hold | - |
 
 ## Needs your ears or hands
@@ -38,7 +38,6 @@ is missing, the checkout is behind: `git pull` on `main` once. `--unattended` an
 
 | Check | Why not | When |
 | --- | --- | --- |
-| Quiet window at a desk with continuous following (PR 455): quiet holds, and the fine-tune slider changes what you hear | the sitting runs the command line, not the window | `Quiet.command` with the phone, a steady hum playing: pass is quieter by ear, the slider is heard, nothing swells |
 | Hum Hunter's before/after button on a phone with headphones (PR 434) | needs no other Mac and no setup: `python scripts/hum_hunter.py`, scan, save a steady spot, listen | any time |
 | Mac app starting with the microphone at 44.1 kHz (PR 478): it passed only with 48 kHz already set | needs the app and the other Mac playing 120 Hz | next sitting: set 44.1 kHz in Audio MIDI Setup first, pass is `PASS: playing against 120 Hz` ([note](experiments/2026-12-31_20-32_one_sitting_of_real_tests.md)) |
 | Apple's face tracking against the ruler video | the Apple tracker is not built yet | after the ruler video |
