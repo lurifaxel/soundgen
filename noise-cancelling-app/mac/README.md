@@ -25,5 +25,5 @@ minute with no window and prints what it says; `--self-test` checks it without a
 Run it after a change to either side. It takes about 3 minutes, nearly all of it the Python.
 On Linux, run the two Swift commands in the `swift:6.0-noble` Docker image.
 
-Not ported yet: the sliders, the saved settings, the phone and the camera. Core Audio is only compiled, never
+Not ported yet: the phone and the camera. Core Audio is only compiled, never
 run: it needs a Mac ([real tests](../docs/real-tests.md)).

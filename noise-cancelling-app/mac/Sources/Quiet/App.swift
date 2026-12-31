@@ -1,5 +1,6 @@
 // The app on screen: a window and a menu bar icon, both showing what `Engine` does.
 import AVFoundation
+import QuietCore
 import SwiftUI
 
 @main
@@ -40,6 +41,8 @@ final class Model: ObservableObject {
 
     func answer(_ answer: Answer) { engine?.answer(answer) }
 
+    func press(_ press: Press) { engine?.press(press) }
+
     func toggle() {
         status.off.toggle()
         engine?.turn(off: status.off)
@@ -68,11 +71,22 @@ struct Panel: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(model.status.title).font(.title2.bold())
             Text(model.status.text).fixedSize(horizontal: false, vertical: true)
-            if model.status.playing {
+            if let slider = model.status.slider {
+                FineTune(model: model, slider: slider).id(slider.id)
+            } else if model.status.playing {
                 HStack {
                     Button("Yes, it's quieter") { model.answer(.quieter) }
                     Button("No") { model.answer(.worse) }
                 }
+            }
+            HStack {
+                if model.status.slider == nil && model.status.canFineTune {
+                    Button("Fine-tune") { model.press(.fineTune) }
+                }
+                if model.status.canSetEachSpeaker {
+                    Button("One speaker at a time") { model.press(.eachSpeaker) }
+                }
+                if model.status.canGoBack { Button("Back to before") { model.press(.back) } }
             }
             HStack {
                 if !model.status.problem {
@@ -85,5 +99,28 @@ struct Panel: View {
         }
         .padding(16)
         .frame(width: 320, alignment: .leading)
+    }
+}
+
+/// One slider, to be left where the hum is quietest.
+struct FineTune: View {
+    let model: Model
+    let slider: QuietCore.Slider
+    @State private var at: Double
+
+    init(model: Model, slider: QuietCore.Slider) {
+        (self.model, self.slider) = (model, slider)
+        _at = State(initialValue: slider.at)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Slide until it's quietest: \(slider.title)").fixedSize(horizontal: false, vertical: true)
+            SwiftUI.Slider(value: $at, in: 0...1).onChange(of: at) { model.press(.slid($0)) }
+            HStack {
+                Button("That's the quietest") { model.press(.confirm) }
+                if slider.canWiden { Button("Not in here? Search wider") { model.press(.wider) } }
+            }
+        }
     }
 }

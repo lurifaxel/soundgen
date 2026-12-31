@@ -15,6 +15,8 @@ struct Status: Equatable {
     var playing = false
     var off = false
     var problem = false
+    var slider: Slider?
+    var canFineTune = false, canSetEachSpeaker = false, canGoBack = false
 }
 
 struct MacVolume: Volume {
@@ -31,6 +33,7 @@ enum Answer { case quieter, worse }
 final class Engine {
     private let lock = NSLock()
     private var answered: Answer?
+    private var pressed: [Press] = []
     private var switchedOff = false, quitting = false
     private let finished = DispatchSemaphore(value: 0)
     private let show: (Status) -> Void
@@ -49,6 +52,25 @@ final class Engine {
 
     func answer(_ answer: Answer) { locked { answered = answer } }
     func turn(off: Bool) { locked { switchedOff = off } }
+
+    /// A slider sends many positions: only the latest of a row of them matters.
+    func press(_ press: Press) {
+        locked {
+            if case .slid = press, case .slid = pressed.last { pressed.removeLast() }
+            pressed.append(press)
+        }
+    }
+
+    /// Ten times a second, so that the sliders are heard at once.
+    private func take(_ live: Live, _ tuning: Tuning, _ off: Bool) {
+        let presses = locked { () -> [Press] in
+            defer { pressed = [] }
+            return pressed
+        }
+        if presses.isEmpty { return }
+        presses.forEach { tuning.press($0) }
+        show(status(live, tuning, off))
+    }
 
     /// Fall silent and close the sound; waits for it.
     func stop() {
@@ -98,6 +120,12 @@ final class Engine {
         live.delaySec = audio.loopDelaySec ?? aud_mac_delay(stream)
         log.say(String(format: "%@, sound delay %.3f s", String(cString: model), live.delaySec))
 
+        let tuning = Tuning(live, store: Store(url: log.url.deletingLastPathComponent()
+            .appendingPathComponent("settings.json"), place: "desk", model: String(cString: model)))
+        live.between = { [unowned self, unowned live] in
+            if !aud_mac_output_is_speakers() { audio.hush() } // at once: the listener may now wear headphones
+            take(live, tuning, locked { switchedOff })
+        }
         var large = false, logged = 0
         while !quit && live.stopped.isEmpty {
             if !aud_mac_output_is_speakers() {
@@ -110,7 +138,7 @@ final class Engine {
             }
             live.step(Context(worse: answer == .worse, quieter: answer == .quieter, off: off))
             logged = log.write(live.history, from: logged)
-            show(status(live, off))
+            show(status(live, tuning, off))
             if !large && audio.slips >= stallsBeforeLarge { // keep more sound in hand, as `buffers.py` does
                 large = true
                 live.hush()
@@ -127,7 +155,16 @@ final class Engine {
         if !live.stopped.isEmpty { fail("I stopped: \(live.stopped). Open me again.") }
     }
 
-    private func status(_ live: Live, _ off: Bool) -> Status {
+    private func status(_ live: Live, _ tuning: Tuning, _ off: Bool) -> Status {
+        var status = summary(live, off)
+        status.slider = tuning.slider
+        status.canFineTune = tuning.canFineTune
+        status.canSetEachSpeaker = tuning.canSetEachSpeaker
+        status.canGoBack = tuning.canGoBack
+        return status
+    }
+
+    private func summary(_ live: Live, _ off: Bool) -> Status {
         let playing = live.app.tones.filter { !$0.command.isZero }
         if off { return Status(title: "Quiet is off", off: true) }
         if playing.isEmpty {
