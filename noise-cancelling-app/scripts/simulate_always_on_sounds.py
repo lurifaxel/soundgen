@@ -51,8 +51,8 @@ def load(path: Path) -> np.ndarray:
     return sound * LEVEL / sound.std()
 
 
-def run(room: np.ndarray) -> tuple[list[float], list[float]]:
-    """The drop in each second, and the pitches it ended up playing."""
+def play(room: np.ndarray) -> tuple[np.ndarray, list[float], bool]:
+    """What reaches the microphone from the speakers, the pitches it ended up playing, and whether it stopped."""
     live = rehearse_live.made_up({}, dead_hz=None)
     live.rig.other = lambda s: room[s]
     live.app.strength = 1.0  # the whole anti-tone, aimed at the microphone
@@ -62,10 +62,17 @@ def run(room: np.ndarray) -> tuple[list[float], list[float]]:
     ours = np.zeros(count)
     for speaker, gain, late in live.rig.ways():
         ours[late:] += gain * live.rig.played[: count - late, speaker]
+    return ours, sorted(t.hum.hz for t in live.app.tones if t.command), bool(live.stopped)
+
+
+def run(room: np.ndarray) -> tuple[list[float], list[float]]:
+    """The drop in each second, and the pitches it ended up playing."""
+    ours, played, _ = play(room)
+    count = ours.size
     before = sosfiltfilt(BAND, room[:count])
     after = sosfiltfilt(BAND, room[:count] + ours)
     drops = [power_db(before[i : i + FS]) - power_db(after[i : i + FS]) for i in range(0, count, FS)]
-    return drops, sorted(t.hum.hz for t in live.app.tones if t.command)
+    return drops, played
 
 
 def power_db(sound: np.ndarray) -> float:
