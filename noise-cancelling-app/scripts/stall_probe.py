@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Why does the sound stall? Opens the app's stream, plays silence, and watches its timestamps. Makes no sound.
+"""Why does the sound stall? Opens the app's stream, plays silence, and watches its timestamps. Silent unless --tone.
 
     python scripts/stall_probe.py                # about 3 minutes on this Mac
-    python scripts/stall_probe.py --seconds 20
+    python scripts/stall_probe.py --tone 150       # 2 minutes with a soft tone, idle and then busy as a follower is
 
 Four ways, 45 s each: the small (default) and the large sound buffer, each with the devices left as they are and
 with them set to 48 kHz (which stays set). For each: the stalls the app would count, how far the input and output
@@ -26,9 +26,14 @@ from noise_cancelling.always_on.buffers import LARGE_BLOCK, LARGE_LATENCY_SEC  #
 from noise_cancelling.paths import APP_ROOT  # noqa: E402
 from noise_cancelling.play.mac_audio import DROPPED, SAMPLE_RATE, STAMPS, MacAudio  # noqa: E402
 from noise_cancelling.play.players import ToneSet  # noqa: E402
+from noise_cancelling.testbed.mac_audio import lower_output_volume  # noqa: E402
+
+PEAK, VOLUME = 0.02, 70  # the soft tone, of full scale, and the most the Mac's volume may be while it plays
 
 WAYS = (("small buffer", False, False), ("large buffer", True, False),
         ("small buffer, devices at 48 kHz", False, True), ("large buffer, devices at 48 kHz", True, True))
+WITH_TONE = (("small buffer, tone", False, False), ("large buffer, tone", True, False),
+             ("small buffer, tone, busy", False, False), ("large buffer, tone, busy", True, False))
 
 
 class Watch(MacAudio):
@@ -64,16 +69,31 @@ def findings(rows: list[tuple], slips: int) -> dict:
             "behind_the_clock_ms": moved(at - before), "block_sizes": sorted({int(f) for f in frames[on]})}
 
 
+def work(watch: MacAudio, seconds: float) -> None:
+    """Keep the main thread as busy as following a hum does: every 0.1 s, readings and some plain Python."""
+    until = time.monotonic() + seconds
+    while time.monotonic() < until:
+        began = time.monotonic()
+        for hz in range(90, 160, 5):
+            watch.tone(hz, 1.0)
+        sum(i * i for i in range(200_000))  # holds Python's lock, as the followers' own logic does
+        time.sleep(max(0.0, 0.1 - (time.monotonic() - began)))
+
+
 def main() -> None:
     import sounddevice as sd
 
     from noise_cancelling.play.devices import resolve_input_device, resolve_output_device
 
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--seconds", type=float, default=45.0, help="for each of the four ways")
+    parser.add_argument("--seconds", type=float, help="for each of the four ways: 45, or 30 with a tone")
+    parser.add_argument("--tone", type=float, default=0.0, metavar="HZ", help="play a soft tone while watching")
     parser.add_argument("--speakers", default="MacBook Pro Speakers")
     parser.add_argument("--microphone", default="MacBook Pro Microphone")
     args = parser.parse_args()
+    seconds = args.seconds or (30.0 if args.tone else 45.0)
+    if args.tone:
+        lower_output_volume(VOLUME)
     devices = resolve_input_device(args.microphone), resolve_output_device(args.speakers, role="anti")[0]
 
     def rates() -> str:
@@ -82,14 +102,20 @@ def main() -> None:
 
     print(f"as the Mac is: {rates()}", flush=True)
     found = {"before": rates()}
-    for name, large, set_rate in WAYS:
+    for name, large, set_rate in WITH_TONE if args.tone else WAYS:
         watch = Watch()
+        if args.tone:
+            watch.player.set(0, args.tone, PEAK)
         more = {"blocksize": LARGE_BLOCK, "latency": LARGE_LATENCY_SEC} if large else {}
         if set_rate:
             more["extra_settings"] = sd.CoreAudioSettings(change_device_parameters=True)
         with sd.Stream(device=devices, channels=(1, 2), samplerate=SAMPLE_RATE, dtype="float32",
                        callback=watch, **more):
-            time.sleep(args.seconds)
+            if name.endswith("busy"):
+                time.sleep(2.0)  # so there is something to read
+                work(watch, seconds - 2.0)
+            else:
+                time.sleep(seconds)
         found[name] = findings(watch.rows, watch.slips) | {"rates": rates()}
         print(f"{name}: {found[name]}", flush=True)
     out = APP_ROOT / "runs" / "stall-probe" / f"{time.strftime('%Y%m%d-%H%M%S')}.json"
