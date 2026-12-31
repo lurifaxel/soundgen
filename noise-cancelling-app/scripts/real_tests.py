@@ -9,6 +9,7 @@ code and is propped where one ear would be. Then, with nobody there (about 15 mi
 what to play and runs: delay probe, always-on (new tone), phone beside, always-on (kept tone), continuous
 following against without, and the JBL join check if a JBL is connected. A step that fails does not stop the next.
 Then it beeps and waits for the part that needs ears and hands (about 5 minutes; answers are saved).
+The phone is the Pixel.
 
 It ends with a few lines for each step, also saved with everything printed in `runs/real-tests/<time>/`.
 """
@@ -36,7 +37,7 @@ TONE_HZ, HUM = 150.0, "machine-hum-120Hz.wav"
 SETUP = """Set up:
   Other Mac: double-click noise-cancelling-app/Player.command and leave it.
   This Mac: where it normally stands, on power.
-  Phone: on the same Wi-Fi. Scan the code shown next (if one is), tap Start microphone,
+  Phone (the Pixel): on the same Wi-Fi. Scan the code shown next (if one is), tap Start microphone,
          then prop it where one of your ears would be, screen on."""
 MINUTES = {"setup": 3, "delay": 3, "new tone": 5, "phone beside": 6, "kept tone": 3, "hum": 12, "jbl": 4}
 EARS = """
@@ -50,7 +51,6 @@ QUESTIONS = (("onset", "Was there a click or thump as it came in? "), ("quieter"
              ("moved", "After moving the Mac, did it get quiet again by itself? "),
              ("dip", "Did you notice the hum coming back for a moment now and then, and did it bother you? "))
 RULER = "Ruler check of the camera (5 min, no sound, needs a ruler, saves video of you)? [y/N] "
-IPHONE = "iPhone as the Mac's microphone (4 min; iPhone XR or newer, same Apple Account, locked nearby)? [y/N] "
 
 
 def step(command: list[str], minutes: float, log: Path) -> tuple[bool, str]:
@@ -243,9 +243,6 @@ def with_ears(player: Player, ask: Callable[[str], str], hands: Callable) -> dic
         summary = {"ears": [f"{name}: {ask(question).strip() or '-'}" for name, question in QUESTIONS]}
     finally:
         player.stop()
-    if ask(IPHONE).strip().lower() == "y":
-        hands([python, "scripts/iphone_mic_check.py"])
-        summary["iphone"] = ["run: see the newest runs/iphone_mic/*/summary.txt"]
     if ask(RULER).strip().lower() == "y":
         hands([python, "-m", "noise_cancelling.see.ruler_check", "--save-video"])
         summary["ruler"] = ["run: see the newest folder in runs/ruler/"]

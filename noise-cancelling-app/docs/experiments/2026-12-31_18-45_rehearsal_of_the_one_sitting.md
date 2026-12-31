@@ -27,3 +27,5 @@ The sitting as a whole has not run on a Mac: the order, the two `.command` files
 
 ## Next Step
 When axel says the hardware is ready: run it.
+
+Later the same day: axel said the iPhone is old, so the iPhone microphone step was taken out of the sitting.
