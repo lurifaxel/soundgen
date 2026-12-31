@@ -40,6 +40,9 @@ class Desk:
         self.heard = 0  # samples so far
         self.phone_at = "left"
         self.noise_on = True
+        self.more_delay = 0  # samples of sound kept in hand beyond the usual: a large buffer
+        self.stalls_due = 0  # stalls as on the real Mac on 31 December: the stamps jump, nothing is dropped
+        self.stamps_off = 0.0
 
     def ask(self, prompt: str) -> str:
         """Do what the prompt asks: move the phone."""
@@ -55,7 +58,7 @@ class Desk:
         for hz, (level, angle) in zip(HUM_HZ, HUM[place], strict=True):
             sound += self.noise_on * level * np.cos(2.0 * math.pi * hz * n / RATE + angle)
         for speaker, (gain, delay) in enumerate(SPEAKERS[place]):
-            then = n - delay
+            then = n - delay - self.more_delay
             sound[then >= 0] += gain * self.played[then[then >= 0], speaker]
         return sound.astype(np.float32)
 
@@ -65,7 +68,11 @@ class Desk:
         outdata = np.zeros((BLOCK, 2), dtype=np.float32)
         self.phone[start : start + BLOCK] = self.at(self.phone_at, start, BLOCK)  # delays exceed a block
         at = 1.0 + start / RATE  # stamped as a sound system would, with the delay to the MacBook microphone
-        stamps = SimpleNamespace(inputBufferAdcTime=at, outputBufferDacTime=at + SPEAKERS["mac"][0][1] / RATE)
+        if self.stalls_due:
+            self.stalls_due -= 1
+            self.stamps_off += 0.015
+        played = at + (SPEAKERS["mac"][0][1] + self.more_delay) / RATE
+        stamps = SimpleNamespace(inputBufferAdcTime=at + self.stamps_off, outputBufferDacTime=played + self.stamps_off)
         callback(indata, outdata, BLOCK, stamps, None)
         self.played[start : start + BLOCK] = outdata
         self.heard = start + BLOCK
@@ -112,6 +119,7 @@ class SoundDevices:
         return list(self.DEVICES) if index is None else self.DEVICES[index]
 
     def Stream(self, *, callback, **how) -> Stream:  # noqa: N802
+        self.desk.more_delay = int(0.93 * RATE) if how.get("blocksize", 0) >= 2048 else 0
         return Stream(self.desk, callback)
 
 

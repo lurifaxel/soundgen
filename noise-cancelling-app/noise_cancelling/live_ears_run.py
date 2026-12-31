@@ -34,7 +34,7 @@ from noise_cancelling.paths import APP_ROOT
 from noise_cancelling.play.closing import close_or_exit
 from noise_cancelling.play.devices import resolve_input_device
 from noise_cancelling.play.keys import single_keys
-from noise_cancelling.play.mac_audio import SAMPLE_RATE, MacAudio
+from noise_cancelling.play.mac_audio import LARGE_BLOCK, LARGE_LATENCY_SEC, SAMPLE_RATE, MacAudio
 from noise_cancelling.play.players import ToneSet
 from noise_cancelling.predict_ears import connect_phone
 from noise_cancelling.see.apart import WatchApart
@@ -106,7 +106,9 @@ def run(args: Namespace) -> None:
     stopped = ""
     more: list = []
     try:
-        stream = mac.open(resolve_input_device(args.microphone), anti_device)
+        # Much sound in hand, against stalls. Following many times a second gets nowhere with that delay.
+        large = () if args.continuous or args.phone_by_noise else (LARGE_BLOCK, LARGE_LATENCY_SEC)
+        stream = mac.open(resolve_input_device(args.microphone), anti_device, *large)
         noise = TestNoise(args, anti_device) if args.source_wav else None
         phone = open_phone(args.phone_mic, args.server_url, args.server_root)
         if not (args.no_camera or args.unattended or args.beside):
@@ -123,6 +125,7 @@ def run(args: Namespace) -> None:
             wait_until_answering(phone, show_large)
         typing = _nobody_types(args)
         rig = Rig(mac, phone)
+        rig.waits_until_heard = True
         rig.volume_check_sec = VOLUME_EVERY_SEC
         rig.tone_floor_db = FAINTEST_TONE_DB
         rig, more = _with_extra(rig, args.extra_speaker)

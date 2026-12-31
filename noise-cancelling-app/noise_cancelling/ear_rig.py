@@ -40,6 +40,8 @@ class Rig:
         self._volume_checked = 0.0
         self.volume_check_sec = VOLUME_CHECK_SEC
         self.listen_ahead = False  # nothing has been played yet, so the first listening may use what was heard
+        self.waits_until_heard = False  # for ear mode: others work out their own waits
+        self._changed = False  # the speakers were told something that `sleep` has not yet waited for
         self.may_turn_up = False  # only where the user gave no volume limit of their own
         self.volume_set: int | None = None  # what `turn_up` last chose
         self.weigh_tones = False  # choose among the tones by how loud they sound to ears, not to the microphone
@@ -122,6 +124,7 @@ class Rig:
                 player.align(i, frequency)
                 player.set_balance(i, command[0], command[1])
                 player.set(i, frequency, 1.0, 0.0)
+        self._changed = True
 
     def played_sec(self) -> float:
         """The speakers' clock, which each tone's turning is counted on."""
@@ -141,6 +144,8 @@ class Rig:
 
     def phone_tones(self) -> tuple[np.ndarray, float, float]:
         """The tones at the phone from a window that started after now: phasors, time, length."""
+        if self._changed:  # or the reading could be of what was played before
+            self.sleep(0.0)
         self.phone.listen_for(self.frequencies)
         first = wait_for_reading(self.phone, self.frequencies)[1]
         bank, _ = wait_for_reading(self.phone, self.frequencies, first + self.settle_sec)
@@ -179,5 +184,14 @@ class Rig:
                 time.sleep(1.0)
         return False
 
+    @property
+    def late_sec(self) -> float:
+        """How much later than usual the speakers are heard: more where the Mac keeps much sound in hand."""
+        if not self.waits_until_heard:
+            return 0.0
+        return max(0.0, (self.mac.loop_delay_sec() or DELAY_SEC) - DELAY_SEC)
+
     def sleep(self, seconds: float) -> None:
-        time.sleep(seconds)
+        """`seconds`, and after a new command also as long as that takes longer than usual to be heard."""
+        time.sleep(seconds + (self.late_sec if self._changed else 0.0))
+        self._changed = False

@@ -22,6 +22,7 @@ is missing, the checkout is behind: `git pull` on `main` once. `--unattended` an
 | stall | Always-on turns its paths after a sound stall and carries on | after each "stalled" line the tone is quiet again within 10 s, and no "checking the speakers again". Says something only if the Mac stalls, which `scripts/always_on.py --no-big-buffer` with the Mac busy brings on | [note](experiments/2026-12-31_21-30_always_on_through_a_sound_stall.md) |
 | phone beside | Gives the kept setting the next step starts from | `RESULT: PASS` (3 dB or more at the phone) | - |
 | hum | Ear mode with `--continuous` (off by default since 2026-12-31), the delay read from the sound system (PR 451), off-pitch tones played ahead (PR 457), each tone predicted ahead | `with` at least as good as `without`; delay taken 150 to 220 ms, not exactly 200; "the speakers are not heard as at the speaker test" rare | [delay](experiments/2026-12-31_17-00_follower_delay_and_settings.md), [timing](experiments/2026-12-31_18-00_off_pitch_tones_played_out_of_step.md) |
+| ear mode, much sound in hand | The "without" half of the hum check now runs this way (0.94 s delay), so no run of its own | it measures both ears, no stall stops it, and 3 dB or more at the phone | [note](experiments/2026-12-31_23-00_ear_mode_on_the_large_buffer.md) |
 | jbl | Only if the JBL is connected: could it join as a third speaker? | its lines say the tones hold | - |
 
 ## Needs your ears or hands

@@ -49,7 +49,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import live_cancel  # noqa: E402
 
 REACT_SEC = 1.0  # from being asked to Enter: a person moves the phone first, and the camera sees it
-LIMIT_SEC = 100.0  # for one run of the app: longer means it waits for something that will not come
+LIMIT_SEC = 180.0  # for one run of the app: longer means it waits for something that will not come
 
 
 class PhoneServer:
@@ -251,7 +251,18 @@ def test_from_start_to_finish_with_the_camera_and_the_noise_stopping(app, monkey
     def playing() -> bool:
         return float(np.abs(desk.played[max(desk.heard - RATE // 2, 0) : desk.heard]).max()) > 1e-3
 
+    def stall() -> bool:
+        """As on the real Mac: its stamps jump and nothing is said to be dropped."""
+        desk.stalls_due = 1
+        return True
+
+    def mended() -> bool:
+        """Cancelling again after the stall, not just before it."""
+        broke = next((i for i, said in enumerate(person.said) if "a short break" in said), len(person.said))
+        return any("at the ears" in said for said in person.said[broke:]) and playing()
+
     person.plan = [person.wait_until("Quiet at your ears"), person.type("c"), person.wait_until("right ear:"),
+                   stall, mended,
                    noise(False), silent_again, noise(True), person.wait_until("the noise is back"), playing,
                    person.type("q")]
 
