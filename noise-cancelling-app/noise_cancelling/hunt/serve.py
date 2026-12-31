@@ -40,7 +40,7 @@ class HuntHandler(PageHandler):
     def do_POST(self) -> None:  # noqa: N802
         url = urlparse(self.path)
         length = int(self.headers.get("Content-Length", "0"))
-        if not self._known() or url.path not in ("/audio", "/save") or length > MOST_BYTES:
+        if not self._known() or url.path not in ("/audio", "/save", "/preview") or length > MOST_BYTES:
             self.close_connection = True  # its body is left unread
             self._refuse()
             return
@@ -49,6 +49,8 @@ class HuntHandler(PageHandler):
         if url.path == "/audio":
             block = np.frombuffer(body, dtype="<f4")
             shown = self.server.hunt.hear(query["clock"], int(query["rate"]), int(query["start"]), block)
+        elif url.path == "/preview":
+            shown = self.server.hunt.preview(json.loads(body)["spot"])  # outside the lock: listening goes on
         else:
             shown = self.server.hunt.save(json.loads(body)["name"])
         self._send_json(HTTPStatus.OK, shown)

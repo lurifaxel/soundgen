@@ -142,12 +142,22 @@ class Settings:
 
 def run(noise: np.ndarray, settings: Settings = Settings()) -> dict:
     """Cancel `noise` (at `RATE`) at both ears, and score each. A stop by the guard is kept as `stopped`."""
+    rig, scored, stopped = play(noise, settings)
+    if scored is None:
+        return {"tones_hz": [], "stopped": stopped, "ears": {}}
+    return {"tones_hz": [round(f, 1) for f in rig.frequencies], "stopped": stopped, "ears": {
+        place: scores(rig.noise[place][scored], rig.noise[place][scored] + rig.anti[place][scored],
+                      rig.frequencies[0]) for place in EARS if scored.stop - scored.start >= RATE}}
+
+
+def play(noise: np.ndarray, settings: Settings, rig_kind: type[Rig] = Rig) -> tuple[Rig, slice | None, str]:
+    """The run itself: the desk as it ends up, the samples to score (none without a tone) and why it stopped."""
     args = ear_session.parse_args([])
     args.max_tones = settings.max_tones
     seconds = settings.seconds + 30.0  # room for the speaker test and the last readings
-    rig = Rig(_scaled(continued(noise, int(seconds * RATE), RATE), settings, args.max_anti_amplitude))
+    rig = rig_kind(_scaled(continued(noise, int(seconds * RATE), RATE), settings, args.max_anti_amplitude))
     if not rig.find_tones(LISTEN_SEC, settings.max_tones, settings.floor_db):
-        return {"tones_hz": [], "stopped": "no steady tone", "ears": {}}
+        return rig, None, "no steady tone"
     references = ear_session.tune_in(rig, ear_session.learn_speakers(args, rig, len(rig.frequencies)))
     followers = ear_session.start_following(args, rig, references, rig.ears(settings.path_error), settings.follower)
     began, stopped = rig.done, ""
@@ -156,9 +166,7 @@ def run(noise: np.ndarray, settings: Settings = Settings()) -> dict:
     except Runaway as problem:
         stopped = str(problem)
     first, last = began + int(settings.settle * RATE), min(rig.done, began + int(settings.seconds * RATE))
-    return {"tones_hz": [round(f, 1) for f in rig.frequencies], "stopped": stopped, "ears": {
-        place: scores(rig.noise[place][first:last], rig.noise[place][first:last] + rig.anti[place][first:last],
-                      rig.frequencies[0]) for place in EARS if last - first >= RATE}}
+    return rig, slice(first, max(first, last)), stopped
 
 
 def scores(off: np.ndarray, on: np.ndarray, main_hz: float) -> dict[str, float]:
