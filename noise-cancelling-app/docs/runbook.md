@@ -199,6 +199,10 @@ head was then. `--pause 4` records longer at each ear.
 little up and down) until it says that is enough, keeping your head still. `--holds` measures by long holds, at
 five head positions with the camera (`--positions`).
 
+Ear mode keeps much sound in hand against stalls, so what it plays is heard about 0.94 s later, and each of its waits
+is longer by that. With `--continuous` or `--phone-by-noise`, which follow many times a second, it keeps the Mac's
+usual little (0.19 s).
+
 `--continuous` follows a drifting hum every 0.1 s instead of every 0.6 s. Its gain is from simulation; on the Mac
 (2026-12-31) it has not yet given a clean run, so it is off by default. Where the Mac hears the speakers more than 6
 times as loud as the noise, or with `--adaptive`, `--spots`, `--beside` or an extra speaker, it follows every 0.6 s.

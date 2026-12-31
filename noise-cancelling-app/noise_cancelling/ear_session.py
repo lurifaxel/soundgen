@@ -249,7 +249,7 @@ def _measure_spill(rig, commands: np.ndarray, drifts: np.ndarray) -> np.ndarray:
         during = _heard_after_settling(rig)
         rig.play(silence, drifts)
         after = _heard_after_settling(rig)
-        turn = drifts * (FOLLOW_SETTLE_SEC + SPILL_WINDOW_SEC)
+        turn = drifts * (FOLLOW_SETTLE_SEC + SPILL_WINDOW_SEC + getattr(rig, "late_sec", 0.0))
         found.append(spill_shares(before, during, after, turn)[tone])
         before = after
     return np.array(found)

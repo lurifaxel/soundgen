@@ -5,9 +5,10 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from noise_cancelling import ear_rig
 from noise_cancelling.ear_rig import Rig
 from noise_cancelling.first_run.recording import RecordingRig
-from noise_cancelling.play.mac_audio import SAMPLE_RATE, MacAudio
+from noise_cancelling.play.mac_audio import DELAY_SEC, SAMPLE_RATE, MacAudio
 from noise_cancelling.play.players import ToneSet
 
 BLOCK, DELAY = 480, 0.19
@@ -53,3 +54,18 @@ def test_a_tone_off_its_pitch_is_heard_at_the_same_timing() -> None:
     on_pitch = heard_at(0.0)
     for drift in (1.0, -2.0):  # rad/s: 0.16 and 0.32 Hz off
         assert abs(np.angle(heard_at(drift) / on_pitch)) < 0.05, drift
+
+
+def test_in_ear_mode_a_wait_after_a_new_command_is_longer_by_what_the_sound_is_late(monkeypatch) -> None:
+    waited = []
+    monkeypatch.setattr(ear_rig.time, "sleep", waited.append)
+    mac = SimpleNamespace(loop_delay_sec=lambda: DELAY_SEC + 0.75, player=SimpleNamespace(play=lambda *a: None))
+    rig = Rig(mac, None)
+    rig._changed = True
+    rig.sleep(0.3)
+    rig.waits_until_heard = True
+    rig._changed = True
+    rig.sleep(0.3)
+    rig.sleep(0.3)
+
+    assert waited == pytest.approx([0.3, 1.05, 0.3])

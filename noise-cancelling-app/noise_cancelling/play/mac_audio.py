@@ -21,9 +21,11 @@ KEPT_SEC = 10
 # A stall leaves the delay from speakers to microphone permanently different. It shows as audio the
 # sound system says it dropped, or as a gap in its timestamps.
 SLIP_SEC = 0.01
+# Much sound kept in hand against stalls: heard about 0.94 s after it is made, against 0.19 s.
+LARGE_BLOCK, LARGE_LATENCY_SEC = 2048, 0.25
 # From speakers to microphone, where the sound system's stamps cannot say: axel's Mac took 0.17 to 0.19 s.
 DELAY_SEC = 0.19
-DELAYS_BELIEVED = (0.005, 0.6)  # what the stamps may say and be believed
+DELAYS_BELIEVED = (0.005, 1.5)  # what the stamps may say and be believed
 START_SEC = 1.0  # a stream may stumble while it starts, before anything is measured
 SWITCH_SEC = 0.0005  # how long another thread may keep the sound's callback waiting for Python: 5 ms otherwise
 DROPPED = ("input_underflow", "input_overflow", "output_underflow", "output_overflow")

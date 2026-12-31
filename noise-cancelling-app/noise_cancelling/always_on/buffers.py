@@ -14,9 +14,8 @@ from collections.abc import Callable
 import numpy as np
 
 from noise_cancelling.always_on.live import Live
-from noise_cancelling.play.mac_audio import MacAudio
+from noise_cancelling.play.mac_audio import LARGE_BLOCK, LARGE_LATENCY_SEC, MacAudio
 
-LARGE_BLOCK, LARGE_LATENCY_SEC = 2048, 0.25
 STALLS_BEFORE_LARGE = 2  # one may be chance
 
 

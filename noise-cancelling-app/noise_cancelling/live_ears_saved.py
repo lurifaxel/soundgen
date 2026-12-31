@@ -197,7 +197,7 @@ def changed(saved_paths: list, paths: list) -> tuple[list[complex], float] | Non
 def _noise_at_mac(session) -> np.ndarray:
     """The noise's size at the MacBook microphone, with the speakers silent."""
     session.rig.play(np.zeros((len(session.rig.frequencies), 2), dtype=complex))
-    session.sleep(2 * LEVEL_SEC)
+    session.sleep(2 * LEVEL_SEC + getattr(session.rig, "late_sec", 0.0))
     return np.abs(session.rig.mac_tones(LEVEL_SEC)[0])
 
 

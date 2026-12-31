@@ -43,6 +43,7 @@ class Take:
     switches: np.ndarray  # when the Mac changed the command, seconds since the recording was asked for
     commands: np.ndarray  # one row a switch: tones by speakers
     mac: np.ndarray  # silent readings of the MacBook microphone: readings by tones
+    late_sec: float = 0.0  # how much later than usual the speakers are heard
 
 
 def recorder(rig, phone, args, seconds: float = RECORD_SEC) -> Callable[..., Take]:
@@ -52,24 +53,29 @@ def recorder(rig, phone, args, seconds: float = RECORD_SEC) -> Callable[..., Tak
         got: list = []
         began = time.monotonic()
         phone.frequencies = list(rig.frequencies)
-        length = max(seconds, LONG_SEC) if long else seconds
+        late = getattr(rig, "late_sec", 0.0)
+        length = (max(seconds, LONG_SEC) if long else seconds) + late
         recording = threading.Thread(target=lambda: got.append(record_sound(phone, length)), daemon=True)
         recording.start()
-        switches, commands, mac, turn = [], [], [], 0
+        switches, commands, mac, turn, due = [], [], [], 0, []
         while recording.is_alive() or not mac:
             command = _probe(args, TURNS[turn % len(TURNS)], tones)
             rig.play(command)
             switches.append(time.monotonic() - began)
             commands.append(command)
             turn += 1
-            time.sleep(max(0.0, began + turn * TURN_SEC - time.monotonic()))
-            if turn % len(TURNS) == 3:  # the third silent turn is ending
+            ends = began + turn * TURN_SEC
+            if turn % len(TURNS) == 3:  # the third silent turn is ending, and is heard that much later
+                due.append(ends + late)
+            while due and due[0] <= ends:
+                time.sleep(max(0.0, due.pop(0) - time.monotonic()))
                 mac.append(rig.mac_tones(MAC_SEC)[0])
+            time.sleep(max(0.0, ends - time.monotonic()))
         rig.play(_probe(args, (0, 0), tones))
         if isinstance(got[0], Exception):
             raise got[0]
         audio, rate = got[0]
-        return Take(np.asarray(audio), rate, np.array(switches), np.array(commands), np.array(mac))
+        return Take(np.asarray(audio), rate, np.array(switches), np.array(commands), np.array(mac), late)
 
     return take
 
@@ -110,7 +116,7 @@ def ear_from(take: Take, frequencies: list[float], level: float | None = None) -
 
     With it, why the recording is not to be trusted, or "". None if it cannot be solved.
     """
-    delays, responses, doubt = DELAYS, [], ""
+    delays, responses, doubt = DELAYS + take.late_sec, [], ""
     times, every = demodulate_all(take.audio, take.rate, frequencies)
     for i, heard in enumerate(every):
         hold = solve_hold(times, heard, take.switches, take.commands[:, i], delays, level if i == 0 else None)
@@ -130,8 +136,9 @@ def _doubt(take: Take, tone: int, times: np.ndarray, heard: np.ndarray, whole, l
     if whole.rival < CLEAR:
         return "it could be read two ways"
     said = whole.paths / whole.noise
-    for start in (0.0, max(0.0, float(times[-1]) - PART_SEC)):
-        part = (times >= start) & (times < start + PART_SEC)
+    long = PART_SEC + take.late_sec  # the first turns are heard that much later, so a part must reach further
+    for start in (0.0, max(0.0, float(times[-1]) - long)):
+        part = (times >= start) & (times < start + long)
         hold = solve_hold(times[part], heard[part], take.switches, take.commands[:, tone],
                           np.array([whole.delay_sec]))
         if hold is None or np.linalg.norm(hold.paths / hold.noise - said) > AGREE * np.linalg.norm(said):

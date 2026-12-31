@@ -70,6 +70,10 @@ class RecordingRig:
         self.rig.play(commands, drifts)
         self.log.event("play", commands=np.asarray(commands, dtype=complex), drifts=drifts)
 
+    @property
+    def late_sec(self) -> float:
+        return getattr(self.rig, "late_sec", 0.0)
+
     def mac_tones(self, seconds: float) -> tuple[np.ndarray, float]:
         phasors, at = self._call("mac_tones", lambda: self.rig.mac_tones(seconds))
         self.slips = getattr(self.rig, "slips", 0)
