@@ -20,7 +20,8 @@ as the probe passes saves about 3 s.
 |---|---|---|
 | Kept tone, before | 9 s | 9 s |
 | Kept tone, after | 6 s | 6 s |
-| New tone (unchanged) | 16 s | 17 s |
+| New tone, unchanged by the first step | 16 s | 17 s |
+| New tone, also played at once when its full test is sure | 14 s | 14 to 15 s |
 
 - A first try lost the hum for a second right after starting: the microphone still heard the probe, and the app took
   that as the hum. The hum is now not followed until the probe has died out.
@@ -28,6 +29,8 @@ as the probe passes saves about 3 s.
   kept.
 - After a check anew the tone still fades in: playing at once made the moved-Mac case end silent.
 - The recovery cases are unchanged.
+
+The second step applies the same to a new tone whose full speaker test spread at most 0.15; a less sure one still fades in and is corrected. Recovery times are within 2 s of before.
 
 ## Limits
 The tone now comes in within 0.1 s instead of over 2.5 s. Loudness limit and runaway stop are unchanged. Whether the
