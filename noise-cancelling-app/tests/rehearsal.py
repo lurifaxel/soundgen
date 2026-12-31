@@ -222,7 +222,7 @@ class _Keys:
         pass
 
 
-@pytest.mark.parametrize("options", [("--no-continuous",), ()], ids=["every-0.6s", "continuous"])
+@pytest.mark.parametrize("options", [(), ("--continuous",)], ids=["every-0.6s", "continuous"])
 def test_from_start_to_finish_with_the_camera_and_the_noise_stopping(app, monkeypatch, capfd, options) -> None:
     videos = app.folder / "videos"
     videos.mkdir()

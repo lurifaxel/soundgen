@@ -35,7 +35,6 @@ from noise_cancelling.play.devices import resolve_input_device, resolve_output_d
 from noise_cancelling.play.keys import single_keys
 from noise_cancelling.play.mac_audio import SAMPLE_RATE, MacAudio
 from noise_cancelling.play.players import ToneSet
-from noise_cancelling.solve.continuous_follow import ContinuousFollower
 from noise_cancelling.testbed.mac_audio import (
     ensure_macos_output_volume,
     lower_output_volume,
@@ -275,8 +274,6 @@ def _session(args, mac: MacAudio, camera: Camera | None, store: Path, read, bega
     ready = (lambda: phone.streaming) if args.phone_mic else (lambda: phone_ready(args.server_url))
     kind = partial(BedSession, side=side, try_again=args.try_again) if side else QuietSession
     kind = BesideSession if args.beside else kind
-    if kind is QuietSession:  # at a desk twice the hums get quieter (simulated); bed and beside keep their own
-        kind = partial(QuietSession, follower=ContinuousFollower)
     return kind(rig, phone, mac.player, args=settings, positions=1, camera=camera, max_tones=MAX_TONES,
                         take_raw=recorder(rig, phone, settings), store=store, read=read, began=began, show=show,
                         phone_ready=ready, address=address)
