@@ -4,4 +4,4 @@ set -euo pipefail
 cd "$(dirname "$0")"
 rm -rf public && mkdir public
 cp ../web/index.html ../web/app.js ../web/bank.js ../web/mic-worklet.js public/
-cp link.js public/
+cp link.js privacy.html public/
