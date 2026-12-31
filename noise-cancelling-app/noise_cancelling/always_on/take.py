@@ -58,7 +58,8 @@ def new_hums(noise: np.ndarray, first_sample: int, rate: int, known: list[float]
 
 def clean_hum(noise: np.ndarray, first_sample: int, rate: int,
               saved: Callable[[float], object] = lambda hz: None) -> Hum | None:
-    """The one tone in `noise`, `QUICK_SEC` of a quiet room, if it is clearly the only thing there and dead steady.
+    """The one tone in `noise`, `QUICK_SEC` of a quiet room, if it and its harmonics are clearly all there is,
+    and it is dead steady.
 
     At a pitch with a `saved` setting it need only hold, as after long listening: other sounds do not matter, since
     the listener has had this one quietened before.
@@ -72,7 +73,9 @@ def clean_hum(noise: np.ndarray, first_sample: int, rate: int,
         return _in_range(_held(noise, first_sample, rate, float(peak * bin_hz), _whole))
     others = level[int(CLEAN_FROM_HZ / bin_hz):top].copy()
     apart = int(APART_HZ / bin_hz)
-    others[peak - int(CLEAN_FROM_HZ / bin_hz) - apart : peak - int(CLEAN_FROM_HZ / bin_hz) + apart] = 0.0
+    for times in range(1, int(CLEAN_UP_TO_HZ / (peak * bin_hz)) + 1):  # its own harmonics are part of the hum
+        at = times * peak - int(CLEAN_FROM_HZ / bin_hz)
+        others[max(at - apart, 0) : at + apart] = 0.0
     if level[peak] < others.max() * 10.0 ** (QUICK_ABOVE_DB / 20.0):
         return None
     return _in_range(_held(noise, first_sample, rate, float(peak * bin_hz), _whole, QUICK_AGREE))
