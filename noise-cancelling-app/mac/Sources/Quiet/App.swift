@@ -11,6 +11,10 @@ enum Main {
         if let i = arguments.firstIndex(of: "--unattended"), arguments.count > i + 1 {
             exit(unattended(Double(arguments[i + 1]) ?? 60))
         }
+        if let i = arguments.firstIndex(of: "--link-check"), arguments.count > i + 1,
+           let site = URL(string: arguments[i + 1]) {
+            linkCheck(site, seconds: 45)
+        }
         QuietApp.main()
     }
 }

@@ -92,6 +92,10 @@ final class Engine {
     }
 
     private func run() {
+        // Without this macOS slows an app that nobody looks at, and the sound stalls.
+        let awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
+                                                          reason: "playing against a hum")
+        defer { ProcessInfo.processInfo.endActivity(awake) }
         let volume = MacVolume()
         if !aud_mac_output_is_speakers() {
             return fail("Choose the MacBook's own speakers as the sound output, without headphones, then open me again.")

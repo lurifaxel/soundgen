@@ -10,6 +10,10 @@
     <key>CFBundleVersion</key><string>1</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Quiet connects to your phone on your own network, to hear the hum where you sit.</string>
+    <key>NSAppTransportSecurity</key>
+    <dict><key>NSAllowsLocalNetworking</key><true/></dict>
     <key>NSMicrophoneUsageDescription</key>
     <string>Quiet listens for low hums in the room and plays against them. No sound is kept or sent.</string>
 </dict>
