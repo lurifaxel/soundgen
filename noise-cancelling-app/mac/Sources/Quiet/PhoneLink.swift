@@ -8,6 +8,7 @@ final class PhoneLink: NSObject, WKScriptMessageHandler {
     let address: String
     private let web: WKWebView
     private let got: (String, Data) -> Void
+    private var wanted: String?
 
     /// `got` is told what the phone sends: the path the Mac's own page server would take, and the body.
     init(site: URL, secretFile: URL, got: @escaping (String, Data) -> Void) {
@@ -18,6 +19,9 @@ final class PhoneLink: NSObject, WKScriptMessageHandler {
         self.got = got
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
+        if #available(macOS 14.0, *) { // never shown, but never to be put to sleep
+            configuration.preferences.inactiveSchedulingPolicy = .none
+        }
         web = WKWebView(frame: .zero, configuration: configuration)
         super.init()
         configuration.userContentController.add(self, name: "mac")
@@ -27,6 +31,7 @@ final class PhoneLink: NSObject, WKScriptMessageHandler {
 
     /// What the phone is asked to do next, as JSON with `revision` and `current_command`.
     func send(_ snapshot: String) {
+        wanted = snapshot
         web.callAsyncJavaScript("push(snapshot)", arguments: ["snapshot": snapshot], in: nil, in: .page,
                                 completionHandler: nil)
     }
@@ -34,6 +39,8 @@ final class PhoneLink: NSObject, WKScriptMessageHandler {
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let parts = message.body as? [String: String], let path = parts["path"],
               let body = parts["body"].flatMap({ Data(base64Encoded: $0) }) else { return }
+        // The first note says that the page's script runs: what was sent before that was lost.
+        if path == "/link/note", let wanted { send(wanted) }
         got(path, body)
     }
 }

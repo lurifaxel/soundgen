@@ -17,6 +17,11 @@ func linkCheck(_ site: URL, seconds: Double) -> Never {
     }
     let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
     _ = NSApplication.shared // a web view needs it
+    _ = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "waiting for the phone")
+    let began = Date()
+    Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { _ in
+        print(String(format: "after %.0f s: sound bytes %d", Date().timeIntervalSince(began), sound))
+    }
     link = PhoneLink(site: site, secretFile: folder.appendingPathComponent("phone-secret.txt")) { path, body in
         if path == "/link/note" { print(String(decoding: body, as: UTF8.self)) }
         if path.hasPrefix("/api/stream") { sound += body.count }
