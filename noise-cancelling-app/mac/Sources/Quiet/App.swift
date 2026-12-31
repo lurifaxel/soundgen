@@ -1,5 +1,6 @@
 // The app on screen: a window and a menu bar icon, both showing what `Engine` does.
 import AVFoundation
+import CoreImage.CIFilterBuiltins
 import QuietCore
 import SwiftUI
 
@@ -19,9 +20,31 @@ enum Main {
     }
 }
 
+private let phoneSite = URL(string: "https://soundgen-phone.vercel.app")!
+
 final class Model: ObservableObject {
     @Published var status = Status()
     private var engine: Engine?
+    private var link: PhoneLink?
+    private var watch: Timer?
+    @Published var phoneAddress = "" // empty until the phone is asked for
+    @Published var phoneHeard = false
+
+    /// Start waiting for the phone at the hosted page.
+    func askForPhone() {
+        guard link == nil, let engine else { return }
+        let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let link = PhoneLink(site: phoneSite, secretFile: folder.appendingPathComponent("phone-secret.txt")) {
+            engine.phone.take(path: $0, body: $1)
+        }
+        self.link = link
+        phoneAddress = link.address
+        watch = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            self?.phoneHeard = engine.phone.live
+        }
+    }
+
+    func measure() { engine?.measure() }
 
     func start() {
         if engine != nil { return }
@@ -92,6 +115,7 @@ struct Panel: View {
                 }
                 if model.status.canGoBack { Button("Back to before") { model.press(.back) } }
             }
+            if !model.status.problem { PhoneStep(model: model) }
             HStack {
                 if !model.status.problem {
                     Button(model.status.off ? "Turn on" : "Turn off") { model.toggle() }
@@ -127,4 +151,40 @@ struct FineTune: View {
             }
         }
     }
+}
+
+/// Optional: measure where you sit with the phone.
+struct PhoneStep: View {
+    @ObservedObject var model: Model
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if model.phoneAddress.isEmpty {
+                Button("Make it better with your phone") { model.askForPhone() }
+            } else if !model.phoneHeard {
+                Text("Scan this with your phone's camera and tap Start. The phone needs the same Wi-Fi.")
+                    .fixedSize(horizontal: false, vertical: true)
+                if let code = qrCode(model.phoneAddress) {
+                    Image(nsImage: code).interpolation(.none).resizable().frame(width: 180, height: 180)
+                }
+            } else {
+                Text("Put the phone about 20 cm beside your head, its microphone up. Then press Measure.")
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Measure") { model.measure() }.disabled(!model.status.canMeasure)
+                if !model.status.measured.isEmpty {
+                    Text(model.status.measured).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+}
+
+private func qrCode(_ words: String) -> NSImage? {
+    let filter = CIFilter.qrCodeGenerator()
+    filter.message = Data(words.utf8)
+    guard let image = filter.outputImage else { return nil }
+    let representation = NSCIImageRep(ciImage: image)
+    let code = NSImage(size: representation.size)
+    code.addRepresentation(representation)
+    return code
 }
