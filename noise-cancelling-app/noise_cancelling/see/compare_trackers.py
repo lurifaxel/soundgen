@@ -29,7 +29,7 @@ from scipy.spatial.transform import Rotation
 from noise_cancelling.see import face, render
 from noise_cancelling.see.camera import Camera, Mount
 from noise_cancelling.see.detect import MODEL_PATH, FaceFinder, fetch_model
-from noise_cancelling.see.pose import FACING_THE_CAMERA, Viewer
+from noise_cancelling.see.pose import FACING_THE_CAMERA, Viewer, find_ears
 from noise_cancelling.see.track import MAX_MISFIT_PX, track
 
 RATE, START = 15, 15  # frames a second, and frames at the start that say where the head began
@@ -105,6 +105,9 @@ def score(folder: Path, seen: dict[str, dict]) -> dict:
                 "MediaPipe": _by_mediapipe([folder / n for n in names])}
         # The head is slow beside the camera: the middle of the last third of a second drops a frame gone wild.
         ways |= {f"{name}, steadied": _steadied(ways[name]) for name in ("face box", "Vision points")}
+        if any("mesh" in seen[n] for n in names):
+            ways["app's model, head"] = _by_head([seen[n] for n in names])
+            ways["app's model, ears"] = _by_mesh([seen[n] for n in names])
         result[run] = {name: _errors(moved, truth) for name, moved in ways.items()}
     return result
 
@@ -197,6 +200,22 @@ def _by_points(frames: list[dict], points: tuple[np.ndarray, np.ndarray]) -> np.
                 turn = Rotation.from_rotvec(pose[:3]).as_matrix()
                 ears[i] = MOUNT.to_mac(face.EARS @ turn.T + pose[3:])
                 break
+    return _since_start(ears)
+
+
+def _by_head(frames: list[dict]) -> np.ndarray:
+    """Where `HeadPose.swift` put the middle between the ears: what the app follows."""
+    heads = MOUNT.to_mac(np.array([one.get("head", [np.nan] * 3) for one in frames], dtype=float))
+    return _since_start(np.repeat(heads[:, None, :], 2, axis=1))
+
+
+def _by_mesh(frames: list[dict]) -> np.ndarray:
+    """The app's model's points, fitted as the scripts fit MediaPipe's: how good the model is by itself."""
+    ears = np.full((len(frames), 2, 3), np.nan)
+    for i, one in enumerate(frames):
+        if "mesh" in one:
+            found = find_ears(np.array(one["mesh"]), Viewer(CAMERA, MOUNT))
+            ears[i] = (found.left, found.right)
     return _since_start(ears)
 
 

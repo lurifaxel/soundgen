@@ -1,0 +1,6 @@
+FaceMesh.mlpackage is the face landmark model of MediaPipe's face_landmarker.task, in Core ML's file format
+(tools/convert_face_model.py). Copyright 2020 The MediaPipe Authors. The face points in HeadPose.swift follow
+MediaPipe's canonical face model.
+
+Licensed under the Apache License, Version 2.0. You may obtain a copy at https://www.apache.org/licenses/LICENSE-2.0
+Distributed on an "AS IS" basis, without warranties or conditions of any kind.
