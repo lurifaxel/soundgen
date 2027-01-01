@@ -12,12 +12,14 @@ func selfTest() -> Int32 {
     let live = Live(rig: rig, reach: ProfileReach(model: "MacBookPro18,3")) { said.append($0) }
     live.delaySec = rig.delaySec
     for _ in 0..<40 { live.step() }
-    let passed = said.contains("playing against: 120 Hz")
+    let face = FaceMesh.bundled()?.runs ?? false
+    let passed = said.contains("playing against: 120 Hz") && face
+    print("face model: \(face ? "runs" : "does NOT run, so the head would be followed by the face box alone")")
     var model = [CChar](repeating: 0, count: 64)
     aud_mac_model(&model, Int32(model.count))
     print("sandboxed: \(ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"] != nil)")
     print("model: \(String(cString: model)), volume: \(aud_mac_volume()), speakers: \(aud_mac_output_is_speakers())")
-    print(passed ? "PASS: the made-up hum is played against" : "FAIL: \(said.joined(separator: " | "))")
+    print(passed ? "PASS: the made-up hum is played against, and the face model runs" : "FAIL: \(said.joined(separator: " | "))")
     return passed ? 0 : 1
 }
 

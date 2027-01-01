@@ -13,6 +13,7 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns build/Quiet.iconset -o "$app/Contents/Resources/Quiet.icns"
 cp app/PrivacyInfo.xcprivacy "$app/Contents/Resources/"
+cp -R app/FaceMesh.mlpackage app/FaceMesh.LICENSE.txt "$app/Contents/Resources/"
 cp app/Info.plist "$app/Contents/Info.plist"
 cp "$(swift build -c release --show-bin-path)/Quiet" "$app/Contents/MacOS/Quiet"
 codesign --force --sign - --options runtime --entitlements app/Quiet.entitlements "$app"
