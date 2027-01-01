@@ -26,18 +26,34 @@ func headPlace(_ seen: [(x: Double, y: Double)], width: Double, height: Double, 
                        ((seen[2].x + seen[3].x) / 2, (seen[2].y + seen[3].y) / 2))
     let apartM = (model[2][0] + model[3][0] - model[0][0] - model[1][0]) / 2
     let depth = focalPx * apartM / max(apartPx, 1)
-    let middle = (x: seen.reduce(0) { $0 + $1.x } / Double(seen.count), y: seen.reduce(0) { $0 + $1.y } / Double(seen.count))
+    var middle = (x: 0.0, y: 0.0)
+    for one in seen { middle = (middle.x + one.x / Double(seen.count), middle.y + one.y / Double(seen.count)) }
     // turn (rotation vector) and place; a face looking into the camera is turned half round its x axis
-    var pose = [Double.pi, 0, 0, (middle.x - width / 2) * depth / focalPx, (middle.y - height / 2) * depth / focalPx, depth]
+    let across: Double = (middle.x - width / 2) * depth / focalPx
+    let down: Double = (middle.y - height / 2) * depth / focalPx
+    var pose: [Double] = [Double.pi, 0, 0, across, down, depth]
     func misses(_ pose: [Double]) -> [Double] {
         let turn = rotation(Array(pose[0..<3]))
-        return zip(model, seen).flatMap { point, pixel -> [Double] in
-            let at = (0..<3).map { row in (0..<3).reduce(pose[3 + row]) { $0 + turn[row][$1] * point[$1] } }
-            return [at[0] / at[2] * focalPx + width / 2 - pixel.x, at[1] / at[2] * focalPx + height / 2 - pixel.y]
+        var out: [Double] = []
+        for (point, pixel) in zip(model, seen) {
+            var at = [pose[3], pose[4], pose[5]]
+            for row in 0..<3 {
+                for k in 0..<3 { at[row] += turn[row][k] * point[k] }
+            }
+            let x: Double = at[0] / at[2] * focalPx + width / 2
+            let y: Double = at[1] / at[2] * focalPx + height / 2
+            out.append(x - pixel.x)
+            out.append(y - pixel.y)
         }
+        return out
     }
     func cost(_ misses: [Double]) -> Double {
-        misses.reduce(0) { $0 + 2 * outlierPx * outlierPx * ((1 + pow($1 / outlierPx, 2)).squareRoot() - 1) }
+        var total = 0.0
+        for one in misses {
+            let share: Double = one / outlierPx
+            total += 2 * outlierPx * outlierPx * ((1 + share * share).squareRoot() - 1)
+        }
+        return total
     }
     var damping = 1e-3
     var now = misses(pose)
@@ -48,8 +64,15 @@ func headPlace(_ seen: [(x: Double, y: Double)], width: Double, height: Double, 
             return zip(misses(nudged), now).map { ($0 - $1) / 1e-6 }
         }
         let weights = now.map { 1 / (1 + pow($0 / outlierPx, 2)).squareRoot() }
-        var normal = (0..<6).map { a in (0..<6).map { b in now.indices.reduce(0) { $0 + weights[$1] * slopes[a][$1] * slopes[b][$1] } } }
-        let downhill = (0..<6).map { a in -now.indices.reduce(0) { $0 + weights[$1] * slopes[a][$1] * now[$1] } }
+        var normal = [[Double]](repeating: [Double](repeating: 0, count: 6), count: 6)
+        var downhill = [Double](repeating: 0, count: 6)
+        for a in 0..<6 {
+            for i in now.indices {
+                let weighted: Double = weights[i] * slopes[a][i]
+                downhill[a] -= weighted * now[i]
+                for b in 0..<6 { normal[a][b] += weighted * slopes[b][i] }
+            }
+        }
         for k in 0..<6 { normal[k][k] *= 1 + damping }
         guard let step = solve(normal, downhill) else { break }
         let next = zip(pose, step).map(+)
@@ -66,7 +89,11 @@ func headPlace(_ seen: [(x: Double, y: Double)], width: Double, height: Double, 
     let apart = stride(from: 0, to: now.count, by: 2).map { hypot(now[$0], now[$0 + 1]) }.sorted()
     if apart[apart.count / 2] > mostMisfitPx { return nil }
     let turn = rotation(Array(pose[0..<3]))
-    return (0..<3).map { row in (0..<3).reduce(pose[3 + row]) { $0 + turn[row][$1] * betweenEarsCm[$1] / 100 } }
+    var ears = [pose[3], pose[4], pose[5]]
+    for row in 0..<3 {
+        for k in 0..<3 { ears[row] += turn[row][k] * betweenEarsCm[k] / 100 }
+    }
+    return ears
 }
 
 private func rotation(_ vector: [Double]) -> [[Double]] {
