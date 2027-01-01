@@ -22,7 +22,16 @@ jobs:
       - run: /tmp/face_points /tmp/frames > /tmp/vision.jsonl
       # A notice can be read through GitHub's API, which this project's threads can reach; logs they cannot.
       - run: echo "::notice title=trackers::$(/tmp/venv/bin/python -m noise_cancelling.see.compare_trackers score /tmp/frames /tmp/vision.jsonl | tail -1)"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: vision
-          path: /tmp/vision.jsonl
+      # What Vision saw, packed into notices (an artifact cannot be fetched from there either), to score again at leisure.
+      - run: |
+          python3 - <<'PY'
+          import base64, json, lzma
+          def short(x):
+              return [short(v) for v in x] if isinstance(x, list) else round(x, 5 if abs(x) <= 1 else 1)
+          lines = [json.dumps({k: v if k == "name" else short(v) for k, v in json.loads(one).items()},
+                              separators=(",", ":")) for one in open("/tmp/vision.jsonl")]
+          packed = base64.b64encode(lzma.compress("\n".join(lines).encode())).decode()
+          assert len(packed) <= 10 * 60000, len(packed)
+          for i in range(0, len(packed), 60000):
+              print(f"::notice title=vision-{i // 60000}::{packed[i:i + 60000]}")
+          PY
