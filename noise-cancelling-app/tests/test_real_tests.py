@@ -58,7 +58,7 @@ def test_the_part_that_needs_nobody(tmp_path) -> None:
     assert summary["hum"][-1] == "delay taken: 186 ms"
     assert summary["mac app"] == ["PASS: playing against 120 Hz", "DONE: Quieting 120 Hz. "]
     assert summary["jbl"] == ["150 Hz: 30 times the room: holds"]
-    assert not hands and player.playing is None and player.played == ["machine-hum-120Hz.wav", 150.0, 150.0, 150.0, 120.0]
+    assert not hands and player.playing is None and player.played == [150.0, 150.0, 150.0, "machine-hum-120Hz.wav", 120.0]
     (saved,) = tmp_path.glob("*/summary.txt")
     assert "with: 9.0" in saved.read_text()
 
@@ -73,10 +73,11 @@ def test_a_failed_step_and_no_phone_do_not_stop_the_rest(tmp_path) -> None:
 
 def test_the_part_that_needs_you_keeps_the_answers(tmp_path) -> None:
     player = FakePlayer()
-    summary, hands = sitting(tmp_path, ["--ears"], player, answers=["", "no", "yes", "yes", "no"])
+    summary, hands = sitting(tmp_path, ["--ears"], player, answers=["", "no", "yes", "yes", "no", "", "y", "y"])
 
-    assert summary["ears"] == ["onset: no", "quieter: yes", "moved: yes", "dip: no"]
-    assert [command[1:] for command in hands] == [["scripts/always_on.py"]]
+    assert summary["ears"] == ["onset: no", "stayed: yes", "moved: yes", "dip: no"]
+    assert [command[1:] for command in hands] == [["scripts/always_on.py", "--seconds", "240"], ["mac/build/Quiet.app"]]
+    assert summary["app follows ears"] == ["measured: y", "quieter: y"]
     assert player.playing is None
 
 
