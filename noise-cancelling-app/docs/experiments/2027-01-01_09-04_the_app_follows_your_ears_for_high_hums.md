@@ -17,10 +17,15 @@ when the head moves?
 
 | Head moved (sideways, forward) | Following, left and right | Not following |
 | --- | --- | --- |
-| 0, 0 cm | 10.7 and 9.9 dB | 8.0 and 7.6 dB |
-| +5, 0 cm | 10.8 and 11.1 dB | 7.7 and 5.3 dB |
-| -8, +2 cm | 9.4 and 7.5 dB | 4.6 and 6.7 dB |
-| +4, -5 cm | 8.4 and 6.4 dB | 6.8 and 2.8 dB |
+| 0, 0 cm | 15.4 and 10.4 dB | 10.6 and 8.7 dB |
+| +5, 0 cm | 15.9 and 13.3 dB | 10.1 and 3.0 dB |
+| -8, +2 cm | 11.0 and 10.0 dB | 4.0 and 9.1 dB |
+| +4, -5 cm | 11.0 and 5.0 dB | 7.5 and 1.2 dB |
+
+**Corrected 2027-01-01, after an automated review of PR 504:** the first version gave the aim the speakers' paths and
+the ears' noise in different terms. The check did not see it, because its made-up hum was as loud at the ear as at
+the Mac (6 to 11 dB then). The made-up ear now hears it three times louder: with the old code the worst ear was at
+3.3 dB, and the table is the mended code.
 
 The made-up room is far kinder than a real one: with echoes a fixed aim at 700 Hz loses much faster
 (`lessons.md`), so neither column says what a person hears.

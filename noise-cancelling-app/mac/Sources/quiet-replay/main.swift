@@ -106,7 +106,7 @@ func besideCheck() -> Int32 {
 /// Follow a made-up listener's ears with a high hum: measure them at a few places, move the head, and see how much
 /// quieter each ear is than with no anti-tone, following the head and not.
 func followCheck() -> Int32 {
-    let (hz, there, ears) = (700.0, 0.009, [[-0.08, 0.0, 0.0], [0.08, 0.0, 0.0]])
+    let (hz, there, ears) = (700.0, 0.03, [[-0.08, 0.0, 0.0], [0.08, 0.0, 0.0]])
     let rig = MadeUpRig(hums: [(hz, 0.01)], seconds: 900)
     rig.others = [(30, 0.001)]
     let phone = MadeUpPhone(rig, hums: [(hz, there, 0.6)])
@@ -150,7 +150,7 @@ func followCheck() -> Int32 {
             line += String(format: " %@ %.1f and %.1f dB", follows ? "following" : "not following", gains[0], gains[1])
         }
         print(line)
-        passed = passed && least[0] > 6
+        passed = passed && least[0] > 4 && least[0] >= least[1] - 1
     }
     print(passed && live.stopped.isEmpty ? "PASS" : "FAIL \(live.stopped)")
     return passed && live.stopped.isEmpty ? 0 : 1

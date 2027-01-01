@@ -132,6 +132,7 @@ public final class Tuning {
         if side != 1 { both.0 = setting }
         if side != 0 { both.1 = setting }
         tone.own = both
+        app.ears.drop(tone.hum.hz) // set by ear: following would write over it
     }
 
     private func finish(_ tone: Tone) {
