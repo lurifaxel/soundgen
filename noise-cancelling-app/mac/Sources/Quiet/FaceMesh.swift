@@ -25,6 +25,19 @@ final class FaceMesh {
         self.model = model
     }
 
+    /// Whether the model runs at all, tried on a blank picture: for the self test.
+    var runs: Bool {
+        guard let blank = try? MLMultiArray(shape: [1, 3, NSNumber(value: side), NSNumber(value: side)], dataType: .float32),
+              let given = try? MLDictionaryFeatureProvider(dictionary: ["picture": blank]),
+              let made = try? model.prediction(from: given) else { return false }
+        return made.featureValue(for: "points")?.multiArrayValue?.count ?? 0 >= 3 * meshPoints
+    }
+
+    /// The model as the built app carries it.
+    static func bundled() -> FaceMesh? {
+        Bundle.main.url(forResource: "FaceMesh", withExtension: "mlpackage").flatMap { FaceMesh(package: $0) }
+    }
+
     /// Forget where the face was: the next picture starts from Vision's box again.
     func lose() { square = nil }
 

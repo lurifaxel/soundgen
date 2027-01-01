@@ -45,6 +45,18 @@ Following the ears, dB at both ears, head moved 4 cm / 8 cm (median of 64 made-u
 - MediaPipe has no macOS library for a Swift app (Google ships it for iOS, Android, Python and the web). Its face
   model (Apache 2.0) can be converted to run on Apple's Core ML.
 
+## The model inside the app
+MediaPipe's face landmark model, converted to Core ML (`mac/tools/convert_face_model.py`, 2.5 MB, Apache 2.0) and run
+by `FaceMesh.swift`, with the head fitted by `HeadPose.swift`. On the same drawn video:
+
+| | Facing: typical, 9 in 10, seen | Turning: typical, 9 in 10, seen |
+| --- | --- | --- |
+| The app, head between the ears | 1.0, 1.3, 100% | 3.0, 7.7, 100% |
+| The same points, each ear, fitted as the scripts do | 1.0, 1.4, 100% | 2.3, 6.0, 100% |
+
+Behind MediaPipe itself (0.5 and 1.8 cm typical), far ahead of the face box (3.7 and 6.3). Between this table's runs
+and the others nothing was changed but the added rows.
+
 ## Limits
 The drawn face has MediaPipe's own shape, is smooth and has no hair: this favours MediaPipe, and Vision loses it in
 3 of 10 turning frames, which it may not do with a real face. Apple's points were placed using this same face. The
@@ -52,4 +64,5 @@ simulation's camera error is random, while much of the box's is a fixed lean. On
 [ruler check](2026-12-23_07-35_ruler_check.md) with `--save-video`.
 
 ## Decision
-`promote`: try MediaPipe's model inside the app.
+`promote`: the app follows the head by MediaPipe's model; the face box is kept for presence, and as the fall back
+where the model will not load.

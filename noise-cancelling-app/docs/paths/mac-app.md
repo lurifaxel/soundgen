@@ -82,8 +82,8 @@ option): after a second measurement, with the phone at each ear in five head pos
 where the camera sees the head (`QuietCore/Follow.swift`,
 [made-up check](../experiments/2027-01-01_09-04_the_app_follows_your_ears_for_high_hums.md)). At lower pitches a fixed aim
 [keeps 6 dB to about 25 cm](../experiments/2026-12-26_21-20_how_far_the_head_can_move.md), so nothing is followed.
-The app takes the head's place from Apple's face box alone, which is rough; what is below about a fuller face
-tracking is for if that proves too rough.
+The head's place comes from MediaPipe's face model run by Core ML, with Vision's face box to find the face
+([compared](../experiments/2027-01-01_13-33_face_box_vision_points_and_mediapipe_on_drawn_video.md)).
 
 ### The phone, with no certificate warning
 
@@ -138,6 +138,7 @@ How accurate it is gets settled before head following starts:
 ## Licences
 
 - **Code:** our own code and Apple's frameworks.
+- **Face model:** MediaPipe's, Apache 2.0, its notice in the app (`mac/app/FaceMesh.LICENSE.txt`).
 - **Sounds:** the app needs no recording. For the demo hum, make a tone, or take one from `sounds/`, whose
   recordings are all CC0.
 - **The collection in the project files is not cleared for shipping.** Its index lists 4 freesound files with the

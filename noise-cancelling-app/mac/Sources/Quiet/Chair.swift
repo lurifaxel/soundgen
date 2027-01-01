@@ -20,7 +20,7 @@ final class Chair: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     private var looked = -Double.infinity
     private var here = false, seen = false
     private var box: CGRect?, marked: CGRect?, first: CGRect? // the face now, where the settings were made, at first
-    private let mesh = Bundle.main.url(forResource: "FaceMesh", withExtension: "mlpackage").flatMap { FaceMesh(package: $0) }
+    private let mesh = FaceMesh.bundled()
     private var place: [Double]?, markedPlace: [Double]?, firstPlace: [Double]? // the same three, from the face's points
 
     /// False where there is no camera that can be used.
