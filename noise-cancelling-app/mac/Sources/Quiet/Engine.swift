@@ -9,6 +9,7 @@ private let ceiling = 0.2 // of full scale, the most either speaker is ever give
 // Much sound is kept in hand from the start: with the small buffer a busy Mac dropped sound, and here the large one
 // costs only tens of milliseconds, which tone following hardly notices.
 private let block: Int32 = 2048
+private let mostHums = 3 // played at once: `mostTones`
 
 /// What the screen shows.
 struct Status: Equatable {
@@ -20,6 +21,7 @@ struct Status: Equatable {
     var slider: Slider?
     var canFineTune = false, canSetEachSpeaker = false, canGoBack = false
     var canMeasure = false
+    var offers: [Double] = [] // hums that are played only if asked for
     var measured = "" // what the latest measurement beside the head found
 }
 
@@ -38,7 +40,7 @@ final class Engine {
     private let lock = NSLock()
     private var answered: Answer?
     private var pressed: [Press] = []
-    private var switchedOff = false, quitting = false, measureAsked = false
+    private var switchedOff = false, quitting = false, measureAsked = false, triedHums: [Double] = []
     private let finished = DispatchSemaphore(value: 0)
     private let show: (Status) -> Void
     private let log: Log
@@ -59,6 +61,7 @@ final class Engine {
 
     func answer(_ answer: Answer) { locked { answered = answer } }
     func turn(off: Bool) { locked { switchedOff = off } }
+    func tryHum(_ hz: Double) { locked { triedHums.append(hz) } }
     func measure() { locked { measureAsked = true } }
 
     /// The camera watches the chair only while the listener asks it to.
@@ -87,6 +90,7 @@ final class Engine {
             return pressed
         }
         if presses.isEmpty { return }
+        if presses.contains(.confirm) { locked { chair }?.mark() }
         presses.forEach { tuning.press($0) }
         show(status(live, tuning, off))
     }
@@ -169,8 +173,14 @@ final class Engine {
                 defer { measureAsked = false }
                 return measureAsked && !off
             }) { measure(live, store) }
-            let face = locked { chair }?.face ?? true
-            live.step(Context(face: face, worse: answer == .worse, quieter: answer == .quieter, off: off))
+            locked { () -> [Double] in
+                defer { triedHums = [] }
+                return triedHums
+            }.forEach { live.tryHum($0) }
+            let camera = locked { chair }
+            if answer == .quieter { camera?.mark() } // the head is where this was judged
+            live.step(Context(face: camera?.face ?? true, worse: answer == .worse, quieter: answer == .quieter,
+                              off: off, awayM: camera?.awayM ?? 0))
             logged = log.write(live.history, from: logged)
             show(status(live, tuning, off))
         }
@@ -179,6 +189,7 @@ final class Engine {
 
     private func measure(_ live: Live, _ store: Store) {
         show(Status(title: "Measuring", text: "Keep still and quiet for about half a minute."))
+        locked { chair }?.mark()
         if let found = live.measureBeside(phone, store) {
             measured = found.map { one in
                 String(format: "%.0f Hz: ", one.hz) + (one.kept && store.get(one.hz) != nil ? "quieter beside your head, and kept."
@@ -197,6 +208,7 @@ final class Engine {
         status.canSetEachSpeaker = tuning.canSetEachSpeaker
         status.canGoBack = tuning.canGoBack
         status.canMeasure = !off && !live.humsToMeasure.isEmpty
+        status.offers = off ? [] : Array(live.offers.prefix(max(0, mostHums - live.app.tones.count)))
         status.measured = measured
         return status
     }

@@ -19,7 +19,7 @@ def run(live, seconds: int, **context) -> list[float]:
     """Step for `seconds`, and the change at the 100 Hz hum's ears after each."""
     changes = []
     for i in range(seconds):
-        live.step(Context(**{key: value and (key == "off" or i == 0) for key, value in context.items()}))
+        live.step(Context(**{key: value if key == "away_m" else value and (key == "off" or i == 0) for key, value in context.items()}))
         changes.append(at_ears_db(live, 100.0))
     return changes
 
@@ -493,3 +493,32 @@ def test_above_160_hz_only_a_setting_measured_beside_the_head_is_played(tmp_path
         left = 2 * abs(np.mean(heard * np.exp(-2j * np.pi * 200.0 * np.arange(heard.size) / 48000)))
         assert bool(live.tested) == kept
         assert (left < 0.003) == kept, left
+
+
+@pytest.mark.parametrize("hz", [60.0, 700.0])
+def test_any_hum_the_listener_asks_for_is_tried(hz: float) -> None:
+    live = made_up({hz: 0.01}, dead_hz=None)
+    run(live, 30)
+    assert not live.app.tones  # not by itself: nobody has said it helps there
+    live.app.asked.append(hz)
+    run(live, 40)
+    assert [round(t.hum.hz) for t in live.app.tones] == [hz]
+    assert any(t.command for t in live.app.tones)
+
+
+def test_a_high_tone_gives_way_as_the_head_moves() -> None:
+    live = made_up({700.0: 0.01}, dead_hz=None)
+    live.app.asked.append(700.0)
+    run(live, 60)
+    full = abs(live.app.tones[0].command)
+    run(live, 5, away_m=0.2)
+    assert full > 0 and abs(live.app.tones[0].command) == 0
+    run(live, 5)
+    assert abs(live.app.tones[0].command) > 0.5 * full
+
+
+def test_a_high_hum_is_heard_as_loud_as_it_is() -> None:
+    live = made_up({1000.0: 0.01}, dead_hz=None)
+    live.app.asked.append(1000.0)
+    run(live, 40)
+    assert abs(abs(live.app.tones[0].hum.z) / (0.01 * 1.0) - 1.0) < 0.1

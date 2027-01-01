@@ -171,6 +171,7 @@ Only then: axel opens it, answers the permission question, and says whether it g
 
 ## What it will not do yet
 
-Always-on only plays against hums from 90 to 160 Hz (up to 300 Hz where the phone step measured one), and it is
+By itself always-on only plays against hums from 90 to 160 Hz; from 50 to 1000 Hz it plays where asked to try or
+where a setting was kept. It is
 [not yet shown that a person at the computer hears less noise](../../README.md#status). That matters more for a store
 app than any rule above: the app makes the current result easy to use, it does not make it stronger.

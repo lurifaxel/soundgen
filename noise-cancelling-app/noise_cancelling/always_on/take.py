@@ -13,7 +13,7 @@ from collections.abc import Callable
 import numpy as np
 
 from noise_cancelling.always_on.follow import WINDOW_SEC, Hum, reading, readings
-from noise_cancelling.always_on.profile import HIGHEST_HZ, LOWEST_HZ, MEASURED_HZ
+from noise_cancelling.always_on.profile import HIGHEST_HZ, LOWEST_HZ, TRY_HIGHEST_HZ, TRY_LOWEST_HZ
 from noise_cancelling.listen.hum_check import stands_out_db
 from noise_cancelling.listen.tones import find_tones
 
@@ -40,7 +40,8 @@ FORETOLD = 0.7  # see `_foretold`: under this a "tone" is mostly noise, and play
 
 def new_hums(noise: np.ndarray, first_sample: int, rate: int, known: list[float] = (),
              band: tuple[float, float] = (LOWEST_HZ, HIGHEST_HZ)) -> list[Hum]:
-    """The hums in `noise`, `TAKE_SEC` of the room with the Mac's own sound taken off, but for those `known`, at the pitches of `band`."""
+    """The hums in `noise`, `TAKE_SEC` of the room with the Mac's own sound taken off, but for those `known`, at the
+    pitches of `band`."""
     low, high = band
     hums: list[Hum] = []
 
@@ -74,7 +75,7 @@ def clean_hum(noise: np.ndarray, first_sample: int, rate: int,
     """The one tone in `noise`, `QUICK_SEC` of a quiet room, if it and its harmonics are clearly all there is,
     and it is dead steady.
 
-    Above `HIGHEST_HZ` only a `saved` pitch counts.
+    Outside `LOWEST_HZ` to `HIGHEST_HZ` only a `saved` pitch counts.
 
     At a pitch with a `saved` setting it need only hold, as after long listening: other sounds do not matter, since
     the listener has had this one quietened before.
@@ -83,10 +84,11 @@ def clean_hum(noise: np.ndarray, first_sample: int, rate: int,
     level = np.abs(np.fft.rfft(noise * window, 4 * noise.size))
     bin_hz = rate / (4 * noise.size)
     low, high, top = (int(hz / bin_hz) for hz in (LOWEST_HZ, HIGHEST_HZ, CLEAN_UP_TO_HZ))
-    for end in (int(MEASURED_HZ / bin_hz), high):  # a louder hum out of reach does not hide a saved one within it
-        peak = low + int(np.argmax(level[low:end]))
+    for start, end in ((int(TRY_LOWEST_HZ / bin_hz), int(TRY_HIGHEST_HZ / bin_hz)), (low, high)):
+        peak = start + int(np.argmax(level[start:end]))  # a louder hum out of reach does not hide a saved one within it
         if saved(peak * bin_hz):
-            return _in_range(_held(noise, first_sample, rate, float(peak * bin_hz), _whole), MEASURED_HZ)
+            return _in_range(_held(noise, first_sample, rate, float(peak * bin_hz), _whole), TRY_LOWEST_HZ,
+                             TRY_HIGHEST_HZ)
     others = level[int(CLEAN_FROM_HZ / bin_hz):top].copy()
     apart = int(APART_HZ / bin_hz)
     for times in range(1, int(CLEAN_UP_TO_HZ / (peak * bin_hz)) + 1):  # its own harmonics are part of the hum
@@ -97,8 +99,8 @@ def clean_hum(noise: np.ndarray, first_sample: int, rate: int,
     return _in_range(_held(noise, first_sample, rate, float(peak * bin_hz), _whole, QUICK_AGREE))
 
 
-def _in_range(hum: Hum | None, highest: float = HIGHEST_HZ) -> Hum | None:
-    return hum if hum and LOWEST_HZ <= hum.hz <= highest else None
+def _in_range(hum: Hum | None, lowest: float = LOWEST_HZ, highest: float = HIGHEST_HZ) -> Hum | None:
+    return hum if hum and lowest <= hum.hz <= highest else None
 
 
 def peaks_between(noise: np.ndarray, rate: int,

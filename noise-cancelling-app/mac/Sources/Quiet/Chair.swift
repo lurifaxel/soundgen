@@ -1,4 +1,4 @@
-// Is anyone at the desk, as far as the camera can tell? See `always_on/chair.py`. No picture is kept or sent.
+// Is anyone at the desk, and has their head moved, as far as the camera can tell? See `always_on/chair.py`. No picture is kept or sent.
 //
 // The chair counts as empty only once a face has been seen: a camera that never finds one (dark room, lid angle),
 // has stopped or was never there leaves the sound on. `AlwaysOn` waits 10 s without a face before it is quiet.
@@ -6,6 +6,8 @@ import AVFoundation
 import Vision
 
 private let everySec = 0.2, staleSec = 2.0
+// Rough, for how far a head has moved: a face is about this wide and high, and a MacBook camera this long in the lens.
+private let faceWideM = 0.15, faceHighM = 0.2, focalInWidths = 0.87
 
 final class Chair: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     private let session = AVCaptureSession()
@@ -13,6 +15,7 @@ final class Chair: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     private let lock = NSLock()
     private var looked = -Double.infinity
     private var here = false, seen = false
+    private var box: CGRect?, marked: CGRect? // the face now, and where the settings were made
 
     /// False where there is no camera that can be used.
     func start() -> Bool {
@@ -39,6 +42,24 @@ final class Chair: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         return here || !seen
     }
 
+    /// The head is now where a setting is being made.
+    func mark() {
+        lock.lock()
+        defer { lock.unlock() }
+        marked = box
+    }
+
+    /// How far the head is from there, in metres as far as one camera can tell. 0 where it cannot.
+    var awayM: Double {
+        lock.lock()
+        defer { lock.unlock() }
+        guard here, let now = box, let then = marked, now.width > 0, then.width > 0 else { return 0 }
+        let side = Double((now.midX - then.midX) / then.width) * faceWideM
+        let up = Double((now.midY - then.midY) / then.height) * faceHighM
+        let depth = focalInWidths * faceWideM / Double(then.width) * (Double(then.width / now.width) - 1)
+        return (side * side + up * up + depth * depth).squareRoot()
+    }
+
     func captureOutput(_ output: AVCaptureOutput, didOutput buffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         let now = ProcessInfo.processInfo.systemUptime
         if now - looked < everySec { return }
@@ -48,6 +69,8 @@ final class Chair: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         lock.lock()
         defer { lock.unlock() }
         (looked, here) = (now, !(request.results ?? []).isEmpty)
+        box = request.results?.max { $0.boundingBox.width < $1.boundingBox.width }?.boundingBox
+        marked = marked ?? box
         seen = seen || here
     }
 }

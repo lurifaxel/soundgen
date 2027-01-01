@@ -11,7 +11,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from noise_cancelling.always_on.decide import SAME_HZ, AlwaysOn, Tone
-from noise_cancelling.always_on.profile import HIGHEST_HZ, LOWEST_HZ
+from noise_cancelling.always_on.profile import HIGHEST_HZ, LOWEST_HZ, TRY_HIGHEST_HZ, TRY_LOWEST_HZ
 from noise_cancelling.always_on.take import TAKE_SEC
 
 SHOWN = 3
@@ -49,8 +49,10 @@ def _why(app: AlwaysOn, hz: float, listened_sec: float, why_followed) -> str:
     tone = next((t for t in app.tones if abs(t.hum.hz - hz) <= SAME_HZ), None)
     if tone is not None:
         return why_followed(tone)
+    if not TRY_LOWEST_HZ <= hz <= TRY_HIGHEST_HZ:
+        return f"outside {TRY_LOWEST_HZ:.0f} to {TRY_HIGHEST_HZ:.0f} Hz, which is all it cancels"
     if not LOWEST_HZ <= hz <= HIGHEST_HZ:
-        return f"outside {LOWEST_HZ:.0f} to {HIGHEST_HZ:.0f} Hz, which is all it cancels"
+        return f"outside {LOWEST_HZ:.0f} to {HIGHEST_HZ:.0f} Hz: played only where set before, or asked for"
     if listened_sec < TAKE_SEC:
         return f"heard for {listened_sec:.0f} of the {TAKE_SEC} s it needs"
     return "not one level and pitch for long enough, or too faint"

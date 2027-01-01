@@ -10,8 +10,9 @@ let playingGain = 0.5, settleGapSec = 1.0, stepMost = 0.15, holdSec = 1.5
 
 public struct Context {
     public var face = true, worse = false, quieter = false, off = false
-    public init(face: Bool = true, worse: Bool = false, quieter: Bool = false, off: Bool = false) {
-        (self.face, self.worse, self.quieter, self.off) = (face, worse, quieter, off)
+    public var awayM = 0.0 // how far the head has moved since the settings were made
+    public init(face: Bool = true, worse: Bool = false, quieter: Bool = false, off: Bool = false, awayM: Double = 0) {
+        (self.face, self.worse, self.quieter, self.off, self.awayM) = (face, worse, quieter, off, awayM)
     }
 }
 
@@ -36,6 +37,15 @@ public final class Tone {
     init(_ hum: Hum) { self.hum = hum }
 }
 
+/// How much of its anti-tone a high tone keeps with the head `awayM` from where it was set. See
+/// `solve/ear_positions.py`: the two figures are head movement times pitch, in cm x kHz.
+private let guardedAboveHz = 500.0, fullCmKhz = 4.0, offCmKhz = 10.0
+
+func highToneShare(_ hz: Double, _ awayM: Double) -> Double {
+    if hz <= guardedAboveHz { return 1 }
+    return min(max((offCmKhz - awayM * 100 * hz / 1000) / (offCmKhz - fullCmKhz), 0), 1)
+}
+
 func near(_ hz: Double, _ pitches: [Double]) -> Bool { pitches.contains { abs(hz - $0) <= sameHz } }
 
 public final class AlwaysOn {
@@ -53,8 +63,10 @@ public final class AlwaysOn {
     public var silentBecause = ""
     var noise: [Double] = []
     public private(set) var listened: [Double] = []
-    /// Hums above the reach heard at the latest look: what a measurement beside the head could add.
-    private(set) var higher: [Double] = []
+    /// Hums outside the reach heard at the latest look: what the listener could ask to try.
+    private(set) var others: [Double] = []
+    var asked: [Double] = [] // those asked for
+    private var awayM = 0.0
     var samples = 0
     private var sinceLook = 0.0, awayFor = 0.0
     var switchSec = 0.0 // when the latest commands reach the microphone, set by who plays them
@@ -69,6 +81,7 @@ public final class AlwaysOn {
         let ours = own(first, heard.count)
         noise = zip(heard, ours).map(-)
         listen(noise)
+        awayM = context.awayM
         awayFor = context.face ? 0 : awayFor + seconds
         answer(context)
         let away = awayFor >= awaySec ? "nobody at the desk" : ""
@@ -133,7 +146,7 @@ public final class AlwaysOn {
     /// The hum being tried stays until it has its answer; then the loudest one without.
     private func pick() {
         let left = tones.filter {
-            !path($0.hum.hz).isZero && reach.knob($0.hum.hz) != nil && !near($0.hum.hz, confirmed)
+            !path($0.hum.hz).isZero && guess($0.hum.hz) != nil && !near($0.hum.hz, confirmed)
                 && !near($0.hum.hz, refused)
         }
         let same = trying.flatMap { was in left.first { abs($0.hum.hz - was) <= sameHz } }
@@ -221,7 +234,7 @@ public final class AlwaysOn {
     func command(_ tone: Tone) {
         let cancel = -tone.hum.z / path(tone.hum.hz)
         func capped(_ times: Cx) -> Cx {
-            let one = tone.share * tone.dip * times * cancel
+            let one = tone.share * tone.dip * highToneShare(tone.hum.hz, awayM) * times * cancel
             return one / max(1, one.abs / largest)
         }
         tone.pair = (capped(tone.times.0), capped(tone.times.1))
@@ -237,9 +250,10 @@ public final class AlwaysOn {
         let known = tones.map(\.hum.hz)
         let first = samples - listened.count
         let found = newHums(listened, first, rate, known, (reach.lowestHz, reach.highestHz))
-        let above = newHums(listened, first, rate, known, (reach.highestHz, measuredHz))
-        higher = above.map(\.hz)
-        for hum in found + above.filter({ recall($0.hz) != nil }) {
+        let taken = known + found.map(\.hz)
+        let wider = newHums(listened, first, rate, taken, (tryLowestHz, tryHighestHz))
+        others = wider.map(\.hz)
+        for hum in found + wider.filter({ recall($0.hz) != nil || near($0.hz, asked) }) {
             if tones.count < mostTones && tones.allSatisfy({ abs(hum.hz - $0.hum.hz) > sameHz }) {
                 tones.append(Tone(hum))
             }
@@ -283,11 +297,15 @@ public final class AlwaysOn {
         }
     }
 
-    /// What to play before the listener's own setting: above the profile, only where one was measured.
-    private func guess(_ hz: Double) -> Cx? {
+    /// What to play before the listener's own setting: outside the profile's reach, only where kept or asked for.
+    func guess(_ hz: Double) -> Cx? {
         if let knob = reach.knob(hz) { return knob }
-        guard hz <= measuredHz, let own = recall(hz) else { return nil }
-        return (own.0 + own.1) / 2
+        guard hz >= tryLowestHz && hz <= tryHighestHz else { return nil }
+        if let own = recall(hz) { return (own.0 + own.1) / 2 }
+        // Above the profile its guess can be over five times what cancels at the Mac, which only makes the hum grow
+        // there until the runaway stop fires: start from cancelling at the Mac, and let the ear lead.
+        guard near(hz, asked) else { return nil }
+        return hz < reach.lowestHz ? reach.knob(reach.lowestHz) : Cx(1)
     }
 
     /// Play the tone at `hz` at once: a probe has just shown the speakers to be right.

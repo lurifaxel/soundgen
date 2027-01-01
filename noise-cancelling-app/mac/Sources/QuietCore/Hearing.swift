@@ -29,8 +29,12 @@ func hearing(_ app: AlwaysOn, _ listenedSec: Double, _ whyFollowed: (Tone) -> St
 private func why(_ app: AlwaysOn, _ hz: Double, _ listenedSec: Double, _ whyFollowed: (Tone) -> String) -> String {
     if let tone = app.tones.first(where: { abs($0.hum.hz - hz) <= sameHz }) { return whyFollowed(tone) }
     let reach = app.reach
+    if hz < tryLowestHz || hz > tryHighestHz {
+        return String(format: "outside %.0f to %.0f Hz, which is all it cancels", tryLowestHz, tryHighestHz)
+    }
     if hz < reach.lowestHz || hz > reach.highestHz {
-        return String(format: "outside %.0f to %.0f Hz, which is all it cancels", reach.lowestHz, reach.highestHz)
+        return String(format: "outside %.0f to %.0f Hz: played only where set before, or asked for", reach.lowestHz,
+                      reach.highestHz)
     }
     if listenedSec < Double(takeSec) {
         return String(format: "heard for %.0f of the %d s it needs", listenedSec, takeSec)

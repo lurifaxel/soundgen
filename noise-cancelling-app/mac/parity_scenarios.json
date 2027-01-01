@@ -34,5 +34,9 @@
   {"name": "a 200 Hz hum, kept from a measurement beside the head, with a low one",
    "kept": "[{\"hz\": 200, \"place\": \"desk\", \"model\": \"MacBookPro18,3\", \"speakers\": [[1, 0], [1, 0]], \"split\": [[0.5664, 0.4956], [0.4336, -0.4956]], \"size\": 1.063}]",
    "hums": [{"hz": 200, "level": 0.01}, {"hz": 110, "level": 0.006}],
-   "parts": [{"seconds": 45}, {"seconds": 14, "worse": true}, {"seconds": 20, "hums": [{"hz": 200, "level": 0.012}]}]}
+   "parts": [{"seconds": 45}, {"seconds": 14, "worse": true}, {"seconds": 20, "hums": [{"hz": 200, "level": 0.012}]}]},
+  {"name": "hums at 60 and 700 Hz, tried because asked for, then the head moves",
+   "hums": [{"hz": 60, "level": 0.012}, {"hz": 700, "level": 0.008}],
+   "parts": [{"seconds": 25}, {"seconds": 1, "ask": 700}, {"seconds": 35, "ask": 60},
+             {"seconds": 10, "away": 0.2}, {"seconds": 10}]}
 ]

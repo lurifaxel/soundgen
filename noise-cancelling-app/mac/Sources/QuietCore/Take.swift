@@ -39,22 +39,23 @@ private func foretold(_ noise: [Double], _ first: Int, _ rate: Int, _ hz: Double
     return same / max(median(heard.map { $0.abs * $0.abs }), 1e-24)
 }
 
-/// The one tone in `noise` if it and its harmonics are clearly all there is, and it is dead steady. Above the
+/// The one tone in `noise` if it and its harmonics are clearly all there is, and it is dead steady. Outside the
 /// reach only a `saved` pitch counts.
 func cleanHum(_ noise: [Double], _ first: Int, _ rate: Int, _ saved: (Double) -> Bool, _ reach: Reach) -> Hum? {
     let window = hanning(noise.count)
     let level = rfft(zip(noise, window).map(*), 4 * noise.count).map(\.abs)
     let binHz = Double(rate) / (4 * Double(noise.count))
     let low = Int(reach.lowestHz / binHz), high = Int(reach.highestHz / binHz), top = Int(cleanUpToHz / binHz)
-    func loudest(_ end: Int) -> Int { (low..<end).reduce(low) { level[$1] > level[$0] ? $1 : $0 } }
-    func inRange(_ hum: Hum?, _ highest: Double) -> Hum? {
-        hum.flatMap { $0.hz >= reach.lowestHz && $0.hz <= highest ? $0 : nil }
+    func loudest(_ start: Int, _ end: Int) -> Int { (start..<end).reduce(start) { level[$1] > level[$0] ? $1 : $0 } }
+    func inRange(_ hum: Hum?, _ lowest: Double, _ highest: Double) -> Hum? {
+        hum.flatMap { $0.hz >= lowest && $0.hz <= highest ? $0 : nil }
     }
     var peak = low
-    for end in [Int(measuredHz / binHz), high] { // a louder hum out of reach does not hide a saved one within it
-        peak = loudest(end)
+    let wide = (Int(tryLowestHz / binHz), Int(tryHighestHz / binHz))
+    for (start, end) in [wide, (low, high)] { // a louder hum out of reach does not hide a saved one within it
+        peak = loudest(start, end)
         if saved(Double(peak) * binHz) {
-            return inRange(held(noise[...], first, rate, Double(peak) * binHz, whole), measuredHz)
+            return inRange(held(noise[...], first, rate, Double(peak) * binHz, whole), tryLowestHz, tryHighestHz)
         }
     }
     let from = Int(cleanFromHz / binHz)
@@ -67,7 +68,7 @@ func cleanHum(_ noise: [Double], _ first: Int, _ rate: Int, _ saved: (Double) ->
         for i in begin..<end { others[i] = 0 }
     }
     if level[peak] < (others.max() ?? 0) * pow(10, quickAboveDb / 20) { return nil }
-    return inRange(held(noise[...], first, rate, Double(peak) * binHz, whole, quickAgree), reach.highestHz)
+    return inRange(held(noise[...], first, rate, Double(peak) * binHz, whole, quickAgree), reach.lowestHz, reach.highestHz)
 }
 
 /// The pitches that stand out even in the quieter moments, strongest first.

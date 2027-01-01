@@ -64,6 +64,8 @@ final class Model: ObservableObject {
 
     func measure() { engine?.measure() }
 
+    func tryHum(_ hz: Double) { engine?.tryHum(hz) }
+
     /// Ask for the camera the first time it is wanted.
     func watchChair(_ on: Bool) {
         guard let engine else { return }
@@ -143,6 +145,13 @@ struct Panel: View {
                     Button("Yes, it's quieter") { model.answer(.quieter) }
                     Button("No") { model.answer(.worse) }
                 }
+            }
+            ForEach(model.status.offers, id: \.self) { hz in
+                Button(String(format: "Try the hum at %.0f Hz", hz)) { model.tryHum(hz) }
+            }
+            if !model.status.offers.isEmpty && model.status.playing {
+                Text("I can't tell by myself whether these would get quieter: try one and judge by ear.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             HStack {
                 if model.status.slider == nil && model.status.canFineTune {
