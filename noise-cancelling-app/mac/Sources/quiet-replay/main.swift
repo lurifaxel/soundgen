@@ -152,6 +152,17 @@ func followCheck() -> Int32 {
         print(line)
         passed = passed && least[0] > 4 && least[0] >= least[1] - 1
     }
+    // "Back to before" after a setting made by ear hands the hum back to the camera.
+    let tuning = Tuning(live, store: nil)
+    head = [0, 0, 0]
+    for _ in 0..<10 { live.step(Context(head: head)) }
+    tuning.press(.fineTune)
+    tuning.press(.slid(0.8))
+    let byEar = !live.follows(hz)
+    tuning.press(.back)
+    let again = live.follows(hz)
+    print("followed after a slider: \(!byEar), after Back to before: \(again)")
+    passed = passed && byEar && again
     print(passed && live.stopped.isEmpty ? "PASS" : "FAIL \(live.stopped)")
     return passed && live.stopped.isEmpty ? 0 : 1
 }
