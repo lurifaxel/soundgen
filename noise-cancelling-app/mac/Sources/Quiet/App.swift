@@ -64,6 +64,8 @@ final class Model: ObservableObject {
 
     func measure() { engine?.measure() }
 
+    func follow() { engine?.follow() }
+
     func tryHum(_ hz: Double) { engine?.tryHum(hz) }
 
     /// Ask for the camera the first time it is wanted.
@@ -226,6 +228,15 @@ struct PhoneStep: View {
                 Text("Put the phone about 20 cm beside your head, its microphone up. Then press Measure.")
                     .fixedSize(horizontal: false, vertical: true)
                 Button("Measure") { model.measure() }.disabled(!model.status.canMeasure)
+                if model.status.highHum {
+                    Text("For a high hum, I can also follow your ears as you move. Hold the phone at each ear as I ask, "
+                        + "about two minutes in all.").fixedSize(horizontal: false, vertical: true)
+                    Button("Follow my ears") { model.follow() }.disabled(!model.status.canFollow)
+                    if !model.status.canFollow {
+                        Text("This needs the camera: turn on “Go quiet when I leave” first.").font(.caption)
+                            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
                 if !model.status.measured.isEmpty {
                     Text(model.status.measured).fixedSize(horizontal: false, vertical: true)
                 }

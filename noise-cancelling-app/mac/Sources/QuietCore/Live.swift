@@ -157,7 +157,7 @@ public final class Live {
         return 20 * log10(max(abs(1 - tone.share * tone.strength), pow(10, closestDb / 20)))
     }
 
-    private func restart(_ sample: Int, playingOn: Bool = false) {
+    func restart(_ sample: Int, playingOn: Bool = false) {
         let first = Int((Double(sample + lowPass.count / 2) / Double(stepDown)).rounded(.up))
         at = sample
         (raw, rawStart, next) = ([], sample, first)
@@ -372,7 +372,7 @@ public final class Live {
     }
 
     /// Play `tones`, gliding from what played before.
-    private func playEach(_ tones: [Playing]) { rig.audio.play(tones, glide: glideSec) }
+    func playEach(_ tones: [Playing]) { rig.audio.play(tones, glide: glideSec) }
 
     private func doubtPath(_ lost: [Double]) {
         for hz in doubt.judge(seconds, lost, { hasStopped($0) }) { checkAnew(hz) }

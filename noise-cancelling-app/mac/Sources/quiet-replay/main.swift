@@ -103,6 +103,59 @@ func besideCheck() -> Int32 {
     return passed ? 0 : 1
 }
 
+/// Follow a made-up listener's ears with a high hum: measure them at a few places, move the head, and see how much
+/// quieter each ear is than with no anti-tone, following the head and not.
+func followCheck() -> Int32 {
+    let (hz, there, ears) = (700.0, 0.009, [[-0.08, 0.0, 0.0], [0.08, 0.0, 0.0]])
+    let rig = MadeUpRig(hums: [(hz, 0.01)], seconds: 900)
+    rig.others = [(30, 0.001)]
+    let phone = MadeUpPhone(rig, hums: [(hz, there, 0.6)])
+    let live = Live(rig: rig, reach: ProfileReach(model: "MacBookPro18,3")) { print("    \($0)") }
+    live.delaySec = rig.delaySec
+    var head = [0.0, 0.0, 0.0], side = 0
+    func place(_ side: Int) { phone.at = zip(ears[side], head).map(+) }
+    let listener = Listener(head: { head }, tell: { text in
+        if text.contains("left ear") || text.contains("Left ear") { side = 0 }
+        if text.contains("right ear") || text.contains("Right ear") { side = 1 }
+        if text.contains("as you usually") { head = [0, 0, 0] }
+        if text.contains("to one side") { head = [-0.05, 0, 0] }
+        if text.contains("other side") { head = [0.05, 0, 0] }
+        if text.contains("closer to the screen") { head = [0, 0.05, 0] }
+        if text.contains("lean back") { head = [0, -0.05, 0] }
+        place(side)
+    }, stop: { false })
+    func level() -> Double {
+        let heard = phone.window(ago: 0, seconds: 1)!
+        var real = 0.0, imaginary = 0.0
+        for (i, value) in heard.sound.enumerated() {
+            let angle = 2 * Double.pi * hz * Double(heard.first + i) / (Double(heard.rate) * 1.00004)
+            (real, imaginary) = (real + value * cos(angle), imaginary - value * sin(angle))
+        }
+        return 2 * (real * real + imaginary * imaginary).squareRoot() / Double(heard.sound.count)
+    }
+    for _ in 0..<30 { live.step() }
+    var passed = live.measureEars(phone, listener)
+    for _ in 0..<30 { live.step(Context(head: head)) } // testing the speakers and fading in
+    for moved in [[0.0, 0, 0], [0.05, 0, 0], [-0.08, 0.02, 0], [0.04, -0.05, 0]] {
+        var line = String(format: "head %+.0f cm sideways, %+.0f cm forward:", moved[0] * 100, moved[1] * 100)
+        var least: [Double] = []
+        for follows in [true, false] {
+            head = moved
+            for _ in 0..<12 { live.step(Context(head: follows ? moved : [0, 0, 0])) }
+            let gains = [0, 1].map { side -> Double in
+                place(side)
+                return 20 * log10(there / level())
+            }
+            least.append(gains.min()!)
+            line += String(format: " %@ %.1f and %.1f dB", follows ? "following" : "not following", gains[0], gains[1])
+        }
+        print(line)
+        passed = passed && least[0] > 6
+    }
+    print(passed && live.stopped.isEmpty ? "PASS" : "FAIL \(live.stopped)")
+    return passed && live.stopped.isEmpty ? 0 : 1
+}
+
 /// What the window says while nothing plays: in a quiet room, while listening, and with a hum out of reach.
 func explainCheck() -> Int32 {
     var passed = true
@@ -121,6 +174,7 @@ func explainCheck() -> Int32 {
     return passed ? 0 : 1
 }
 
+if CommandLine.arguments[1] == "--follow" { exit(followCheck()) }
 if CommandLine.arguments[1] == "--explain" { exit(explainCheck()) }
 if CommandLine.arguments[1] == "--beside" { exit(besideCheck()) }
 let file = URL(fileURLWithPath: CommandLine.arguments[1])

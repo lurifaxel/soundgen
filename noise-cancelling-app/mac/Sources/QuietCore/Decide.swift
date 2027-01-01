@@ -11,8 +11,11 @@ let playingGain = 0.5, settleGapSec = 1.0, stepMost = 0.15, holdSec = 1.5
 public struct Context {
     public var face = true, worse = false, quieter = false, off = false
     public var awayM = 0.0 // how far the head has moved since the settings were made
-    public init(face: Bool = true, worse: Bool = false, quieter: Bool = false, off: Bool = false, awayM: Double = 0) {
+    public var head: [Double]? // where the camera sees it: sideways, towards the screen, up (m). Nil where unseen
+    public init(face: Bool = true, worse: Bool = false, quieter: Bool = false, off: Bool = false, awayM: Double = 0,
+                head: [Double]? = nil) {
         (self.face, self.worse, self.quieter, self.off, self.awayM) = (face, worse, quieter, off, awayM)
+        self.head = head
     }
 }
 
@@ -67,6 +70,7 @@ public final class AlwaysOn {
     private(set) var others: [Double] = []
     var asked: [Double] = [] // those asked for
     private var awayM = 0.0
+    var ears = Following() // tones aimed at the ears as the head moves (`Follow.swift`)
     var samples = 0
     private var sinceLook = 0.0, awayFor = 0.0
     var switchSec = 0.0 // when the latest commands reach the microphone, set by who plays them
@@ -82,6 +86,7 @@ public final class AlwaysOn {
         noise = zip(heard, ours).map(-)
         listen(noise)
         awayM = context.awayM
+        ears.see(context.head, seconds)
         awayFor = context.face ? 0 : awayFor + seconds
         answer(context)
         let away = awayFor >= awaySec ? "nobody at the desk" : ""
@@ -112,6 +117,7 @@ public final class AlwaysOn {
         if context.worse && !mine.isEmpty {
             for tone in mine { // "not quieter" of the listener's own setting: back to the guess
                 tone.own = nil
+                ears.drop(tone.hum.hz)
                 let (old, hz) = (recall, tone.hum.hz)
                 recall = { abs($0 - hz) <= sameHz ? nil : old($0) }
             }
@@ -234,7 +240,7 @@ public final class AlwaysOn {
     func command(_ tone: Tone) {
         let cancel = -tone.hum.z / path(tone.hum.hz)
         func capped(_ times: Cx) -> Cx {
-            let one = tone.share * tone.dip * highToneShare(tone.hum.hz, awayM) * times * cancel
+            let one = tone.share * tone.dip * highToneShare(tone.hum.hz, ears.away(tone.hum.hz) ?? awayM) * times * cancel
             return one / max(1, one.abs / largest)
         }
         tone.pair = (capped(tone.times.0), capped(tone.times.1))
@@ -291,6 +297,7 @@ public final class AlwaysOn {
         tone.checked = false
         tone.silentSec = wanted || waiting || !silentBecause.isEmpty ? 0 : tone.silentSec + seconds
         (tone.playedHz, tone.command, tone.pair) = (hz, .zero, (.zero, .zero))
+        if let there = ears.pair(hz) { tone.own = there }
         if tone.own == nil && sure { tone.own = recall(hz) }
         if tone.share > 0, let knob, !path(hz).isZero {
             aim(tone, knob, yes || tried || tone.main ? trusted : strength, seconds)

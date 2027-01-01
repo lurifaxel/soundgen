@@ -77,6 +77,10 @@ public final class MadeUpPhone: PhoneEar {
     private let rate = 8000, clockOff = 1.00004, began = 12_345 // samples already counted when the Mac started
     public let hums: [(hz: Double, level: Double, turned: Double)]
 
+    /// Where the phone is from the middle of the head as it usually is: sideways, towards the screen, up (m). Set it
+    /// to move the phone about, as `Follow.swift` needs; nil is the one spot beside the head.
+    public var at: [Double]?
+
     public init(_ rig: MadeUpRig, hums: [(hz: Double, level: Double, turned: Double)]) {
         (self.rig, self.hums) = (rig, hums)
     }
@@ -85,12 +89,19 @@ public final class MadeUpPhone: PhoneEar {
         let now = Double(rig.audio.heardSamples) / Double(sampleRate)
         let perSec = Double(rate) * clockOff
         let first = Int((now - ago - seconds) * perSec) + began, count = Int(seconds * Double(rate))
+        // How much longer the way is to where the phone is now, from each speaker and from the noise, in seconds.
+        let further = [[-0.15, 0.55, -0.2], [0.15, 0.55, -0.2], [1.5, 0.8, 0.0]].map { from -> Double in
+            guard let spot = at else { return 0 }
+            func far(_ to: [Double]) -> Double { zip(from, to).reduce(0) { $0 + pow($1.0 - $1.1, 2) }.squareRoot() }
+            return (far(spot) - far([0, 0, 0])) / 343
+        }
         let sound = (first..<first + count).map { n -> Double in
             let at = Double(n - began) / perSec
             let sample = Int(at * Double(sampleRate))
-            var heard = hums.reduce(0) { $0 + $1.level * cos(2 * Double.pi * $1.hz * at + $1.turned) }
+            var heard = hums.reduce(0) { $0 + $1.level * cos(2 * Double.pi * $1.hz * (at - further[2]) + $1.turned) }
             for (speaker, way) in ways.enumerated() {
-                heard += way.gain * rig.played(speaker, at: sample - way.late)
+                let longer = Int((further[speaker] * Double(sampleRate)).rounded())
+                heard += way.gain * rig.played(speaker, at: sample - way.late - longer)
             }
             return heard
         }
