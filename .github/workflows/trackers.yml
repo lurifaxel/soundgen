@@ -22,7 +22,8 @@ jobs:
       - run: python3 -m venv /tmp/venv && /tmp/venv/bin/pip install -q mediapipe opencv-contrib-python numpy scipy
       - run: |
           cp mac/tools/face_points.swift /tmp/main.swift
-          swiftc -O /tmp/main.swift mac/Sources/Quiet/FaceMesh.swift mac/Sources/Quiet/HeadPose.swift -o /tmp/face_points
+          swiftc -O /tmp/main.swift mac/Sources/Quiet/FaceMesh.swift mac/Sources/Quiet/HeadPose.swift -o /tmp/face_points \
+            > /tmp/swiftc.log 2>&1 || { grep -E "error" /tmp/swiftc.log | head -8 | sed 's/^/::error::/'; exit 1; }
       - run: /tmp/venv/bin/python -m noise_cancelling.see.compare_trackers draw /tmp/frames
       - run: /tmp/face_points /tmp/frames mac/app/FaceMesh.mlpackage > /tmp/vision.jsonl
       # A notice can be read through GitHub's API, which this project's threads can reach; logs they cannot.
