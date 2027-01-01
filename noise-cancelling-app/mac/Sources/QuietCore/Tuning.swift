@@ -25,7 +25,7 @@ public final class Tuning {
     private var slides: Slides?
     private var side: Int?
     private var turns: [Int] = []
-    private var before: (hz: Double, setting: Pair?)?
+    private var before: (hz: Double, setting: Pair?, followed: Bool)?
     private var shown = 0
 
     public init(_ live: Live, store: Store?) {
@@ -108,7 +108,7 @@ public final class Tuning {
     private func open() {
         guard let tone = current() else { return }
         (hz, side, turns) = (tone.hum.hz, nil, [])
-        before = (hz, tone.own)
+        before = (hz, tone.own, app.ears.follows(hz))
         slider(tone, tone.times.0)
     }
 
@@ -120,7 +120,7 @@ public final class Tuning {
 
     private func nextSpeaker(_ tone: Tone) {
         side = turns.removeFirst()
-        (hz, before) = (tone.hum.hz, before ?? (tone.hum.hz, tone.own))
+        (hz, before) = (tone.hum.hz, before ?? (tone.hum.hz, tone.own, app.ears.follows(tone.hum.hz)))
         let own = tone.own ?? tone.times
         slider(tone, side == 0 ? own.0 : own.1)
     }
@@ -145,13 +145,18 @@ public final class Tuning {
     }
 
     private func back() {
-        guard let (hz, setting) = before, let tone = app.tones.first(where: { abs($0.hum.hz - hz) <= sameHz }) else {
+        guard let (hz, setting, followed) = before, let tone = app.tones.first(where: { abs($0.hum.hz - hz) <= sameHz }) else {
             return
         }
-        (before, slides) = ((hz, tone.own), nil)
+        (before, slides) = ((hz, tone.own, app.ears.follows(hz)), nil)
         let guess = app.guess(tone.hum.hz) ?? Cx(1)
         tone.own = setting ?? (guess, guess)
-        put(hz, setting)
+        if followed {
+            app.ears.take(up: hz) // the camera aims it again
+        } else {
+            app.ears.drop(hz)
+            put(hz, setting)
+        }
     }
 
     private func put(_ hz: Double, _ setting: Pair?) {

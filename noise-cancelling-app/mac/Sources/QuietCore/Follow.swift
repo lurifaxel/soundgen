@@ -105,7 +105,11 @@ struct Following {
         return head.map { ears!.away($0) } ?? nil
     }
 
-    mutating func drop(_ hz: Double) { if index(hz) != nil { dropped.append(hz) } }
+    func follows(_ hz: Double) -> Bool { index(hz) != nil }
+
+    mutating func drop(_ hz: Double) { if follows(hz) { dropped.append(hz) } }
+
+    mutating func take(up hz: Double) { dropped.removeAll { abs($0 - hz) <= sameHz } }
 }
 
 /// What the measurement needs of the rest of the app.
@@ -206,6 +210,9 @@ extension Live {
         follow(ears)
         return true
     }
+
+    /// Whether the camera aims the hum at `hz`.
+    public func follows(_ hz: Double) -> Bool { app.ears.follows(hz) }
 
     /// Nil stops following.
     public func follow(_ ears: Ears?) {
