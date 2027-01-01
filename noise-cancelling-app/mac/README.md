@@ -30,7 +30,8 @@ phone's spot quieter. `mac/phone_check.sh` links the built app to a browser posi
 
 With the switch on, the camera (Apple's Vision) makes it go quiet when nobody is at the desk; off until chosen.
 
-Not ported: following your head with the camera, left out of the first release
-([plan](../docs/paths/mac-app.md#phone-and-camera)). On a real MacBook Pro the app has passed its unattended
+For a hum above 200 Hz there is also "Follow my ears", after the phone step and with the camera on: you hold the
+phone at each ear while moving your head as asked, and the speakers then follow (`QuietCore/Follow.swift`;
+`quiet-replay --follow` checks it on made-up input). On a real MacBook Pro the app has passed its unattended
 check once ([note](../docs/experiments/2026-12-31_20-32_one_sitting_of_real_tests.md)); the screens have not been
 seen by anyone ([real tests](../docs/real-tests.md)).

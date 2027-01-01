@@ -15,7 +15,7 @@ final class Chair: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     private let lock = NSLock()
     private var looked = -Double.infinity
     private var here = false, seen = false
-    private var box: CGRect?, marked: CGRect? // the face now, and where the settings were made
+    private var box: CGRect?, marked: CGRect?, first: CGRect? // the face now, where the settings were made, at first
 
     /// False where there is no camera that can be used.
     func start() -> Bool {
@@ -53,11 +53,23 @@ final class Chair: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     var awayM: Double {
         lock.lock()
         defer { lock.unlock() }
-        guard here, let now = box, let then = marked, now.width > 0, then.width > 0 else { return 0 }
+        return moved(from: marked)?.reduce(0) { $0 + $1 * $1 }.squareRoot() ?? 0
+    }
+
+    /// Where the head is now: sideways, towards the screen and up from where it was first seen. Nil where unseen.
+    var head: [Double]? {
+        lock.lock()
+        defer { lock.unlock() }
+        if ProcessInfo.processInfo.systemUptime - looked > staleSec { return nil }
+        return moved(from: first)
+    }
+
+    private func moved(from then: CGRect?) -> [Double]? {
+        guard here, let now = box, let then, now.width > 0, then.width > 0 else { return nil }
         let side = Double((now.midX - then.midX) / then.width) * faceWideM
         let up = Double((now.midY - then.midY) / then.height) * faceHighM
-        let depth = focalInWidths * faceWideM / Double(then.width) * (Double(then.width / now.width) - 1)
-        return (side * side + up * up + depth * depth).squareRoot()
+        let farther = focalInWidths * faceWideM / Double(then.width) * (Double(then.width / now.width) - 1)
+        return [side, -farther, up]
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput buffer: CMSampleBuffer, from connection: AVCaptureConnection) {
@@ -71,6 +83,7 @@ final class Chair: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         (looked, here) = (now, !(request.results ?? []).isEmpty)
         box = request.results?.max { $0.boundingBox.width < $1.boundingBox.width }?.boundingBox
         marked = marked ?? box
+        first = first ?? box
         seen = seen || here
     }
 }

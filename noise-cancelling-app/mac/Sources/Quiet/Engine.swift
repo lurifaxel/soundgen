@@ -21,6 +21,8 @@ struct Status: Equatable {
     var slider: Slider?
     var canFineTune = false, canSetEachSpeaker = false, canGoBack = false
     var canMeasure = false
+    var canFollow = false // the ears can be measured, to follow them at high hums
+    var highHum = false // there is a hum that following would help with
     var offers: [Double] = [] // hums that are played only if asked for
     var measured = "" // what the latest measurement beside the head found
 }
@@ -40,13 +42,14 @@ final class Engine {
     private let lock = NSLock()
     private var answered: Answer?
     private var pressed: [Press] = []
-    private var switchedOff = false, quitting = false, measureAsked = false, triedHums: [Double] = []
+    private var switchedOff = false, quitting = false, measureAsked = false, followAsked = false, triedHums: [Double] = []
     private let finished = DispatchSemaphore(value: 0)
     private let show: (Status) -> Void
     private let log: Log
     let phone = PhoneSound()
     private var measured = ""
     private var chair: Chair?
+    private var follows = false
 
     init(log: Log, show: @escaping (Status) -> Void) { (self.log, self.show) = (log, show) }
 
@@ -63,6 +66,7 @@ final class Engine {
     func turn(off: Bool) { locked { switchedOff = off } }
     func tryHum(_ hz: Double) { locked { triedHums.append(hz) } }
     func measure() { locked { measureAsked = true } }
+    func follow() { locked { followAsked = true } }
 
     /// The camera watches the chair only while the listener asks it to.
     func watchChair(_ on: Bool) {
@@ -173,14 +177,22 @@ final class Engine {
                 defer { measureAsked = false }
                 return measureAsked && !off
             }) { measure(live, store) }
+            if locked({ () -> Bool in
+                defer { followAsked = false }
+                return followAsked && !off
+            }) { follow(live, audio) }
             locked { () -> [Double] in
                 defer { triedHums = [] }
                 return triedHums
             }.forEach { live.tryHum($0) }
             let camera = locked { chair }
+            if camera == nil && follows {
+                live.follow(nil) // without the camera there is no head to follow
+                follows = false
+            }
             if answer == .quieter { camera?.mark() } // the head is where this was judged
             live.step(Context(face: camera?.face ?? true, worse: answer == .worse, quieter: answer == .quieter,
-                              off: off, awayM: camera?.awayM ?? 0))
+                              off: off, awayM: camera?.awayM ?? 0, head: camera?.head))
             logged = log.write(live.history, from: logged)
             show(status(live, tuning, off))
         }
@@ -201,6 +213,21 @@ final class Engine {
         log.say(measured)
     }
 
+    private func follow(_ live: Live, _ audio: Audio) {
+        guard let camera = locked({ chair }) else { return }
+        let listener = Listener(head: { camera.head }, tell: { [unowned self] text in
+            log.say(text)
+            show(Status(title: "Following your ears", text: text))
+        }, stop: { [unowned self] in
+            if !aud_mac_output_is_speakers() { audio.hush() }
+            return !aud_mac_output_is_speakers() || locked { switchedOff || quitting || chair !== camera }
+        })
+        follows = live.measureEars(phone, listener)
+        measured = follows ? "Your ears are measured. I follow them until you quit or turn the camera off."
+                           : "I could not measure your ears. Keep your face in view and hold still where asked."
+        log.say(measured)
+    }
+
     private func status(_ live: Live, _ tuning: Tuning, _ off: Bool) -> Status {
         var status = summary(live, off)
         status.slider = tuning.slider
@@ -208,6 +235,8 @@ final class Engine {
         status.canSetEachSpeaker = tuning.canSetEachSpeaker
         status.canGoBack = tuning.canGoBack
         status.canMeasure = !off && !live.humsToMeasure.isEmpty
+        status.highHum = !off && !live.humsToFollow.isEmpty
+        status.canFollow = status.highHum && locked { chair } != nil
         status.offers = off ? [] : Array(live.offers.prefix(max(0, mostHums - live.app.tones.count)))
         status.measured = measured
         return status

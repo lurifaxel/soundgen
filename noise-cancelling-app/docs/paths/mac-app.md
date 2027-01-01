@@ -11,7 +11,7 @@ account yet (axel, the same day). Apple's rules below were read on 2026-12-31: r
 | Python inside, or native? | **All native Swift.** Python stays as the lab: simulations, rehearsals and the reference the Swift code is compared with. |
 | Who plays and records? | One small C library on Core Audio, used by the app and by the Python scripts. |
 | First version to build | Always-on and its sliders, as the first milestone. |
-| First store release | **The phone, as an optional step, and the camera to go quiet when you leave.** No head following (axel, 2026-12-31). See [below](#phone-and-camera). |
+| First store release | **The phone, as an optional step, and the camera to go quiet when you leave.** Following the ears for high hums is an option (axel, 2027-01-01). See [below](#phone-and-camera). |
 | Who is it for first? | axel's own MacBooks, sandboxed from the first build, so nothing has to be undone for the store. |
 
 ### Why native
@@ -77,10 +77,13 @@ there is a paid account to submit with.
 
 Both are in the first store release (axel, 2026-12-31: "Yes both"). The phone has the strongest measured results:
 the ears are measured with it. It is an optional "make it better" step after always-on, which needs neither. The
-camera only goes quiet when the chair is empty. Following the head with it is left out of the first release (axel,
-2026-12-31): at these low pitches a fixed aim already
-[keeps 6 dB to about 25 cm](../experiments/2026-12-26_21-20_how_far_the_head_can_move.md), and following would add
-about 2 dB after a move. What is below about face tracking is for if it is taken up later.
+camera goes quiet when the chair is empty. For hums above 200 Hz it can also follow the ears (axel, 2027-01-01, as an
+option): after a second measurement, with the phone at each ear in five head positions, the speakers are aimed by
+where the camera sees the head (`QuietCore/Follow.swift`,
+[made-up check](../experiments/2027-01-01_09-04_the_app_follows_your_ears_for_high_hums.md)). At lower pitches a fixed aim
+[keeps 6 dB to about 25 cm](../experiments/2026-12-26_21-20_how_far_the_head_can_move.md), so nothing is followed.
+The app takes the head's place from Apple's face box alone, which is rough; what is below about a fuller face
+tracking is for if that proves too rough.
 
 ### The phone, with no certificate warning
 

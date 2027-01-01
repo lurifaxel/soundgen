@@ -19,18 +19,19 @@ public struct Beside {
 }
 
 private let strength = 0.7 // of the anti-tone that silences the phone's spot: the ears are not quite there
-private let passDb = 3.0, besideSettleSec = 0.6, besideWindowSec = 1.2, arriveSec = 0.4
-private let besideRounds = 3, checkRounds = 3, besideLoudness = 0.02
+private let passDb = 3.0, arriveSec = 0.4
+private let checkRounds = 3, besideLoudness = 0.02
 
-private struct Heard {
+struct Heard {
     var mac: [Cx], phone: [Cx]
 }
 
-private struct Turns {
+struct Turns {
     let play: ([Playing]) -> Void
     let rig: Rig
     let phone: PhoneEar
     let hz: [Double]
+    var settle = 0.6, length = 1.2
 
     /// Play `tones` and read every hum at both microphones once they have settled. Sound that the phone lost is
     /// waited for twice more.
@@ -43,20 +44,21 @@ private struct Turns {
 
     private func once(_ tones: [Playing]) -> Heard? {
         play(tones)
-        rig.sleep(besideSettleSec + besideWindowSec + arriveSec)
-        let (mac, start) = rig.audio.recent(besideWindowSec + arriveSec)
-        let part = mac.prefix(Int(besideWindowSec * Double(sampleRate)))
-        guard let there = phone.window(ago: arriveSec, seconds: besideWindowSec) else { return nil }
+        rig.sleep(settle + length + arriveSec)
+        let (mac, start) = rig.audio.recent(length + arriveSec)
+        let part = mac.prefix(Int(length * Double(sampleRate)))
+        guard let there = phone.window(ago: arriveSec, seconds: length) else { return nil }
         return Heard(mac: hz.map { reading(part, start, sampleRate, $0).0 },
                      phone: hz.map { reading(there.sound[...], there.first, there.rate, $0).0 })
     }
 }
 
 /// Each speaker alone, between silences: its way to the Mac microphone and, in the same terms, to the phone.
-private func ways(_ turns: Turns) -> [(mac: (Cx, Cx), phone: (Cx, Cx))]? {
-    var sums = turns.hz.map { _ in (mac: (Cx.zero, Cx.zero), phone: (Cx.zero, Cx.zero)) }
+/// `noise` is how loud the hum is at the phone against at the Mac.
+func ways(_ turns: Turns, rounds: Int = 3) -> [(mac: (Cx, Cx), phone: (Cx, Cx), noise: Double)]? {
+    var sums = turns.hz.map { _ in (mac: (Cx.zero, Cx.zero), phone: (Cx.zero, Cx.zero), noise: 0.0) }
     guard var before = turns.read([]) else { return nil }
-    for _ in 0..<besideRounds {
+    for _ in 0..<rounds {
         for speaker in 0..<2 {
             let loud = Cx(min(besideLoudness, maxAntiAmplitude))
             let tones = turns.hz.map {
@@ -67,13 +69,14 @@ private func ways(_ turns: Turns) -> [(mac: (Cx, Cx), phone: (Cx, Cx))]? {
                 let added = during.mac[i] - (before.mac[i] + after.mac[i]) / 2
                 let ratio = (before.phone[i] / before.mac[i] + after.phone[i] / after.mac[i]) / 2
                 let there = (during.phone[i] / ratio - (during.mac[i] - added)) / loud
+                if speaker == 0 { sums[i].noise += ratio.abs / Double(rounds) }
                 let here = added / loud
                 if speaker == 0 {
-                    sums[i].mac.0 = sums[i].mac.0 + here / Double(besideRounds)
-                    sums[i].phone.0 = sums[i].phone.0 + there / Double(besideRounds)
+                    sums[i].mac.0 = sums[i].mac.0 + here / Double(rounds)
+                    sums[i].phone.0 = sums[i].phone.0 + there / Double(rounds)
                 } else {
-                    sums[i].mac.1 = sums[i].mac.1 + here / Double(besideRounds)
-                    sums[i].phone.1 = sums[i].phone.1 + there / Double(besideRounds)
+                    sums[i].mac.1 = sums[i].mac.1 + here / Double(rounds)
+                    sums[i].phone.1 = sums[i].phone.1 + there / Double(rounds)
                 }
             }
             before = after

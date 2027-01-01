@@ -19,6 +19,7 @@ jobs:
       # Measuring beside the head, on a made-up Mac and phone.
       - run: noise-cancelling-app/mac/.build/release/quiet-replay --beside
       - run: noise-cancelling-app/mac/.build/release/quiet-replay --explain
+      - run: noise-cancelling-app/mac/.build/release/quiet-replay --follow
       - run: noise-cancelling-app/mac/build_app.sh
       - run: codesign -d --entitlements - noise-cancelling-app/mac/build/Quiet.app
       - run: noise-cancelling-app/mac/build/Quiet.app/Contents/MacOS/Quiet --self-test
