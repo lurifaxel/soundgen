@@ -6,10 +6,11 @@
 
 First the person sets up: the other Mac runs Player.command (`noise_player.py --remote`), and the phone scans a
 code and is propped where one ear would be. Then, with nobody there (about 10 minutes), this Mac tells the other
-what to play and runs: continuous following against without, always-on (new tone), phone beside, always-on (kept
-tone), the native Mac app (built during the set-up), and the JBL join check if a JBL is connected. A step that fails
-does not stop the next.
-Then it beeps and waits for the part that needs ears and hands (about 5 minutes; answers are saved).
+what to play and runs: always-on (new tone), phone beside, always-on for 3 minutes on the kept tone (does it stay
+quiet?), continuous following against without, the native Mac app (built during the set-up), and the JBL join check if
+a JBL is connected. A step that fails does not stop the next.
+Then it beeps and waits for the part that needs ears and hands (about 5 minutes, then about 5 in the Mac app, which
+can be skipped; answers are saved).
 The phone is the Pixel.
 
 It ends with a few lines for each step, also saved with everything printed in `runs/real-tests/<time>/`.
@@ -40,18 +41,33 @@ SETUP = """Set up:
   This Mac: where it normally stands, on power.
   Phone (the Pixel): on the same Wi-Fi. Scan the code shown next (if one is), tap Start microphone,
          then prop it where one of your ears would be, screen on."""
-MINUTES = {"setup": 3, "new tone": 5, "phone beside": 6, "kept tone": 3, "hum": 12,
+MINUTES = {"setup": 3, "new tone": 5, "phone beside": 6, "kept tone": 6, "hum": 12,
            "mac app build": 10, "mac app": 4, "jbl": 4}
+EAR_SEC, MOVE_AT_SEC = 240, 150
 EARS = """
---- The part that needs you (about 5 minutes) ---
-The other Mac plays a tone and this Mac starts quieting it.
-  1. As the quiet comes in: any click or thump? Is it quieter?
-     Once a minute the hum may come back a little for two seconds: the app is checking.
-  2. Move this Mac a hand's width sideways and listen for a minute. It should check the speakers again
-     and get quiet by itself. Then press q."""
-QUESTIONS = (("onset", "Was there a click or thump as it came in? "), ("quieter", "Was it quieter? "),
-             ("moved", "After moving the Mac, did it get quiet again by itself? "),
-             ("dip", "Did you notice the hum coming back for a moment now and then, and did it bother you? "))
+--- The part that needs you: 5 minutes, and you press nothing while the tone plays ---
+The other Mac plays a tone and this Mac quiets it. Sit as you normally would and listen:
+  - any click or thump as the quiet comes in?
+  - does it STAY quiet? (Once a minute the hum may come back for two seconds: the app is checking.)
+After two and a half minutes it beeps: move this Mac a hand's width sideways, and go on listening.
+It stops by itself and then asks four questions."""
+MOVE = "\a\a\n>>> NOW move this Mac a hand's width sideways, then just listen. <<<\n"
+QUESTIONS = (("onset", "Was there a click or thump as it came in? (y/n, then Enter) "),
+             ("stayed", "Before you moved the Mac, was it quieter: all the time, at times or never? (then Enter) "),
+             ("moved", "After moving the Mac, did it get quiet again by itself? (y/n, then Enter) "),
+             ("dip", "Did the two-second returns of the hum bother you? (y/n/did not notice, then Enter) "))
+
+
+APP_HZ = 700.0
+APP = """
+--- Last: the Mac app following your ears (about 5 minutes). Stopping before this is fine. ---
+The other Mac plays a high tone and the app opens.
+  1. In the app press "Make it better with your phone", and scan its code with the Pixel.
+  2. Turn on "Go quiet when I leave (uses the camera)".
+  3. Press "Follow my ears" and do what the screen says (about 2 minutes). The camera must see your face.
+  4. Listen sitting still, then move your head about 5 cm."""
+APP_QUESTIONS = (("measured", 'Did it end with "Your ears are measured"? (y/n, then Enter) '),
+                 ("quieter", "Quieter to both ears, still and after moving? (y/n/louder, then Enter) "))
 
 
 def step(command: list[str], minutes: float, log: Path) -> tuple[bool, str]:
@@ -153,6 +169,8 @@ def run_lines(said: str) -> list[str]:
     found = [line for line in said.splitlines() if line.startswith(("RESULT", "sound delay"))]
     if not any(line.startswith("RESULT") for line in found):
         raise ValueError("it ended without a result")
+    if grew := said.count("seemed to grow") + said.count("kept growing"):
+        found.append(f"seemed to grow and was silenced {grew} time(s)")
     if anew := said.count("no longer sounds as it did"):
         found.append(f"checked the speakers anew {anew} time(s) although nothing was moved")
     if "keeping more of it in hand" in said:
@@ -212,16 +230,13 @@ def unattended(player: Player, folder: Path, run: Callable, ready: Callable[[], 
         except (OSError, SystemExit) as problem:
             summary[name] = [f"SKIPPED: no noise from the other Mac: {problem}"]
 
-    if ready():
-        with_noise("hum", HUM, [*python, "scripts/compare_following.py"], hum_lines)
-    else:
-        summary["hum"] = ["SKIPPED: the phone server does not answer"]
     with_noise("new tone", TONE_HZ, [*always_on, "90"], run_lines)
     if ready():
         with_noise("phone beside", TONE_HZ, beside, run_lines)  # also keeps the setting for the next step
-        with_noise("kept tone", TONE_HZ, [*always_on, "45"], run_lines)
+        with_noise("kept tone", TONE_HZ, [*always_on, "180"], run_lines)  # does it stay quiet?
+        with_noise("hum", HUM, [*python, "scripts/compare_following.py"], hum_lines)
     else:
-        for name in ("phone beside", "kept tone"):
+        for name in ("phone beside", "kept tone", "hum"):
             summary[name] = ["SKIPPED: the phone server does not answer"]
     if built:
         summary["mac app"] = built
@@ -241,12 +256,30 @@ def with_ears(player: Player, ask: Callable[[str], str], hands: Callable) -> dic
     ask("\aPress Enter to start. ")
     try:
         player.play(TONE_HZ)
-        hands([python, "scripts/always_on.py"])
-        print("\nThe tone is done. Now four questions: type each answer, then press Enter.", flush=True)
+        move = threading.Timer(MOVE_AT_SEC, print, [MOVE], {"flush": True})
+        move.start()
+        try:
+            hands([python, "scripts/always_on.py", "--seconds", str(EAR_SEC)])
+        finally:
+            move.cancel()
+        print("\a\nThe tone is done. Four questions.", flush=True)
         summary = {"ears": [f"{name}: {ask(question).strip() or '-'}" for name, question in QUESTIONS]}
     finally:
         player.stop()
     return summary
+
+
+def app_ears(player: Player, ask: Callable[[str], str], hands: Callable) -> dict[str, list[str]]:
+    print(APP, flush=True)
+    if ask("\aPress Enter to start, or type s and Enter to skip. ").strip().lower() == "s":
+        return {"app follows ears": ["skipped"]}
+    try:
+        player.play(APP_HZ)
+        hands(["open", "mac/build/Quiet.app"])
+        found = [f"{name}: {ask(question).strip() or '-'}" for name, question in APP_QUESTIONS]
+    finally:
+        player.stop()
+    return {"app follows ears": found}
 
 
 def set_aside(kept: Path) -> None:
@@ -283,6 +316,7 @@ def main(argv: list[str] | None = None, run: Callable = step, ready: Callable[[]
     awake = subprocess.Popen(["caffeinate", "-dimsu"]) if sys.platform == "darwin" else None
     summary: dict[str, list[str]] = {}
     server = None
+    built: list[str] = []
     try:
         if not args.ears:
             set_aside(kept)
@@ -295,12 +329,23 @@ def main(argv: list[str] | None = None, run: Callable = step, ready: Callable[[]
             summary["phone page"] = [said]
             if not args.unattended:
                 ask("\nPress Enter when the phone is propped, then leave the desk until the beep. ")
-            summary |= unattended(player, folder, run, ready, jbl, building.result())
+            built = building.result()
+            summary |= unattended(player, folder, run, ready, jbl, built)
             builder.shutdown()
             summary["phone sound"] = [damaged()]
             save(summary, folder)
         if not args.unattended:
             summary |= with_ears(player, ask, hands)
+            save(summary, folder)
+            if server:  # the app has a phone page of its own
+                server.terminate()
+                server = None
+            if args.ears:
+                built = tried("mac app build", ["bash", "mac/build_app.sh"], lambda said: [], folder, run)
+            if built:
+                summary["app follows ears"] = built
+            else:
+                summary |= app_ears(player, ask, hands)
             save(summary, folder)
     finally:
         if server:

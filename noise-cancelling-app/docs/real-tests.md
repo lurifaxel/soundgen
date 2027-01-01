@@ -8,7 +8,8 @@ change needs one, and delete it when a note in `experiments/` has its result.
 1. Other Mac: double-click `Player.command`.
 2. This Mac: double-click `RealTests.command`. Scan the code it shows with the Pixel, tap Start microphone, prop
    the phone where one ear would be, press Enter and leave.
-3. About 10 minutes later it beeps: the part that needs you, about 5 minutes. It asks what it needs to know.
+3. About 20 minutes later it beeps: the part that needs you. 5 minutes of listening with nothing to press (does it
+   stay quiet, then move the Mac), then about 5 minutes in the Mac app following your ears, which can be skipped.
 
 Before the first sound, whoever runs it claims the hardware line in [AGENTS.md](../AGENTS.md). If `RealTests.command`
 is missing, the checkout is behind: `git pull` on `main` once. `--unattended` and `--ears` run one half only, and
@@ -33,10 +34,10 @@ is missing, the checkout is behind: `git pull` on `main` once. `--unattended` an
 | steady | Stays quiet for a whole listening run, after the changes of 31 December (kept settings over 2.5 times unused) | quiet all but the first 15 s of 3 minutes, no "seemed to grow" | in the sitting; [note](experiments/2026-12-31_22-40_the_kept_setting_that_tripped_the_stop.md) |
 | dip | The two second check of the speakers, once a minute at most (PR 461) | not noticed, or does not bother | in the sitting; [note](experiments/2026-12-31_18-45_always_on_checks_its_speakers_now_and_then.md) |
 | moved | Always-on recovers when the Mac is moved a hand's width | quiet again within a minute, by itself | in the sitting; [note](experiments/2026-12-31_16-20_always_on_recovers_by_itself.md) |
-| above 160 | The Mac app's phone step on a 200 to 300 Hz hum: kept, and quieter to the ears, not only at the phone | quieter where the head is, not louder nearby | in the sitting, with the app's phone step; [note](experiments/2026-12-31_22-10_measured_hums_above_160_hz.md) |
-| any pitch | "Try the hum at X Hz" in the Mac app on a steady 60 Hz and 700 Hz tone, adjusted with Fine-tune | says whether off and on differs to the ears, and never louder after "No" | in the sitting; [note](experiments/2027-01-01_08-30_any_hum_from_50_to_1000_hz.md) |
+| above 160 | The Mac app's phone step on a 200 to 300 Hz hum: kept, and quieter to the ears, not only at the phone | quieter where the head is, not louder nearby | after the sitting, if there is time; [note](experiments/2026-12-31_22-10_measured_hums_above_160_hz.md) |
+| any pitch | "Try the hum at X Hz" in the Mac app on a steady 60 Hz and 700 Hz tone, adjusted with Fine-tune | says whether off and on differs to the ears, and never louder after "No" | after the sitting, if there is time; [note](experiments/2027-01-01_08-30_any_hum_from_50_to_1000_hz.md) |
 | follow ears | "Follow my ears" on the 700 Hz tone, camera on; then move the head about 5 cm each way | both ears stay quieter, and never louder; each asked position is reached without giving up | in the sitting, after the phone step; [note](experiments/2027-01-01_09-04_the_app_follows_your_ears_for_high_hums.md) |
-| head moves | Then, camera switch on, move the head 20 cm from where the 700 Hz tone was set | it fades out, and back on return; not louder | in the sitting |
+| head moves | Then, camera switch on, move the head 20 cm from where the 700 Hz tone was set | it fades out, and back on return; not louder | after the sitting, if there is time |
 
 ## Not in the sitting
 
