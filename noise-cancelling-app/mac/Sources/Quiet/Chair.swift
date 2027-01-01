@@ -72,8 +72,9 @@ final class Chair: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
 
     private func moved(from then: CGRect?, _ was: [Double]?) -> [Double]? {
         if mesh != nil {
-            // from the camera: right in the picture, down in it, away; wanted: sideways, towards the screen, up
-            guard here, let place, let was else { return nil }
+            // The model keeps hold of a face that the box has lost, as when the head turns, so the box is not asked.
+            // From the camera: right in the picture, down in it, away; wanted: sideways, towards the screen, up.
+            guard let place, let was else { return nil }
             return [place[0] - was[0], was[2] - place[2], was[1] - place[1]]
         }
         guard here, let now = box, let then, now.width > 0, then.width > 0 else { return nil }
@@ -83,7 +84,7 @@ final class Chair: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         return [side, -farther, up]
     }
 
-    private func headAt(_ picture: CVPixelBuffer, _ face: CGRect) -> [Double]? {
+    private func headAt(_ picture: CVPixelBuffer, _ face: CGRect?) -> [Double]? {
         guard let points = mesh?.find(CIImage(cvPixelBuffer: picture), box: face) else { return nil }
         let (width, height) = (Double(CVPixelBufferGetWidth(picture)), Double(CVPixelBufferGetHeight(picture)))
         return headPlace(facePoints.map { points[$0.index] }, width: width, height: height,
@@ -97,8 +98,7 @@ final class Chair: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         let request = VNDetectFaceRectanglesRequest()
         guard (try? VNImageRequestHandler(cvPixelBuffer: picture).perform([request])) != nil else { return }
         let face = request.results?.max { $0.boundingBox.width < $1.boundingBox.width }?.boundingBox
-        let found = face == nil ? nil : headAt(picture, face!)
-        if face == nil { mesh?.lose() }
+        let found = headAt(picture, face)
         lock.lock()
         defer { lock.unlock() }
         (looked, here) = (now, face != nil)
