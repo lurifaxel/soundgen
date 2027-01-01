@@ -184,7 +184,10 @@ final class Engine {
             locked { () -> [Double] in
                 defer { triedHums = [] }
                 return triedHums
-            }.forEach { live.tryHum($0) }
+            }.forEach { hz in
+                locked { chair }?.mark() // judged from where the head is now
+                live.tryHum(hz)
+            }
             let camera = locked { chair }
             if camera == nil && follows {
                 live.follow(nil) // without the camera there is no head to follow
@@ -222,8 +225,9 @@ final class Engine {
             if !aud_mac_output_is_speakers() { audio.hush() }
             return !aud_mac_output_is_speakers() || locked { switchedOff || quitting || chair !== camera }
         })
-        follows = live.measureEars(phone, listener)
-        measured = follows ? "Your ears are measured. I follow them until you quit or turn the camera off."
+        let done = live.measureEars(phone, listener)
+        follows = follows || done // a failed try leaves the earlier measurement in use
+        measured = done ? "Your ears are measured. I follow them until you quit or turn the camera off."
                            : "I could not measure your ears. Keep your face in view and hold still where asked."
         log.say(measured)
     }

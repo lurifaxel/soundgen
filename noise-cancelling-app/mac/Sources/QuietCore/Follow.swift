@@ -172,8 +172,9 @@ private func around(_ turns: Turns, _ listener: Listener, _ name: String) -> (pl
         listener.tell(step + "hold still.")
         guard let heard = ways(turns, rounds: 1), let after = listener.head(), distance(at, after) <= 2 * stillM
         else { continue }
+        // `ways` gives the paths against the hum at the Mac; the aim wants them in the same terms as the hum at this ear.
         found.append(EarPlace(at: at, noise: heard.map(\.noise),
-                              paths: heard.map { ($0.phone.0, $0.phone.1) }))
+                              paths: heard.map { ($0.phone.0 * $0.noise, $0.phone.1 * $0.noise) }))
         both = heard.map { $0.mac.0 + $0.mac.1 }
     }
     return found.count >= fewestPlaces ? (found, both) : nil
