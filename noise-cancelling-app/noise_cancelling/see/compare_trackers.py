@@ -103,6 +103,8 @@ def score(folder: Path, seen: dict[str, dict]) -> dict:
                 "face box, corrected": _since_start(np.concatenate([box, np.ones((len(box), 2, 1))], axis=2) @ line),
                 "Vision points": _by_points([seen[n] for n in names], points),
                 "MediaPipe": _by_mediapipe([folder / n for n in names])}
+        # The head is slow beside the camera: the middle of the last third of a second drops a frame gone wild.
+        ways |= {f"{name}, steadied": _steadied(ways[name]) for name in ("face box", "Vision points")}
         result[run] = {name: _errors(moved, truth) for name, moved in ways.items()}
     return result
 
@@ -120,6 +122,16 @@ def _errors(moved: np.ndarray, truth: np.ndarray) -> dict:
 
 def _since_start(places: np.ndarray) -> np.ndarray:
     return places - np.nanmedian(places[:START], axis=0)
+
+
+def _steadied(moved: np.ndarray, frames: int = 5) -> np.ndarray:
+    out = np.full_like(moved, np.nan)
+    for i in range(len(moved)):
+        last = moved[max(0, i - frames + 1) : i + 1]
+        last = last[np.isfinite(last[:, 0, 0])]
+        if len(last) and np.isfinite(moved[i, 0, 0]):
+            out[i] = np.median(last, axis=0)
+    return out
 
 
 def _by_box(frames: list[dict]) -> np.ndarray:
