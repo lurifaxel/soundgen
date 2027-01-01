@@ -30,7 +30,7 @@ from noise_cancelling.see import face, render
 from noise_cancelling.see.camera import Camera, Mount
 from noise_cancelling.see.detect import MODEL_PATH, FaceFinder, fetch_model
 from noise_cancelling.see.pose import FACING_THE_CAMERA, Viewer
-from noise_cancelling.see.track import track
+from noise_cancelling.see.track import MAX_MISFIT_PX, track
 
 RATE, START = 15, 15  # frames a second, and frames at the start that say where the head began
 MIDDLE = np.array((0.0, -0.55, 0.34))  # ears' midpoint in the Mac frame
@@ -171,20 +171,30 @@ def _learn_points(seen: dict[str, dict]) -> tuple[np.ndarray, np.ndarray]:
 def _by_points(frames: list[dict], points: tuple[np.ndarray, np.ndarray]) -> np.ndarray:
     kept, model = points
     ears = np.full((len(frames), 2, 3), np.nan)
-    guess = np.concatenate([Rotation.from_matrix(FACING_THE_CAMERA).as_rotvec(), MOUNT.to_camera(MIDDLE)])
+    straight = np.concatenate([Rotation.from_matrix(FACING_THE_CAMERA).as_rotvec(), MOUNT.to_camera(MIDDLE)])
+    guess = straight
     for i, one in enumerate(frames):
         if "points" not in one:
             continue
         pixels = np.array(one["points"])[kept]
-
-        def misses(pose: np.ndarray, pixels: np.ndarray = pixels) -> np.ndarray:
-            turn = Rotation.from_rotvec(pose[:3]).as_matrix()
-            return (CAMERA.pixels(model @ turn.T + pose[3:]) - pixels).ravel()
-
-        guess = least_squares(misses, guess, loss="soft_l1", f_scale=3.0, x_scale=(1, 1, 1, 0.1, 0.1, 0.5)).x
-        turn = Rotation.from_rotvec(guess[:3]).as_matrix()
-        ears[i] = MOUNT.to_mac(face.EARS @ turn.T + guess[3:])
+        # From the frame before, and if that does not fit, from facing the camera: as `see/pose.py` starts.
+        for start in (guess, straight):
+            pose, misfit = _fit(model, pixels, start)
+            if misfit <= MAX_MISFIT_PX:
+                guess = pose
+                turn = Rotation.from_rotvec(pose[:3]).as_matrix()
+                ears[i] = MOUNT.to_mac(face.EARS @ turn.T + pose[3:])
+                break
     return _since_start(ears)
+
+
+def _fit(model: np.ndarray, pixels: np.ndarray, start: np.ndarray) -> tuple[np.ndarray, float]:
+    def misses(pose: np.ndarray) -> np.ndarray:
+        turn = Rotation.from_rotvec(pose[:3]).as_matrix()
+        return (CAMERA.pixels(model @ turn.T + pose[3:]) - pixels).ravel()
+
+    fit = least_squares(misses, start, loss="soft_l1", f_scale=3.0, x_scale=(1, 1, 1, 0.1, 0.1, 0.5))
+    return fit.x, float(np.median(np.linalg.norm(fit.fun.reshape(-1, 2), axis=1)))
 
 
 def _by_mediapipe(files: list[Path]) -> np.ndarray:
