@@ -1,0 +1,28 @@
+# How well Apple's face box, Apple's face points and MediaPipe follow a drawn head: `see/compare_trackers.py`.
+name: trackers
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - noise-cancelling-app/noise_cancelling/see/compare_trackers.py
+      - noise-cancelling-app/mac/tools/face_points.swift
+      - .github/workflows/trackers.yml
+jobs:
+  compare:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: noise-cancelling-app
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m venv /tmp/venv && /tmp/venv/bin/pip install -q mediapipe opencv-contrib-python numpy scipy
+      - run: swiftc -O mac/tools/face_points.swift -o /tmp/face_points
+      - run: /tmp/venv/bin/python -m noise_cancelling.see.compare_trackers draw /tmp/frames
+      - run: /tmp/face_points /tmp/frames > /tmp/vision.jsonl
+      # A notice can be read through GitHub's API, which this project's threads can reach; logs they cannot.
+      - run: echo "::notice title=trackers::$(/tmp/venv/bin/python -m noise_cancelling.see.compare_trackers score /tmp/frames /tmp/vision.jsonl | tail -1)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vision
+          path: /tmp/vision.jsonl

@@ -124,7 +124,8 @@ thing to build and review, and a certificate per install is not needed while the
 It uses Apple's Vision framework, as mediapipe's and opencv's Python packages bring
 [FFmpeg under the LGPL](https://pypi.org/project/opencv-contrib-python). It needs `com.apple.security.device.camera`
 and `NSCameraUsageDescription`. Vision finds other face points than mediapipe, so our pose fit has to be matched to
-them. The camera finds the phone by the marker on its page; it cannot yet find an iPhone held at your ear in way 2.
+them. Compared on drawn video, MediaPipe follows far better than Vision's box or points
+([note](../experiments/2027-01-01_13-33_face_box_vision_points_and_mediapipe_on_drawn_video.md)).  The camera finds the phone by the marker on its page; it cannot yet find an iPhone held at your ear in way 2.
 
 How accurate it is gets settled before head following starts:
 
