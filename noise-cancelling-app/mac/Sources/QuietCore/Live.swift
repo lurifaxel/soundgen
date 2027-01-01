@@ -3,9 +3,10 @@ import Foundation
 
 let listenRate = 4000
 private let stepDown = sampleRate / listenRate
+// Flat past the highest pitch played (`tryHighestHz`), so that a hum there is heard as loud as it is.
 private let lowPass: [Double] = {
     let taps = (-120...120).map { n -> Double in
-        let x = 2 * 800 / Double(sampleRate) * Double(n)
+        let x = 2 * 1500 / Double(sampleRate) * Double(n)
         let sinc = x == 0 ? 1 : sin(Double.pi * x) / (Double.pi * x)
         return sinc * (0.54 - 0.46 * cos(2 * Double.pi * Double(n + 120) / 240))
     }
@@ -117,12 +118,19 @@ public final class Live {
 
     public func hush() { playEach([]) }
 
-    /// The pitches a measurement beside the head would be of: those taken on, then higher ones it could add.
+    /// The pitches a measurement beside the head would be of: those taken on, then others it could add.
     public var humsToMeasure: [Double] {
         let taken = app.tones.filter { !$0.hum.lost }.map(\.hum.hz)
-        let higher = app.higher.filter { hz in taken.allSatisfy { abs($0 - hz) > sameHz } }
-        return Array((taken + higher).prefix(mostTones))
+        return Array((taken + offers).prefix(mostTones))
     }
+
+    /// Hums heard that are played only if asked for (`tryHum`).
+    public var offers: [Double] {
+        app.others.filter { hz in !near(hz, app.asked) && app.tones.allSatisfy { abs($0.hum.hz - hz) > sameHz } }
+    }
+
+    /// Play against the hum at `hz` too: the listener is the judge.
+    public func tryHum(_ hz: Double) { app.asked.append(hz) }
 
     /// Stop, measure every hum where the phone lies, and carry on with what was found. Nil if the phone went silent.
     public func measureBeside(_ phone: PhoneEar, _ store: Store) -> [Beside]? {

@@ -19,7 +19,7 @@ It does not remove voices, music or rushing air, and it is not for headphones.
 
 ## Notes for the reviewer (draft)
 
-- The app needs a low steady hum in the room, about 90 to 160 Hz, from something other than this Mac. In a silent
+- By itself the app needs a low steady hum in the room, about 90 to 160 Hz, from something other than this Mac. In a silent
   room it says it has found none, which is right. The attached video shows it on a real hum.
 - To try it: play a steady 120 Hz tone quietly on **another** computer with a speaker, across the room. A phone's
   speaker is too small for this pitch.

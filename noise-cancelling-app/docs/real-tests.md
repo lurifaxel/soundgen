@@ -34,6 +34,8 @@ is missing, the checkout is behind: `git pull` on `main` once. `--unattended` an
 | dip | The two second check of the speakers, once a minute at most (PR 461) | not noticed, or does not bother | in the sitting; [note](experiments/2026-12-31_18-45_always_on_checks_its_speakers_now_and_then.md) |
 | moved | Always-on recovers when the Mac is moved a hand's width | quiet again within a minute, by itself | in the sitting; [note](experiments/2026-12-31_16-20_always_on_recovers_by_itself.md) |
 | above 160 | The Mac app's phone step on a 200 to 300 Hz hum: kept, and quieter to the ears, not only at the phone | quieter where the head is, not louder nearby | in the sitting, with the app's phone step; [note](experiments/2026-12-31_22-10_measured_hums_above_160_hz.md) |
+| any pitch | "Try the hum at X Hz" in the Mac app on a steady 60 Hz and 700 Hz tone, adjusted with Fine-tune | says whether off and on differs to the ears, and never louder after "No" | in the sitting; [note](experiments/2027-01-01_08-30_any_hum_from_50_to_1000_hz.md) |
+| head moves | Then, camera switch on, move the head 20 cm from where the 700 Hz tone was set | it fades out, and back on return; not louder | in the sitting |
 
 ## Not in the sitting
 

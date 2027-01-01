@@ -44,16 +44,14 @@ extension Live {
     }
 
     private func nothingTaken(_ loudest: Double?) -> String {
-        let reach = app.reach
-        let range = String(format: "%.0f to %.0f Hz", reach.lowestHz, reach.highestHz)
-        if !app.higher.isEmpty {
-            return String(format: "I hear a hum at %.0f Hz. On my own I only quiet %@. Measuring with your phone ",
-                          app.higher[0], range) + "lets me try this one."
+        if let hz = offers.first {
+            return String(format: "I hear a hum at %.0f Hz. I can't tell by myself whether I'd make that one quieter "
+                          + "where you sit, so press Try and judge by ear.", hz)
         }
-        if let loudest, loudest < reach.lowestHz || loudest > measuredHz {
-            return String(format: "The loudest tone I hear is at %.0f Hz, outside what I can quiet (%@).",
-                          loudest, range)
+        if let loudest, loudest < tryLowestHz || loudest > tryHighestHz {
+            return String(format: "The loudest tone I hear is at %.0f Hz, outside what I can quiet (%.0f to %.0f Hz).",
+                          loudest, tryLowestHz, tryHighestHz)
         }
-        return "I don't hear a steady low hum, so I stay silent. Voices, music and rushing air are not for me."
+        return "I don't hear a steady hum, so I stay silent. Voices, music and rushing air are not for me."
     }
 }

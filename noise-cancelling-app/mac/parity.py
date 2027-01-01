@@ -53,7 +53,7 @@ def tones(listed: list[dict]):
     return sound
 
 
-def change(rig: MadeUpRig, part: dict) -> None:
+def change(rig: MadeUpRig, live: Live, part: dict) -> None:
     """What happens to the room and the Mac as `part` begins."""
     if "hums" in part:
         rig.hums = {t["hz"]: t["level"] for t in part["hums"]}
@@ -63,6 +63,8 @@ def change(rig: MadeUpRig, part: dict) -> None:
         rig.moved = (part["moved"][0], int(part["moved"][1]))
     if "trouble" in part:
         rig.trouble = part["trouble"]
+    if "ask" in part:
+        live.app.asked.append(part["ask"])
     if "stall" in part:
         rig.stall(part["stall"])
 
@@ -90,7 +92,7 @@ def run(scenario: dict) -> dict:
             if part.get("restart"):
                 history += live.history
                 rig, live, tuning = start(scenario, said, saved)
-            change(rig, part)
+            change(rig, live, part)
             go(live, tuning, part)
     history += live.history
     return {"name": scenario["name"], "said": said, "history": plain(history), "stopped": live.stopped}
@@ -103,7 +105,7 @@ def go(live: Live, tuning: Tuning, part: dict) -> None:
             tuning.line(presses[second])
         first = second == 0
         live.step(Context(worse=first and part.get("worse", False), quieter=first and part.get("quieter", False),
-                          off=part.get("off", False)))
+                          off=part.get("off", False), away_m=part.get("away", 0.0)))
         if live.stopped:
             break
 

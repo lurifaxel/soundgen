@@ -17,9 +17,11 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from noise_cancelling.always_on.follow import Hum
-from noise_cancelling.always_on.profile import HIGHEST_HZ, MEASURED_HZ, predicted_knob
+from noise_cancelling.always_on.profile import LOWEST_HZ, TRY_HIGHEST_HZ, TRY_LOWEST_HZ, predicted_knob
 from noise_cancelling.always_on.take import QUICK_SEC, SAVED_SEC, TAKE_SEC, clean_hum, new_hums
 from noise_cancelling.listen.hum_check import a_weight
+from noise_cancelling.solve.ear_positions import high_tone_share
+from noise_cancelling.solve.start_guess import start_guess
 
 RATE = 48_000
 LOOK_EVERY_SEC = 1
@@ -45,6 +47,7 @@ class Context:
     quieter: bool = False  # the listener said it got quieter
     off: bool = False  # the listener switched the anti-tones off, to compare
     mac_sound: np.ndarray | None = None  # the Mac's own music or call as the microphone hears it, if known
+    away_m: float = 0.0  # how far the head has moved since the settings were made
 
 
 @dataclass
@@ -81,6 +84,7 @@ class AlwaysOn:
     tones: list[Tone] = field(default_factory=list)
     refused: list[float] = field(default_factory=list)  # pitches the listener called worse
     confirmed: list[float] = field(default_factory=list)  # and quieter: a yes says nothing about other hums
+    asked: list[float] = field(default_factory=list)  # pitches the listener asked to try, outside the guess's reach
     moved_on: list[float] = field(default_factory=list)  # a pitch once for each "no" to a setting of it
     tuning: bool = False  # one hum at a time, after a "not quieter"
     trying: float | None = None  # the pitch now being tried
@@ -90,6 +94,7 @@ class AlwaysOn:
     _samples: int = 0
     _since_look: float = 0.0
     _away_sec: float = 0.0
+    away_m: float = 0.0  # how far the head is from where the settings were made, as the camera sees it
     switch_sec: float = 0.0  # when the latest commands reach the microphone, set by who plays them
 
     @property
@@ -100,6 +105,7 @@ class AlwaysOn:
     def step(self, heard: np.ndarray, context: Context) -> dict[float, complex]:
         """`heard` is the last second at the microphone; the answer is what to play next, by pitch."""
         seconds = heard.size / self.rate
+        self.away_m = context.away_m
         first = self._samples
         self._samples += heard.size
         noise = heard - self._own((first + np.arange(heard.size)) / self.rate)
@@ -155,7 +161,7 @@ class AlwaysOn:
 
     def _pick(self) -> None:
         """The hum being tried stays until it has its answer; then the loudest one without."""
-        left = [t for t in self.tones if self.path(t.hum.hz) != 0 and predicted_knob(self.model, t.hum.hz) is not None
+        left = [t for t in self.tones if self.path(t.hum.hz) != 0 and self._guess(t.hum.hz) is not None
                 and not _near(t.hum.hz, self.confirmed) and not _near(t.hum.hz, self.refused)]
         same = next((t for t in left if self.trying is not None and abs(t.hum.hz - self.trying) <= SAME_HZ), None)
         chosen = same or max(left, key=lambda t: abs(t.hum.z) ** 2 * float(a_weight(t.hum.hz)), default=None)
@@ -217,7 +223,8 @@ class AlwaysOn:
 
     def _command(self, tone: Tone) -> None:
         cancel = -tone.hum.z / self.path(tone.hum.hz)
-        pair = [complex(tone.share * tone.dip * times * cancel) for times in tone.times]
+        share = tone.share * tone.dip * high_tone_share(tone.hum.hz, self.away_m)
+        pair = [complex(share * times * cancel) for times in tone.times]
         tone.pair = tuple(one / max(1.0, abs(one) / self.largest) for one in pair)
         tone.command = complex(sum(part * one for part, one in zip(self.split(tone.hum.hz), tone.pair, strict=True)))
 
@@ -229,8 +236,9 @@ class AlwaysOn:
         known = [t.hum.hz for t in self.tones]
         first = self._samples - self._noise.size
         found = new_hums(self._noise, first, self.rate, known)
-        higher = new_hums(self._noise, first, self.rate, known, (HIGHEST_HZ, MEASURED_HZ))
-        for hum in [*found, *(hum for hum in higher if self.recall(hum.hz))]:
+        taken = [*known, *(hum.hz for hum in found)]
+        others = new_hums(self._noise, first, self.rate, taken, (TRY_LOWEST_HZ, TRY_HIGHEST_HZ))
+        for hum in [*found, *(hum for hum in others if self.recall(hum.hz) or _near(hum.hz, self.asked))]:
             if len(self.tones) < MOST_TONES and all(abs(hum.hz - t.hum.hz) > SAME_HZ for t in self.tones):
                 self.tones.append(Tone(hum))
 
@@ -272,10 +280,15 @@ class AlwaysOn:
             self._aim(tone, knob, TRUSTED if yes or tried or tone.main else self.strength, seconds)
 
     def _guess(self, hz: float) -> complex | None:
-        """What to play before the listener's own setting: above the profile, only where one was measured."""
+        """What to play before the listener's own setting: outside the profile's reach, only where kept or asked for."""
         knob = predicted_knob(self.model, hz)
-        if knob is None and hz <= MEASURED_HZ and (own := self.recall(hz)):
-            knob = complex(own[0] + own[1]) / 2
+        if knob is None and TRY_LOWEST_HZ <= hz <= TRY_HIGHEST_HZ:
+            if own := self.recall(hz):
+                knob = complex(own[0] + own[1]) / 2
+            elif _near(hz, self.asked):
+                # Above the profile its guess can be over five times what cancels at the Mac, which only makes the hum
+                # grow there until the runaway stop fires: start from cancelling at the Mac, and let the ear lead.
+                knob = start_guess(hz, self.model) if hz < LOWEST_HZ else 1.0 + 0j
         return knob
 
     def start_now(self, hz: float, unheard_sec: float) -> None:

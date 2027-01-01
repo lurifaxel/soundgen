@@ -14,7 +14,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from noise_cancelling.always_on.decide import SAME_HZ, AlwaysOn, Tone
-from noise_cancelling.always_on.profile import predicted_knob
 from noise_cancelling.always_on.saved import Store
 from noise_cancelling.solve.by_ear_slide import Slides
 from noise_cancelling.user_mode.by_ear_screens import EACH, EACH_TURNS, EARS_DIFFER_HZ, WIDER
@@ -150,5 +149,5 @@ class Tuning:
         self.store.put(hz, setting, self.app.split(hz), abs(self.app.path(hz)))
 
     def _guess(self, tone: Tone) -> tuple[complex, complex]:
-        knob = predicted_knob(self.app.model, tone.hum.hz) or 1.0
+        knob = self.app._guess(tone.hum.hz) or 1.0
         return (complex(knob),) * 2

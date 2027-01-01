@@ -48,7 +48,8 @@ from noise_cancelling.play.mac_audio import SAMPLE_RATE
 
 RATE = 4000  # the app listens at this rate: a twelfth of the work, so the sound does not stall
 STEP = SAMPLE_RATE // RATE
-LOW_PASS = np.sinc(2 * 800 / SAMPLE_RATE * np.arange(-120, 121)) * np.hamming(241)
+# Flat past the highest pitch played (`profile.TRY_HIGHEST_HZ`), so that a hum there is heard as loud as it is.
+LOW_PASS = np.sinc(2 * 1500 / SAMPLE_RATE * np.arange(-120, 121)) * np.hamming(241)
 LOW_PASS /= LOW_PASS.sum()
 SLOTS = MOST_TONES  # tones the player needs
 RETRY_SEC, RETRY_MOST_SEC = 20.0, 160.0  # after an unsure speaker test, twice as long each time

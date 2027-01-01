@@ -9,7 +9,8 @@ struct Part: Decodable {
     var quieter, worse, off: Bool?
     var hums, others: [Tone]?
     var moved: [Double]?
-    var stall: Double?
+    var stall, away: Double?
+    var ask: Double?
     var trouble: String?
     var presses: [String]? // one each second
     var restart: Bool?
@@ -57,8 +58,9 @@ func run(_ scenario: Scenario) -> [String: Any] {
         for second in 0..<part.seconds {
             if let presses = part.presses, second < presses.count { tuning.press(press(presses[second])) }
             let first = second == 0
+            if first, let hz = part.ask { live.tryHum(hz) }
             live.step(Context(worse: first && part.worse == true, quieter: first && part.quieter == true,
-                              off: part.off == true))
+                              off: part.off == true, awayM: part.away ?? 0))
             if !live.stopped.isEmpty { break }
         }
     }
@@ -104,12 +106,12 @@ func besideCheck() -> Int32 {
 /// What the window says while nothing plays: in a quiet room, while listening, and with a hum out of reach.
 func explainCheck() -> Int32 {
     var passed = true
-    for (hum, after, expected) in [(0.0, 5, "while I listen"), (0.0, 40, "don't hear a steady low hum"),
-                                   (210.0, 40, "with your phone"), (350.0, 40, "outside what I can quiet")] {
+    for (hum, after, expected) in [(0.0, 5, "while I listen"), (0.0, 40, "don't hear a steady hum"),
+                                   (210.0, 40, "press Try"), (700.0, 40, "press Try")] {
         let rig = MadeUpRig(hums: hum > 0 ? [(hum, 0.01)] : [], seconds: 120)
         let live = Live(rig: rig, reach: ProfileReach(model: "MacBookPro18,3")) { _ in }
         live.delaySec = rig.delaySec
-        rig.others = [(1000, 0.001)] // a room that is not dead silent
+        rig.others = [(30, 0.001)] // a room that is not dead silent
         for _ in 0..<after { live.step() }
         let (title, text) = live.explain()
         print("\(hum) Hz after \(after) s: \(title). \(text)")

@@ -148,7 +148,7 @@ public final class Tuning {
             return
         }
         (before, slides) = ((hz, tone.own), nil)
-        let guess = app.reach.knob(tone.hum.hz) ?? Cx(1)
+        let guess = app.guess(tone.hum.hz) ?? Cx(1)
         tone.own = setting ?? (guess, guess)
         put(hz, setting)
     }
