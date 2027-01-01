@@ -153,13 +153,21 @@ func followCheck() -> Int32 {
         passed = passed && least[0] > 4 && least[0] >= least[1] - 1
     }
     // "Back to before" after a setting made by ear hands the hum back to the camera.
-    let tuning = Tuning(live, store: nil)
+    let saved = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
+    defer { try? FileManager.default.removeItem(at: saved) }
+    let store = Store(url: saved, place: "desk", model: "MacBookPro18,3")
+    let tuning = Tuning(live, store: store)
     head = [0, 0, 0]
     for _ in 0..<10 { live.step(Context(head: head)) }
     tuning.press(.fineTune)
     tuning.press(.slid(0.8))
     let byEar = !live.follows(hz)
+    for _ in 0..<8 where tuning.slider != nil { tuning.press(.confirm) } // every slider done: the setting is kept
+    func onFile() -> Bool { (try? String(contentsOf: saved, encoding: .utf8))?.contains("speakers") ?? false }
+    let kept = onFile()
     tuning.press(.back)
+    print("kept when done: \(kept), after Back to before: \(onFile())")
+    passed = passed && kept && !onFile()
     let again = live.follows(hz)
     print("followed after a slider: \(!byEar), after Back to before: \(again)")
     passed = passed && byEar && again

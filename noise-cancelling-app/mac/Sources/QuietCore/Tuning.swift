@@ -18,6 +18,13 @@ public struct Slider: Equatable {
     public let canWiden: Bool
 }
 
+private struct Before {
+    let hz: Double
+    let setting: Pair?
+    let followed: Bool // the camera was aiming it
+    let saved: Pair? // what was kept for later runs
+}
+
 public final class Tuning {
     private let app: AlwaysOn
     private let store: Store?
@@ -25,7 +32,7 @@ public final class Tuning {
     private var slides: Slides?
     private var side: Int?
     private var turns: [Int] = []
-    private var before: (hz: Double, setting: Pair?, followed: Bool)?
+    private var before: Before?
     private var shown = 0
 
     public init(_ live: Live, store: Store?) {
@@ -108,7 +115,7 @@ public final class Tuning {
     private func open() {
         guard let tone = current() else { return }
         (hz, side, turns) = (tone.hum.hz, nil, [])
-        before = (hz, tone.own, app.ears.follows(hz))
+        before = now(hz, tone)
         slider(tone, tone.times.0)
     }
 
@@ -120,7 +127,7 @@ public final class Tuning {
 
     private func nextSpeaker(_ tone: Tone) {
         side = turns.removeFirst()
-        (hz, before) = (tone.hum.hz, before ?? (tone.hum.hz, tone.own, app.ears.follows(tone.hum.hz)))
+        (hz, before) = (tone.hum.hz, before ?? now(tone.hum.hz, tone))
         let own = tone.own ?? tone.times
         slider(tone, side == 0 ? own.0 : own.1)
     }
@@ -145,18 +152,24 @@ public final class Tuning {
     }
 
     private func back() {
-        guard let (hz, setting, followed) = before, let tone = app.tones.first(where: { abs($0.hum.hz - hz) <= sameHz }) else {
+        guard let was = before, let tone = app.tones.first(where: { abs($0.hum.hz - was.hz) <= sameHz }) else {
             return
         }
-        (before, slides) = ((hz, tone.own, app.ears.follows(hz)), nil)
+        (before, slides) = (now(was.hz, tone), nil)
         let guess = app.guess(tone.hum.hz) ?? Cx(1)
-        tone.own = setting ?? (guess, guess)
-        if followed {
-            app.ears.take(up: hz) // the camera aims it again
+        tone.own = was.setting ?? (guess, guess)
+        if was.followed {
+            app.ears.take(up: was.hz) // the camera aims it again
+            put(was.hz, was.saved) // and a setting made by ear since is not kept
         } else {
-            app.ears.drop(hz)
-            put(hz, setting)
+            app.ears.drop(was.hz)
+            put(was.hz, was.setting)
         }
+    }
+
+    /// What "Back to before" would return to, as things are now.
+    private func now(_ hz: Double, _ tone: Tone) -> Before {
+        Before(hz: hz, setting: tone.own, followed: app.ears.follows(hz), saved: store?.get(hz))
     }
 
     private func put(_ hz: Double, _ setting: Pair?) {
